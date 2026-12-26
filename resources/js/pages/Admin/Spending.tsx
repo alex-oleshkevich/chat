@@ -11,7 +11,7 @@ export default function Spending({ report }: { report: Report }) {
         <>
             <Head title={t('Spending')} />
             <AdminHead title={t('Spending')}>
-                <MonthSwitch report={report} />
+                <MonthSwitch monthStart={report.month_start} />
                 <Button
                     variant="outline"
                     size="sm"

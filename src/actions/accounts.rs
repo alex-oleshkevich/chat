@@ -26,8 +26,7 @@ pub async fn register(profile: &Profile) -> laravel::Result<User> {
 
         let (user_id, now) = (user.id, now_ms());
         let workspace_id = db::query!(
-            "INSERT INTO workspaces (name, month_limit_nano, created_at)
-             SELECT {name}, new_workspace_limit_nano, {now} FROM platform RETURNING id"
+            "INSERT INTO workspaces (name, created_at) VALUES ({name}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?;

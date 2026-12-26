@@ -108,15 +108,12 @@ async fn the_provider_is_told_how_long_the_answer_may_be(app: Application) -> la
     );
 
     // 5 000 pico-dollars per token leave room for about 600 tokens after the question.
-    let workspace_id = user.workspace_id;
     let spent = db::query!("SELECT sum(cost_nano) FROM usage_calls")
         .scalar::<i64>()
         .await?
         .unwrap();
     let limit = spent + 4_000_000;
-    db::query!("UPDATE workspaces SET month_limit_nano = {limit} WHERE id = {workspace_id}")
-        .update()
-        .await?;
+    db::query!("UPDATE platform SET trial_nano = {limit}").update().await?;
     let uid = start_chat(&app, &user, "limit of a small budget").await;
     let answer = settled(&app, &user, &uid).await[1]["content"]
         .as_str()
@@ -268,22 +265,19 @@ async fn nobody_reads_or_changes_someone_elses_chat(app: Application) {
 async fn a_spent_budget_stops_new_answers(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;
-    let workspace_id = user.workspace_id;
-    db::query!("UPDATE workspaces SET month_limit_nano = 1000 WHERE id = {workspace_id}")
-        .update()
-        .await?;
+    db::query!("UPDATE platform SET trial_nano = 1000").update().await?;
 
     app.post("/chats")
         .acting_as(&user)
         .json(json!({ "client_id": "client-one", "content": "Hi" }))
         .await
-        .assert_status(409);
+        .assert_status(402);
     assert_eq!(
         db::query!("SELECT count(*) FROM messages").scalar::<i64>().await?,
         Some(0)
     );
 
-    db::query!("UPDATE workspaces SET month_limit_nano = NULL WHERE id = {workspace_id}")
+    db::query!("UPDATE platform SET trial_nano = 300000000")
         .update()
         .await?;
     db::query!("UPDATE platform SET day_limit_nano = 0").update().await?;

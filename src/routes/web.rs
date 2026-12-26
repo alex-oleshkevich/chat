@@ -4,8 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, answers, artifacts, chats, connections, exports, files, folders, guests, inbox, invitations, library,
-    locales, loops, members, memory, messages, people, screens, search, sessions, settings, shared, skills, webhooks,
-    workspaces,
+    locales, loops, members, memory, messages, people, plans, screens, search, sessions, settings, shared, skills,
+    webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -24,6 +24,11 @@ pub fn routes(route: &mut Router) {
 
     route
         .post("/webhooks/clerk", webhooks::clerk)
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Throttle::per_minute(600).bucket("webhooks"));
+
+    route
+        .post("/webhooks/paddle", webhooks::paddle)
         .without_middleware::<PreventRequestForgery>()
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
 
@@ -163,6 +168,21 @@ pub fn routes(route: &mut Router) {
             route.get("/settings", settings::edit);
             route.put("/settings/profile", settings::update);
             route.get("/settings/access", settings::access);
+            route.get("/settings/plan", plans::show);
+            route.get("/plans", plans::index);
+            route.get("/plan/done", plans::done);
+            route
+                .middleware(Throttle::per_minute(10).bucket("plan"))
+                .group(|route| {
+                    route.put("/plan", plans::change);
+                    route.post("/plan/end", plans::end);
+                    route.delete("/plan/end", plans::go_on);
+                    route.post("/plan/portal", plans::portal);
+                    route.put("/settings/keys/{kind}", plans::store_key);
+                });
+            route.get("/settings/keys", plans::keys);
+            route.put("/settings/keys", plans::stop);
+            route.delete("/settings/keys/{kind}", plans::destroy_key);
 
             route.get("/settings/memory", memory::index);
             route.post("/settings/memory", memory::store);
@@ -209,6 +229,11 @@ pub fn routes(route: &mut Router) {
         route.put("/platform", admin::accounts::update_platform);
         route.get("/accounts/{id}", admin::accounts::show);
         route.put("/accounts/{id}", admin::accounts::update);
+        route.put("/accounts/{id}/plan", admin::plans::give);
+        route.post("/accounts/{id}/extras", admin::plans::add);
+        route.get("/plans", admin::plans::index);
+        route.put("/plans", admin::plans::update);
+        route.get("/profit", admin::plans::profit);
 
         route.get("/models", admin::models::index);
         route.post("/models", admin::models::store_model);

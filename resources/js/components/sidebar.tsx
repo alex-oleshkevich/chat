@@ -7,6 +7,7 @@ import {
     EllipsisIcon,
     FolderIcon,
     FolderOpenIcon,
+    GaugeIcon,
     InboxIcon,
     LibraryIcon,
     LogOutIcon,
@@ -305,7 +306,7 @@ function WorkspaceMenu() {
 }
 
 function AccountMenu() {
-    const { user } = usePage().props;
+    const { user, plan } = usePage().props;
     if (!user) {
         return null;
     }
@@ -320,11 +321,27 @@ function AccountMenu() {
             <DropdownMenuTrigger className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-hover pointer-coarse:h-12">
                 <Monogram name={user.name} round />
                 <span className="min-w-0 flex-1 truncate text-start font-medium">{user.name}</span>
+                {plan && !plan.own_keys && (
+                    <span
+                        className={cn(
+                            'text-xs tabular-nums',
+                            plan.percent >= 80 ? 'font-medium text-attn' : 'text-muted-foreground',
+                        )}
+                        title={t(':percent % of the plan is used', { percent: plan.percent })}
+                    >
+                        {plan.percent} %
+                    </span>
+                )}
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" className="w-60">
                 <DropdownMenuItem render={<Link href="/archive" />}>
                     <ArchiveIcon />
                     {t('Archive')}
+                </DropdownMenuItem>
+                <DropdownMenuItem render={<Link href="/settings/plan" />}>
+                    <GaugeIcon />
+                    <span className="flex-1">{plan?.name ?? t('Trial')}</span>
+                    <span className="text-muted-foreground">{t('Plan')}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem render={<Link href="/settings" />}>
                     <SettingsIcon />

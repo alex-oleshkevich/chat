@@ -4,6 +4,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::actions::charges::{self, Work};
+use crate::actions::own_keys;
 use crate::models::{AiModel, Job};
 use crate::support::price::estimate_tokens;
 
@@ -22,7 +23,7 @@ pub async fn ask<T>(work: &Work<'_>, instructions: &str, text: &str) -> laravel:
 where
     T: Schema + Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
 {
-    let model = AiModel::for_job(Job::Fast).await?;
+    let model = own_keys::prefer(work.user.id, AiModel::for_job(Job::Fast).await?).await?;
     let price = model.price();
     let most = price.cost_nano(&ai::Usage {
         input_tokens: estimate_tokens(instructions.chars().count() + text.chars().count()) * 2,

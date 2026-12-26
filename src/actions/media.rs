@@ -2,13 +2,18 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use laravel::ai::{self, Attachment, ProviderTarget};
+use laravel::config::ai::{OpenAi, Xai};
 use laravel::http::client;
 use laravel::lang;
+use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::actions::catalog;
 use crate::actions::charges::{self, Work};
 use crate::actions::files::{self, FileKind, Origin, StoredFile};
-use crate::models::{AiModel, Job};
+use crate::actions::own_keys;
+use crate::models::{AiModel, Job, ProviderKind};
 
 pub const SHAPES: [&str; 7] = ["1:1", "4:5", "3:4", "2:3", "3:2", "16:9", "9:16"];
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
@@ -71,34 +76,88 @@ async fn data_url(file: &StoredFile) -> laravel::Result<String> {
     Ok(format!("data:{};base64,{}", file.mime, BASE64_STANDARD.encode(bytes)))
 }
 
-pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> laravel::Result<StoredFile> {
-    let mut body = json!({ "model": model.slug, "prompt": picture.prompt, "n": 1 });
-    if let Some(shape) = picture.shape.filter(|shape| SHAPES.contains(shape)) {
-        body["aspect_ratio"] = json!(shape);
-    }
-    let mut references = Vec::new();
-    for file in picture.from.iter().filter(|file| file.kind == FileKind::Image).take(8) {
-        references.push(json!({ "type": "image_url", "image_url": { "url": data_url(file).await? } }));
-    }
-    if !references.is_empty() {
-        body["input_references"] = json!(references);
-    }
+struct Drawn {
+    bytes: Vec<u8>,
+    cost: Option<i64>,
+}
 
+/// The reseller has its own request for pictures, the makers are asked through the framework.
+async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel::Result<Drawn> {
+    let shape = picture.shape.filter(|shape| SHAPES.contains(shape));
+    let from = picture.from.iter().filter(|file| file.kind == FileKind::Image).take(8);
+
+    let key = model.key()?.unwrap_or_default();
+    let maker: ProviderTarget = match model.kind {
+        ProviderKind::Openai => OpenAi::with_api_key(key).into(),
+        ProviderKind::Xai => Xai::with_api_key(key).into(),
+        _ => {
+            let mut body = json!({ "model": model.slug, "prompt": picture.prompt, "n": 1 });
+            if let Some(shape) = shape {
+                body["aspect_ratio"] = json!(shape);
+            }
+            let mut references = Vec::new();
+            for file in from {
+                references.push(json!({ "type": "image_url", "image_url": { "url": data_url(file).await? } }));
+            }
+            if !references.is_empty() {
+                body["input_references"] = json!(references);
+            }
+            let answer = call(model, "/images", &body, Duration::from_secs(300)).await?;
+            let bytes = answer["data"][0]["b64_json"]
+                .as_str()
+                .and_then(|data| BASE64_STANDARD.decode(data).ok());
+
+            return Ok(Drawn {
+                bytes: bytes.unwrap_or_default(),
+                cost: nano(&answer["usage"]),
+            });
+        }
+    };
+
+    let mut request = ai::image(picture.prompt)
+        .provider(maker)
+        .model(model.slug.as_str())
+        .timeout(300.seconds())
+        .attachments(from.map(|file| {
+            Attachment::from_storage(file.path())
+                .content_type(&file.mime)
+                .name(&file.name)
+        }));
+    if let Some(shape) = shape {
+        request = request.size(shape);
+    }
+    let answer = request.await.map_err(|error| {
+        tracing::warn!(%error, model = model.slug, "a picture was not made");
+        laravel::abort_with(
+            422,
+            lang::get!("The model does not respond. Try again or choose another one."),
+        )
+    })?;
+    let tokens = answer.usage.image_output_tokens.unwrap_or(0).cast_signed();
+
+    Ok(Drawn {
+        bytes: answer.bytes().to_vec(),
+        cost: model
+            .unit_nano
+            .filter(|_| tokens > 0)
+            .map(|unit| unit.saturating_mul(tokens) / catalog::PICTURE_TOKENS as i64),
+    })
+}
+
+pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> laravel::Result<StoredFile> {
+    let model = &own_keys::prefer(work.user.id, model.clone()).await?;
     let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
-    let answer = match call(model, "/images", &body, Duration::from_secs(300)).await {
-        Ok(answer) => answer,
+    let Drawn { bytes, cost } = match ask_for_picture(model, &picture).await {
+        Ok(drawn) => drawn,
         Err(error) => {
             hold.free("error").await?;
             return Err(error);
         }
     };
-    let bytes = answer["data"][0]["b64_json"]
-        .as_str()
-        .and_then(|data| BASE64_STANDARD.decode(data).ok());
-    hold.paid("image", 1, nano(&answer["usage"])).await?;
-    let Some(bytes) = bytes else {
+    hold.paid("image", 1, cost).await?;
+    if bytes.is_empty() {
         laravel::abort!(422, "{}", lang::get!("The model returned nothing."));
-    };
+    }
 
     let mime = match image::guess_format(&bytes) {
         Ok(image::ImageFormat::Jpeg) => ("image/jpeg", "jpg"),
@@ -129,6 +188,13 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
 /// The answer itself is not needed: the plugin puts the pages it found into the annotations.
 pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchResult>> {
     let model = AiModel::for_job(Job::Search).await?;
+    // Only the reseller has the search plugin, so a key of the maker cannot pay for it.
+    let own = own_keys::prefer(work.user.id, model.clone()).await?;
+    let model = if own.kind == ProviderKind::Openrouter {
+        own
+    } else {
+        model
+    };
     let body = json!({
         "model": model.slug,
         "messages": [{ "role": "user", "content": query }],

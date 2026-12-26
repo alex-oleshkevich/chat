@@ -4,7 +4,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::admins;
+use crate::actions::{admins, plans};
 use crate::http::handlers::chats;
 use crate::models::{Role, Seat, User};
 
@@ -58,6 +58,19 @@ impl inertia::Middleware for HandleInertiaRequests {
                     .await?;
 
                     Ok::<_, laravel::Error>(json!({ "id": seat.workspace_id, "name": seat.workspace_name, "role": seat.role, "all": all }))
+                }
+            }),
+            plan => inertia::lazy({
+                let user_id = user.id;
+                async move || {
+                    let standing = plans::standing(user_id).await?;
+
+                    Ok::<_, laravel::Error>(json!({
+                        "name": standing.plan.as_ref().map(|plan| &plan.name),
+                        "percent": standing.percent(),
+                        "until": standing.until,
+                        "own_keys": standing.own_keys,
+                    }))
                 }
             }),
             sidebar => inertia::lazy(async move || chats::sidebar(&user, &Seat::of(&user).await?).await),

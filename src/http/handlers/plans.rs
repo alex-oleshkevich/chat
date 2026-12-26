@@ -1,0 +1,193 @@
+use laravel::db;
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::plans::{self, Standing, percent};
+use crate::actions::{own_keys, paddle};
+use crate::config::paddle::Paddle;
+use crate::models::{AiModel, ProviderKind, User};
+use crate::support::clock::now_ms;
+
+#[derive(Serialize)]
+struct Share {
+    kind: String,
+    percent: i64,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct PlanChoice {
+    plan_id: i64,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct KeyForm {
+    #[validate(min_length(1), max_length(400))]
+    key: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct StopForm {
+    #[validate(min_value(0))]
+    stop_nano: Option<i64>,
+}
+
+/// When the plan will be used up at this pace, if that is before it renews.
+fn lasts_until(standing: &Standing, now: i64) -> Option<i64> {
+    let until = standing.until?;
+    let passed = i128::from((now - standing.since).max(1));
+    let left = i128::from(standing.left_nano()) * passed / i128::from(standing.spent_nano.max(1));
+    let end = i128::from(now) + left;
+
+    (end < i128::from(until)).then(|| i64::try_from(end).unwrap_or(until))
+}
+
+async fn shares(user_id: i64, standing: &Standing) -> laravel::Result<Vec<Share>> {
+    let since = standing.since;
+    let rows = db::query!(
+        "SELECT CASE WHEN kind = 'loop' THEN 'loops' WHEN kind IN ('image', 'video') THEN 'pictures'
+             WHEN kind = 'text' THEN 'chats' ELSE 'other' END AS what, sum(cost_nano) AS nano
+         FROM usage_calls WHERE user_id = {user_id} AND funding = 'platform_key' AND status = 'settled' AND created_at >= {since}
+         GROUP BY what ORDER BY nano DESC"
+    )
+    .select()
+    .await?;
+
+    rows.iter()
+        .map(|row| {
+            Ok(Share {
+                kind: row.try_get("what")?,
+                percent: percent(row.try_get("nano")?, standing.inside_nano),
+            })
+        })
+        .filter(|share: &laravel::Result<Share>| share.as_ref().map_or(true, |share| share.percent > 0))
+        .collect()
+}
+
+pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
+    let standing = plans::standing(user.id).await?;
+    let shares = shares(user.id, &standing).await?;
+    let subscription = standing.subscription.as_ref();
+
+    Ok(inertia::render(
+        "Settings/Plan",
+        props! {
+            plan => standing.plan.as_ref().map(|plan| json!({ "name": plan.name, "price_cents": plan.price_cents })),
+            paid => subscription.is_some_and(|subscription| subscription.source == "paddle"),
+            unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
+            ends => subscription.is_some_and(|subscription| subscription.ends),
+            until => standing.until,
+            closes_at => standing.until.map(|until| until.saturating_add(plans::GRACE_MS)),
+            percent => standing.percent(),
+            lasts_until => lasts_until(&standing, now_ms()),
+            own_keys => standing.own_keys,
+            shares,
+        },
+    ))
+}
+
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let standing = plans::standing(user.id).await?;
+    let paddle = Paddle::current();
+    let checkout = if paddle.takes_payments() {
+        Some(json!({ "token": paddle.client_token, "buyer": paddle::buyer(user.id)?, "email": user.email }))
+    } else {
+        None
+    };
+
+    Ok(inertia::render(
+        "Plans",
+        props! {
+            plans => plans::cards().await?,
+            current_id => standing.plan.as_ref().map(|plan| plan.id),
+            paid => standing.subscription.is_some_and(|subscription| subscription.source == "paddle"),
+            model => AiModel::pick(None).await.ok().map(|model| model.name),
+            checkout,
+        },
+    ))
+}
+
+/// Paddle tells us about the payment a few seconds after it tells the person.
+pub async fn done(user: Authenticated<User>) -> laravel::Result<Page> {
+    let plan = plans::standing(user.id).await?.plan.map(|plan| plan.name);
+
+    Ok(inertia::render("PlanDone", props! { plan }))
+}
+
+async fn paid(user: &User) -> laravel::Result<plans::Subscription> {
+    plans::standing(user.id)
+        .await?
+        .subscription
+        .filter(|subscription| subscription.source == "paddle")
+        .or_abort(404)
+}
+
+pub async fn change(user: Authenticated<User>, Valid(form): Valid<PlanChoice>) -> laravel::Result<Redirect> {
+    let subscription = paid(&user).await?;
+    paddle::change(&subscription, &plans::find(form.plan_id).await?).await?;
+
+    Ok(Redirect::to("/settings/plan"))
+}
+
+pub async fn end(user: Authenticated<User>) -> laravel::Result<Redirect> {
+    paddle::end(&paid(&user).await?).await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn go_on(user: Authenticated<User>) -> laravel::Result<Redirect> {
+    paddle::go_on(&paid(&user).await?).await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn portal(user: Authenticated<User>) -> laravel::Result<Response> {
+    Ok(inertia::location(paddle::portal(&paid(&user).await?).await?).into_response())
+}
+
+pub async fn keys(user: Authenticated<User>) -> laravel::Result<Page> {
+    let rules = plans::rules().await?;
+
+    Ok(inertia::render(
+        "Settings/Keys",
+        props! {
+            keys => own_keys::all(user.id).await?,
+            open => rules.own_keys_open,
+            stop_nano => user.own_month_nano,
+            spent_nano => own_keys::month_cost(user.id).await?,
+        },
+    ))
+}
+
+pub async fn stop(user: Authenticated<User>, Valid(form): Valid<StopForm>) -> laravel::Result<Redirect> {
+    let id = user.id;
+    db::query!("UPDATE users SET own_month_nano = {form.stop_nano} WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn store_key(
+    user: Authenticated<User>,
+    Params(kind): Params<ProviderKind>,
+    Valid(form): Valid<KeyForm>,
+) -> laravel::Result<Redirect> {
+    laravel::abort_unless(plans::rules().await?.own_keys_open, 404)?;
+    own_keys::store(user.id, kind, &form.key).await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn destroy_key(user: Authenticated<User>, Params(kind): Params<ProviderKind>) -> laravel::Result<Redirect> {
+    let user_id = user.id;
+    db::query!("DELETE FROM own_keys WHERE user_id = {user_id} AND kind = {kind}")
+        .delete()
+        .await?;
+
+    Ok(Redirect::back())
+}

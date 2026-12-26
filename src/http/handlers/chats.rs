@@ -12,7 +12,8 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Shelf};
-use crate::actions::{accounts, files, notices, skills};
+use crate::actions::{accounts, files, notices, plans, skills};
+use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::{Live, TYPING};
@@ -78,10 +79,15 @@ pub struct After {
 pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
     let Some(user) = auth.user().await? else {
         let models: Vec<String> = AiModel::for_chat().await?.into_iter().map(|model| model.name).collect();
+        let plans = if Paddle::current().takes_payments() {
+            plans::cards().await?
+        } else {
+            Vec::new()
+        };
 
         return Ok(inertia::render(
             "Landing",
-            props! { models, signup_open => accounts::signup_open().await? },
+            props! { models, plans, signup_open => accounts::signup_open().await? },
         ));
     };
     let seat = Seat::of(&user).await?;

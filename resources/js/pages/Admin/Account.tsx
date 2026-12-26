@@ -1,37 +1,26 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { useState } from 'react';
 
 import { AdminHead } from '@/components/admin-layout';
-import { LimitDialog } from '@/components/limit-dialog';
+import { AddVolume, PersonPlan, PlanHistory, type PersonPlanProps } from '@/components/person-plan';
 import { Pill } from '@/components/pill';
 import { MonthSwitch, SpendingReport, type Report } from '@/components/spending-report';
 import { Button } from '@/components/ui/button';
-import { money, shortDate, t, tn } from '@/lib/i18n';
+import { shortDate, t, tn } from '@/lib/i18n';
 import type { Account } from '@/pages/Admin/Accounts';
 
-export default function AccountPage({ account, report }: { account: Account; report: Report }) {
-    const [limiting, setLimiting] = useState(false);
-    const base = `/admin/accounts/${account.user_id}`;
+interface AccountPageProps extends Omit<PersonPlanProps, 'base'> {
+    account: Account;
+    report: Report;
+}
 
-    function change(patch: Partial<Pick<Account, 'blocked' | 'month_limit_nano'>>) {
-        const { blocked, month_limit_nano } = { ...account, ...patch };
-        router.put(base, { blocked, month_limit_nano }, { preserveScroll: true });
-    }
+export default function AccountPage({ account, report, plans, standing, history }: AccountPageProps) {
+    const base = `/admin/accounts/${account.user_id}`;
 
     const facts = [
         [t('Email'), account.email],
         [t('With us since'), shortDate(account.joined_at)],
         [t('Last worked'), account.active_at === null ? t('never') : shortDate(account.active_at)],
         [t('Workspace'), tn(account.people, ':count person', ':count people')],
-        [
-            t('Limit for a month'),
-            account.month_limit_nano === null
-                ? t('no limit')
-                : t(':spent of :limit', {
-                      spent: money(account.month_cost_nano),
-                      limit: money(account.month_limit_nano),
-                  }),
-        ],
     ];
 
     return (
@@ -54,14 +43,15 @@ export default function AccountPage({ account, report }: { account: Account; rep
                     </span>
                 }
             >
-                <Button variant="outline" size="sm" onClick={() => setLimiting(true)}>
-                    {t('Change the limit')}
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => change({ blocked: !account.blocked })}>
+                <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => router.put(base, { blocked: !account.blocked }, { preserveScroll: true })}
+                >
                     {account.blocked ? t('Unblock') : t('Block')}
                 </Button>
             </AdminHead>
-            <dl className="mt-2 mb-10 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-5">
+            <dl className="mt-2 mb-10 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
                 {facts.map(([name, value]) => (
                     <div key={name} className="min-w-0">
                         <dt className="text-[13px] text-muted-foreground">{name}</dt>
@@ -69,19 +59,18 @@ export default function AccountPage({ account, report }: { account: Account; rep
                     </div>
                 ))}
             </dl>
+            <div className="mb-12 grid gap-x-16 gap-y-10 lg:grid-cols-2">
+                <PersonPlan base={base} plans={plans} standing={standing} />
+                <AddVolume base={base} until={standing.until} />
+            </div>
             <header className="mb-4 flex items-center justify-between gap-3">
                 <h2 className="text-base font-semibold tracking-tight">{t('Spending')}</h2>
-                <MonthSwitch report={report} />
+                <MonthSwitch monthStart={report.month_start} />
             </header>
             <SpendingReport report={report} />
-            {limiting && (
-                <LimitDialog
-                    title={t('Limit for :name', { name: account.name })}
-                    limitNano={account.month_limit_nano}
-                    onSave={(month_limit_nano) => change({ month_limit_nano })}
-                    onClose={() => setLimiting(false)}
-                />
-            )}
+            <div className="mt-12">
+                <PlanHistory history={history} />
+            </div>
         </>
     );
 }

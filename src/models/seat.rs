@@ -19,8 +19,6 @@ pub struct Seat {
     pub workspace_name: String,
     pub user_id: i64,
     pub role: Role,
-    pub month_limit_nano: Option<i64>,
-    pub workspace_limit_nano: Option<i64>,
 }
 
 impl Seat {
@@ -28,8 +26,7 @@ impl Seat {
         let (user_id, open) = (user.id, user.workspace_id);
 
         db::query!(
-            "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role, m.month_limit_nano,
-               w.month_limit_nano AS workspace_limit_nano
+            "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role
              FROM members m JOIN workspaces w ON w.id = m.workspace_id
              WHERE m.user_id = {user_id} AND m.disabled_at IS NULL
              ORDER BY w.id IS {open} DESC, m.role = 'owner' DESC LIMIT 1"
@@ -43,8 +40,7 @@ impl Seat {
         let user_id = user.id;
 
         db::query!(
-            "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role, m.month_limit_nano,
-               w.month_limit_nano AS workspace_limit_nano
+            "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role
              FROM members m JOIN workspaces w ON w.id = m.workspace_id
              WHERE m.user_id = {user_id} AND w.id = {workspace_id} AND m.disabled_at IS NULL"
         )

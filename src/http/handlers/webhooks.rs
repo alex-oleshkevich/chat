@@ -1,8 +1,9 @@
 use laravel::prelude::*;
 use serde_json::Value;
 
-use crate::actions::{accounts, identity};
+use crate::actions::{accounts, identity, paddle};
 use crate::config::clerk::Clerk;
+use crate::config::paddle::Paddle;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -43,6 +44,17 @@ pub async fn clerk(request: Request) -> laravel::Result<StatusCode> {
         }
         _ => {}
     }
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn paddle(request: Request) -> laravel::Result<StatusCode> {
+    let body = request.content().or_abort(400)?;
+    let signature = request.header("paddle-signature").unwrap_or_default();
+    let signed = paddle::is_signed(&Paddle::current().webhook_secret, signature, body, now_ms() / 1000);
+    laravel::abort_unless(signed, 401)?;
+
+    paddle::take(&serde_json::from_slice(body)?).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

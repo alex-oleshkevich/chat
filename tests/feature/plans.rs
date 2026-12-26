@@ -1,0 +1,188 @@
+use crate::support::{connect_model, person, settled, start_chat};
+use app::actions::{paddle, plans};
+use app::models::User;
+use laravel::db;
+use laravel::http::client;
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+async fn ask(app: &Application, user: &User) -> TestResponse {
+    app.post("/chats")
+        .acting_as(user)
+        .json(json!({ "client_id": format!("client-{}", laravel::str::random(12)), "content": "Hi" }))
+        .await
+}
+
+async fn paddle_says(app: &Application, event: &Value) -> TestResponse {
+    let body = event.to_string();
+    let sent_at = laravel::now().timestamp().as_second();
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"pdl_ntfset_secret");
+    let signature: String = aws_lc_rs::hmac::sign(&key, format!("{sent_at}:{body}").as_bytes())
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+
+    app.post("/webhooks/paddle")
+        .header("content-type", "application/json")
+        .header("paddle-signature", format!("ts={sent_at};h1={signature}"))
+        .body(body)
+        .await
+}
+
+fn subscription(user: &User, id: &str, price: &str, status: &str, minute: i64) -> Value {
+    let at = |days: i64| {
+        laravel::now()
+            .timestamp()
+            .checked_add(laravel::time::Span::new().hours(days * 24))
+            .unwrap()
+            .to_string()
+    };
+    json!({
+        "event_type": "subscription.updated",
+        "occurred_at": format!("2026-12-26T10:{minute:02}:00Z"),
+        "data": {
+            "id": id, "status": status, "customer_id": "ctm_1",
+            "custom_data": { "buyer": paddle::buyer(user.id).unwrap() },
+            "items": [{ "price": { "id": price } }],
+            "current_billing_period": { "starts_at": at(-1), "ends_at": at(29) },
+        },
+    })
+}
+
+async fn plan_of(user: &User) -> Option<String> {
+    plans::standing(user.id).await.unwrap().plan.map(|plan| plan.name)
+}
+
+async fn price_plans() {
+    db::query!("UPDATE plans SET paddle_price = 'pri_' || lower(name)")
+        .update()
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn a_used_up_trial_asks_for_a_plan_and_a_plan_lets_work_go_on(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    price_plans().await;
+    db::query!("UPDATE platform SET trial_nano = 1000").update().await?;
+
+    ask(&app, &user).await.assert_status(402);
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_plus", "active", 1))
+        .await
+        .assert_no_content();
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Plus"));
+    let uid = start_chat(&app, &user, "What is new?").await;
+    settled(&app, &user, &uid).await;
+
+    let page = app.get("/settings/plan").acting_as(&user).await;
+    page.assert_ok().assert_see("Plus");
+    assert!(!page.text().contains("inside_nano"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "active", 5)).await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_start", "active", 2)).await;
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 9)).await;
+    assert_eq!(plan_of(&user).await, None);
+
+    paddle_says(&app, &subscription(&user, "sub_2", "pri_max", "active", 10)).await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 11)).await;
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+}
+
+#[laravel::test]
+async fn a_letter_with_a_wrong_signature_changes_nothing(app: Application) {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+
+    app.post("/webhooks/paddle")
+        .header("content-type", "application/json")
+        .header("paddle-signature", "ts=1;h1=00")
+        .body(subscription(&user, "sub_1", "pri_max", "active", 1).to_string())
+        .await
+        .assert_unauthorized();
+    assert_eq!(plan_of(&user).await, None);
+}
+
+#[laravel::test]
+async fn a_payment_is_counted_once(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    let payment = json!({
+        "event_type": "transaction.completed",
+        "data": {
+            "id": "txn_1", "subscription_id": "sub_1", "billed_at": "2026-12-26T10:00:00Z",
+            "custom_data": { "buyer": paddle::buyer(user.id)? }, "items": [{ "price": { "id": "pri_plus" } }],
+            "details": { "payout_totals": { "total": "2000", "tax": "300", "fee": "150" } },
+        },
+    });
+
+    paddle_says(&app, &payment).await.assert_no_content();
+    paddle_says(&app, &payment).await.assert_no_content();
+
+    let row = db::query!("SELECT count(*) AS payments, sum(total_cents - tax_cents - fee_cents) AS kept FROM payments")
+        .select_one()
+        .await?
+        .unwrap();
+    assert_eq!(
+        (row.try_get::<i64>("payments")?, row.try_get::<i64>("kept")?),
+        (1, 1550)
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let _provider = client::fake().with(
+        "https://api.openai.com/v1/models",
+        json!({ "data": [{ "id": "gpt-5.5" }] }),
+    );
+
+    app.put("/settings/keys/openai")
+        .acting_as(&user)
+        .form([("key", "sk-own-0123456789")])
+        .await
+        .assert_redirect();
+    let page = app.get("/settings/keys").acting_as(&user).await;
+    page.assert_ok().assert_see("6789");
+    assert!(!page.text().contains("sk-own"));
+
+    let id = user.id;
+    db::query!(
+        "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+           model_name, status, hold_nano, cost_nano, created_at)
+         SELECT workspace_id, id, 'chat', 'own_key', 'text', 'openai', 'OpenAI', 'gpt-5.5', 'GPT-5.5', 'settled', 0, 5000,
+           unixepoch() * 1000 FROM users WHERE id = {id}"
+    )
+    .insert()
+    .await?;
+    assert_eq!(plans::standing(id).await?.spent_nano, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_loop_above_the_plan_does_not_start(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE platform SET trial_loops = 0").update().await?;
+    let id = user.id;
+
+    assert!(plans::check_loops(id, None).await.is_err());
+    plans::give(id, &plans::all().await?[0]).await?;
+    assert!(plans::check_loops(id, None).await.is_ok());
+    plans::take_back(id).await?;
+    assert!(plans::check_loops(id, None).await.is_err());
+    app.get("/plans").acting_as(&user).await.assert_ok();
+    Ok(())
+}

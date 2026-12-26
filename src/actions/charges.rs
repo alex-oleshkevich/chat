@@ -30,17 +30,18 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
         kind,
     } = *work;
     let (workspace_id, user_id, now) = (seat.workspace_id, user.id, now_ms());
+    let funding = model.funding();
 
     let call_id = db::transaction(async |_| {
-        let room = budgets::room(user, seat).await?;
+        let room = budgets::room(user, model).await?;
         if room.nano < nano {
-            laravel::abort!(409, "{}", room.refusal);
+            laravel::abort!(room.status, "{}", room.refusal);
         }
 
         db::query!(
             "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
                provider_name, model_slug, model_name, status, hold_nano, created_at)
-             VALUES ({workspace_id}, {user_id}, {chat_id}, {message_id}, {origin}, 'platform_key', {kind}, {model.kind},
+             VALUES ({workspace_id}, {user_id}, {chat_id}, {message_id}, {origin}, {funding}, {kind}, {model.kind},
                {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {now}) RETURNING id"
         )
         .insert_returning_id()

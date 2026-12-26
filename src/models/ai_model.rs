@@ -12,6 +12,8 @@ pub enum ProviderKind {
     Openrouter,
     Openai,
     Anthropic,
+    Deepseek,
+    Xai,
     Compatible,
 }
 
@@ -21,6 +23,8 @@ impl ProviderKind {
             Self::Openrouter => Some("https://openrouter.ai/api/v1"),
             Self::Openai => Some("https://api.openai.com/v1"),
             Self::Anthropic => Some("https://api.anthropic.com/v1"),
+            Self::Deepseek => Some("https://api.deepseek.com"),
+            Self::Xai => Some("https://api.x.ai/v1"),
             Self::Compatible => None,
         }
     }
@@ -30,7 +34,19 @@ impl ProviderKind {
             Self::Openrouter => "OpenRouter",
             Self::Openai => "OpenAI",
             Self::Anthropic => "Anthropic",
+            Self::Deepseek => "DeepSeek",
+            Self::Xai => "xAI",
             Self::Compatible => "Custom server",
+        }
+    }
+
+    /// How the public list of OpenRouter begins the names of this maker's models.
+    pub fn family(self) -> Option<&'static str> {
+        match self {
+            Self::Openai => Some("openai/"),
+            Self::Anthropic => Some("anthropic/"),
+            Self::Xai => Some("x-ai/"),
+            Self::Openrouter | Self::Deepseek | Self::Compatible => None,
         }
     }
 }
@@ -114,6 +130,8 @@ pub struct AiModel {
     pub base_url: String,
     #[serde(skip)]
     pub key_cipher: Option<String>,
+    #[serde(skip)]
+    pub on_own_key: bool,
 }
 
 /// What a customer sees of a model. Prices stay on the server.
@@ -204,6 +222,10 @@ impl AiModel {
         }
     }
 
+    pub fn funding(&self) -> &'static str {
+        if self.on_own_key { "own_key" } else { "platform_key" }
+    }
+
     pub fn key(&self) -> laravel::Result<Option<String>> {
         self.key_cipher.as_deref().map(crypt::decrypt_string).transpose()
     }
@@ -214,7 +236,7 @@ impl AiModel {
         Ok(match self.kind {
             ProviderKind::Anthropic => Anthropic::with_api_key(key).base_url(&self.base_url).into(),
             ProviderKind::Openai => OpenAi::with_api_key(key).base_url(&self.base_url).into(),
-            ProviderKind::Openrouter | ProviderKind::Compatible => {
+            ProviderKind::Openrouter | ProviderKind::Deepseek | ProviderKind::Xai | ProviderKind::Compatible => {
                 OpenAiCompatible::new(&self.base_url).api_key(key).into()
             }
         })

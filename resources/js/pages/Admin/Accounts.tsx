@@ -13,7 +13,6 @@ import { money, shortDate, t } from '@/lib/i18n';
 
 interface Platform {
     signup_open: boolean;
-    new_workspace_limit_nano: number;
     day_limit_nano: number;
 }
 
@@ -26,7 +25,7 @@ export interface Account {
     active_at: number | null;
     people: number;
     month_cost_nano: number;
-    month_limit_nano: number | null;
+    plan_name: string | null;
 }
 
 interface AccountsProps {
@@ -49,7 +48,7 @@ export default function AccountsPage({ platform, accounts, q }: AccountsProps) {
 }
 
 function Limits({ platform }: { platform: Platform }) {
-    const [editing, setEditing] = useState<'new_workspace_limit_nano' | 'day_limit_nano'>();
+    const [limiting, setLimiting] = useState(false);
 
     function change(patch: Partial<Platform>) {
         router.put('/admin/platform', { ...platform, ...patch }, { preserveScroll: true });
@@ -68,28 +67,18 @@ function Limits({ platform }: { platform: Platform }) {
                     />
                 </li>
                 <li className="flex items-center justify-between gap-4 py-2">
-                    <span>{t('Monthly limit of a new account')}</span>
-                    <Button variant="outline" size="sm" onClick={() => setEditing('new_workspace_limit_nano')}>
-                        {money(platform.new_workspace_limit_nano)}
-                    </Button>
-                </li>
-                <li className="flex items-center justify-between gap-4 py-2">
                     <span>{t('The whole service, per day')}</span>
-                    <Button variant="outline" size="sm" onClick={() => setEditing('day_limit_nano')}>
+                    <Button variant="outline" size="sm" onClick={() => setLimiting(true)}>
                         {money(platform.day_limit_nano)}
                     </Button>
                 </li>
             </ul>
-            {editing && (
+            {limiting && (
                 <LimitDialog
-                    title={
-                        editing === 'day_limit_nano'
-                            ? t('The whole service, per day')
-                            : t('Monthly limit of a new account')
-                    }
-                    limitNano={platform[editing]}
-                    onSave={(nano) => change({ [editing]: nano ?? 0 })}
-                    onClose={() => setEditing(undefined)}
+                    title={t('The whole service, per day')}
+                    limitNano={platform.day_limit_nano}
+                    onSave={(nano) => change({ day_limit_nano: nano ?? 0 })}
+                    onClose={() => setLimiting(false)}
                 />
             )}
         </section>
@@ -124,8 +113,8 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                         <TableHead className="ps-0">{t('Name')}</TableHead>
                         <TableHead>{t('With us since')}</TableHead>
                         <TableHead>{t('Last worked')}</TableHead>
-                        <TableHead className="text-end">{t('This month')}</TableHead>
-                        <TableHead className="pe-0 text-end">{t('Limit')}</TableHead>
+                        <TableHead>{t('Plan')}</TableHead>
+                        <TableHead className="pe-0 text-end">{t('This month')}</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -149,9 +138,9 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                             <TableCell>
                                 {account.active_at === null ? t('never') : shortDate(account.active_at)}
                             </TableCell>
-                            <TableCell className="text-end tabular-nums">{money(account.month_cost_nano)}</TableCell>
+                            <TableCell>{account.plan_name ?? t('Trial')}</TableCell>
                             <TableCell className="pe-0 text-end tabular-nums">
-                                {account.month_limit_nano === null ? t('no limit') : money(account.month_limit_nano)}
+                                {money(account.month_cost_nano)}
                             </TableCell>
                         </TableRow>
                     ))}

@@ -96,10 +96,7 @@ pub async fn store_provider(Valid(form): Valid<ProviderForm>) -> laravel::Result
     catalog::fetch(kind, &base_url, key.as_deref()).await?;
 
     let name = form.name.unwrap_or_else(|| catalog::default_name(kind));
-    let hint = key
-        .as_deref()
-        .filter(|key| key.len() >= 12)
-        .map_or("", |key| &key[key.len() - 4..]);
+    let hint = key.as_deref().map_or("", catalog::hint);
     let sealed = key.as_deref().map(crypt::encrypt_string).transpose()?;
     let now = now_ms();
 
@@ -125,7 +122,7 @@ pub async fn show_catalog(Params(id): Params<i64>) -> laravel::Result<Json<Vec<c
     );
     let key = sealed.as_deref().map(crypt::decrypt_string).transpose()?;
 
-    Ok(Json(catalog::fetch(kind, &base_url, key.as_deref()).await?))
+    Ok(Json(catalog::offers(kind, &base_url, key.as_deref()).await?))
 }
 
 pub async fn destroy_provider(Params(id): Params<i64>) -> laravel::Result<Redirect> {
@@ -150,6 +147,14 @@ pub async fn destroy_provider(Params(id): Params<i64>) -> laravel::Result<Redire
 
 pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redirect> {
     let (provider_id, slug, now) = (form.provider_id, &form.slug, now_ms());
+    let seller = db::query!("SELECT kind FROM providers WHERE id = {provider_id} AND deleted_at IS NULL")
+        .scalar::<ProviderKind>()
+        .await?
+        .or_abort(404)?;
+    let sold = !matches!(seller, ProviderKind::Openrouter | ProviderKind::Compatible);
+    if sold && form.purpose == Purpose::Chat && form.input_pico.min(form.output_pico) == 0 {
+        invalid!(input_pico => "Set the price, or the answers of this model would count as free.");
+    }
 
     let known = db::query!("SELECT id FROM available_models WHERE provider_id = {provider_id} AND slug = {slug}")
         .scalar::<i64>()

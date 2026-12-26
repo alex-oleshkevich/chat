@@ -1,0 +1,148 @@
+use laravel::db;
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use serde::Serialize;
+
+use crate::actions::{admins, plans, profit};
+use crate::config::paddle::Paddle;
+use crate::http::handlers::admin::overview::Month;
+use crate::models::User;
+
+#[derive(Serialize, db::FromRow)]
+struct Rules {
+    trial_nano: i64,
+    trial_files_bytes: i64,
+    trial_loops: i64,
+    own_keys_open: bool,
+    own_files_bytes: i64,
+    own_loops: i64,
+    model_fee_permille: i64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct PlanForm {
+    id: i64,
+    #[validate(min_length(1), max_length(40))]
+    name: String,
+    #[validate(min_value(100))]
+    price_cents: i64,
+    #[validate(min_value(0))]
+    inside_nano: i64,
+    #[validate(min_value(0))]
+    files_bytes: i64,
+    #[validate(min_value(0))]
+    loops: i64,
+    #[validate(max_length(60))]
+    paddle_price: Option<String>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct PlansForm {
+    #[validate(max_items(12), nested)]
+    plans: Vec<PlanForm>,
+    #[validate(min_value(0))]
+    trial_nano: i64,
+    #[validate(min_value(0))]
+    trial_files_bytes: i64,
+    #[validate(min_value(0))]
+    trial_loops: i64,
+    own_keys_open: bool,
+    #[validate(min_value(0))]
+    own_files_bytes: i64,
+    #[validate(min_value(0))]
+    own_loops: i64,
+    #[validate(min_value(0), max_value(500))]
+    model_fee_permille: i64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct GiftForm {
+    /// Nothing takes the given plan back.
+    plan_id: Option<i64>,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct ExtraForm {
+    #[validate(min_value(10_000_000), max_value(1_000_000_000_000))]
+    nano: i64,
+    #[validate(min_length(1), max_length(200))]
+    reason: String,
+}
+
+pub async fn index() -> laravel::Result<Page> {
+    let rules: Option<Rules> = db::query!(
+        "SELECT trial_nano, trial_files_bytes, trial_loops, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
+    )
+    .select_one_as()
+    .await?;
+    let paddle = Paddle::current();
+    let paddle = match (paddle.client_token.starts_with("live_"), paddle.api_key.is_empty()) {
+        (_, true) => "off",
+        (true, _) => "live",
+        (false, _) => "sandbox",
+    };
+
+    Ok(inertia::render(
+        "Admin/Plans",
+        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle },
+    ))
+}
+
+pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> {
+    db::transaction(async |_| {
+        for plan in &form.plans {
+            let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
+            db::query!(
+                "UPDATE plans SET name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
+                   files_bytes = {plan.files_bytes}, loops = {plan.loops}, paddle_price = {price} WHERE id = {plan.id}"
+            )
+            .update()
+            .await?;
+        }
+        db::query!(
+            "UPDATE platform SET trial_nano = {form.trial_nano}, trial_files_bytes = {form.trial_files_bytes},
+               trial_loops = {form.trial_loops}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
+               own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille}"
+        )
+        .update()
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn give(Params(id): Params<i64>, Valid(form): Valid<GiftForm>) -> laravel::Result<Redirect> {
+    User::find_or_fail(id).await?;
+    match form.plan_id {
+        Some(plan_id) => plans::give(id, &plans::find(plan_id).await?).await?,
+        None => plans::take_back(id).await?,
+    }
+
+    Ok(Redirect::back())
+}
+
+pub async fn add(
+    Params(id): Params<i64>,
+    session: Session,
+    Valid(form): Valid<ExtraForm>,
+) -> laravel::Result<Redirect> {
+    let admin = admins::current(&session).await?.or_abort(404)?;
+    User::find_or_fail(id).await?;
+    plans::add(id, form.nano, form.reason.trim(), &admin.name).await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn profit(Query(query): Query<Month>) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "Admin/Profit",
+        props! { profit => profit::month(&query.month).await? },
+    ))
+}

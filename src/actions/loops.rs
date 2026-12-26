@@ -8,6 +8,7 @@ use crate::actions::budgets::month_start_ms;
 use crate::actions::cadence::Cadence;
 use crate::actions::chats;
 use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::plans;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -82,6 +83,9 @@ fn next_after(cadence: &Cadence, timezone: &str, now: i64) -> laravel::Result<i6
 pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<String> {
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
     let next = next_after(&plan.cadence, &plan.timezone, now)?;
+    if plan.on {
+        plans::check_loops(user.id, None).await?;
+    }
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
     let cadence = serde_json::to_string(&plan.cadence)?;
     let state = if plan.on { "on" } else { "paused" };
@@ -117,6 +121,9 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
 pub async fn change(item: &Loop, plan: Plan) -> laravel::Result<()> {
     let (id, chat_id, now) = (item.id, item.chat_id, now_ms());
     let next = next_after(&plan.cadence, &plan.timezone, now)?;
+    if plan.on {
+        plans::check_loops(item.user_id, Some(id)).await?;
+    }
     let cadence = serde_json::to_string(&plan.cadence)?;
     let (state, next) = if plan.on { ("on", Some(next)) } else { ("paused", None) };
 
@@ -145,6 +152,7 @@ fn reference(loop_id: i64) -> String {
 pub async fn turn(item: &Loop, on: bool) -> laravel::Result<()> {
     let (id, now) = (item.id, now_ms());
     let next = if on {
+        plans::check_loops(item.user_id, Some(id)).await?;
         Some(next_after(&item.cadence, &item.timezone, now)?)
     } else {
         None
@@ -263,6 +271,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
         .await?
         .unwrap_or(false);
     let user = User::find_or_fail(item.user_id).await?;
+    lang::set_locale(&user.locale);
     if user.blocked_at.is_some() {
         laravel::abort!(409, "{}", lang::get!("This account is blocked. Write to support."));
     }

@@ -1,9 +1,9 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react';
-import { toast } from 'sonner';
 
 import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
-import { reason, send } from '@/lib/http';
+import { send } from '@/lib/http';
+import { forgetOver, report } from '@/lib/plan';
 import type { MessagePage, Outgoing } from '@/types';
 
 const HIDDEN_TAB_DELAY = 250;
@@ -137,10 +137,11 @@ export function useChat(uid: string, page: MessagePage) {
     async function attempt(work: Promise<unknown>) {
         try {
             await work;
+            forgetOver();
 
             return true;
         } catch (error) {
-            toast.error(reason(error));
+            report(error);
 
             return false;
         }

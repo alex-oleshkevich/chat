@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::actions::{answers, catalog, loops, upkeep};
+use crate::actions::{answers, catalog, loops, plans, upkeep};
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
@@ -44,6 +44,10 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(1.minutes(), upkeep::prune_journal)
                 .name("prune-journal")
+                .when(|host| host.is_server());
+            ticks
+                .every(1.minutes(), plans::warn)
+                .name("warn-about-plans")
                 .when(|host| host.is_server());
             ticks
                 .every(6.hours(), catalog::check_all)

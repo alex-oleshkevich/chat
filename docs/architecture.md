@@ -33,9 +33,12 @@ A message knows its parent. Editing a question or asking again adds a sibling, a
 ## Money
 
 - Amounts are whole nano-dollars, prices whole pico-dollars per token.
-- Three limits apply: the platform's day, the workspace's month and the person's month. The tightest one counts.
+- A person has one plan for all their workspaces: a trial given once, a paid subscription, or a gift from an admin. Each holds a volume of model spending, a size for files and a number of loops, all set in the admin area.
+- An own key goes first when it fits the model. That spending is `funding = 'own_key'`, does not touch the plan, and stops at the person's own monthly limit.
+- The platform's day limit applies to everything paid with our keys. The tightest limit counts.
+- Paddle takes the payments. Its signed letters to `/webhooks/paddle` are the only source of truth about a subscription; an older letter never undoes a newer one. An unpaid renewal keeps the plan for seven days.
 - Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.
-- `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Future plans can be billed from these rows, and deleting a chat does not remove them.
+- `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Plans are counted from these rows, and deleting a chat does not remove them.
 - An answer that ended before the provider reported its usage is billed by an estimate and marked `estimated`.
 
 ## Who sees what

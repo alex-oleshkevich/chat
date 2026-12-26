@@ -1,6 +1,7 @@
 use laravel::{db, lang};
 
-use crate::models::{Seat, User};
+use crate::actions::{own_keys, plans};
+use crate::models::{AiModel, User};
 use crate::support::clock::{DAY_MS, now_ms};
 
 pub fn month_start_ms() -> i64 {
@@ -10,52 +11,51 @@ pub fn month_start_ms() -> i64 {
         .map_or(0, |day| day.timestamp().as_millisecond())
 }
 
-pub async fn month_cost(workspace_id: i64, user_id: Option<i64>) -> laravel::Result<i64> {
-    let start = month_start_ms();
-
-    let cost = db::query!(
-        "SELECT coalesce(sum(nano), 0) FROM spending
-         WHERE workspace_id = {workspace_id} AND ({user_id} IS NULL OR user_id = {user_id}) AND created_at >= {start}"
-    )
-    .scalar::<i64>()
-    .await?;
-
-    Ok(cost.unwrap_or(0))
-}
-
 pub struct Room {
     pub nano: i64,
+    pub status: u16,
     pub refusal: String,
 }
 
-/// What this person may still spend: the tightest of their own, the workspace's and the service's limits.
-pub async fn room(user: &User, seat: &Seat) -> laravel::Result<Room> {
+/// What this person may still spend on this model: what their plan has left, but never more than the service has left for the day.
+pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
+    if model.on_own_key {
+        let left = match user.own_month_nano {
+            Some(stop) => stop - own_keys::month_cost(user.id).await?,
+            None => 1_000_000_000_000_000,
+        };
+
+        return Ok(Room {
+            nano: left,
+            status: 402,
+            refusal: lang::get!("Your own key has reached the limit you set for a month.").to_string(),
+        });
+    }
+
     let since = now_ms() - DAY_MS;
     let day = db::query!(
-        "SELECT day_limit_nano - (SELECT coalesce(sum(nano), 0) FROM spending WHERE created_at >= {since}) FROM platform"
+        "SELECT day_limit_nano - (SELECT coalesce(sum(nano), 0) FROM spending
+           WHERE funding = 'platform_key' AND created_at >= {since}) FROM platform"
     )
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
-    let mut room = Room {
-        nano: day,
-        refusal: lang::get!("The service is at capacity today. Please try again later.").to_string(),
-    };
-
-    if let Some(limit) = seat.workspace_limit_nano {
-        let left = limit - month_cost(seat.workspace_id, None).await?;
-        if left < room.nano {
-            room.nano = left;
-            room.refusal = lang::get!("The limit of this workspace for the month is used up.").to_string();
-        }
-    }
-    if let Some(limit) = seat.month_limit_nano {
-        let left = limit - month_cost(seat.workspace_id, Some(user.id)).await?;
-        if left < room.nano {
-            room.nano = left;
-            room.refusal = lang::get!("Your limit for this month is used up.").to_string();
-        }
+    let standing = plans::standing(user.id).await?;
+    let left = standing.inside_nano - standing.spent_nano;
+    if left > day {
+        return Ok(Room {
+            nano: day,
+            status: 409,
+            refusal: lang::get!("The service is at capacity today. Please try again later.").to_string(),
+        });
     }
 
-    Ok(room)
+    Ok(Room {
+        nano: left,
+        status: 402,
+        refusal: match standing.plan {
+            Some(plan) => lang::get!("Your :plan plan is used up", plan = plan.name).to_string(),
+            None => lang::get!("Your trial is used up").to_string(),
+        },
+    })
 }

@@ -1,13 +1,13 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import { ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { Bubble } from '@/components/chat/bubble';
 import { QuestionFiles, Thinking } from '@/components/chat/message-view';
+import { PlanOver } from '@/components/plan-over';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -16,8 +16,9 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { reason, send } from '@/lib/http';
+import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { forgetOver, report } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
 import { useWide } from '@/lib/use-wide';
 import { questionArrived, questionId } from '@/lib/use-chat';
@@ -32,6 +33,8 @@ interface NewProps {
 
 export default function New({ models, folder_id, files, skill }: NewProps) {
     const { user, sidebar } = usePage().props;
+    // Without a real name Clerk leaves us the beginning of the address, and nobody is called that.
+    const name = user && !user.email.startsWith(`${user.name}@`) ? user.name.split(' ')[0] : undefined;
     const [lastModel, setLastModel] = usePreference<string>('model', '');
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
     const [connections, setConnections] = useState<string[] | null>(null);
@@ -59,11 +62,12 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                 model_id: model?.id,
             });
             questionArrived();
+            forgetOver();
             router.visit(`/c/${uid}`);
         } catch (error) {
             setAsked(undefined);
             composer.current?.put(question);
-            toast.error(reason(error));
+            report(error);
         }
     }
 
@@ -113,26 +117,31 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                     <h1 className="my-auto px-2 text-center text-[clamp(26px,4vw,34px)] leading-tight font-semibold tracking-tight text-balance md:my-0">
                         {models.length === 0
                             ? t('The models are on their way')
-                            : t('What shall we do, :name?', { name: user?.name.split(' ')[0] ?? '' })}
+                            : name
+                              ? t('What shall we do, :name?', { name })
+                              : t('What shall we do?')}
                     </h1>
                     {models.length === 0 ? (
                         <NoModels />
                     ) : (
-                        <Composer
-                            ref={composer}
-                            draftKey={`new:${folder_id ?? 0}`}
-                            models={models}
-                            modelId={model?.id ?? null}
-                            onModelChange={(id) => setLastModel(String(id))}
-                            web={web === 'on'}
-                            onWebChange={(on) => setWeb(on ? 'on' : 'off')}
-                            connections={connections}
-                            onConnectionsChange={setConnections}
-                            files={files}
-                            skill={skill}
-                            listSide={wide ? 'below' : 'above'}
-                            onSend={start}
-                        />
+                        <div>
+                            <PlanOver />
+                            <Composer
+                                ref={composer}
+                                draftKey={`new:${folder_id ?? 0}`}
+                                models={models}
+                                modelId={model?.id ?? null}
+                                onModelChange={(id) => setLastModel(String(id))}
+                                web={web === 'on'}
+                                onWebChange={(on) => setWeb(on ? 'on' : 'off')}
+                                connections={connections}
+                                onConnectionsChange={setConnections}
+                                files={files}
+                                skill={skill}
+                                listSide={wide ? 'below' : 'above'}
+                                onSend={start}
+                            />
+                        </div>
                     )}
                 </div>
             </div>

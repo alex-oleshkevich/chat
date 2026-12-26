@@ -6,6 +6,7 @@ use laravel::{db, lang, storage, str};
 use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 
+use crate::actions::plans;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
@@ -126,10 +127,11 @@ pub async fn store(
     if kind == FileKind::Text && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err()) {
         (kind, mime) = (FileKind::Other, "application/octet-stream".to_owned());
     }
+    let size = i64::try_from(bytes.len())?;
+    plans::check_space(user.id, size).await?;
     let uid = str::ulid().to_string().to_lowercase();
     storage::put(&path(&uid), bytes.clone()).await?;
 
-    let size = i64::try_from(bytes.len())?;
     let label = name.to_owned();
     let read = spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
         .await?

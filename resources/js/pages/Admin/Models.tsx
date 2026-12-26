@@ -82,6 +82,8 @@ const KINDS: Record<ProviderKind, string> = {
     openrouter: 'OpenRouter',
     openai: 'OpenAI',
     anthropic: 'Anthropic',
+    deepseek: 'DeepSeek',
+    xai: 'xAI',
     compatible: 'OpenAI-compatible',
 };
 

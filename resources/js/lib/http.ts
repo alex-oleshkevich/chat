@@ -3,6 +3,9 @@ import type { FileCard } from '@/types';
 
 const MAX_UPLOAD = 50 * 1024 * 1024;
 
+/** The plan or the monthly stop of an own key is used up. */
+export class OverError extends Error {}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export async function send<T = void>(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -30,7 +33,8 @@ export async function send<T = void>(method: Method, url: string, body?: unknown
     }
     if (!response.ok) {
         const problem = (await response.json().catch(() => null)) as { message?: string } | null;
-        throw new Error(problem?.message ?? t('Something went wrong. Please try again.'));
+        const message = problem?.message ?? t('Something went wrong. Please try again.');
+        throw response.status === 402 ? new OverError(message) : new Error(message);
     }
 
     return (response.status === 204 ? undefined : await response.json()) as T;

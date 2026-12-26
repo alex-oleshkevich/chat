@@ -14,6 +14,7 @@ import { Faces, names } from '@/components/chat/room-panel';
 import { ShareDialog } from '@/components/chat/share-dialog';
 import { SourceView } from '@/components/chat/source-view';
 import { IconButton } from '@/components/icon-button';
+import { PlanOver } from '@/components/plan-over';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -261,22 +262,25 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                 {t('You can read this chat. Ask its owner if you want to write here.')}
                             </p>
                         ) : (
-                            <Composer
-                                ref={composer}
-                                draftKey={chat.uid}
-                                models={models}
-                                modelId={model?.id ?? null}
-                                onModelChange={handle.chooseModel}
-                                web={web}
-                                onWebChange={handle.setWeb}
-                                connections={connections}
-                                onConnectionsChange={chat.role === 'owner' ? handle.chooseConnections : undefined}
-                                room={chat.room}
-                                onTyping={handle.tellTyping}
-                                onSend={handle.submit}
-                                answering={answering}
-                                onStop={handle.stop}
-                            />
+                            <>
+                                <PlanOver />
+                                <Composer
+                                    ref={composer}
+                                    draftKey={chat.uid}
+                                    models={models}
+                                    modelId={model?.id ?? null}
+                                    onModelChange={handle.chooseModel}
+                                    web={web}
+                                    onWebChange={handle.setWeb}
+                                    connections={connections}
+                                    onConnectionsChange={chat.role === 'owner' ? handle.chooseConnections : undefined}
+                                    room={chat.room}
+                                    onTyping={handle.tellTyping}
+                                    onSend={handle.submit}
+                                    answering={answering}
+                                    onStop={handle.stop}
+                                />
+                            </>
                         )}
                     </div>
                 </div>

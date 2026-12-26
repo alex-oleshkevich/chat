@@ -53,6 +53,18 @@ export function money(nano: number) {
     return cents.format(dollars);
 }
 
+export const count = (value: number) => value.toLocaleString(locale());
+
+/** The price of a plan, without empty cents. */
+export function price(cents: number) {
+    return (cents / 100).toLocaleString(locale(), {
+        style: 'currency',
+        currency: 'USD',
+        currencyDisplay: 'narrowSymbol',
+        minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+    });
+}
+
 export function shortDate(ms: number) {
     const date = new Date(ms);
     const now = new Date();

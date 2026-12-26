@@ -66,3 +66,65 @@ async fn an_admin_signs_in_and_loses_access_when_it_is_closed(app: Application) 
         .await
         .assert_invalid(&["email"]);
 }
+
+#[laravel::test]
+async fn a_model_sold_by_its_maker_needs_a_price(app: Application) {
+    hired(&app, "rita@example.com").await;
+    let provider_id = db::query!(
+        "INSERT INTO providers (kind, name, base_url, key_hint, created_at)
+         VALUES ('xai', 'xAI', 'https://api.x.ai/v1', '', 1) RETURNING id"
+    )
+    .insert_returning_id()
+    .await
+    .unwrap();
+    let model = |price: i64| {
+        json!({
+            "provider_id": provider_id, "slug": "grok", "name": "Grok", "input_pico": price, "output_pico": price,
+            "cache_read_pico": 0, "cache_write_pico": 0, "long_multiplier": 1, "purpose": "chat",
+            "sees_images": false, "uses_tools": true,
+        })
+    };
+    let shift = json!({ "admin": [1, 2, i64::MAX] });
+    let add = async |price| {
+        app.post("/admin/models")
+            .with_session(shift.clone())
+            .json(model(price))
+            .await
+    };
+
+    add(0).await.assert_unprocessable();
+    assert_eq!(
+        db::query!("SELECT count(*) FROM ai_models")
+            .scalar::<i64>()
+            .await
+            .unwrap(),
+        Some(0)
+    );
+    add(1_000_000).await;
+    assert_eq!(
+        db::query!("SELECT count(*) FROM ai_models")
+            .scalar::<i64>()
+            .await
+            .unwrap(),
+        Some(1)
+    );
+}
+
+#[laravel::test]
+async fn an_admin_changes_the_trial(app: Application) {
+    hired(&app, "rita@example.com").await;
+    let plans = serde_json::to_value(app::actions::plans::all().await.unwrap()).unwrap();
+    app.put("/admin/plans")
+        .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+        .json(json!({
+            "plans": plans, "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "own_keys_open": true,
+            "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55,
+        }))
+        .await
+        .assert_valid(&["plans", "trial_nano"]);
+    let trial = db::query!("SELECT trial_nano FROM platform")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(trial, Some(0));
+}

@@ -27,7 +27,7 @@ pub struct Report {
 }
 
 /// The first moments of the asked month and of the next one. An unknown month means the current one.
-fn bounds(month: &str) -> (i64, i64) {
+pub fn bounds(month: &str) -> (i64, i64) {
     let start = format!("{month}-01")
         .parse::<laravel::time::civil::Date>()
         .ok()

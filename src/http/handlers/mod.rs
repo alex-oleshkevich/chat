@@ -16,6 +16,7 @@ pub mod members;
 pub mod memory;
 pub mod messages;
 pub mod people;
+pub mod plans;
 pub mod screens;
 pub mod search;
 pub mod sessions;

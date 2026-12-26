@@ -16,7 +16,7 @@ use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::files::{self, FileKind, StoredFile};
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels};
-use crate::actions::{asks, facts, forms, skills};
+use crate::actions::{asks, facts, forms, own_keys, skills};
 use crate::models::{AiModel, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -142,10 +142,11 @@ pub async fn begin(
     terms: Terms,
 ) -> laravel::Result<Run> {
     chats::ensure_idle(chat_id).await?;
+    let model = own_keys::prefer(user.id, model).await?;
 
     // The real count is only known at the end, and some languages take more tokens than the estimate.
     let input_tokens = estimate_tokens(prompt_chars(chat_id, question_id, model.sees_images).await?) * 3 / 2;
-    let room = budgets::room(user, seat).await?;
+    let room = budgets::room(user, &model).await?;
     let affordable = match terms.most_nano {
         Some(most) => model
             .price()
@@ -154,7 +155,7 @@ pub async fn begin(
         None => answer_tokens(model.price().affordable_output(input_tokens, room.nano)),
     };
     if affordable < LEAST_ANSWER_TOKENS {
-        laravel::abort!(409, "{}", room.refusal);
+        laravel::abort!(room.status, "{}", room.refusal);
     }
     let output_tokens = model
         .max_output_tokens
@@ -173,7 +174,7 @@ pub async fn begin(
         once
     };
 
-    let (now, call_kind) = (now_ms(), terms.kind);
+    let (now, call_kind, funding) = (now_ms(), terms.kind, model.funding());
     let (workspace_id, user_id) = (seat.workspace_id, user.id);
     let AiModel {
         id: model_id,
@@ -195,7 +196,7 @@ pub async fn begin(
     let call_id = db::query!(
         "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
            provider_name, model_slug, model_name, status, hold_nano, created_at)
-         VALUES ({workspace_id}, {user_id}, {chat_id}, {answer_id}, 'chat', 'platform_key', {call_kind}, {kind},
+         VALUES ({workspace_id}, {user_id}, {chat_id}, {answer_id}, 'chat', {funding}, {call_kind}, {kind},
            {provider_name}, {slug}, {name}, 'held', {hold}, {now}) RETURNING id"
     )
     .insert_returning_id()

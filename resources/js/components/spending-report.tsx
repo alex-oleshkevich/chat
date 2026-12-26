@@ -54,9 +54,9 @@ function group<T>(items: T[], name: (item: T) => string): [string, T[]][] {
 
 export const monthKey = (ms: number) => new Date(ms).toISOString().slice(0, 7);
 
-export function MonthSwitch({ report }: { report: Report }) {
+export function MonthSwitch({ monthStart }: { monthStart: number }) {
     const path = usePage().url.split('?')[0];
-    const start = new Date(report.month_start);
+    const start = new Date(monthStart);
     const shift = (by: number) => monthKey(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + by, 1));
     const arrow = 'grid size-8 place-items-center rounded-lg hover:bg-accent pointer-coarse:size-11';
 
@@ -65,7 +65,7 @@ export function MonthSwitch({ report }: { report: Report }) {
             <Link href={`${path}?month=${shift(-1)}`} aria-label={t('Earlier month')} className={arrow}>
                 <ChevronLeftIcon className="size-4" />
             </Link>
-            <span className="min-w-28 text-center capitalize">{monthName(report.month_start)}</span>
+            <span className="min-w-28 text-center capitalize">{monthName(monthStart)}</span>
             {shift(0) < monthKey(Date.now()) ? (
                 <Link href={`${path}?month=${shift(1)}`} aria-label={t('Later month')} className={arrow}>
                     <ChevronRightIcon className="size-4" />

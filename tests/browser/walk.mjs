@@ -27,6 +27,7 @@ const problems = [];
 page.on('console', (message) => {
     const expected =
         page.url().endsWith('/nowhere') ||
+        / 402 /.test(message.text()) ||
         /^(Executing inline event handler|Blocked script execution)/.test(message.text());
     if (message.type() === 'error' && !expected) {
         problems.push(`${page.url()} ${message.text()}`);
@@ -365,6 +366,54 @@ await step('pages', async () => {
     await shot('invited');
     await page.goto(`${base}/nowhere`);
     await shot('not-found');
+});
+
+await step('plan', async () => {
+    async function trial(dollars) {
+        await office.goto(`${base}/admin/plans`);
+        await office.getByLabel('Models, $, once').fill(dollars);
+        await office.getByRole('button', { name: 'Save', exact: true }).click();
+        await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
+    }
+    for (const name of ['settings/plan', 'settings/keys', 'plans']) {
+        await page.goto(`${base}/${name}`);
+        await page.getByRole('heading', { level: 2 }).first().waitFor();
+        await check(name.replace('/', '-'));
+    }
+    assert.ok((await page.locator('body').innerText()).includes('Plus'));
+
+    await trial('0');
+    await check('admin-plans', office);
+    await page.goto(base);
+    await composer.fill('One more question');
+    await composer.press('Enter');
+    await page.getByRole('alert', { name: 'Plan' }).waitFor();
+    assert.equal(await composer.inputValue(), 'One more question');
+    await check('plan-over');
+
+    await office.goto(`${base}/admin/accounts`);
+    await office.getByRole('link', { name: /walk-/ }).first().click();
+    await office.getByRole('button', { name: 'Give a plan' }).click();
+    await office.getByRole('menuitem', { name: 'Plus' }).click();
+    await office.getByText('Was given Plus').waitFor();
+    await office.getByLabel('How much, $').fill('5');
+    await office.getByLabel('Why', { exact: true }).fill('a late answer');
+    await office.getByRole('button', { name: 'Add', exact: true }).click();
+    await office.getByText(/a late answer/).waitFor();
+    await check('admin-person-plan', office);
+    await office.goto(`${base}/admin/profit`);
+    await office.getByRole('heading').first().waitFor();
+    await check('admin-profit', office);
+
+    await page.goto(`${base}/settings/plan`);
+    await page.getByText(/Plus/).first().waitFor();
+    await check('settings-plan-given');
+    await page.goto(base);
+    await composer.fill('One more question');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await page.getByText('That is all for').waitFor();
+    await trial('0.3');
 });
 
 await step('share', async () => {

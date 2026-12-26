@@ -7,7 +7,9 @@ import {
     MenuIcon,
     ShieldIcon,
     SparklesIcon,
+    TrendingUpIcon,
     UsersIcon,
+    WalletIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
@@ -21,6 +23,8 @@ import { cn } from 'cn';
 const sections = () => [
     { href: '/admin', icon: ActivityIcon, name: t('Overview') },
     { href: '/admin/accounts', icon: UsersIcon, name: t('Customers') },
+    { href: '/admin/plans', icon: WalletIcon, name: t('Plans') },
+    { href: '/admin/profit', icon: TrendingUpIcon, name: t('Profit') },
     { href: '/admin/spending', icon: ChartColumnIcon, name: t('Spending') },
     { href: '/admin/models', icon: SparklesIcon, name: t('Models') },
     { href: '/admin/services', icon: KeyRoundIcon, name: t('Service logins') },

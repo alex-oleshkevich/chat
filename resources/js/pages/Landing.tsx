@@ -6,12 +6,19 @@ import { Consents, Together, TwoAnswers, Versions } from '@/components/landing/p
 import { Stage } from '@/components/landing/stage';
 import { LanguageSelect } from '@/components/language-select';
 import { Button } from '@/components/ui/button';
-import { t } from '@/lib/i18n';
+import { count, price, t, tn } from '@/lib/i18n';
+import type { PlanCard } from '@/types';
 import { cn } from 'cn';
 
 const wide = 'mx-auto w-full max-w-6xl px-5 sm:px-8';
 
-export default function Landing({ models, signup_open }: { models: string[]; signup_open: boolean }) {
+interface LandingProps {
+    models: string[];
+    plans: PlanCard[];
+    signup_open: boolean;
+}
+
+export default function Landing({ models, plans, signup_open }: LandingProps) {
     return (
         <div className="min-h-dvh bg-canvas">
             <Head title={t('One chat for every AI model')} />
@@ -33,6 +40,11 @@ export default function Landing({ models, signup_open }: { models: string[]; sig
                     <a href="#compare" className="hover:text-foreground">
                         {t('Comparison')}
                     </a>
+                    {plans.length > 0 && (
+                        <a href="#plans" className="hover:text-foreground">
+                            {t('Plans')}
+                        </a>
+                    )}
                     <a href="#questions" className="hover:text-foreground">
                         {t('Questions')}
                     </a>
@@ -190,6 +202,8 @@ export default function Landing({ models, signup_open }: { models: string[]; sig
                 </div>
 
                 <Comparison />
+
+                {plans.length > 0 && <Plans plans={plans} />}
 
                 <section id="questions" className={cn(wide, 'scroll-mt-8 pt-24 sm:pt-36')}>
                     <div className="grid gap-10 lg:grid-cols-[1fr_2fr]">
@@ -387,6 +401,45 @@ function Comparison() {
                     ))}
                 </ul>
             </details>
+        </section>
+    );
+}
+
+function Plans({ plans }: { plans: PlanCard[] }) {
+    return (
+        <section id="plans" className={cn(wide, 'scroll-mt-8 pt-24 sm:pt-36')}>
+            <Big>{t('Pay for how much you do')}</Big>
+            <p className="mt-5 max-w-[60ch] text-lg text-pretty text-muted-foreground">
+                {t('Every plan has all the models and all the features. The only difference is how much fits in.')}{' '}
+                {t('You can look around first, without a card.')}
+            </p>
+            <ul className="mt-10 grid gap-px overflow-hidden rounded-3xl bg-border shadow-lift sm:grid-cols-2 lg:grid-cols-4">
+                {plans.map((plan) => (
+                    <li key={plan.id} className="bg-background p-7">
+                        <h3 className="text-lg font-semibold tracking-tight">{plan.name}</h3>
+                        <p className="mt-1">
+                            <span className="text-4xl font-semibold tracking-tight tabular-nums">
+                                {price(plan.price_cents)}
+                            </span>{' '}
+                            <span className="text-muted-foreground">{t('a month')}</span>
+                        </p>
+                        <ul className="mt-6 flex flex-col gap-2 text-muted-foreground">
+                            <li>{t('about :count answers', { count: count(plan.answers) })}</li>
+                            {plan.pictures !== null && (
+                                <li>{t('or :count pictures', { count: count(plan.pictures) })}</li>
+                            )}
+                            <li>{t(':count GB for files', { count: plan.files_gb })}</li>
+                            <li>{tn(plan.loops, ':count loop at once', ':count loops at once')}</li>
+                        </ul>
+                    </li>
+                ))}
+            </ul>
+            <p className="mt-6 max-w-[64ch] text-pretty text-muted-foreground">
+                <span className="font-medium text-foreground">
+                    {t('Have your own key from OpenRouter, OpenAI, Anthropic, DeepSeek or xAI?')}
+                </span>{' '}
+                {t('Then you need no plan: the service is free, and you pay the owner of the model directly.')}
+            </p>
         </section>
     );
 }

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::time::Duration;
 
 use laravel::http::client;
@@ -24,7 +25,7 @@ pub struct CatalogModel {
 }
 
 // The provider sizes a picture in tokens; one of about a megapixel takes this many.
-const PICTURE_TOKENS: f64 = 4175.0;
+pub const PICTURE_TOKENS: f64 = 4175.0;
 
 pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
     let listing = match kind {
@@ -53,6 +54,97 @@ pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> lar
         .flatten()
         .filter_map(read_model)
         .collect())
+}
+
+/// The models with prices and abilities. Makers do not publish those, so they are taken from the public list of the
+/// reseller, which sells at the price of the maker.
+pub async fn offers(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
+    let mut models = fetch(kind, base_url, key).await?;
+    if kind == ProviderKind::Deepseek {
+        models.iter_mut().for_each(price_of_deepseek);
+    }
+    let Some(family) = kind.family() else {
+        return Ok(models);
+    };
+    let listing = get(
+        "https://openrouter.ai/api/v1/models?output_modalities=all",
+        ProviderKind::Compatible,
+        None,
+    )
+    .await?;
+    let known: HashMap<String, CatalogModel> = listing["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(read_model)
+        .filter(|model| !model.slug.contains(':'))
+        .filter_map(|model| Some((plain(model.slug.strip_prefix(family)?), model)))
+        .collect();
+
+    Ok(models
+        .into_iter()
+        .map(|model| match known.get(&plain(&model.slug)) {
+            Some(twin) => CatalogModel {
+                slug: model.slug,
+                name: twin
+                    .name
+                    .split_once(": ")
+                    .map_or(&*twin.name, |(_, name)| name)
+                    .to_owned(),
+                price: twin.price.clone(),
+                context_tokens: model.context_tokens.or(twin.context_tokens),
+                max_output_tokens: model.max_output_tokens.or(twin.max_output_tokens),
+                ..*twin
+            },
+            None => model,
+        })
+        .collect())
+}
+
+/// One spelling for `claude-opus-5.6`, `claude-opus-5-6` and `claude-opus-5-6-20261221`.
+fn plain(slug: &str) -> String {
+    let slug = slug.replace('.', "-");
+    let digits = |text: &str| text.chars().all(|sign| sign.is_ascii_digit());
+    if let Some((name, date)) = slug.rsplit_once('-')
+        && date.len() == 8
+        && digits(date)
+    {
+        return name.to_owned();
+    }
+    if let Some((at, date)) = slug.len().checked_sub(11).and_then(|at| Some((at, slug.get(at..)?)))
+        && date.starts_with("-20")
+        && date.split('-').skip(1).all(digits)
+        && date.matches('-').count() == 3
+    {
+        return slug[..at].to_owned();
+    }
+
+    slug
+}
+
+// DeepSeek charges twice as much in its busy hours, and the bill must never be below the cost. Checked 2026-12-26.
+// https://api-docs.deepseek.com/quick_start/pricing
+fn price_of_deepseek(model: &mut CatalogModel) {
+    let (input, output, cache_read, sees_images) = match model.slug.as_str() {
+        "deepseek-flash" => (300_000, 1_200_000, 6_000, true),
+        "deepseek-v4-pro" => (1_320_000, 3_960_000, 44_000, false),
+        _ => return,
+    };
+    model.price = Some(Price {
+        input_pico: input,
+        output_pico: output,
+        cache_read_pico: cache_read,
+        cache_write_pico: input,
+        long_after_tokens: None,
+        long_multiplier: 1,
+    });
+    model.sees_images = sees_images;
+    model.context_tokens = Some(1_000_000);
+    model.max_output_tokens = Some(384_000);
+}
+
+pub fn hint(key: &str) -> &str {
+    if key.len() >= 12 { &key[key.len() - 4..] } else { "" }
 }
 
 async fn get(url: &str, kind: ProviderKind, key: Option<&str>) -> laravel::Result<Value> {
@@ -112,7 +204,7 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
         max_output_tokens: model["max_tokens"]
             .as_i64()
             .or(model["top_provider"]["max_completion_tokens"].as_i64()),
-        price: listed_price(&model["pricing"]).or_else(|| known_price(&slug)),
+        price: listed_price(&model["pricing"]),
         name,
         slug,
     })
@@ -205,27 +297,6 @@ fn listed_price(pricing: &Value) -> Option<Price> {
     })
 }
 
-// Anthropic publishes prices only on its site. Checked 2026-12-25.
-fn known_price(slug: &str) -> Option<Price> {
-    let (input, output, cache_read) = match slug {
-        "claude-fable-5-2" => (8_000_000, 40_000_000, 200_000),
-        "claude-opus-5-6" | "claude-opus-5-5" => (4_000_000, 20_000_000, 200_000),
-        "claude-sonnet-5-6" | "claude-sonnet-5-5" => (2_000_000, 10_000_000, 100_000),
-        "claude-haiku-5-5" => (100_000, 500_000, 10_000),
-        _ => return None,
-    };
-    let is_haiku = slug == "claude-haiku-5-5";
-
-    Some(Price {
-        input_pico: input,
-        output_pico: output,
-        cache_read_pico: cache_read,
-        cache_write_pico: input * 5 / 4,
-        long_after_tokens: is_haiku.then_some(100_000),
-        long_multiplier: if is_haiku { 5 } else { 1 },
-    })
-}
-
 /// Asks every provider what it offers now and notes models that are gone, new prices and the money left.
 pub async fn check_all() -> laravel::Result<()> {
     let providers: Vec<(i64, ProviderKind, String, Option<String>)> =
@@ -245,7 +316,7 @@ pub async fn check_all() -> laravel::Result<()> {
 
     for (id, kind, base_url, sealed) in providers {
         let key = sealed.as_deref().map(crypt::decrypt_string).transpose()?;
-        let (found, now) = (fetch(kind, &base_url, key.as_deref()).await, now_ms());
+        let (found, now) = (offers(kind, &base_url, key.as_deref()).await, now_ms());
         let problem = found.is_err().then_some("silent");
         let balance = if kind == ProviderKind::Openrouter {
             balance(&base_url, key.as_deref()).await
@@ -285,8 +356,7 @@ async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], n
             db::query!("UPDATE ai_models SET checked_at = {now}, problem = NULL WHERE id = {id}")
                 .update()
                 .await?;
-            // Other providers do not publish capabilities or prices.
-            if kind == ProviderKind::Openrouter {
+            if kind != ProviderKind::Compatible {
                 let CatalogModel {
                     purpose,
                     sees_images,
@@ -383,6 +453,13 @@ mod tests {
             "overrides": [{ "min_prompt_tokens": 100_000, "prompt": "0.0000005" }] });
         let price = listed_price(&long).unwrap();
         assert_eq!((price.long_after_tokens, price.long_multiplier), (Some(100_000), 5));
+    }
+
+    #[test]
+    fn makers_and_the_reseller_spell_a_model_differently() {
+        assert_eq!(plain("claude-opus-5.6"), plain("claude-opus-5-6-20261221"));
+        assert_eq!(plain("gpt-5.5"), plain("gpt-5.5-2026-04-23"));
+        assert_ne!(plain("gpt-5.4"), plain("gpt-5.4-mini"));
     }
 
     #[test]

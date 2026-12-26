@@ -83,7 +83,6 @@ pub async fn index(user: Authenticated<User>, Query(opened): Query<Opened>) -> l
     let open = opened
         .open
         .and_then(|uid| items.iter().find(|item| item.uid == uid))
-        .or(items.first())
         .cloned();
     let open = match open {
         Some(connection) => Some(described(&connection, user.id).await?),

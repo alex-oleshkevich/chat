@@ -21,6 +21,8 @@ pub struct User {
     #[serde(skip)]
     pub blocked_at: Option<Timestamp>,
     #[serde(skip)]
+    pub own_month_nano: Option<i64>,
+    #[serde(skip)]
     pub remember_token: Option<RememberToken>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

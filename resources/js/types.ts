@@ -151,7 +151,7 @@ export interface OpenedArtifact {
     versions: ArtifactVersion[];
 }
 
-export type ProviderKind = 'openrouter' | 'openai' | 'anthropic' | 'compatible';
+export type ProviderKind = 'openrouter' | 'openai' | 'anthropic' | 'deepseek' | 'xai' | 'compatible';
 
 export type MessageStatus = 'done' | 'streaming' | 'stopped' | 'truncated' | 'interrupted' | 'failed';
 
@@ -202,6 +202,7 @@ export interface SharedProps {
     user: { name: string; email: string } | null;
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
+    plan?: { name: string | null; percent: number; until: number | null; own_keys: boolean };
     sidebar?: {
         chats: ChatItem[];
         folders: Folder[];
@@ -252,4 +253,15 @@ declare module '@inertiajs/core' {
         sharedPageProps: SharedProps;
         flashDataType: { toast?: string; invite_link?: string };
     }
+}
+
+export interface PlanCard {
+    id: number;
+    name: string;
+    price_cents: number;
+    files_gb: number;
+    loops: number;
+    answers: number;
+    pictures: number | null;
+    paddle_price: string | null;
 }
