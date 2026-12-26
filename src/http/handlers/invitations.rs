@@ -47,6 +47,15 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Invite>) -> lar
         invalid!(email => "This person is already here.");
     }
 
+    let replaced = db::query!(
+        "SELECT role FROM invitations WHERE workspace_id = {workspace_id} AND email = {email} AND closed_at IS NULL"
+    )
+    .scalar::<Role>()
+    .await?;
+    if let Some(role) = replaced {
+        members::check_authority(&seat, role)?;
+    }
+
     let expires_at = now + 7 * DAY_MS;
     let id = db::transaction(async |_| {
         db::query!(
@@ -80,8 +89,15 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Invite>) -> lar
 pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let seat = Seat::manager(&user).await?;
     let (workspace_id, now) = (seat.workspace_id, now_ms());
+    let role = db::query!(
+        "SELECT role FROM invitations WHERE id = {id} AND workspace_id = {workspace_id} AND closed_at IS NULL"
+    )
+    .scalar::<Role>()
+    .await?
+    .or_abort(404)?;
+    members::check_authority(&seat, role)?;
 
-    db::query!("UPDATE invitations SET closed_at = {now} WHERE id = {id} AND workspace_id = {workspace_id}")
+    db::query!("UPDATE invitations SET closed_at = {now} WHERE id = {id}")
         .update()
         .await?;
 
@@ -104,6 +120,7 @@ pub async fn show(user: Authenticated<User>, Params(id): Params<i64>) -> laravel
     let state = match &invitation {
         None => "closed",
         Some(invitation) if invitation.email != user.email => "other_email",
+        Some(_) if user.email_verified_at.is_none() => "unverified",
         Some(_) => "open",
     };
 
@@ -123,7 +140,8 @@ pub async fn accept(
         email,
         role,
     } = find_open(id).await?.or_abort(404)?;
-    laravel::abort_unless(email == user.email, 403)?;
+    // The link is also shown to the inviter, so having it does not prove whose mailbox this is.
+    laravel::abort_unless(email == user.email && user.email_verified_at.is_some(), 403)?;
     let (user_id, now) = (user.id, now_ms());
 
     db::transaction(async |_| {

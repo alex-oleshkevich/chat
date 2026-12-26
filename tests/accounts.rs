@@ -97,7 +97,7 @@ async fn the_chosen_language_is_kept(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn an_invitation_works_once_and_only_for_its_address(app: Application) -> laravel::Result<()> {
     let mail = mail::fake();
-    let (ann, ben, eve) = (
+    let (ann, mut ben, eve) = (
         person("ann@example.com").await,
         person("ben@example.com").await,
         person("eve@example.com").await,
@@ -115,6 +115,15 @@ async fn an_invitation_works_once_and_only_for_its_address(app: Application) -> 
         .acting_as(&ben)
         .await
         .assert_forbidden();
+    laravel::model::update!(ben {
+        email_verified_at: None
+    })
+    .await?;
+    app.post(&link).acting_as(&ben).await.assert_forbidden();
+    laravel::model::update!(ben {
+        email_verified_at: laravel::now()
+    })
+    .await?;
     app.post(&link).acting_as(&ben).await.assert_redirect_to("/");
     app.post(&link).acting_as(&ben).await.assert_not_found();
 

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use laravel::container::Inject;
 use laravel::db;
 use laravel::http::sse::{self, EventStream};
@@ -5,6 +7,7 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str;
 use serde_json::json;
+use tokio::time::{Instant, timeout_at};
 
 use crate::actions::chats::{self, Shelf};
 use crate::actions::{answers, budgets};
@@ -250,8 +253,14 @@ pub async fn events(
     let chat_id = chat.id;
     let mut changes = live.subscribe(chat_id);
 
+    // The browser reconnects by itself, and each new connection checks the session and access again.
+    let until = Instant::now() + Duration::from_secs(300);
+
     Ok(EventStream::channel(async move |sender| {
         loop {
+            if Instant::now() >= until {
+                return Ok(());
+            }
             changes.borrow_and_update();
             let newest = db::query!("SELECT seq FROM chats WHERE id = {chat_id}").scalar::<i64>().await?.unwrap_or(0);
             let events: Vec<(i64, String)> =
@@ -274,7 +283,7 @@ pub async fn events(
                 cursor = seq;
             }
 
-            if !full && changes.changed().await.is_err() {
+            if !full && !matches!(timeout_at(until, changes.changed()).await, Ok(Ok(()))) {
                 return Ok(());
             }
         }
