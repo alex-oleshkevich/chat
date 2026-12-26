@@ -21,14 +21,13 @@ export interface Report {
 interface SpendingReportProps {
     report: Report;
     limitNano?: number | null;
-    /** What a row of the table is: a person or a workspace. Without it only models are listed. */
     who?: string;
 }
 
 const TOP_MODELS = 3;
 const sum = (lines: { cost_nano: number }[]) => lines.reduce((total, line) => total + line.cost_nano, 0);
 
-function kindName(kind: string) {
+export function kindName(kind: string) {
     switch (kind) {
         case 'text':
         case 'chat':

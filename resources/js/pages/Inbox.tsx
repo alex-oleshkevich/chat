@@ -125,11 +125,9 @@ export default function Inbox({ items }: { items: Item[] }) {
 }
 
 function Decision({ item }: { item: Item }) {
-    const [subject, number] = item.reference?.split(':') ?? [];
-
-    async function act(method: 'POST' | 'PUT', url: string, body?: unknown) {
+    async function close() {
         try {
-            await send(method, url, body);
+            await send('PUT', `/inbox/${item.id}`);
             router.reload();
         } catch (error) {
             toast.error(reason(error));
@@ -145,28 +143,12 @@ function Decision({ item }: { item: Item }) {
             <p className="mt-0.5 text-[13px] text-muted-foreground">{shortDate(item.created_at)}</p>
             {item.body && <p className="mt-3 wrap-anywhere whitespace-pre-wrap">{item.body}</p>}
             <div className="mt-4 flex flex-wrap gap-2">
-                {subject === 'limit' ? (
-                    <>
-                        <Button onClick={() => act('PUT', `/limit-requests/${number}`, { granted: true })}>
-                            {t('Raise the limit')}
-                        </Button>
-                        <Button
-                            variant="outline"
-                            onClick={() => act('PUT', `/limit-requests/${number}`, { granted: false })}
-                        >
-                            {t('Leave as it is')}
-                        </Button>
-                    </>
-                ) : (
-                    <>
-                        <Button nativeButton={false} render={<Link href={item.link} />}>
-                            {t('Open')}
-                        </Button>
-                        <Button variant="outline" onClick={() => act('PUT', `/inbox/${item.id}`)}>
-                            {t('Later is fine')}
-                        </Button>
-                    </>
-                )}
+                <Button nativeButton={false} render={<Link href={item.link} />}>
+                    {t('Open')}
+                </Button>
+                <Button variant="outline" onClick={close}>
+                    {t('Later is fine')}
+                </Button>
             </div>
         </li>
     );

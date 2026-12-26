@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { useEffect, useEffectEvent, useMemo, useReducer, useRef } from 'react';
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
@@ -9,6 +9,12 @@ import type { MessagePage, Outgoing } from '@/types';
 const HIDDEN_TAB_DELAY = 250;
 const RECONNECT_DELAY = 3000;
 
+export interface Company {
+    id: number;
+    name: string;
+    typing: boolean;
+}
+
 function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join(
         '',
@@ -17,7 +23,6 @@ function newId() {
 
 let unsure: { id: string; content: string } | undefined;
 
-/** A question sent again after a lost reply keeps its id, so the server never asks (and charges) twice. */
 export function questionId(content: string) {
     if (unsure?.content !== content) {
         unsure = { id: newId(), content };
@@ -32,6 +37,7 @@ export function questionArrived() {
 
 export function useChat(uid: string, page: MessagePage) {
     const [state, dispatch] = useReducer(reduce, page, open);
+    const [company, setCompany] = useState<Company[]>([]);
     const path = useMemo(() => branch(state), [state]);
     const base = `/c/${uid}`;
     const { lost } = state;
@@ -104,6 +110,10 @@ export function useChat(uid: string, page: MessagePage) {
                 receive(event.lastEventId, JSON.parse(event.data) as ServerEvent),
             );
             source.addEventListener('reset', () => dispatch({ type: 'lost' }));
+            source.addEventListener('people', (event: MessageEvent<string>) =>
+                setCompany(JSON.parse(event.data) as Company[]),
+            );
+            source.addEventListener('gone', () => router.visit('/'));
             // The browser retries a dropped connection itself, but gives up on an error status.
             source.addEventListener('error', () => {
                 if (source.readyState === EventSource.CLOSED) {
@@ -137,14 +147,21 @@ export function useChat(uid: string, page: MessagePage) {
     }
 
     async function ask(
-        { text: content, files, skill }: Outgoing,
+        { text: content, files, skill, form, callsAi = true }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
     ) {
         const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
         const uids = files.map((file) => file.uid);
-        const question = { client_id: questionId([content, ...uids].join()), content, files, parent_id: parentId };
+        const question = {
+            client_id: questionId([content, ...uids].join()),
+            content,
+            files,
+            parent_id: parentId,
+            answers: form?.answers,
+            calls_ai: callsAi,
+        };
         dispatch({ type: 'asked', question });
 
         const { client_id } = question;
@@ -157,6 +174,8 @@ export function useChat(uid: string, page: MessagePage) {
                 web,
                 model_id: modelId,
                 replaces,
+                form,
+                calls_ai: callsAi,
             }),
         );
         if (accepted) {
@@ -184,9 +203,10 @@ export function useChat(uid: string, page: MessagePage) {
 
     return {
         path,
+        company,
         asking: state.asking,
         thinking: state.thinking,
-        answering: state.asking !== null || path.at(-1)?.status === 'streaming',
+        answering: state.asking?.calls_ai === true || path.at(-1)?.status === 'streaming',
         hasMore: path[0] !== undefined && path[0].parent_id !== null,
         ask,
         loadOlder,

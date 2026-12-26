@@ -67,7 +67,10 @@ pub async fn show(
     Params(uid): Params<String>,
     Query(view): Query<View>,
 ) -> laravel::Result<Response> {
-    let file = files::find(&user, &uid).await?;
+    respond(files::find(&user, &uid).await?, &view).await
+}
+
+pub async fn respond(file: files::StoredFile, view: &View) -> laravel::Result<Response> {
     let safe = !matches!(file.kind, FileKind::Other | FileKind::Sheet | FileKind::Document);
 
     let response = if view.download || !safe {

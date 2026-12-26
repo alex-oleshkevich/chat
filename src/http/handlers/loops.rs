@@ -26,7 +26,6 @@ struct Listed {
     next_at: Option<i64>,
     #[db(json)]
     runs: Vec<String>,
-    month_cost_nano: i64,
 }
 
 #[derive(Serialize, db::FromRow)]
@@ -52,10 +51,6 @@ pub struct LoopForm {
     #[validate(required, max_length(64))]
     timezone: String,
     only_changes: bool,
-    #[validate(between(1_000_000, 100_000_000_000))]
-    run_limit_nano: i64,
-    #[validate(between(1_000_000, 1_000_000_000_000))]
-    month_limit_nano: i64,
     on: bool,
 }
 
@@ -117,8 +112,6 @@ impl LoopForm {
             cadence,
             timezone: self.timezone,
             only_changes: self.only_changes,
-            run_limit_nano: self.run_limit_nano,
-            month_limit_nano: self.month_limit_nano,
             on: self.on,
         })
     }
@@ -126,14 +119,12 @@ impl LoopForm {
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     let seat = Seat::of(&user).await?;
-    let (user_id, workspace_id, start) = (user.id, seat.workspace_id, crate::actions::budgets::month_start_ms());
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     let items: Vec<Listed> = db::query!(
         "SELECT l.uid, l.title, l.prompt, l.cadence, l.timezone, l.state, l.next_at,
            (SELECT json_group_array(status) FROM (SELECT status FROM (SELECT id, status FROM loop_runs r
-              WHERE r.loop_id = l.id AND r.rehearsal = 0 ORDER BY id DESC LIMIT {RUNS}) ORDER BY id)) AS runs,
-           (SELECT coalesce(sum(c.cost_nano), 0) FROM usage_calls c WHERE c.chat_id = l.chat_id AND c.created_at >= {start}
-              AND c.status = 'settled') AS month_cost_nano
+              WHERE r.loop_id = l.id AND r.rehearsal = 0 ORDER BY id DESC LIMIT {RUNS}) ORDER BY id)) AS runs
          FROM loops l WHERE l.user_id = {user_id} AND l.workspace_id = {workspace_id} AND l.deleted_at IS NULL
          ORDER BY l.state = 'stopped' DESC, l.created_at DESC"
     )
@@ -211,7 +202,6 @@ pub async fn show(
     Ok(inertia::render(
         "Loops/Show",
         props! {
-            month_cost_nano => loops::month_cost(chat_id).await?,
             item, runs, run_id, message,
         },
     ))

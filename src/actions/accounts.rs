@@ -1,7 +1,7 @@
-use laravel::hash::Password;
 use laravel::model::{create, update};
 use laravel::{db, lang};
 
+use crate::actions::identity::Profile;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -12,18 +12,15 @@ pub async fn signup_open() -> laravel::Result<bool> {
         .unwrap_or(false))
 }
 
-pub async fn register(name: &str, email: &str, password: &Password) -> laravel::Result<User> {
-    let verified = !laravel::config()
-        .section::<crate::config::platform::Platform>()
-        .require_verified_email;
+pub async fn register(profile: &Profile) -> laravel::Result<User> {
+    let Profile { clerk_id, email, name } = profile;
 
     db::transaction(async |_| {
         let mut user = create!(User {
             name,
             email,
-            password,
+            clerk_id,
             locale: lang::locale(),
-            email_verified_at: verified.then(|| laravel::now().timestamp()),
         })
         .await?;
 
@@ -46,4 +43,51 @@ pub async fn register(name: &str, email: &str, password: &Password) -> laravel::
         Ok(user)
     })
     .await
+}
+
+/// The account of this person. A new one is made only while signing up is open.
+pub async fn of(profile: &Profile) -> laravel::Result<Option<User>> {
+    let known = match User::first_where(User::clerk_id.eq(&profile.clerk_id)).await? {
+        Some(user) => Some(user),
+        None => User::first_where(User::email.eq(&profile.email) & User::clerk_id.is_null()).await?,
+    };
+
+    match known {
+        Some(mut user) => {
+            keep(&mut user, profile).await?;
+
+            Ok(Some(user))
+        }
+        None if !signup_open().await? => Ok(None),
+        None => {
+            if User::first_where(User::email.eq(&profile.email)).await?.is_some() {
+                laravel::abort!(
+                    409,
+                    "{}",
+                    lang::get!("This email belongs to another account. Write to support.")
+                );
+            }
+
+            Ok(Some(register(profile).await?))
+        }
+    }
+}
+
+pub async fn keep(user: &mut User, profile: &Profile) -> laravel::Result<()> {
+    let taken = User::first_where(User::email.eq(&profile.email) & User::id.ne(user.id))
+        .await?
+        .is_some();
+    let email = if taken {
+        user.email.clone()
+    } else {
+        profile.email.clone()
+    };
+
+    update!(user {
+        clerk_id: &profile.clerk_id,
+        email
+    })
+    .await?;
+
+    Ok(())
 }

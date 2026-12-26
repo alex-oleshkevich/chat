@@ -30,10 +30,6 @@ export function describe({ every, time, weekdays, month_day }: Cadence) {
     }
 }
 
-export function runsInMonth({ every, weekdays }: Cadence) {
-    return { hour: 730, day: 30.4, week: 4.35 * weekdays.length, month: 1 }[every];
-}
-
 export const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function dateTime(ms: number, timezone?: string) {

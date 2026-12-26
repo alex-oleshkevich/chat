@@ -1,5 +1,6 @@
 import {
     BookOpenIcon,
+    BrainIcon,
     ChevronDownIcon,
     FileSearchIcon,
     GlobeIcon,
@@ -7,6 +8,7 @@ import {
     LayersIcon,
     PencilIcon,
     PlugIcon,
+    RepeatIcon,
     TriangleAlertIcon,
     type LucideIcon,
 } from 'lucide-react';
@@ -24,6 +26,9 @@ const ICONS: Record<string, LucideIcon> = {
     create_artifact: LayersIcon,
     read_artifact: FileSearchIcon,
     edit_artifact: PencilIcon,
+    remember: BrainIcon,
+    forget: BrainIcon,
+    plan_loop: RepeatIcon,
 };
 
 function words(step: Step): string {
@@ -43,8 +48,17 @@ function words(step: Step): string {
             return running ? t('Looking at the current version') : t('Looked at the current version');
         case 'edit_artifact':
             return running ? t('Changing') : t('Changed');
-        default:
-            return step.tool.replaceAll('_', ' ');
+        case 'remember':
+            return running ? t('Remembering') : t('Remembered');
+        case 'forget':
+            return running ? t('Forgetting') : t('Forgot');
+        case 'plan_loop':
+            return running ? t('Preparing a loop') : t('Prepared a loop');
+        default: {
+            const [, service, action] = step.tool.split('/');
+
+            return service ? `${service}: ${action}` : step.tool.replaceAll('_', ' ');
+        }
     }
 }
 
@@ -72,6 +86,7 @@ function StepRow({ step }: { step: Step }) {
                 <span className="shrink-0">{words(step)}</span>
                 {step.title && <span className="truncate text-foreground">{step.title}</span>}
                 {failed && <span className="shrink-0 text-destructive">{t('did not work')}</span>}
+                {step.status === 'refused' && <span className="shrink-0">{t('you said no')}</span>}
             </button>
             {open && step.detail && (
                 <pre className="mb-2 max-h-72 overflow-auto rounded-xl bg-muted px-4 py-3 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
@@ -82,8 +97,9 @@ function StepRow({ step }: { step: Step }) {
     );
 }
 
-export function Steps({ steps, growing }: { steps: Step[]; growing: boolean }) {
+export function Steps({ steps: all, growing }: { steps: Step[]; growing: boolean }) {
     const [open, setOpen] = useState(false);
+    const steps = all.filter((step) => step.status !== 'asking' && step.tool !== 'show_form');
     if (steps.length === 0) {
         return null;
     }

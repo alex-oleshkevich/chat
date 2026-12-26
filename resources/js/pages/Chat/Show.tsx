@@ -1,16 +1,20 @@
 import { Menu } from '@base-ui/react/menu';
 import { Head, Link, usePage } from '@inertiajs/react';
-import { EllipsisIcon, ListIcon } from 'lucide-react';
+import { EllipsisIcon, ListIcon, ShareIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
 import { ArtifactView } from '@/components/artifact/artifact-view';
 import { chatMenu } from '@/components/chat/chat-menu';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
-import { Bubble, MessageView, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
-import { ModelRow } from '@/components/chat/model-picker';
+import { Bubble } from '@/components/chat/bubble';
+import { MessageView, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
+import { Answers } from '@/components/chat/drawn-form';
+import { Faces, names } from '@/components/chat/room-panel';
+import { ShareDialog } from '@/components/chat/share-dialog';
 import { SourceView } from '@/components/chat/source-view';
 import { IconButton } from '@/components/icon-button';
+import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -30,19 +34,30 @@ import {
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { patchChat } from '@/lib/chat-actions';
+import { send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
-import { tokensBefore } from '@/lib/price';
-import { useChat } from '@/lib/use-chat';
+import { useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
-import type { ArtifactLink, Message, MessagePage, Model, Outgoing } from '@/types';
+import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing } from '@/types';
 import { cn } from 'cn';
 
 const NAVIGATION_FROM = 3;
 
 interface ShowProps {
-    chat: { uid: string; title: string; folder_id: number | null; model_id: number | null; web: boolean };
+    chat: {
+        uid: string;
+        title: string;
+        folder_id: number | null;
+        model_id: number | null;
+        web: boolean;
+        role: 'owner' | 'writer' | 'reader';
+        room: boolean;
+        me: number;
+        connections: string[] | null;
+    };
     page: MessagePage;
     at: number | null;
+    share: boolean;
     models: Model[];
 }
 
@@ -50,11 +65,15 @@ type Aside =
     | { type: 'source'; messageId: number; number: number; sentence: string }
     | { type: 'artifact'; uid: string };
 
-export default function Show({ chat, page, at, models }: ShowProps) {
+export default function Show({ chat, page, at, share, models }: ShowProps) {
     const talk = useChat(chat.uid, page);
     const { path, asking, answering, ask, retry, openVersion } = talk;
     const [modelId, setModelId] = useState(chat.model_id);
     const [web, setWeb] = useState(chat.web);
+    const [connections, setConnections] = useState(chat.connections);
+    const [sharing, setSharing] = useState(share);
+    const reader = chat.role === 'reader';
+    const typing = talk.company.filter((person) => person.typing && person.id !== chat.me);
     const [queue, setQueue] = useQueue(chat.uid);
     const [aside, setAside] = useState<Aside>();
     const wide = useWide();
@@ -75,7 +94,7 @@ export default function Show({ chat, page, at, models }: ShowProps) {
     }
 
     async function submit(question: Outgoing) {
-        if (answering) {
+        if (answering && question.callsAi !== false) {
             setQueue([...queue, question]);
 
             return;
@@ -103,13 +122,23 @@ export default function Show({ chat, page, at, models }: ShowProps) {
     async function chooseModel(id: number) {
         setModelId(id);
         localStorage.setItem('model', String(id));
-        await patchChat(chat, { model_id: id });
+        if (chat.role === 'owner') {
+            await patchChat(chat, { model_id: id });
+        }
+    }
+
+    async function chooseConnections(uids: string[]) {
+        setConnections(uids);
+        await patchChat(chat, { connections: uids });
     }
 
     // An answer changes the page on every frame, so everything else must get the same handlers each time.
     const handle = useStable({
         submit,
         chooseModel,
+        chooseConnections,
+        share: () => setSharing(true),
+        tellTyping: () => send('POST', `/c/${chat.uid}/typing`).catch(() => undefined),
         setWeb,
         openSource: (messageId: number, number: number, sentence: string) =>
             setAside({ type: 'source', messageId, number, sentence }),
@@ -126,8 +155,11 @@ export default function Show({ chat, page, at, models }: ShowProps) {
         },
     });
     const questions = useQuestions(path);
+    const answers = useMemo(
+        () => new Map(path.flatMap(({ form }) => (form ? [[form.call_id, form.answers] as const] : []))),
+        [path],
+    );
 
-    const tokens = tokensBefore(path);
     const close = () => setAside(undefined);
     const cited = aside?.type === 'source' ? path.find((message) => message.id === aside.messageId) : undefined;
     const panel =
@@ -155,10 +187,10 @@ export default function Show({ chat, page, at, models }: ShowProps) {
             <Head title={chat.title} />
             <div className="flex min-h-0 flex-1">
                 <div className="flex min-w-0 flex-1 flex-col">
-                    <ChatBar chat={chat} questions={questions} />
+                    <ChatBar chat={chat} questions={questions} company={talk.company} onShare={handle.share} />
                     <MessageScroller className="flex-1">
                         <MessageScrollerViewport aria-label={t('Messages')}>
-                            <MessageScrollerContent className="mx-auto w-full max-w-[720px] px-4 pt-2 pb-8 md:px-2">
+                            <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
                                 {talk.hasMore && <Older onVisible={talk.loadOlder} />}
                                 {path.map((message) => (
                                     <MessageScrollerItem
@@ -176,6 +208,11 @@ export default function Show({ chat, page, at, models }: ShowProps) {
                                             onOpenVersion={handle.openVersion}
                                             onEdit={handle.edit}
                                             onRetry={handle.retry}
+                                            onForm={reader ? undefined : handle.submit}
+                                            sent={answersTo(message, answers)}
+                                            room={chat.room}
+                                            mine={message.user_id === null || message.user_id === chat.me}
+                                            reader={reader}
                                         />
                                     </MessageScrollerItem>
                                 ))}
@@ -188,9 +225,13 @@ export default function Show({ chat, page, at, models }: ShowProps) {
                                         <div className="flex flex-col gap-6">
                                             <div className="flex flex-col items-end gap-1">
                                                 <QuestionFiles files={asking.files} />
-                                                {asking.content && <Bubble text={asking.content} />}
+                                                {asking.answers ? (
+                                                    <Answers answers={asking.answers} />
+                                                ) : (
+                                                    asking.content && <Bubble text={asking.content} />
+                                                )}
                                             </div>
-                                            <Thinking />
+                                            {asking.calls_ai && <Thinking />}
                                         </div>
                                     </MessageScrollerItem>
                                 )}
@@ -210,21 +251,33 @@ export default function Show({ chat, page, at, models }: ShowProps) {
                                 setQueue(queue.filter((_, position) => position !== index));
                             }}
                         />
-                        <div className="relative">
+                        {typing.length > 0 && (
+                            <p role="status" className="px-4 pb-1.5 text-[13px] text-muted-foreground">
+                                {t(':names typing…', { names: names(typing) })}
+                            </p>
+                        )}
+                        {reader ? (
+                            <p className="rounded-2xl bg-muted px-4 py-3 text-center text-muted-foreground">
+                                {t('You can read this chat. Ask its owner if you want to write here.')}
+                            </p>
+                        ) : (
                             <Composer
                                 ref={composer}
                                 draftKey={chat.uid}
                                 models={models}
                                 modelId={model?.id ?? null}
                                 onModelChange={handle.chooseModel}
-                                tokensBefore={tokens}
                                 web={web}
                                 onWebChange={handle.setWeb}
+                                connections={connections}
+                                onConnectionsChange={chat.role === 'owner' ? handle.chooseConnections : undefined}
+                                room={chat.room}
+                                onTyping={handle.tellTyping}
                                 onSend={handle.submit}
                                 answering={answering}
                                 onStop={handle.stop}
                             />
-                        </div>
+                        )}
                     </div>
                 </div>
                 {wide && panel && (
@@ -245,10 +298,17 @@ export default function Show({ chat, page, at, models }: ShowProps) {
                     <div className="min-h-0 flex-1">{panel}</div>
                 </SheetContent>
             </Sheet>
-            <RetryMenu models={models} tokens={tokens} onPick={handle.retryWith} />
+            <RetryMenu models={models} onPick={handle.retryWith} />
+            {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={() => setSharing(false)} />}
             {at !== null && <OpenAt id={at} />}
         </MessageScrollerProvider>
     );
+}
+
+function answersTo(message: Message, answers: ReadonlyMap<string, FormAnswer[]>) {
+    const step = message.steps.find((candidate) => answers.has(candidate.call_id));
+
+    return step && answers.get(step.call_id);
 }
 
 const FRESH_MS = 60_000;
@@ -301,7 +361,14 @@ function useQueue(uid: string) {
     return [queue, change] as const;
 }
 
-const ChatBar = memo(function ChatBar({ chat, questions }: { chat: ShowProps['chat']; questions: Message[] }) {
+interface ChatBarProps {
+    chat: ShowProps['chat'];
+    questions: Message[];
+    company: Company[];
+    onShare: () => void;
+}
+
+const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: ChatBarProps) {
     const { sidebar } = usePage().props;
     const listed = sidebar?.chats.find((candidate) => candidate.uid === chat.uid);
     const title = listed?.title ?? chat.title;
@@ -326,9 +393,20 @@ const ChatBar = memo(function ChatBar({ chat, questions }: { chat: ShowProps['ch
                 <span className="truncate font-semibold">{title}</span>
             </h1>
             {questions.length >= NAVIGATION_FROM && <Questions questions={questions} />}
+            {chat.room && <Faces company={company} me={chat.me} onShare={onShare} />}
+            <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
+                {chat.room ? <UsersIcon /> : <ShareIcon />}
+                <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>
+            </Button>
             <Menu.Trigger
                 handle={chatMenu}
-                payload={{ uid: chat.uid, title, folder_id: folder?.id ?? null, pinned: listed?.pinned ?? false }}
+                payload={{
+                    uid: chat.uid,
+                    title,
+                    folder_id: folder?.id ?? null,
+                    pinned: listed?.pinned ?? false,
+                    mine: chat.role === 'owner',
+                }}
                 render={
                     <IconButton label={t('Chat menu')} className="pointer-coarse:size-11">
                         <EllipsisIcon />
@@ -420,15 +498,14 @@ function OpenAt({ id }: { id: number }) {
 
 interface RetryMenuProps {
     models: Model[];
-    tokens: number;
     onPick: (messageId: number, modelId: number) => void;
 }
 
-const RetryMenu = memo(function RetryMenu({ models, tokens, onPick }: RetryMenuProps) {
+const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
     return (
         <DropdownMenu handle={retryMenu}>
             {({ payload: messageId }: { payload: number | undefined }) => (
-                <DropdownMenuContent align="end" className="max-h-96 w-80 max-w-[calc(100vw-24px)]">
+                <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
                         {models.map((model) => (
@@ -436,7 +513,7 @@ const RetryMenu = memo(function RetryMenu({ models, tokens, onPick }: RetryMenuP
                                 key={model.id}
                                 onClick={() => messageId !== undefined && onPick(messageId, model.id)}
                             >
-                                <ModelRow model={model} tokens={tokens} />
+                                <span className="truncate">{model.name}</span>
                             </DropdownMenuItem>
                         ))}
                     </DropdownMenuGroup>

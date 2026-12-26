@@ -40,7 +40,7 @@ A message knows its parent. Editing a question or asking again adds a sibling, a
 
 ## Who sees what
 
-Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. The operator area answers 404 to customers, and their pages do not mention it.
+Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
 ## 120 Hz
 

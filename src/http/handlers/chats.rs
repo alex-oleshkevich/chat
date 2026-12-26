@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use laravel::auth::Auth;
 use laravel::container::Inject;
 use laravel::db;
 use laravel::http::sse::{self, EventStream};
@@ -11,10 +12,10 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Shelf};
-use crate::actions::{budgets, files, notices, skills};
+use crate::actions::{accounts, files, notices, skills};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
-use crate::support::live::Live;
+use crate::support::live::{Live, TYPING};
 
 #[laravel::query]
 pub struct NewChatPage {
@@ -38,6 +39,7 @@ pub struct NewChat {
     files: Vec<String>,
     skill: Option<String>,
     web: Option<bool>,
+    connections: Option<Vec<String>>,
     folder_id: Option<i64>,
     model_id: Option<i64>,
 }
@@ -52,12 +54,18 @@ pub struct ChatPatch {
     /// Zero takes the chat out of its folder.
     folder_id: Option<i64>,
     model_id: Option<i64>,
+    /// The connections switched on here.
+    #[validate(max_items(50))]
+    connections: Option<Vec<String>>,
 }
 
 #[laravel::query]
 pub struct ShowPage {
     /// Open the chat scrolled to this message.
     at: Option<i64>,
+    /// Open the list of people at once.
+    #[default]
+    share: bool,
 }
 
 #[laravel::query]
@@ -67,7 +75,15 @@ pub struct After {
 }
 
 #[laravel::auth::page(home)]
-pub async fn create(user: Authenticated<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
+pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
+    let Some(user) = auth.user().await? else {
+        let models: Vec<String> = AiModel::for_chat().await?.into_iter().map(|model| model.name).collect();
+
+        return Ok(inertia::render(
+            "Landing",
+            props! { models, signup_open => accounts::signup_open().await? },
+        ));
+    };
     let seat = Seat::of(&user).await?;
     if let Some(folder_id) = query.folder {
         chats::check_folder(&user, &seat, folder_id).await?;
@@ -96,7 +112,8 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { client_id, content, files, skill, web, folder_id, model_id } = &form;
+            let NewChat { client_id, content, files, skill, web, connections, folder_id, model_id } = &form;
+            let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
 
@@ -114,14 +131,14 @@ pub async fn store(
             let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
             let web = web.unwrap_or(true);
             let chat_id = db::query!(
-                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, named, created_at, updated_at)
-                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {web}, 0, {now}, {now})
+                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, connections, named, created_at, updated_at)
+                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {web}, {connections}, 0, {now}, {now})
                  RETURNING id"
             )
             .insert_returning_id()
             .await?
             .or_abort(500)?;
-            let question_id = chats::ask(chat_id, None, client_id, content).await?;
+            let question_id = chats::ask(user.id, chat_id, None, client_id, content).await?;
             chats::attach(&user, chat_id, question_id, files).await?;
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
@@ -145,7 +162,10 @@ pub async fn show(
     let seat = Seat::of(&user).await?;
     if let Some(message_id) = query.at {
         let chat = chats::find(&user, &seat, &uid).await?;
-        if !chats::is_open(&chat, message_id).await? && chats::active_answer(chat.id).await?.is_none() {
+        if chat.role != "reader"
+            && !chats::is_open(&chat, message_id).await?
+            && chats::active_answer(chat.id).await?.is_none()
+        {
             chats::open_version(chat.id, message_id).await?;
         }
     }
@@ -162,9 +182,12 @@ pub async fn show(
         props! {
             chat => json!({
                 "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
+                "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
+                "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
             }),
             page,
             at => query.at,
+            share => query.share,
             models => AiModel::for_chat().await?,
         },
     ))
@@ -176,7 +199,7 @@ pub async fn update(
     Valid(patch): Valid<ChatPatch>,
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
-    let chat_id = chats::find(&user, &seat, &uid).await?.id;
+    let chat_id = chats::own(&user, &seat, &uid).await?.id;
     let now = now_ms();
 
     db::transaction(async |_| {
@@ -203,6 +226,12 @@ pub async fn update(
                 .update()
                 .await?;
         }
+        if let Some(connections) = &patch.connections {
+            let connections = serde_json::to_string(connections)?;
+            db::query!("UPDATE chats SET connections = {connections} WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
         if let Some(model_id) = patch.model_id {
             AiModel::pick(Some(model_id)).await?;
             db::query!("UPDATE chats SET model_id = {model_id} WHERE id = {chat_id}")
@@ -223,7 +252,7 @@ pub async fn destroy(
     live: Inject<Live>,
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
-    let (chat_id, now) = (chats::find(&user, &seat, &uid).await?.id, now_ms());
+    let (chat_id, now) = (chats::own(&user, &seat, &uid).await?.id, now_ms());
 
     if let Some(answer_id) = chats::active_answer(chat_id).await? {
         live.stop(answer_id);
@@ -278,16 +307,29 @@ pub async fn events(
     let mut cursor: i64 = resumed.unwrap_or(query.after);
     let chat_id = chat.id;
     let mut changes = live.subscribe(chat_id);
+    let (user_id, guest) = (user.id, chat.role != "owner");
+    let presence = live.enter(chat_id, user_id, &user.name);
 
     // The browser reconnects by itself, and each new connection checks the session and access again.
     let until = Instant::now() + Duration::from_secs(300);
 
     Ok(EventStream::channel(async move |sender| {
+        let mut company = String::new();
         loop {
             if Instant::now() >= until {
                 return Ok(());
             }
             changes.borrow_and_update();
+            if guest && !chats::may_enter(chat_id, user_id).await? {
+                sender.send(sse::Event::new("gone", "")).await?;
+                return Ok(());
+            }
+            let here = presence.company();
+            let now_here = serde_json::to_string(&here)?;
+            if now_here != company {
+                sender.send(sse::Event::new("people", now_here.clone())).await?;
+                company = now_here;
+            }
             let newest = db::query!("SELECT seq FROM chats WHERE id = {chat_id}").scalar::<i64>().await?.unwrap_or(0);
             let events: Vec<(i64, String)> =
                 db::query!("SELECT seq, payload FROM chat_events WHERE chat_id = {chat_id} AND seq > {cursor} ORDER BY seq LIMIT 500")
@@ -309,7 +351,15 @@ pub async fn events(
                 cursor = seq;
             }
 
-            if !full && !matches!(timeout_at(until, changes.changed()).await, Ok(Ok(()))) {
+            if full {
+                continue;
+            }
+            let pause = if here.iter().any(|person| person.typing) {
+                until.min(Instant::now() + TYPING)
+            } else {
+                until
+            };
+            if let Ok(Err(_)) = timeout_at(pause, changes.changed()).await {
                 return Ok(());
             }
         }
@@ -322,7 +372,5 @@ pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Va
         "chats": chats::list(user, seat, Shelf::Open).await?,
         "folders": chats::folders(user, seat).await?,
         "unread": notices::unread(user.id).await?,
-        "month_cost_nano": budgets::month_cost(seat.workspace_id, Some(user.id)).await?,
-        "month_limit_nano": seat.month_limit_nano.or(seat.workspace_limit_nano),
     }))
 }

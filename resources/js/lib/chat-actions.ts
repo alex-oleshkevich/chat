@@ -5,7 +5,14 @@ import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import type { ChatItem } from '@/types';
 
-type Patch = Partial<{ title: string; pinned: boolean; archived: boolean; folder_id: number; model_id: number }>;
+type Patch = Partial<{
+    title: string;
+    pinned: boolean;
+    archived: boolean;
+    folder_id: number;
+    model_id: number;
+    connections: string[];
+}>;
 
 type Target = Pick<ChatItem, 'uid'>;
 

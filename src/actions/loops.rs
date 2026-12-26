@@ -35,12 +35,18 @@ pub struct Loop {
     pub cadence: Cadence,
     pub timezone: String,
     pub only_changes: bool,
+    #[serde(skip)]
     pub run_limit_nano: i64,
+    #[serde(skip)]
     pub month_limit_nano: i64,
     pub state: String,
     pub next_at: Option<i64>,
     pub failures: i64,
 }
+
+/// What a loop may cost when it goes wrong. The person's own limit is usually smaller.
+const RUN_LIMIT_NANO: i64 = 300_000_000;
+const MONTH_LIMIT_NANO: i64 = 5_000_000_000;
 
 pub struct Plan {
     pub title: String,
@@ -50,18 +56,19 @@ pub struct Plan {
     pub cadence: Cadence,
     pub timezone: String,
     pub only_changes: bool,
-    pub run_limit_nano: i64,
-    pub month_limit_nano: i64,
     pub on: bool,
 }
 
 pub async fn find(user: &User, uid: &str) -> laravel::Result<Loop> {
     let user_id = user.id;
 
-    db::query!("SELECT * FROM loops WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL")
-        .select_one_as()
-        .await?
-        .or_abort(404)
+    db::query!(
+        "SELECT l.* FROM loops l JOIN members s ON s.workspace_id = l.workspace_id AND s.user_id = l.user_id AND s.disabled_at IS NULL
+         WHERE l.uid = {uid} AND l.user_id = {user_id} AND l.deleted_at IS NULL"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
 }
 
 fn next_after(cadence: &Cadence, timezone: &str, now: i64) -> laravel::Result<i64> {
@@ -94,7 +101,7 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
             "INSERT INTO loops (uid, workspace_id, user_id, chat_id, title, prompt, model_id, web, cadence, timezone,
                only_changes, run_limit_nano, month_limit_nano, state, next_at, created_at, updated_at)
              VALUES ({uid}, {workspace_id}, {user_id}, {chat_id}, {plan.title}, {plan.prompt}, {plan.model_id}, {plan.web},
-               {cadence}, {plan.timezone}, {plan.only_changes}, {plan.run_limit_nano}, {plan.month_limit_nano}, {state},
+               {cadence}, {plan.timezone}, {plan.only_changes}, {RUN_LIMIT_NANO}, {MONTH_LIMIT_NANO}, {state},
                {next}, {now}, {now})"
         )
         .insert()
@@ -117,8 +124,7 @@ pub async fn change(item: &Loop, plan: Plan) -> laravel::Result<()> {
         db::query!(
             "UPDATE loops SET title = {plan.title}, prompt = {plan.prompt}, model_id = {plan.model_id}, web = {plan.web},
                cadence = {cadence}, timezone = {plan.timezone}, only_changes = {plan.only_changes},
-               run_limit_nano = {plan.run_limit_nano}, month_limit_nano = {plan.month_limit_nano}, state = {state},
-               next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}"
+               state = {state}, next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}"
         )
         .update()
         .await?;
@@ -151,7 +157,7 @@ pub async fn turn(item: &Loop, on: bool) -> laravel::Result<()> {
     notices::done(&reference(id)).await
 }
 
-pub async fn month_cost(chat_id: i64) -> laravel::Result<i64> {
+async fn month_cost(chat_id: i64) -> laravel::Result<i64> {
     let start = month_start_ms();
     let cost = db::query!(
         "SELECT coalesce(sum(CASE status WHEN 'settled' THEN cost_nano WHEN 'void' THEN 0 ELSE hold_nano END), 0)
@@ -270,7 +276,8 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
     answers::launch(async move {
         db::transaction(async |_| {
             let chat_id = item.chat_id;
-            let question_id = chats::ask(chat_id, None, &format!("run-{run_id}-{}", now_ms()), &question).await?;
+            let question_id =
+                chats::ask(user.id, chat_id, None, &format!("run-{run_id}-{}", now_ms()), &question).await?;
             let model = AiModel::pick(item.model_id).await?;
             let terms = Terms {
                 web: item.web,
@@ -435,8 +442,9 @@ fn plain(markdown: &str) -> String {
             Event::Text(part) | Event::Code(part) => text.push_str(&part),
             Event::SoftBreak
             | Event::HardBreak
-            | Event::End(TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableCell | TagEnd::CodeBlock)
-                if !text.ends_with(' ') => text.push(' '),
+            | Event::End(
+                TagEnd::Paragraph | TagEnd::Heading(_) | TagEnd::Item | TagEnd::TableCell | TagEnd::CodeBlock,
+            ) if !text.ends_with(' ') => text.push(' '),
             _ => {}
         }
         if text.len() > 600 {

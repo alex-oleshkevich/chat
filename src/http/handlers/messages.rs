@@ -24,6 +24,10 @@ pub struct NewMessage {
     skill: Option<String>,
     web: Option<bool>,
     model_id: Option<i64>,
+    /// False when the message is only for the people in the chat.
+    calls_ai: Option<bool>,
+    /// Answers given in a form, as pairs of question and answer.
+    form: Option<serde_json::Value>,
     /// The edited message: the new text becomes another version next to it.
     replaces: Option<i64>,
 }
@@ -80,7 +84,7 @@ pub async fn store(
 
     answers::launch(async move {
         db::transaction(async |_| {
-            let chat = chats::find(&user, &seat, &uid).await?;
+            let chat = chats::to_write(&user, &seat, &uid).await?;
             let NewMessage {
                 client_id,
                 content,
@@ -89,7 +93,10 @@ pub async fn store(
                 web,
                 model_id,
                 replaces,
+                calls_ai,
+                form,
             } = &form;
+            let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
             let chat_id = chat.id;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
 
@@ -100,17 +107,29 @@ pub async fn store(
                 return Ok((StatusCode::NO_CONTENT, None));
             }
 
-            chats::ensure_idle(chat_id).await?;
+            if calls_ai {
+                chats::ensure_idle(chat_id).await?;
+            }
             let parent = match replaces {
                 Some(old) => {
                     let old = chats::message(chat_id, *old).await?;
-                    laravel::abort_unless(old.role == "user", 404)?;
+                    laravel::abort_unless(
+                        old.role == "user" && old.user_id.is_none_or(|author| author == user.id),
+                        403,
+                    )?;
                     old.parent_id
                 }
                 None => chat.head_id,
             };
             let model = AiModel::pick(model_id.or(chat.model_id)).await?;
-            let question_id = chats::ask(chat_id, parent, client_id, content).await?;
+            let question_id = chats::ask(user.id, chat_id, parent, client_id, content).await?;
+            if let Some(form) = form {
+                let form = form.to_string();
+                laravel::abort_if(form.len() > 40_000, 422)?;
+                db::query!("UPDATE messages SET form = {form} WHERE id = {question_id}")
+                    .update()
+                    .await?;
+            }
             chats::attach(&user, chat_id, question_id, files).await?;
             let web = web.unwrap_or(chat.web);
             db::query!("UPDATE chats SET web = {web} WHERE id = {chat_id}")
@@ -119,6 +138,12 @@ pub async fn store(
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
             }
+            if !calls_ai {
+                chats::set_head(chat_id, question_id).await?;
+
+                return Ok((StatusCode::NO_CONTENT, None));
+            }
+            let seat = chats::payer(&user, &chat).await?;
             let run = answers::begin(&user, &seat, chat_id, question_id, model, Terms::chat(web)).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
@@ -130,7 +155,7 @@ pub async fn store(
 
 pub async fn open(user: Authenticated<User>, Params((uid, id)): Params<(String, i64)>) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
-    let chat = chats::find(&user, &seat, &uid).await?;
+    let chat = chats::to_write(&user, &seat, &uid).await?;
 
     chats::open_version(chat.id, id).await?;
 

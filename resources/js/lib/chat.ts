@@ -1,10 +1,12 @@
-import type { FileCard, Message, MessagePage, Step } from '@/types';
+import type { FileCard, FormAnswer, Message, MessagePage, Step } from '@/types';
 
 export interface Question {
     client_id: string;
     content: string;
     files: FileCard[];
     parent_id: number | null;
+    answers?: FormAnswer[];
+    calls_ai: boolean;
 }
 
 export interface ChatState {
@@ -139,9 +141,10 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
 }
 
 function answers(messages: ReadonlyMap<number, Message>, head: number | null, asking: Question | null) {
-    const parentId = head === null ? null : messages.get(head)?.parent_id;
+    const newest = head === null ? undefined : messages.get(head);
+    const question = newest?.role === 'assistant' ? messages.get(newest.parent_id ?? 0) : newest;
 
-    return asking !== null && parentId != null && messages.get(parentId)?.client_id === asking.client_id;
+    return asking !== null && question?.client_id === asking.client_id;
 }
 
 /** The visible branch: from the newest message up through its parents. */

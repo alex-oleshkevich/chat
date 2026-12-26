@@ -8,14 +8,12 @@ import { ModelPicker } from '@/components/chat/model-picker';
 import { Choice } from '@/components/choice';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
-import { EVERY_MORNING, runsInMonth, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
+import { EVERY_MORNING, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
-import { money, t } from '@/lib/i18n';
-import { estimate, tokensIn } from '@/lib/price';
+import { t } from '@/lib/i18n';
 import type { Loop, Model } from '@/types';
 import { cn } from 'cn';
 
@@ -44,8 +42,6 @@ function emptyDraft(skill: EditProps['skill']): Draft {
         cadence: EVERY_MORNING,
         timezone: TIMEZONE,
         only_changes: false,
-        run_limit_nano: 0.3e9,
-        month_limit_nano: 5e9,
     };
 }
 
@@ -195,8 +191,6 @@ function Fields({ draft, models, onChange }: FieldsProps) {
     const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
     const repeat = (patch: Partial<Cadence>) => change({ cadence: { ...cadence, ...patch } });
     const model = models.find((candidate) => candidate.id === draft.model_id) ?? models[0];
-    const tokens = 400 + tokensIn(draft.prompt);
-    const once = model ? estimate(model, tokens) : 0;
 
     return (
         <>
@@ -286,12 +280,7 @@ function Fields({ draft, models, onChange }: FieldsProps) {
                 )}
             </Line>
             <Line label={t('Model')}>
-                <ModelPicker
-                    models={models}
-                    value={model?.id ?? null}
-                    tokens={tokens}
-                    onChange={(model_id) => change({ model_id })}
-                />
+                <ModelPicker models={models} value={model?.id ?? null} onChange={(model_id) => change({ model_id })} />
             </Line>
             <Line label={t('Internet')}>
                 <Toggle
@@ -306,30 +295,6 @@ function Fields({ draft, models, onChange }: FieldsProps) {
                     checked={draft.only_changes}
                     onChange={(only_changes) => change({ only_changes })}
                 />
-            </Line>
-            <Line label={t('Limit')}>
-                <div className="flex flex-wrap items-center gap-2">
-                    <Dollars
-                        label={t('Limit for one run, dollars')}
-                        nano={draft.run_limit_nano}
-                        onChange={(run_limit_nano) => change({ run_limit_nano })}
-                    />
-                    {t('for a run and')}
-                    <Dollars
-                        label={t('Limit for a month, dollars')}
-                        nano={draft.month_limit_nano}
-                        onChange={(month_limit_nano) => change({ month_limit_nano })}
-                    />
-                    {t('for a month')}
-                </div>
-                <p className="mt-1.5 text-[13px] text-muted-foreground">
-                    {t(
-                        'Without the internet about :sum a month. When the limit ends, the loop writes to you and waits.',
-                        {
-                            sum: money(once * runsInMonth(cadence)),
-                        },
-                    )}
-                </p>
             </Line>
         </>
     );
@@ -358,24 +323,5 @@ function Toggle({ label, checked, onChange }: ToggleProps) {
             <Switch checked={checked} onCheckedChange={onChange} />
             {label}
         </label>
-    );
-}
-
-function Dollars({ label, nano, onChange }: { label: string; nano: number; onChange: (nano: number) => void }) {
-    return (
-        <InputGroup className="w-28">
-            <InputGroupAddon>$</InputGroupAddon>
-            <InputGroupInput
-                type="number"
-                min={0.01}
-                max={100}
-                step="0.01"
-                required
-                inputMode="decimal"
-                aria-label={label}
-                defaultValue={nano / 1e9}
-                onChange={(event) => onChange(Math.round((event.target.valueAsNumber || 0.01) * 1e9))}
-            />
-        </InputGroup>
     );
 }

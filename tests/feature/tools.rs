@@ -1,4 +1,4 @@
-use crate::support::{connect_model, person, settled, start_chat};
+use crate::support::{bill, connect_model, person, settled, start_chat};
 use app::actions::web;
 use app::models::User;
 use laravel::testing::prelude::*;
@@ -32,7 +32,7 @@ async fn the_model_makes_an_artifact_and_then_answers(app: Application) {
     assert_eq!(answer["steps"][0]["tool"], "create_artifact");
     assert_eq!(answer["steps"][0]["status"], "done");
     assert_eq!(answer["steps"][0]["title"], "Cups");
-    assert_eq!(answer["cost_nano"], 2 * (60 * 1000 + 40 * 100 + 10 * 5000));
+    assert_eq!(bill(answer).await.0, 2 * (60 * 1000 + 40 * 100 + 10 * 5000));
     let artifact = answer["artifacts"][0]["uid"].as_str().unwrap().to_owned();
 
     let raw = app.get(format!("/artifacts/{artifact}/raw")).acting_as(&user).await;

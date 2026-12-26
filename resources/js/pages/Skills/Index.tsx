@@ -2,8 +2,9 @@ import { Head, Link, router } from '@inertiajs/react';
 import { PlusIcon, SquareSlashIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { Bar, Title } from '@/components/app-layout';
 import { Pill } from '@/components/pill';
+import { Sectioned } from '@/components/section-nav';
+import { mySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
@@ -25,17 +26,17 @@ export default function Skills({ items, ready }: { items: Skill[]; ready: SkillD
     return (
         <>
             <Head title={t('Skills')} />
-            <Bar>
-                <Title>{t('Skills')}</Title>
-                <span className="hidden flex-1 text-muted-foreground md:block">
-                    {t('work you explained once, called with / in any chat')}
-                </span>
-                <Button size="sm" nativeButton={false} render={<Link href="/skills/new" />}>
-                    <PlusIcon />
-                    {t('New skill')}
-                </Button>
-            </Bar>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
+            <Sectioned
+                title={t('Settings')}
+                sections={mySections()}
+                actions={
+                    <Button size="sm" nativeButton={false} render={<Link href="/skills/new" />}>
+                        <PlusIcon />
+                        {t('New skill')}
+                    </Button>
+                }
+            >
+                <p className="mb-3 text-muted-foreground">{t('Work you explained once, called with / in any chat.')}</p>
                 <ul className="divide-y">
                     {items.map((skill) => (
                         <li key={skill.uid} className="relative flex items-center gap-3 py-2.5 hover:bg-muted/50">
@@ -98,7 +99,7 @@ export default function Skills({ items, ready }: { items: Skill[]; ready: SkillD
                         </ul>
                     </section>
                 )}
-            </div>
+            </Sectioned>
         </>
     );
 }

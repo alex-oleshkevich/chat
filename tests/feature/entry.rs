@@ -1,0 +1,164 @@
+use crate::support::person;
+use app::models::User;
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
+use laravel::db;
+use laravel::http::client::{self, HttpFake};
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+const MODULUS: &str = "0D_K8maCT42Lcma0P_fXJlErE33AYJVQ3H47gMvDVmkys8osXm4f_n3PRcpzJLLKOb3IJZhEVyhPM5dymOpujlIPIYZ8tt5QfzdvacKaGJ6DTVI2VagpvTTWYFUdvRq2YmhRj8w65ryKhwZ8GdQkdftYkQARdDhgiO2R8u-90nlQKN0JjQE2bztPCpysOSYKTw7AzRbPH9HGXDdi6WYb1JtNz6m8NWgQpdazLV2s5qgr08g0mwxp9nIFJYqSpPIGPFg3X9blM7lFv_tFzwSXugoWbDyWbl1k-ZIzmIlKF3oxw8L6LNJxng-NLDlozxdJQGWjj0lhr0IM3v9AG9bTrQ";
+
+fn token(changes: &Value) -> String {
+    let now = laravel::now().timestamp().as_second();
+    let mut claims = json!({
+        "sub": "user_1", "sid": "sess_1", "iss": "https://clerk.test", "azp": laravel::config().app.url,
+        "iat": now, "nbf": now - 5, "exp": now + 60,
+    });
+    for (name, value) in changes.as_object().unwrap() {
+        claims[name] = value.clone();
+    }
+    let header = Header {
+        kid: Some("key_1".to_owned()),
+        ..Header::new(Algorithm::RS256)
+    };
+
+    encode(
+        &header,
+        &claims,
+        &EncodingKey::from_rsa_der(include_bytes!("keys/clerk.der")),
+    )
+    .unwrap()
+}
+
+fn clerk(email: &str, status: &str) -> HttpFake {
+    client::fake()
+        .with(
+            "https://clerk.test/.well-known/jwks.json",
+            json!({ "keys": [{ "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "key_1", "n": MODULUS, "e": "AQAB" }] }),
+        )
+        .with(
+            "https://api.clerk.com/v1/users/*",
+            json!({
+                "id": "user_1", "first_name": "Ann", "last_name": "Lee", "primary_email_address_id": "mail_1",
+                "email_addresses": [{ "id": "mail_1", "email_address": email, "verification": { "status": status } }],
+            }),
+        )
+}
+
+async fn enter(app: &Application, token: String) -> TestResponse {
+    app.post("/login").form([("token", token)]).await
+}
+
+#[laravel::test]
+async fn the_first_sign_in_makes_an_account_and_the_next_one_finds_it(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("Ann@Example.com", "verified");
+
+    enter(&app, token(&json!({}))).await.assert_redirect_to("/");
+    enter(&app, token(&json!({}))).await.assert_redirect_to("/");
+
+    let people = User::all().await?;
+    assert_eq!(people.len(), 1);
+    assert_eq!(
+        (people[0].email.as_str(), people[0].name.as_str()),
+        ("ann@example.com", "Ann Lee")
+    );
+    let user_id = people[0].id;
+    let owned = db::query!("SELECT count(*) FROM members WHERE user_id = {user_id} AND role = 'owner'")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(owned, Some(1));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_account_from_before_is_found_by_its_confirmed_email(app: Application) -> laravel::Result<()> {
+    let mut old = person("ann@example.com").await;
+    laravel::model::update!(old { clerk_id: None }).await?;
+
+    let _clerk = clerk("ann@example.com", "unverified");
+    enter(&app, token(&json!({}))).await.assert_redirect_to("/login");
+    assert_eq!(User::find_or_fail(old.id).await?.clerk_id, None);
+
+    let _clerk = clerk("ann@example.com", "verified");
+    enter(&app, token(&json!({}))).await.assert_redirect_to("/");
+    assert_eq!(User::find_or_fail(old.id).await?.clerk_id.as_deref(), Some("user_1"));
+    assert_eq!(User::all().await?.len(), 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_email_taken_by_another_person_is_not_handed_over(app: Application) -> laravel::Result<()> {
+    let ann = person("ann@example.com").await;
+    let _clerk = clerk("ann@example.com", "verified");
+
+    enter(&app, token(&json!({}))).await.assert_status(409);
+
+    assert_eq!(User::find_or_fail(ann.id).await?.clerk_id, ann.clerk_id);
+    app.get("/settings").await.assert_redirect_to("/login");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_token_not_made_for_this_site_does_not_open_it(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified");
+    let long_ago = laravel::now().timestamp().as_second() - 600;
+
+    for changes in [
+        json!({ "azp": "https://evil.example" }),
+        json!({ "azp": null }),
+        json!({ "iss": "https://other.clerk.test" }),
+        json!({ "exp": long_ago }),
+        json!({ "sts": "pending" }),
+    ] {
+        enter(&app, token(&changes)).await.assert_redirect_to("/login");
+    }
+    let mut forged = token(&json!({}));
+    forged.truncate(forged.len() - 8);
+    enter(&app, forged + "AAAAAAAA").await.assert_redirect_to("/login");
+
+    assert_eq!(User::all().await?.len(), 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn nobody_new_comes_in_while_signing_up_is_closed(app: Application) -> laravel::Result<()> {
+    let clerk = clerk("ann@example.com", "verified");
+    db::query!("UPDATE platform SET signup_open = 0").update().await?;
+
+    enter(&app, token(&json!({}))).await.assert_redirect_to("/login");
+
+    assert_eq!(User::all().await?.len(), 0);
+    clerk.assert_sent(|request| request.url().ends_with("/sessions/sess_1/revoke"));
+    Ok(())
+}
+
+async fn tell(app: &Application, event: &Value, secret: &[u8]) -> TestResponse {
+    let body = event.to_string();
+    let sent_at = laravel::now().timestamp().as_second().to_string();
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, secret);
+    let signature = aws_lc_rs::hmac::sign(&key, format!("msg_1.{sent_at}.{body}").as_bytes());
+
+    app.post("/webhooks/clerk")
+        .header("content-type", "application/json")
+        .header("svix-id", "msg_1")
+        .header("svix-timestamp", sent_at)
+        .header("svix-signature", format!("v1,{}", STANDARD.encode(signature)))
+        .body(body)
+        .await
+}
+
+#[laravel::test]
+async fn an_account_deleted_in_clerk_is_let_go(app: Application) -> laravel::Result<()> {
+    let ann = person("ann@example.com").await;
+    let event = json!({ "type": "user.deleted", "data": { "id": ann.clerk_id, "deleted": true } });
+
+    tell(&app, &event, b"guess").await.assert_unauthorized();
+    assert!(User::find_or_fail(ann.id).await?.clerk_id.is_some());
+
+    tell(&app, &event, b"secret").await.assert_no_content();
+    assert!(User::find_or_fail(ann.id).await?.clerk_id.is_none());
+    Ok(())
+}

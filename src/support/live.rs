@@ -1,9 +1,13 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use laravel::container::singleton;
-use tokio::sync::watch;
+use serde::Serialize;
+use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;
+
+pub const TYPING: Duration = Duration::from_secs(4);
 
 /// Wakes open chats when their journal grows and stops running answers. One server process only.
 #[singleton]
@@ -11,6 +15,72 @@ use tokio_util::sync::CancellationToken;
 pub struct Live {
     chats: Mutex<HashMap<i64, watch::Sender<()>>>,
     answers: Mutex<HashMap<i64, CancellationToken>>,
+    asks: Mutex<HashMap<(i64, String), Asked>>,
+    company: Arc<Mutex<HashMap<i64, Vec<Visit>>>>,
+}
+
+struct Visit {
+    user_id: i64,
+    name: String,
+    typed_at: Option<Instant>,
+}
+
+#[derive(Serialize)]
+pub struct Person {
+    id: i64,
+    name: String,
+    pub typing: bool,
+}
+
+/// A person looks at a chat while this value lives.
+pub struct Presence {
+    chat_id: i64,
+    user_id: i64,
+    company: Arc<Mutex<HashMap<i64, Vec<Visit>>>>,
+    wake: Option<watch::Sender<()>>,
+}
+
+impl Presence {
+    pub fn company(&self) -> Vec<Person> {
+        let company = self.company.lock().unwrap();
+        let mut people: Vec<Person> = Vec::new();
+        for visit in company.get(&self.chat_id).into_iter().flatten() {
+            let typing = visit.typed_at.is_some_and(|at| at.elapsed() < TYPING);
+            match people.iter_mut().find(|person| person.id == visit.user_id) {
+                Some(person) => person.typing |= typing,
+                None => people.push(Person {
+                    id: visit.user_id,
+                    name: visit.name.clone(),
+                    typing,
+                }),
+            }
+        }
+
+        people
+    }
+}
+
+impl Drop for Presence {
+    fn drop(&mut self) {
+        let mut company = self.company.lock().unwrap();
+        if let Some(visits) = company.get_mut(&self.chat_id) {
+            if let Some(at) = visits.iter().position(|visit| visit.user_id == self.user_id) {
+                visits.swap_remove(at);
+            }
+            if visits.is_empty() {
+                company.remove(&self.chat_id);
+            }
+        }
+        drop(company);
+        if let Some(wake) = &self.wake {
+            wake.send_replace(());
+        }
+    }
+}
+
+struct Asked {
+    user_id: i64,
+    decision: oneshot::Sender<bool>,
 }
 
 impl Live {
@@ -43,5 +113,62 @@ impl Live {
         if let Some(token) = self.answers.lock().unwrap().get(&answer_id) {
             token.cancel();
         }
+    }
+
+    pub fn is_watched(&self, chat_id: i64) -> bool {
+        self.chats
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .is_some_and(|sender| sender.receiver_count() > 0)
+    }
+
+    pub fn ask(&self, answer_id: i64, call_id: &str, user_id: i64) -> oneshot::Receiver<bool> {
+        let (decision, wait) = oneshot::channel();
+        let mut asks = self.asks.lock().unwrap();
+        asks.retain(|_, asked| !asked.decision.is_closed());
+        asks.insert((answer_id, call_id.to_owned()), Asked { user_id, decision });
+
+        wait
+    }
+
+    /// False when nobody waits for this person's decision here.
+    pub fn decide(&self, answer_id: i64, call_id: &str, user_id: i64, allowed: bool) -> bool {
+        let mut asks = self.asks.lock().unwrap();
+        let key = (answer_id, call_id.to_owned());
+        if asks.get(&key).is_none_or(|asked| asked.user_id != user_id) {
+            return false;
+        }
+
+        asks.remove(&key)
+            .is_some_and(|asked| asked.decision.send(allowed).is_ok())
+    }
+
+    pub fn enter(&self, chat_id: i64, user_id: i64, name: &str) -> Presence {
+        self.company.lock().unwrap().entry(chat_id).or_default().push(Visit {
+            user_id,
+            name: name.to_owned(),
+            typed_at: None,
+        });
+        let wake = self.chats.lock().unwrap().get(&chat_id).cloned();
+        if let Some(wake) = &wake {
+            wake.send_replace(());
+        }
+
+        Presence {
+            chat_id,
+            user_id,
+            company: Arc::clone(&self.company),
+            wake,
+        }
+    }
+
+    pub fn typing(&self, chat_id: i64, user_id: i64) {
+        if let Some(visits) = self.company.lock().unwrap().get_mut(&chat_id) {
+            for visit in visits.iter_mut().filter(|visit| visit.user_id == user_id) {
+                visit.typed_at = Some(Instant::now());
+            }
+        }
+        self.wake(chat_id);
     }
 }

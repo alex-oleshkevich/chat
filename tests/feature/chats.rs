@@ -1,4 +1,4 @@
-use crate::support::{connect_model, person, settled, start_chat};
+use crate::support::{bill, connect_model, person, settled, start_chat};
 use app::actions::{answers, upkeep};
 use app::support::clock::now_ms;
 use laravel::db;
@@ -6,7 +6,7 @@ use laravel::testing::prelude::*;
 use serde_json::Value;
 
 #[laravel::test]
-async fn a_question_gets_an_answer_and_a_receipt(app: Application) -> laravel::Result<()> {
+async fn a_question_gets_an_answer_and_a_bill(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;
 
@@ -16,8 +16,8 @@ async fn a_question_gets_an_answer_and_a_receipt(app: Application) -> laravel::R
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[1]["content"], "Hello world after 1 turns");
     assert_eq!(messages[1]["status"], "done");
-    assert_eq!(messages[1]["cost_nano"], 60 * 1000 + 40 * 100 + 10 * 5000);
-    assert_eq!(messages[1]["estimated"], false);
+    let cost = 60 * 1000 + 40 * 100 + 10 * 5000;
+    assert_eq!(bill(&messages[1]).await, (cost, "computed".to_owned()));
     app.get(format!("/c/{uid}")).acting_as(&user).await.assert_ok();
     Ok(())
 }
@@ -63,8 +63,9 @@ async fn stopping_keeps_the_text_and_bills_an_estimate(app: Application) {
     let messages = settled(&app, &user, &uid).await;
     assert_eq!(messages[1]["status"], "stopped");
     assert_eq!(messages[1]["content"], "Hello");
-    assert_eq!(messages[1]["estimated"], true);
-    assert!(messages[1]["cost_nano"].as_i64().unwrap() > 0);
+    let (cost, source) = bill(&messages[1]).await;
+    assert!(cost > 0);
+    assert_eq!(source, "estimated");
 }
 
 #[laravel::test]
@@ -83,7 +84,7 @@ async fn stopping_before_the_first_word_still_pays_for_the_question(app: Applica
         (&messages[1]["status"], &messages[1]["content"]),
         (&json!("stopped"), &json!(""))
     );
-    assert!(messages[1]["cost_nano"].as_i64().unwrap() > 0);
+    assert!(bill(&messages[1]).await.0 > 0);
     Ok(())
 }
 
@@ -136,7 +137,7 @@ async fn a_rejected_key_fails_the_answer_for_free(app: Application) {
 
     assert_eq!(messages[1]["status"], "failed");
     assert_eq!(messages[1]["error_code"], "key_rejected");
-    assert_eq!(messages[1]["cost_nano"], Value::Null);
+    assert_eq!(bill(&messages[1]).await.0, 0);
 }
 
 #[laravel::test]
@@ -286,23 +287,6 @@ async fn a_spent_budget_stops_new_answers(app: Application) -> laravel::Result<(
         .update()
         .await?;
     db::query!("UPDATE platform SET day_limit_nano = 0").update().await?;
-    app.post("/chats")
-        .acting_as(&user)
-        .json(json!({ "client_id": "client-one", "content": "Hi" }))
-        .await
-        .assert_status(409);
-    Ok(())
-}
-
-#[laravel::test]
-async fn an_unconfirmed_email_cannot_spend_money(app: Application) -> laravel::Result<()> {
-    let mut user = person("ann@example.com").await;
-    connect_model().await;
-    laravel::model::update!(user {
-        email_verified_at: None
-    })
-    .await?;
-
     app.post("/chats")
         .acting_as(&user)
         .json(json!({ "client_id": "client-one", "content": "Hi" }))

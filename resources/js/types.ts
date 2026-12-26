@@ -9,6 +9,8 @@ export interface ChatItem {
     pinned: boolean;
     answering: boolean;
     updated_at: number;
+    mine: boolean;
+    guests: number;
 }
 
 export interface Folder {
@@ -19,19 +21,23 @@ export interface Folder {
 
 export interface Model {
     id: number;
+    name: string;
+    sees_images: boolean;
+    uses_tools: boolean;
+}
+
+/** A connected model as the admin area sees it. */
+export interface ServiceModel extends Model {
     provider_id: number;
     provider_name: string;
     kind: ProviderKind;
     slug: string;
-    name: string;
     input_pico: number;
     output_pico: number;
     long_after_tokens: number | null;
     long_multiplier: number;
     is_default: boolean;
     purpose: Purpose;
-    sees_images: boolean;
-    uses_tools: boolean;
     unit_nano: number | null;
     checked_at: number | null;
     problem: string | null;
@@ -59,7 +65,55 @@ export interface Step {
     tool: string;
     title: string;
     status: 'running' | 'asking' | 'done' | 'failed' | 'refused';
-    detail: { input: string; output: string } | null;
+    detail: { input?: string; output?: string; ask?: Ask; form?: Form } | null;
+}
+
+export interface Ask {
+    title: string;
+    rows: { label: string; value: string }[];
+    to: string;
+    destroys: boolean;
+    seen_by_all: boolean;
+}
+
+export interface FormPart {
+    id: string;
+    component: string;
+    [property: string]: unknown;
+}
+
+export interface Form {
+    components: FormPart[];
+    data?: Record<string, unknown>;
+    action?: string;
+}
+
+export interface Connection {
+    uid: string;
+    name: string;
+    url: string;
+    icon: string;
+    status: 'ok' | 'login' | 'down';
+    problem: string | null;
+    shared: boolean;
+    in_chats: boolean;
+    in_rooms: boolean;
+    in_loops: boolean;
+    checked_at: number | null;
+    mine: boolean;
+    owner: string;
+}
+
+export interface ScreenLink {
+    call_id: string;
+    connection: string;
+    host: string;
+    height: number | null;
+}
+
+export interface FormAnswer {
+    label: string;
+    value: string;
 }
 
 export type ArtifactKind = 'page' | 'document' | 'sheet' | 'drawing' | 'diagram' | 'code';
@@ -113,25 +167,25 @@ export interface Message {
     model_name: string | null;
     created_at: number;
     duration_ms: number | null;
-    provider_name: string | null;
-    cost_nano: number | null;
-    estimated: boolean;
-    input_tokens: number | null;
-    output_tokens: number | null;
     versions: number[];
     files: FileCard[];
     steps: Step[];
     sources: { number: number; url: string; title: string }[];
     artifacts: ArtifactLink[];
-    extras: { kind: string; model: string; cost_nano: number }[];
     skill: string | null;
+    user_id: number | null;
+    author: string | null;
+    form: { call_id: string; answers: FormAnswer[] } | null;
+    screens: ScreenLink[];
 }
 
-/** What a person sends: the text, the files and whether the internet may be used. */
 export interface Outgoing {
     text: string;
     files: FileCard[];
     skill?: { uid: string; title: string };
+    form?: Message['form'];
+    /** False when the words are only for the people in a shared chat. */
+    callsAi?: boolean;
 }
 
 export interface MessagePage {
@@ -145,13 +199,12 @@ export interface SharedProps {
     name: string;
     locale: string;
     status: string | null;
-    user: { name: string; email: string; verified: boolean; is_operator?: true } | null;
+    user: { name: string; email: string } | null;
+    admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
     sidebar?: {
         chats: ChatItem[];
         folders: Folder[];
-        month_cost_nano: number;
-        month_limit_nano: number | null;
         unread: number;
     };
 }
@@ -165,8 +218,6 @@ export interface Loop {
     cadence: Cadence;
     timezone: string;
     only_changes: boolean;
-    run_limit_nano: number;
-    month_limit_nano: number;
     state: 'on' | 'paused' | 'stopped';
     next_at: number | null;
 }
@@ -199,6 +250,6 @@ export interface Skill extends SkillDraft {
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: SharedProps;
-        flashDataType: { toast?: string; invite_link?: string; reset_link?: string };
+        flashDataType: { toast?: string; invite_link?: string };
     }
 }

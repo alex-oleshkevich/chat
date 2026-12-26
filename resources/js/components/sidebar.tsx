@@ -16,10 +16,7 @@ import {
     RepeatIcon,
     SearchIcon,
     SettingsIcon,
-    ShieldIcon,
-    SquareSlashIcon,
     UsersIcon,
-    WalletIcon,
 } from 'lucide-react';
 import { memo, useMemo } from 'react';
 
@@ -35,7 +32,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
-import { money, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { clearDrafts, usePreference } from '@/lib/storage';
 import { cn } from 'cn';
 import type { ChatItem, Folder } from '@/types';
@@ -53,7 +50,6 @@ function sections() {
         { href: '/inbox', icon: InboxIcon, name: t('Inbox') },
         { href: '/loops', icon: RepeatIcon, name: t('Loops') },
         { href: '/library', icon: LibraryIcon, name: t('Library') },
-        { href: '/skills', icon: SquareSlashIcon, name: t('Skills') },
     ];
 }
 
@@ -226,6 +222,15 @@ const ChatRow = memo(function ChatRow({ chat, open, nested = false }: ChatRowPro
             >
                 <span className="truncate">{chat.title}</span>
             </Link>
+            {(chat.guests > 0 || !chat.mine) && (
+                <span
+                    title={t('Shared chat')}
+                    className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums"
+                >
+                    <UsersIcon className="size-3.5" />
+                    {chat.guests + 1}
+                </span>
+            )}
             {chat.answering && <Spinner className="size-3.5! text-brand!" aria-label={t('The answer is coming')} />}
             <Menu.Trigger
                 handle={chatMenu}
@@ -290,7 +295,7 @@ function WorkspaceMenu() {
                         <DropdownMenuSeparator />
                         <DropdownMenuItem render={<Link href="/team" />}>
                             <UsersIcon />
-                            {t('People and limits')}
+                            {t('People')}
                         </DropdownMenuItem>
                     </>
                 )}
@@ -300,11 +305,10 @@ function WorkspaceMenu() {
 }
 
 function AccountMenu() {
-    const { user, sidebar } = usePage().props;
-    if (!user || !sidebar) {
+    const { user } = usePage().props;
+    if (!user) {
         return null;
     }
-    const { month_cost_nano: cost, month_limit_nano: limit } = sidebar;
 
     function signOut() {
         clearDrafts();
@@ -316,16 +320,8 @@ function AccountMenu() {
             <DropdownMenuTrigger className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-hover pointer-coarse:h-12">
                 <Monogram name={user.name} round />
                 <span className="min-w-0 flex-1 truncate text-start font-medium">{user.name}</span>
-                <span className="text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
-                    {limit === null ? money(cost) : t(':spent of :limit', { spent: money(cost), limit: money(limit) })}
-                </span>
-                {limit !== null && <Ring share={limit === 0 ? 1 : cost / limit} />}
             </DropdownMenuTrigger>
             <DropdownMenuContent side="top" className="w-60">
-                <DropdownMenuItem render={<Link href="/usage" />}>
-                    <WalletIcon />
-                    {t('Spending')}
-                </DropdownMenuItem>
                 <DropdownMenuItem render={<Link href="/archive" />}>
                     <ArchiveIcon />
                     {t('Archive')}
@@ -334,12 +330,6 @@ function AccountMenu() {
                     <SettingsIcon />
                     {t('Settings')}
                 </DropdownMenuItem>
-                {user.is_operator && (
-                    <DropdownMenuItem render={<Link href="/operator" />}>
-                        <ShieldIcon />
-                        {t('Service')}
-                    </DropdownMenuItem>
-                )}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={signOut}>
                     <LogOutIcon />
@@ -347,25 +337,5 @@ function AccountMenu() {
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>
-    );
-}
-
-function Ring({ share }: { share: number }) {
-    const filled = Math.min(1, share) * 100;
-
-    return (
-        <svg viewBox="0 0 20 20" className="size-4 shrink-0 -rotate-90" aria-hidden>
-            <circle cx="10" cy="10" r="8" fill="none" strokeWidth="3" className="stroke-input" />
-            <circle
-                cx="10"
-                cy="10"
-                r="8"
-                fill="none"
-                strokeWidth="3"
-                pathLength="100"
-                strokeDasharray={`${filled} 100`}
-                className={share >= 0.9 ? 'stroke-attn' : 'stroke-brand'}
-            />
-        </svg>
     );
 }

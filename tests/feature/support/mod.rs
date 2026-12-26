@@ -3,24 +3,36 @@
 use std::time::Duration;
 
 use app::actions::accounts;
+use app::actions::identity::Profile;
 use app::models::User;
 use laravel::db;
-use laravel::hash::Password;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 pub async fn person(email: &str) -> User {
-    let password: Password = serde_json::from_value(json!("correct horse battery")).unwrap();
-    let mut user = accounts::register("Ann", email, &password).await.unwrap();
-    laravel::model::update!(user {
-        email_verified_at: laravel::now()
+    accounts::register(&Profile {
+        clerk_id: format!("user_{email}"),
+        email: email.to_owned(),
+        name: "Ann".to_owned(),
     })
     .await
+    .unwrap()
+}
+
+/// What an answer cost, with how the sum was found.
+pub async fn bill(message: &Value) -> (i64, String) {
+    let id = message["id"].as_i64().unwrap();
+    let row = db::query!(
+        "SELECT coalesce(sum(cost_nano), 0) AS cost, coalesce(max(cost_source), '') AS source FROM usage_calls WHERE message_id = {id}"
+    )
+    .select_one()
+    .await
+    .unwrap()
     .unwrap();
 
-    user
+    (row.try_get("cost").unwrap(), row.try_get("source").unwrap())
 }
 
 pub async fn connect_model() -> i64 {
@@ -140,12 +152,19 @@ async fn serve(mut socket: TcpStream) {
     }
     if question.contains("previous_result") {
         let _ = send(&mut socket, &delta("NOTHING_NEW")).await;
-        let _ = send(&mut socket, &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }], "usage": usage })).await;
+        let _ = send(
+            &mut socket,
+            &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }], "usage": usage }),
+        )
+        .await;
         let _ = socket.write_all(b"data: [DONE]\n\n").await;
         return;
     }
     let _ = send(&mut socket, &delta("Hello")).await;
-    if messages[0]["content"].as_str().is_some_and(|rules| rules.contains("Prices in euros")) {
+    if messages[0]["content"]
+        .as_str()
+        .is_some_and(|rules| rules.contains("Prices in euros"))
+    {
         let _ = send(&mut socket, &delta(" knows euros")).await;
     }
     if question.contains("slow") {

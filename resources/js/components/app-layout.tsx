@@ -8,7 +8,6 @@ import { FolderDialog } from '@/components/folder-dialog';
 import { IconButton } from '@/components/icon-button';
 import { SearchPalette } from '@/components/search-palette';
 import { Sidebar } from '@/components/sidebar';
-import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Toaster } from '@/components/ui/sonner';
 import { t } from '@/lib/i18n';
@@ -17,7 +16,7 @@ import type { Folder } from '@/types';
 const OpenDrawer = createContext<() => void>(() => undefined);
 
 export function AppLayout({ children }: { children: ReactNode }) {
-    const { url, flash, props } = usePage();
+    const { url, flash } = usePage();
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
     const [drawer, setDrawer] = useState(false);
@@ -69,7 +68,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     {sidebar}
                 </aside>
                 <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline">
-                    {props.user && !props.user.verified && <VerifyEmail email={props.user.email} />}
                     {children}
                 </main>
             </div>
@@ -122,20 +120,4 @@ function AnswersElsewhere() {
     }, [waiting]);
 
     return null;
-}
-
-function VerifyEmail({ email }: { email: string }) {
-    return (
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-attn-soft px-4 py-2 text-attn md:px-6">
-            <p className="min-w-0 flex-1">{t('Confirm your email to start: we sent a link to :email.', { email })}</p>
-            <Button
-                variant="outline"
-                size="sm"
-                className="text-foreground"
-                onClick={() => router.post('/verify-email', {}, { preserveScroll: true, preserveState: true })}
-            >
-                {t('Send again')}
-            </Button>
-        </div>
-    );
 }

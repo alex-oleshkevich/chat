@@ -22,6 +22,10 @@ pub struct Chat {
     pub head_id: Option<i64>,
     pub seq: i64,
     pub web: bool,
+    pub connections: Option<String>,
+    pub workspace_id: i64,
+    /// What the person may do here: owner, writer or reader.
+    pub role: String,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -32,6 +36,9 @@ pub struct ChatItem {
     pub pinned: bool,
     pub answering: bool,
     pub updated_at: i64,
+    pub mine: bool,
+    /// How many people are here besides the owner.
+    pub guests: i64,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -54,11 +61,6 @@ pub struct MessageCard {
     pub model_name: Option<String>,
     pub created_at: i64,
     pub duration_ms: Option<i64>,
-    pub provider_name: Option<String>,
-    pub cost_nano: Option<i64>,
-    pub estimated: bool,
-    pub input_tokens: Option<i64>,
-    pub output_tokens: Option<i64>,
     #[db(json)]
     pub versions: Vec<i64>,
     #[db(json)]
@@ -69,10 +71,23 @@ pub struct MessageCard {
     pub sources: Vec<SourceLink>,
     #[db(json)]
     pub artifacts: Vec<ArtifactLink>,
-    #[db(json)]
-    pub extras: Vec<Extra>,
     /// The name of the skill this question used.
     pub skill: Option<String>,
+    pub user_id: Option<i64>,
+    pub author: Option<String>,
+    /// The answers a person gave in a form of the previous message.
+    #[db(json)]
+    pub form: Option<serde_json::Value>,
+    #[db(json)]
+    pub screens: Vec<ScreenLink>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ScreenLink {
+    pub call_id: String,
+    pub connection: String,
+    pub host: String,
+    pub height: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,13 +113,6 @@ pub struct ArtifactLink {
     pub title: String,
     pub kind: ArtifactKind,
     pub number: i64,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Extra {
-    pub kind: String,
-    pub model: String,
-    pub cost_nano: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -139,12 +147,37 @@ pub async fn find(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> 
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::query!(
-        "SELECT id, uid, title, folder_id, model_id, head_id, seq, web FROM chats
-         WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL"
+        "SELECT c.id, c.uid, c.title, c.folder_id, c.model_id, c.head_id, c.seq, c.web, c.connections, c.workspace_id, a.role
+         FROM chats c JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
+         WHERE c.uid = {uid} AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})"
     )
     .select_one_as()
     .await?
     .or_abort(404)
+}
+
+pub async fn to_write(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> {
+    let chat = find(user, seat, uid).await?;
+    if chat.role == "reader" {
+        laravel::abort!(403, "{}", lang::get!("You can only read this chat."));
+    }
+
+    Ok(chat)
+}
+
+pub async fn own(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> {
+    let chat = find(user, seat, uid).await?;
+    laravel::abort_unless(chat.role == "owner", 403)?;
+
+    Ok(chat)
+}
+
+/// Whoever asks pays: from the workspace of the chat when they work there, otherwise from their own.
+pub async fn payer(user: &User, chat: &Chat) -> laravel::Result<Seat> {
+    match Seat::in_workspace(user, chat.workspace_id).await {
+        Ok(seat) => Ok(seat),
+        Err(_) => Seat::of(user).await,
+    }
 }
 
 pub async fn check_folder(user: &User, seat: &Seat, folder_id: i64) -> laravel::Result<()> {
@@ -184,10 +217,12 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
 
     db::query!(
         "SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
-           EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering
+           EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
+           c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests
          FROM chats c
-         WHERE c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed}
-           AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
+         WHERE c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
+           AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
+             OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id})))
          ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200"
     )
     .select_as()
@@ -295,12 +330,18 @@ pub async fn publish_message(chat_id: i64, id: i64) -> laravel::Result<()> {
     publish(chat_id, &ChatEvent::Message { message }).await
 }
 
-pub async fn ask(chat_id: i64, parent: Option<i64>, client_id: &str, content: &str) -> laravel::Result<i64> {
+pub async fn ask(
+    user_id: i64,
+    chat_id: i64,
+    parent: Option<i64>,
+    client_id: &str,
+    content: &str,
+) -> laravel::Result<i64> {
     let now = now_ms();
 
     let id = db::query!(
-        "INSERT INTO messages (chat_id, parent_id, client_id, role, content, status, created_at)
-         VALUES ({chat_id}, {parent}, {client_id}, 'user', {content}, 'done', {now}) RETURNING id"
+        "INSERT INTO messages (chat_id, user_id, parent_id, client_id, role, content, status, created_at)
+         VALUES ({chat_id}, {user_id}, {parent}, {client_id}, 'user', {content}, 'done', {now}) RETURNING id"
     )
     .insert_returning_id()
     .await?
@@ -311,6 +352,17 @@ pub async fn ask(chat_id: i64, parent: Option<i64>, client_id: &str, content: &s
         .await?;
 
     Ok(id)
+}
+
+/// Shows a message that nobody but people will answer.
+pub async fn set_head(chat_id: i64, message_id: i64) -> laravel::Result<()> {
+    let now = now_ms();
+    db::query!("UPDATE chats SET head_id = {message_id}, updated_at = {now} WHERE id = {chat_id}")
+        .update()
+        .await?;
+    publish_message(chat_id, message_id).await?;
+
+    publish(chat_id, &ChatEvent::Head { id: message_id }).await
 }
 
 /// The files a person put into their question.
@@ -325,6 +377,24 @@ pub async fn attach(user: &User, chat_id: i64, message_id: i64, uids: &[String])
     }
 
     Ok(())
+}
+
+pub async fn may_enter(chat_id: i64, user_id: i64) -> laravel::Result<bool> {
+    let found =
+        db::query!("SELECT EXISTS (SELECT 1 FROM chat_access WHERE chat_id = {chat_id} AND user_id = {user_id})")
+            .scalar::<bool>()
+            .await?;
+
+    Ok(found.unwrap_or(false))
+}
+
+/// More than one person is in the chat.
+pub async fn is_room(chat_id: i64) -> laravel::Result<bool> {
+    let found = db::query!("SELECT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = {chat_id})")
+        .scalar::<bool>()
+        .await?;
+
+    Ok(found.unwrap_or(false))
 }
 
 pub async fn ensure_idle(chat_id: i64) -> laravel::Result<()> {
@@ -377,7 +447,8 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
     let mut hits: Vec<Hit> = db::query!(
         "SELECT c.uid, c.title, NULL AS message_id, highlight(title_fts, 0, char(2), char(3)) AS snippet, c.updated_at
          FROM title_fts JOIN chats c ON c.id = title_fts.rowid
-         WHERE title_fts MATCH {words} AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.deleted_at IS NULL
+         WHERE title_fts MATCH {words} AND c.deleted_at IS NULL AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
+             OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
            AND c.kind = 'chat'
          ORDER BY c.updated_at DESC LIMIT 8"
     )
@@ -389,7 +460,8 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
             "SELECT c.uid, c.title, m.id AS message_id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS snippet,
                m.created_at AS updated_at
              FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
-             WHERE message_fts MATCH {words} AND c.user_id = {user_id} AND c.workspace_id = {workspace_id}
+             WHERE message_fts MATCH {words} AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
+                 OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
                AND c.deleted_at IS NULL AND c.kind = 'chat'
              ORDER BY rank LIMIT 24"
         )

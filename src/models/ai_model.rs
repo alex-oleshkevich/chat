@@ -116,6 +116,15 @@ pub struct AiModel {
     pub key_cipher: Option<String>,
 }
 
+/// What a customer sees of a model. Prices stay on the server.
+#[derive(Clone, Debug, Serialize, db::FromRow)]
+pub struct ModelCard {
+    pub id: i64,
+    pub name: String,
+    pub sees_images: bool,
+    pub uses_tools: bool,
+}
+
 impl AiModel {
     pub async fn all() -> laravel::Result<Vec<Self>> {
         db::query!("SELECT * FROM available_models ORDER BY is_default DESC, created_at, id")
@@ -123,8 +132,8 @@ impl AiModel {
             .await
     }
 
-    pub async fn for_chat() -> laravel::Result<Vec<Self>> {
-        db::query!("SELECT * FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id")
+    pub async fn for_chat() -> laravel::Result<Vec<ModelCard>> {
+        db::query!("SELECT id, name, sees_images, uses_tools FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id")
             .select_as()
             .await
     }

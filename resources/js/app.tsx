@@ -3,11 +3,13 @@ import { createInertiaApp, router } from '@inertiajs/react';
 
 import { Fragment } from 'react';
 
+import { AdminLayout } from '@/components/admin-layout';
 import { AppLayout } from '@/components/app-layout';
 import { AuthLayout } from '@/components/auth-layout';
 import { loadLanguage } from '@/lib/i18n';
 
-const alone = ['Error', 'Invitation'];
+const alone = ['Error', 'Invitation', 'ChatInvitation', 'Admin/Login', 'Admin/Welcome'];
+const bare = ['Shared', 'Guest', 'Landing'];
 
 void loadLanguage(document.documentElement.lang).then(() =>
     createInertiaApp({
@@ -17,7 +19,11 @@ void loadLanguage(document.documentElement.lang).then(() =>
                 return AuthLayout;
             }
 
-            return name === 'Shared' ? Fragment : AppLayout;
+            if (bare.includes(name)) {
+                return Fragment;
+            }
+
+            return name.startsWith('Admin/') ? AdminLayout : AppLayout;
         },
         progress: { color: 'var(--brand)', showSpinner: false },
     }),

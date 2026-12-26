@@ -22,7 +22,8 @@ pub async fn store(
 
     answers::launch(async move {
         db::transaction(async |_| {
-            let chat = chats::find(&user, &seat, &uid).await?;
+            let chat = chats::to_write(&user, &seat, &uid).await?;
+            let seat = chats::payer(&user, &chat).await?;
             let message = chats::message(chat.id, id).await?;
             let question_id = if message.role == "assistant" {
                 message.parent_id.or_abort(404)?
@@ -45,7 +46,7 @@ pub async fn destroy(
     live: Inject<Live>,
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
-    let chat = chats::find(&user, &seat, &uid).await?;
+    let chat = chats::to_write(&user, &seat, &uid).await?;
 
     if let Some(answer_id) = chats::active_answer(chat.id).await? {
         live.stop(answer_id);

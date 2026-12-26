@@ -11,6 +11,9 @@ use crate::support::clock::now_ms;
 
 pub const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 4_000_000;
+const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
+// The widest run of empty cells written out.
+const MAX_GAP: u32 = 50;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -172,7 +175,7 @@ pub async fn find(user: &User, uid: &str) -> laravel::Result<StoredFile> {
 
     db::query!(
         "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note FROM files f
-         WHERE f.uid = {uid} AND f.deleted_at IS NULL AND (f.user_id = {user_id} OR EXISTS (
+         WHERE f.uid = {uid} AND f.deleted_at IS NULL AND ((f.user_id = {user_id} AND EXISTS (SELECT 1 FROM members s WHERE s.workspace_id = f.workspace_id AND s.user_id = {user_id} AND s.disabled_at IS NULL)) OR EXISTS (
            SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id JOIN chat_access a ON a.chat_id = m.chat_id
            WHERE mf.file_id = f.id AND a.user_id = {user_id}))"
     )
@@ -356,9 +359,65 @@ fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
         return (Some(format!("[sheet {name}]\n{}", rows.join("\n"))), None);
     }
 
-    let Ok(mut book) = calamine::open_workbook_auto_from_rs(Cursor::new(bytes)) else {
-        return (None, None);
-    };
+    if bytes.starts_with(b"PK") {
+        let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
+            return (None, None);
+        };
+        if archive.by_name("content.xml").is_ok() {
+            return (read_office(bytes), None);
+        }
+        // The declared sizes are only a hint, but the reader stops at them too.
+        let size: u128 = (0..archive.len())
+            .filter_map(|index| Some(u128::from(archive.by_index_raw(index).ok()?.size())))
+            .sum();
+        if size > u128::from(MAX_UNPACKED) {
+            return (None, None);
+        }
+    }
+
+    match calamine::open_workbook_auto_from_rs(Cursor::new(bytes)) {
+        Ok(calamine::Sheets::Xlsx(book)) => (Some(read_xlsx(book)), None),
+        // shortcut: old .xls files are unpacked whole, at most 65 536 rows by 256 columns; parse them in a separate
+        // process if the server runs out of memory on them.
+        Ok(mut book) => (Some(read_old_sheets(&mut book)), None),
+        Err(_) => (None, None),
+    }
+}
+
+// Cell by cell: two distant cells must not allocate everything between them.
+fn read_xlsx(mut book: calamine::Xlsx<Cursor<&[u8]>>) -> String {
+    let mut text = String::new();
+    for sheet in book.sheet_names() {
+        let Ok(mut cells) = book.worksheet_cells_reader(&sheet) else {
+            continue;
+        };
+        text.push_str(&format!("[sheet {sheet}]"));
+        let (mut row, mut column) = (None, 0);
+        while let Ok(Some(cell)) = cells.next_cell() {
+            if text.len() > MAX_TEXT {
+                return text;
+            }
+            let value = calamine::Data::from(cell.get_value().clone()).to_string();
+            if value.is_empty() {
+                continue;
+            }
+            let (at_row, at_column) = cell.get_position();
+            if row != Some(at_row) {
+                text.push_str(&format!("\n{}\t", at_row + 1));
+                (row, column) = (Some(at_row), 0);
+            }
+            let gap = at_column.saturating_sub(column).min(MAX_GAP) as usize;
+            text.push_str(&"\t".repeat(gap));
+            text.push_str(&value);
+            column = at_column;
+        }
+        text.push('\n');
+    }
+
+    text
+}
+
+fn read_old_sheets(book: &mut calamine::Sheets<Cursor<&[u8]>>) -> String {
     let mut text = String::new();
     for sheet in book.sheet_names() {
         let Ok(range) = book.worksheet_range(&sheet) else {
@@ -367,17 +426,17 @@ fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
         let first = range.start().map_or(0, |(row, _)| row as usize);
         text.push_str(&format!("[sheet {sheet}]\n"));
         for (index, row) in range.rows().enumerate() {
+            if text.len() > MAX_TEXT {
+                return text;
+            }
             let cells: Vec<String> = row.iter().map(ToString::to_string).collect();
             if cells.iter().any(|cell| !cell.is_empty()) {
                 text.push_str(&format!("{}\t{}\n", first + index + 1, cells.join("\t")));
             }
-            if text.len() > MAX_TEXT {
-                break;
-            }
         }
     }
 
-    (Some(text), None)
+    text
 }
 
 // Word, PowerPoint and OpenDocument files are zip archives with the text in XML.
@@ -396,15 +455,15 @@ fn read_office(bytes: &[u8]) -> Option<String> {
     parts.sort_by_key(|name| (name.len(), name.clone()));
 
     let mut text = String::new();
+    let mut left = MAX_UNPACKED;
     for (index, part) in parts.iter().enumerate() {
+        if left == 0 || text.len() > MAX_TEXT {
+            break;
+        }
         let mut xml = String::new();
         // A small archive can unpack into gigabytes.
-        archive
-            .by_name(part)
-            .ok()?
-            .take(64 * 1024 * 1024)
-            .read_to_string(&mut xml)
-            .ok()?;
+        let read = archive.by_name(part).ok()?.take(left).read_to_string(&mut xml).ok()?;
+        left -= read as u64;
         if part.starts_with("ppt/") {
             text.push_str(&format!("[slide {}]\n", index + 1));
         }
@@ -418,7 +477,7 @@ fn push_xml_text(xml: &str, text: &mut String) {
     use quick_xml::events::Event;
 
     let mut reader = quick_xml::Reader::from_str(xml);
-    loop {
+    while text.len() <= MAX_TEXT {
         match reader.read_event() {
             Ok(Event::Text(part)) => {
                 text.push_str(&part);

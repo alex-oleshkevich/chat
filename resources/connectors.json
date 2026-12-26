@@ -1,0 +1,282 @@
+[
+    {
+        "name": "Notion",
+        "url": "https://mcp.notion.com/mcp",
+        "icon": "notes",
+        "about": "Find, read and write pages",
+        "group": "work"
+    },
+    {
+        "name": "Todoist",
+        "url": "https://ai.todoist.net/mcp",
+        "icon": "tasks",
+        "about": "Tasks and projects",
+        "group": "work"
+    },
+    {
+        "name": "Linear",
+        "url": "https://mcp.linear.app/mcp",
+        "icon": "tasks",
+        "about": "Issues and projects",
+        "group": "work"
+    },
+    {
+        "name": "ClickUp",
+        "url": "https://mcp.clickup.com/mcp",
+        "icon": "tasks",
+        "about": "Tasks, lists and docs",
+        "group": "work"
+    },
+    {
+        "name": "monday.com",
+        "url": "https://mcp.monday.com/mcp",
+        "icon": "tasks",
+        "about": "Boards and items",
+        "group": "work"
+    },
+    {
+        "name": "Atlassian",
+        "url": "https://mcp.atlassian.com/v1/mcp",
+        "icon": "tasks",
+        "about": "Jira and Confluence",
+        "group": "work"
+    },
+    {
+        "name": "Miro",
+        "url": "https://mcp.miro.com",
+        "icon": "design",
+        "about": "Boards and diagrams",
+        "group": "work"
+    },
+    {
+        "name": "Airtable",
+        "url": "https://mcp.airtable.com/mcp",
+        "icon": "table",
+        "about": "Read and update tables",
+        "group": "work"
+    },
+    {
+        "name": "Calendly",
+        "url": "https://mcp.calendly.com",
+        "icon": "calendar",
+        "about": "Meetings and free time",
+        "group": "work"
+    },
+    {
+        "name": "Granola",
+        "url": "https://mcp.granola.ai/mcp",
+        "icon": "voice",
+        "about": "Notes from meetings",
+        "group": "work"
+    },
+    {
+        "name": "Fireflies",
+        "url": "https://api.fireflies.ai/mcp",
+        "icon": "voice",
+        "about": "Meeting transcripts",
+        "group": "work"
+    },
+    {
+        "name": "Dropbox",
+        "url": "https://mcp.dropbox.com/mcp",
+        "icon": "files",
+        "about": "Search and read files",
+        "group": "files"
+    },
+    {
+        "name": "Canva",
+        "url": "https://mcp.canva.com/mcp",
+        "icon": "design",
+        "about": "Find and make designs",
+        "group": "files"
+    },
+    {
+        "name": "Gamma",
+        "url": "https://mcp.gamma.app/mcp",
+        "icon": "design",
+        "about": "Presentations and pages",
+        "group": "files"
+    },
+    {
+        "name": "Figma",
+        "url": "https://mcp.figma.com/mcp",
+        "icon": "design",
+        "about": "Read designs",
+        "group": "files"
+    },
+    {
+        "name": "PayPal",
+        "url": "https://mcp.paypal.com/mcp",
+        "icon": "money",
+        "about": "Invoices and payments",
+        "group": "sales"
+    },
+    {
+        "name": "Square",
+        "url": "https://mcp.squareup.com/mcp",
+        "icon": "money",
+        "about": "Sales, goods and customers",
+        "group": "sales"
+    },
+    {
+        "name": "Wix",
+        "url": "https://mcp.wix.com/mcp",
+        "icon": "shop",
+        "about": "Your site and shop",
+        "group": "sales"
+    },
+    {
+        "name": "Webflow",
+        "url": "https://mcp.webflow.com/mcp",
+        "icon": "shop",
+        "about": "Your site and its content",
+        "group": "sales"
+    },
+    {
+        "name": "Intercom",
+        "url": "https://mcp.intercom.com/mcp",
+        "icon": "chat",
+        "about": "Conversations with customers",
+        "group": "sales"
+    },
+    {
+        "name": "Attio",
+        "url": "https://mcp.attio.com/mcp",
+        "icon": "people",
+        "about": "Customers and deals",
+        "group": "sales"
+    },
+    {
+        "name": "Close",
+        "url": "https://mcp.close.com/mcp",
+        "icon": "people",
+        "about": "Customers and deals",
+        "group": "sales"
+    },
+    {
+        "name": "Klaviyo",
+        "url": "https://mcp.klaviyo.com/mcp",
+        "icon": "mail",
+        "about": "Mailings and customers",
+        "group": "sales"
+    },
+    {
+        "name": "MailerLite",
+        "url": "https://mcp.mailerlite.com/mcp",
+        "icon": "mail",
+        "about": "Mailings and subscribers",
+        "group": "sales"
+    },
+    {
+        "name": "Tally",
+        "url": "https://api.tally.so/mcp",
+        "icon": "form",
+        "about": "Forms and answers",
+        "group": "sales"
+    },
+    {
+        "name": "Jotform",
+        "url": "https://mcp.jotform.com",
+        "icon": "form",
+        "about": "Forms and answers",
+        "group": "sales"
+    },
+    {
+        "name": "Make",
+        "url": "https://mcp.make.com",
+        "icon": "robot",
+        "about": "Run your scenarios",
+        "group": "more"
+    },
+    {
+        "name": "Zapier",
+        "url": "https://mcp.zapier.com/api/v1/connect",
+        "icon": "robot",
+        "about": "Thousands of apps through Zapier",
+        "group": "more"
+    },
+    {
+        "name": "Excalidraw",
+        "url": "https://mcp.excalidraw.com/mcp",
+        "icon": "design",
+        "about": "Draw diagrams right in the chat",
+        "group": "more"
+    },
+    {
+        "name": "Kiwi.com",
+        "url": "https://mcp.kiwi.com",
+        "icon": "travel",
+        "about": "Find flights",
+        "group": "more"
+    },
+    {
+        "name": "trivago",
+        "url": "https://mcp.trivago.com/mcp",
+        "icon": "travel",
+        "about": "Find hotels",
+        "group": "more"
+    },
+    {
+        "name": "Hugging Face",
+        "url": "https://huggingface.co/mcp",
+        "icon": "code",
+        "about": "Models, datasets and papers",
+        "group": "more"
+    },
+    {
+        "name": "Context7",
+        "url": "https://mcp.context7.com/mcp",
+        "icon": "code",
+        "about": "Fresh documentation of libraries",
+        "group": "more"
+    },
+    {
+        "name": "DeepWiki",
+        "url": "https://mcp.deepwiki.com/mcp",
+        "icon": "code",
+        "about": "Questions about open code",
+        "group": "more"
+    },
+    {
+        "name": "Microsoft Learn",
+        "url": "https://learn.microsoft.com/api/mcp",
+        "icon": "code",
+        "about": "Microsoft documentation",
+        "group": "more"
+    },
+    {
+        "name": "Cloudflare",
+        "url": "https://mcp.cloudflare.com/mcp",
+        "icon": "code",
+        "about": "Your sites and workers",
+        "group": "more"
+    },
+    {
+        "name": "Vercel",
+        "url": "https://mcp.vercel.com",
+        "icon": "code",
+        "about": "Projects and deployments",
+        "group": "more"
+    },
+    {
+        "name": "Supabase",
+        "url": "https://mcp.supabase.com/mcp",
+        "icon": "code",
+        "about": "Databases and projects",
+        "group": "more"
+    },
+    {
+        "name": "Neon",
+        "url": "https://mcp.neon.tech/mcp",
+        "icon": "code",
+        "about": "Postgres databases",
+        "group": "more"
+    },
+    {
+        "name": "Sentry",
+        "url": "https://mcp.sentry.dev/mcp",
+        "icon": "code",
+        "about": "Errors in your apps",
+        "group": "more"
+    }
+]

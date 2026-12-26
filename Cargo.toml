@@ -31,7 +31,16 @@ url = "2.5.9"
 typst-as-lib = { version = "0.18", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
 typst-pdf = "0.15"
 web-push-native = "0.6"
+rmcp = { version = "3.17", default-features = false, features = [
+    "client",
+    "auth",
+    "transport-streamable-http-client-reqwest",
+    "reqwest",
+] }
+async-trait = "0.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
+aws-lc-rs = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

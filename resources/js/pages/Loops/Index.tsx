@@ -6,7 +6,7 @@ import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { dateTime, describe } from '@/lib/cadence';
-import { money, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import type { Loop, RunStatus } from '@/types';
 import { cn } from 'cn';
 
@@ -14,7 +14,6 @@ const RUNS = 14;
 
 interface Item extends Loop {
     runs: RunStatus[];
-    month_cost_nano: number;
 }
 
 export default function Loops({ items }: { items: Item[] }) {
@@ -22,7 +21,6 @@ export default function Loops({ items }: { items: Item[] }) {
         .map((item) => item.next_at)
         .filter((at) => at !== null)
         .sort((one, other) => one - other)[0];
-    const spent = items.reduce((total, item) => total + item.month_cost_nano, 0);
 
     return (
         <>
@@ -43,7 +41,6 @@ export default function Loops({ items }: { items: Item[] }) {
                 ) : (
                     <>
                         <p className="flex flex-wrap justify-end gap-x-6 pb-3 text-[13.5px] text-muted-foreground">
-                            <span>{t('This month: :sum', { sum: money(spent) })}</span>
                             {next !== undefined && <span>{t('Next run: :time', { time: dateTime(next) })}</span>}
                         </p>
                         <table className="w-full text-start">
@@ -53,7 +50,6 @@ export default function Loops({ items }: { items: Item[] }) {
                                     <th>{t('When')}</th>
                                     <th>{t('Last :count runs', { count: RUNS })}</th>
                                     <th>{t('Now')}</th>
-                                    <th className="text-end!">{t('This month')}</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -85,7 +81,6 @@ function Row({ item }: { item: Item }) {
             <td className="pe-6 max-md:col-start-2 max-md:row-start-1 max-md:pe-0">
                 <LoopState state={item.state} last={item.runs.at(-1)} />
             </td>
-            <td className="text-end tabular-nums">{money(item.month_cost_nano)}</td>
         </tr>
     );
 }

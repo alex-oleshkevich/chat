@@ -1,22 +1,27 @@
-// Runs against a server with an empty database, REQUIRE_VERIFIED_EMAIL=false and provider.mjs beside it.
+// Runs against a server with an empty database, the development keys of Clerk and provider.mjs beside it.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 
 import AxeBuilder from '@axe-core/playwright';
+import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
 import { chromium } from 'playwright';
 
 const base = process.env.APP_URL ?? 'http://localhost:8000';
 const shots = process.env.SHOTS ?? 'storage/app/shots';
 const provider = process.env.PROVIDER_URL ?? 'http://127.0.0.1:4010/v1';
 const app = process.env.APP_BIN ?? './target/debug/chat';
-const email = `walk-${Date.now()}@example.com`;
+// Clerk sends no letters to such addresses, their code is always 424242.
+const email = `walk-${Date.now()}+clerk_test@example.com`;
+const password = `walk-${crypto.randomUUID()}`;
 
 mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
 const page = await context.newPage();
+await clerkSetup({ dotenv: false });
+await setupClerkTestingToken({ context });
 page.setDefaultTimeout(60_000);
 const problems = [];
 page.on('console', (message) => {
@@ -32,14 +37,14 @@ page.on('pageerror', (error) => problems.push(`${page.url()} ${error.stack}`));
 const composer = page.getByRole('textbox', { name: 'Message', exact: true });
 const answersDone = () => page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
 
-async function shot(name) {
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: `${shots}/${name}.png` });
+async function shot(name, on = page) {
+    await on.waitForTimeout(250);
+    await on.screenshot({ path: `${shots}/${name}.png` });
 }
 
-async function check(name) {
-    await shot(name);
-    const { violations } = await new AxeBuilder({ page }).analyze();
+async function check(name, on = page) {
+    await shot(name, on);
+    const { violations } = await new AxeBuilder({ page: on }).analyze();
     for (const violation of violations) {
         problems.push(
             `axe ${name}: ${violation.id} ${violation.nodes.map((node) => node.html.slice(0, 160)).join(' | ')}`,
@@ -59,56 +64,103 @@ async function step(name, work) {
     }
 }
 
-await step('sign-up', async () => {
-    await page.goto(`${base}/login`);
-    await check('login');
-    await page.getByRole('link', { name: 'Create one' }).click();
-    await page.getByLabel('Your name').fill('Ira Example');
-    await page.getByLabel('Email').fill(email);
-    await page.getByLabel('Password').fill('correct horse battery');
-    await check('register');
-    await page.getByRole('button', { name: 'Create an account' }).click();
-    await page.getByText('The models are on their way').waitFor();
-    assert.equal((await page.request.get(`${base}/operator`)).status(), 404);
+await step('landing', async () => {
+    await page.goto(base);
+    await page.getByRole('heading', { name: 'One chat for every AI model you use' }).waitFor();
+    await check('landing');
+    await page.screenshot({ path: `${shots}/landing-full.png`, fullPage: true });
+    await page.getByRole('button', { name: 'Make the quote' }).click();
+    await page.getByText('The quote is ready as a document').waitFor();
+    await page.getByRole('button', { name: 'Remind Olena about the unpaid invoice' }).click();
+    await shot('landing-reminder');
+    await page.getByRole('button', { name: 'Watch the prices of three competitors' }).click();
+    await shot('landing-prices');
+    await page.getByRole('button', { name: 'Make a price list for our bakery' }).click();
+    await shot('landing-menu');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: `${shots}/landing-phone.png`, fullPage: true });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-await step('operator', async () => {
-    execFileSync(app, ['operator', email]);
-    await page.goto(`${base}/operator`);
-    await page.getByRole('button', { name: 'Connect a provider' }).click();
-    await page.getByRole('combobox', { name: 'Provider' }).click();
-    await page.getByRole('option', { name: 'OpenAI-compatible' }).click();
-    await page.getByLabel('Name', { exact: true }).fill('Test provider');
-    await page.getByLabel('Address').fill(provider);
-    await shot('operator-connect');
-    await page.getByRole('button', { name: 'Check and connect' }).click();
+await step('sign-up', async () => {
+    await page.getByRole('button', { name: 'Create an account' }).first().click();
+    await page.getByLabel('Email address').fill(email);
+    await shot('register');
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByRole('textbox', { name: /code/i }).pressSequentially('424242');
+    await page.getByText('The models are on their way').waitFor();
+    await page.goto(`${base}/admin`);
+    await page.waitForURL(/\/admin\/login$/);
+});
+
+await step('sign-in', async () => {
+    await page.goto(`${base}/settings/access`);
+    await page.getByText(email).first().waitFor();
+    await shot('access');
+    await page.goto(base);
+    await page
+        .getByRole('button', { name: email.split('@')[0] })
+        .last()
+        .click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await page.getByLabel('Email address').fill(email);
+    await shot('login');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByText('The models are on their way').waitFor();
+});
+
+const office = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+office.setDefaultTimeout(60_000);
+office.on('pageerror', (error) => problems.push(`${office.url()} ${error.stack}`));
+
+await step('admin', async () => {
+    const said = execFileSync(app, ['admin', 'rita@example.com', '--name', 'Rita'], { encoding: 'utf8' });
+    await office.goto(said.match(/https?:\S+\/admin\/\S+/)[0]);
+    await office.getByLabel('Password', { exact: true }).fill('a very long password');
+    await office.getByRole('button').last().click();
+    await office.waitForURL(/\/admin$/);
+    await check('admin-empty', office);
+    await office.goto(`${base}/admin/models`);
+    await office.getByRole('button', { name: 'Connect a provider' }).click();
+    await office.getByRole('combobox', { name: 'Provider' }).click();
+    await office.getByRole('option', { name: 'OpenAI-compatible' }).click();
+    await office.getByLabel('Name', { exact: true }).fill('Test provider');
+    await office.getByLabel('Address').fill(provider);
+    await shot('admin-connect', office);
+    await office.getByRole('button', { name: 'Check and connect' }).click();
     for (const [name, input, output] of [
         ['Fake Large', '4', '20'],
         ['Fake Small', '0.1', '0.5'],
     ]) {
-        await page.getByRole('button', { name: 'Add a model' }).click();
-        await page.getByRole('option', { name }).click();
-        await page.getByLabel('Input, $ per million').fill(input);
-        await page.getByLabel('Output, $ per million').fill(output);
-        await page.getByLabel('Cache read, $ per million').fill('0');
-        await page.getByLabel('Cache write, $ per million').fill('0');
-        await shot('operator-price');
-        await page.getByRole('button', { name: 'Add', exact: true }).click();
-        await page.getByRole('dialog').waitFor({ state: 'hidden' });
+        await office.getByRole('button', { name: 'Add a model' }).click();
+        await office.getByRole('option', { name }).click();
+        await office.getByLabel('Input, $ per million').fill(input);
+        await office.getByLabel('Output, $ per million').fill(output);
+        await office.getByLabel('Cache read, $ per million').fill('0');
+        await office.getByLabel('Cache write, $ per million').fill('0');
+        await shot('admin-price', office);
+        await office.getByRole('button', { name: 'Add', exact: true }).click();
+        await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
-    await check('operator');
+    await check('admin-models', office);
 });
 
+let fair;
 await step('first-chat', async () => {
     await page.goto(base);
     await composer.fill('What do we take to the fair?');
     await check('new-chat');
     await composer.press('Enter');
     await page.waitForURL(/\/c\//);
+    fair = page.url();
     await shot('streaming');
     await answersDone();
-    await page.getByRole('button', { name: 'Receipt' }).click();
     await check('chat');
+    assert.ok(!(await page.locator('body').innerText()).includes('$'));
     await page.reload();
     await page.getByText('That is all for').waitFor();
 });
@@ -293,21 +345,19 @@ await step('memory', async () => {
 });
 
 await step('pages', async () => {
-    for (const name of [
-        'usage',
-        'settings',
-        'settings/notifications',
-        'team',
-        'team/spending',
-        'archive',
-        'library',
-        'operator/accounts',
-        'operator/spending',
-    ]) {
+    for (const name of ['settings', 'settings/notifications', 'team', 'connections', 'archive', 'library']) {
         await page.goto(`${base}/${name}`);
         await page.getByRole('main').getByRole('heading').first().waitFor();
         await check(name.replace('/', '-'));
     }
+    for (const name of ['', 'accounts', 'spending', 'services', 'staff']) {
+        await office.goto(`${base}/admin/${name}`);
+        await office.getByRole('heading').first().waitFor();
+        await check(`admin-${name || 'overview'}`, office);
+    }
+    await office.goto(`${base}/admin/accounts`);
+    await office.getByRole('link', { name: /walk-/ }).first().click();
+    await check('admin-account', office);
     await page.goto(`${base}/team`);
     await page.getByLabel('Invite by email').fill('friend@example.com');
     await page.getByRole('button', { name: 'Invite' }).click();
@@ -315,6 +365,19 @@ await step('pages', async () => {
     await shot('invited');
     await page.goto(`${base}/nowhere`);
     await shot('not-found');
+});
+
+await step('share', async () => {
+    await page.goto(fair);
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByRole('radio', { name: /Always fresh/ }).click();
+    await check('share');
+    const link = await page.getByRole('textbox', { name: 'Link', exact: true }).inputValue();
+    const guest = await (await browser.newContext()).newPage();
+    await guest.goto(link);
+    await guest.getByText('Start your own').waitFor();
+    await check('guest', guest);
+    await page.keyboard.press('Escape');
 });
 
 await step('dark-and-phone', async () => {
@@ -345,6 +408,15 @@ await step('language', async () => {
     await page.goto(base);
     await shot('russian');
 });
+
+if (process.env.CLERK_SECRET_KEY) {
+    const api = 'https://api.clerk.com/v1/users';
+    const headers = { authorization: `Bearer ${process.env.CLERK_SECRET_KEY}` };
+    const known = await fetch(`${api}?email_address=${encodeURIComponent(email)}`, { headers });
+    for (const { id } of await known.json()) {
+        await fetch(`${api}/${id}`, { method: 'DELETE', headers });
+    }
+}
 
 console.log(problems.length ? `PROBLEMS\n${[...new Set(problems)].join('\n')}` : 'no problems');
 await browser.close();

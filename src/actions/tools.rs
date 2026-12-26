@@ -1,14 +1,19 @@
-use laravel::ai::{self, Tools};
-use laravel::db;
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use laravel::ai::{self, ToolContext, Tools};
+use laravel::{db, lang};
 use serde_json::{Value, json};
 
 use crate::actions::answers::ChatAgent;
 use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
+use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
 use crate::actions::charges::Work;
+use crate::actions::connections::{self, Sessions};
 use crate::actions::loops::{self, Plan};
 use crate::actions::media::{self, Picture};
-use crate::actions::{facts, files, web};
+use crate::actions::{facts, files, forms, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -23,7 +28,15 @@ pub struct Desk {
     pub answer_id: i64,
     pub web: bool,
     pub rehearsal: bool,
+    /// Nobody looks at the answer while it is written.
+    pub unattended: bool,
+    /// Other people are in this chat.
+    pub room: bool,
+    pub sessions: Arc<Sessions>,
 }
+
+/// How the person sees a tool whose name was made for the model.
+pub type Labels = HashMap<String, String>;
 
 impl Desk {
     pub fn work(&self, kind: &'static str) -> Work<'_> {
@@ -37,7 +50,7 @@ impl Desk {
         }
     }
 
-    pub async fn tools(&self) -> laravel::Result<Tools<ChatAgent>> {
+    pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact, plan_loop];
         if !self.rehearsal {
             tools = tools.with(remember::tool()).with(forget::tool());
@@ -51,8 +64,49 @@ impl Desk {
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
         }
+        if !self.unattended {
+            tools = tools.with(forms::tool());
+        }
+        let (services, labels) = connections::tools(self).await?;
+        for tool in services {
+            tools = tools.with(tool);
+        }
 
-        Ok(tools)
+        Ok((tools, labels))
+    }
+
+    /// True once the chat holds words written by strangers: pages, files or answers of connected services.
+    async fn has_strange_words(&self) -> laravel::Result<bool> {
+        let chat_id = self.chat_id;
+        let found = db::query!(
+            "SELECT EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id})
+               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND origin = 'upload')
+               OR EXISTS (SELECT 1 FROM connection_calls WHERE chat_id = {chat_id})"
+        )
+        .scalar::<bool>()
+        .await?;
+
+        Ok(found.unwrap_or(false))
+    }
+
+    /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
+    /// only addresses that were written somewhere are opened.
+    async fn may_open(&self, url: &str) -> laravel::Result<bool> {
+        if !self.has_strange_words().await? {
+            return Ok(true);
+        }
+        let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
+        let found = db::query!(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND role = 'user' AND instr(content, {url}) > 0)
+               OR EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id}
+                 AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0))
+               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND instr(text, {url}) > 0)
+               OR EXISTS (SELECT 1 FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0)"
+        )
+        .scalar::<bool>()
+        .await?;
+
+        Ok(found.unwrap_or(false))
     }
 }
 
@@ -130,6 +184,13 @@ async fn read_page(
     /// Where to continue a long page, from the previous result.
     from: Option<u32>,
 ) -> laravel::Result<Value> {
+    if !agent.desk.may_open(&url).await? {
+        laravel::abort!(
+            422,
+            "Only addresses from search results, from pages you opened or from the person can be opened here. \
+             Search for the page or ask the person for the address."
+        );
+    }
     let page = web::read_page(&url).await?;
     let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text).await?;
     let (text, next) = piece(&page.text, from.unwrap_or(0) as usize);
@@ -266,11 +327,28 @@ async fn edit_artifact(
 #[ai::tool(sequential)]
 async fn remember(
     agent: &ChatAgent,
+    ctx: ToolContext,
     /// One short sentence in the person's language, clear without this chat.
     #[validate(max_length(300))]
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
+    // A page must not be able to plant a fact that every later chat believes.
+    if desk.has_strange_words().await? {
+        let ask = Ask {
+            title: lang::get!("Remember this for all chats").to_string(),
+            rows: vec![Row {
+                label: lang::get!("What").to_string(),
+                value: text.clone(),
+            }],
+            to: lang::get!("Your memory").to_string(),
+            destroys: false,
+            seen_by_all: false,
+        };
+        if let Some(words) = asks::ask(desk, &ctx.tool_call_id, "remember", ask).await?.refusal() {
+            laravel::abort!(422, "{}", words);
+        }
+    }
     let id = facts::add(&desk.user, &desk.seat, &text, Some(desk.chat_id)).await?;
 
     Ok(json!({ "remembered": id }))
@@ -317,8 +395,6 @@ async fn plan_loop(
         cadence,
         timezone: timezone.unwrap_or_else(|| "UTC".to_owned()),
         only_changes,
-        run_limit_nano: 300_000_000,
-        month_limit_nano: 5_000_000_000,
         on: false,
     };
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;

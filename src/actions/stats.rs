@@ -1,0 +1,128 @@
+use laravel::db;
+use serde::Serialize;
+
+use crate::actions::budgets::month_start_ms;
+use crate::support::clock::{DAY_MS, now_ms};
+
+#[derive(Serialize, db::FromRow)]
+pub struct Totals {
+    pub cost_today: i64,
+    pub cost_month: i64,
+    /// The same part of the month before.
+    pub cost_before: i64,
+    pub answers_month: i64,
+    pub answers_before: i64,
+    pub failed_month: i64,
+    pub active_day: i64,
+    pub active_month: i64,
+    pub accounts: i64,
+    pub accounts_week: i64,
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct Day {
+    pub day: String,
+    pub cost_nano: i64,
+    pub answers: i64,
+    pub people: i64,
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct Share {
+    /// The account behind the line, when it is a person.
+    pub id: Option<i64>,
+    pub name: String,
+    pub calls: i64,
+    pub cost_nano: i64,
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct Trouble {
+    pub name: String,
+    pub problem: String,
+}
+
+#[derive(Serialize)]
+pub struct Overview {
+    pub totals: Totals,
+    pub days: Vec<Day>,
+    pub people: Vec<Share>,
+    pub models: Vec<Share>,
+    pub kinds: Vec<Share>,
+    pub troubles: Vec<Trouble>,
+    pub balance_nano: Option<i64>,
+}
+
+pub async fn overview() -> laravel::Result<Overview> {
+    let (now, month) = (now_ms(), month_start_ms());
+    let day = now - now.rem_euclid(DAY_MS);
+    let before = laravel::time::Timestamp::from_millisecond(month - DAY_MS)
+        .ok()
+        .and_then(|at| at.in_tz("UTC").ok()?.first_of_month().ok()?.start_of_day().ok())
+        .map_or(month, |start| start.timestamp().as_millisecond());
+    let same = (before + (now - month)).min(month);
+    let (week, thirty) = (now - 7 * DAY_MS, day - 29 * DAY_MS);
+
+    let totals: Totals = db::query!(
+        "SELECT coalesce(sum(cost_nano) FILTER (WHERE created_at >= {day}), 0) AS cost_today,
+           coalesce(sum(cost_nano) FILTER (WHERE created_at >= {month}), 0) AS cost_month,
+           coalesce(sum(cost_nano) FILTER (WHERE created_at < {same}), 0) AS cost_before,
+           count(*) FILTER (WHERE origin = 'chat' AND created_at >= {month}) AS answers_month,
+           count(*) FILTER (WHERE origin = 'chat' AND created_at < {same}) AS answers_before,
+           count(*) FILTER (WHERE origin = 'chat' AND created_at >= {month} AND outcome = 'error') AS failed_month,
+           count(DISTINCT user_id) FILTER (WHERE created_at >= {day}) AS active_day,
+           count(DISTINCT user_id) FILTER (WHERE created_at >= {month}) AS active_month,
+           (SELECT count(*) FROM users) AS accounts,
+           (SELECT count(*) FROM workspaces WHERE created_at >= {week}) AS accounts_week
+         FROM usage_calls WHERE created_at >= {before}"
+    )
+    .select_one_as()
+    .await?
+    .ok_or_else(|| laravel::abort_with(500, "no totals"))?;
+    let days = db::query!(
+        "SELECT date(created_at / 1000, 'unixepoch') AS day, coalesce(sum(cost_nano), 0) AS cost_nano,
+           count(*) FILTER (WHERE origin = 'chat') AS answers, count(DISTINCT user_id) AS people
+         FROM usage_calls WHERE created_at >= {thirty} GROUP BY 1 ORDER BY 1"
+    )
+    .select_as()
+    .await?;
+    let people = db::query!(
+        "SELECT u.id, u.name, count(*) AS calls, coalesce(sum(c.cost_nano), 0) AS cost_nano FROM usage_calls c
+         JOIN users u ON u.id = c.user_id WHERE c.created_at >= {month} GROUP BY u.id ORDER BY cost_nano DESC, calls DESC LIMIT 8"
+    )
+    .select_as()
+    .await?;
+    let models = db::query!(
+        "SELECT CAST(NULL AS INTEGER) AS id, model_name AS name, count(*) AS calls, coalesce(sum(cost_nano), 0) AS cost_nano
+         FROM usage_calls WHERE created_at >= {month} GROUP BY model_name ORDER BY cost_nano DESC, calls DESC LIMIT 8"
+    )
+    .select_as()
+    .await?;
+    let kinds = db::query!(
+        "SELECT CAST(NULL AS INTEGER) AS id, kind AS name, count(*) AS calls, coalesce(sum(cost_nano), 0) AS cost_nano
+         FROM usage_calls WHERE created_at >= {month} GROUP BY kind ORDER BY cost_nano DESC, calls DESC"
+    )
+    .select_as()
+    .await?;
+    let troubles = db::query!(
+        "SELECT name, problem FROM providers WHERE deleted_at IS NULL AND problem IS NOT NULL
+         UNION ALL SELECT name, problem FROM available_models WHERE problem IS NOT NULL"
+    )
+    .select_as()
+    .await?;
+    let balance_nano =
+        db::query!("SELECT sum(balance_nano) FROM providers WHERE deleted_at IS NULL AND balance_nano IS NOT NULL")
+            .scalar::<Option<i64>>()
+            .await?
+            .flatten();
+
+    Ok(Overview {
+        totals,
+        days,
+        people,
+        models,
+        kinds,
+        troubles,
+        balance_nano,
+    })
+}

@@ -4,6 +4,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::admins;
 use crate::http::handlers::chats;
 use crate::models::{Role, Seat, User};
 
@@ -22,6 +23,16 @@ impl inertia::Middleware for HandleInertiaRequests {
             .session()
             .ok()
             .and_then(|session| session.get::<String>("status"));
+        if request.uri().path().starts_with("/admin") {
+            let admin = match request.session() {
+                Ok(session) => admins::current(session).await?,
+                Err(_) => None,
+            };
+
+            return Ok(
+                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, admin, user => None::<User> },
+            );
+        }
         let user: Option<User> = request.user().await?;
 
         let Some(user) = user else {
@@ -34,7 +45,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => laravel::config().app.name.clone(),
             locale => lang::locale(),
             status,
-            user => shared_user(&user),
+            user => json!({ "name": user.name, "email": user.email }),
             workspace => inertia::lazy({
                 let user = user.clone();
                 async move || {
@@ -60,14 +71,4 @@ impl inertia::Middleware for HandleInertiaRequests {
     fn error_page(&self) -> Option<&str> {
         Some("Error")
     }
-}
-
-// Customers never learn that an operator area exists, so the key is absent rather than false.
-fn shared_user(user: &User) -> serde_json::Value {
-    let mut shared = json!({ "name": user.name, "email": user.email, "verified": user.email_verified_at.is_some() });
-    if user.is_operator {
-        shared["is_operator"] = json!(true);
-    }
-
-    shared
 }

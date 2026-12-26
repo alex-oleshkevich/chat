@@ -8,14 +8,13 @@ import { Answer } from '@/components/chat/message-view';
 import { SourceView } from '@/components/chat/source-view';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
-import { Meter } from '@/components/meter';
 import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Switch } from '@/components/ui/switch';
 import { dateTime, describe } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
-import { money, shortDate, t } from '@/lib/i18n';
+import { shortDate, t } from '@/lib/i18n';
 import { LoopState, RunState } from '@/pages/Loops/Index';
 import type { Loop, Message, RunStatus } from '@/types';
 import { cn } from 'cn';
@@ -37,10 +36,9 @@ interface ShowProps {
     runs: Ran[];
     run_id: number | null;
     message: Message | null;
-    month_cost_nano: number;
 }
 
-export default function ShowLoop({ item, runs, run_id, message, month_cost_nano }: ShowProps) {
+export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
     const [removing, setRemoving] = useState(false);
     const [source, setSource] = useState<{ number: number; sentence: string }>();
     const base = `/loops/${item.uid}`;
@@ -51,10 +49,7 @@ export default function ShowLoop({ item, runs, run_id, message, month_cost_nano 
         if (!working) {
             return;
         }
-        const timer = setInterval(
-            () => router.reload({ only: ['item', 'runs', 'message', 'month_cost_nano'] }),
-            LOOK_EVERY,
-        );
+        const timer = setInterval(() => router.reload({ only: ['item', 'runs', 'message'] }), LOOK_EVERY);
 
         return () => clearInterval(timer);
     }, [working]);
@@ -203,16 +198,6 @@ export default function ShowLoop({ item, runs, run_id, message, month_cost_nano 
                         <p className="mt-1.5 text-[13px] text-muted-foreground">
                             {item.web ? t('May search the internet') : t('Without the internet')}
                             {item.only_changes && `. ${t('Writes only if something has changed')}`}
-                        </p>
-                    </section>
-                    <section>
-                        <h2 className="mb-2 font-medium">{t('Spending this month')}</h2>
-                        <Meter share={month_cost_nano / item.month_limit_nano} label={t('Spending this month')} />
-                        <p className="mt-2 text-[13px] text-muted-foreground">
-                            {t(':spent of :limit. When the limit ends, the loop writes to you and waits.', {
-                                spent: money(month_cost_nano),
-                                limit: money(item.month_limit_nano),
-                            })}
                         </p>
                     </section>
                     <section>

@@ -1,4 +1,4 @@
-import { ArrowUpIcon, GlobeIcon, PlusIcon, SquareIcon, SquareSlashIcon, XIcon } from 'lucide-react';
+import { ArrowUpIcon, AtSignIcon, GlobeIcon, PlusIcon, SquareIcon, SquareSlashIcon, XIcon } from 'lucide-react';
 import {
     memo,
     useEffect,
@@ -19,6 +19,7 @@ import {
     useAttachments,
     type PickerHandle,
 } from '@/components/chat/attachments';
+import { ConnectionsButton } from '@/components/chat/connections-button';
 import { ModelPicker } from '@/components/chat/model-picker';
 import {
     missing,
@@ -30,14 +31,12 @@ import {
 } from '@/components/chat/skill-picker';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
-import { money, t } from '@/lib/i18n';
-import { estimate, tokensIn } from '@/lib/price';
+import { t } from '@/lib/i18n';
 import { drafts, usePreference } from '@/lib/storage';
 import type { FileCard, Model, Outgoing, Skill } from '@/types';
 import { cn } from 'cn';
 
 const DRAFT_DELAY = 300;
-const PRICE_STEP = 100;
 
 export interface ComposerHandle {
     focus: () => void;
@@ -49,9 +48,12 @@ interface ComposerProps {
     models: Model[];
     modelId: number | null;
     onModelChange: (id: number) => void;
-    tokensBefore: number;
     web: boolean;
     onWebChange: (web: boolean) => void;
+    connections?: string[] | null;
+    onConnectionsChange?: (chosen: string[]) => void;
+    room?: boolean;
+    onTyping?: () => void;
     files?: FileCard[];
     skill?: Skill | null;
     listSide?: 'above' | 'below';
@@ -63,22 +65,19 @@ interface ComposerProps {
     ref?: Ref<ComposerHandle>;
 }
 
-function summarize(text: string) {
-    return { empty: text.trim() === '', tokens: Math.ceil(tokensIn(text) / PRICE_STEP) * PRICE_STEP };
-}
-
-/** The words after a slash at the very start, where a skill is called by name. */
 function calledSkill(text: string) {
     return /^\/([^\n/]{0,40})$/.exec(text)?.[1];
 }
 
+const TYPING_EVERY = 2500;
+const CALL = /(^|\s)@/;
 const NO_FILES: FileCard[] = [];
 const touch = matchMedia('(pointer: coarse)');
 
 export const Composer = memo(function Composer(props: ComposerProps) {
-    const { draftKey, models, modelId, tokensBefore, onSend, answering = false, disabled = false } = props;
+    const { draftKey, models, modelId, onSend, answering = false, disabled = false } = props;
     // The text lives in the field itself: a letter must not cost a render.
-    const [summary, setSummary] = useState(() => summarize(drafts.read(draftKey)));
+    const [empty, setEmpty] = useState(() => !drafts.read(draftKey).trim());
     const [enterKey] = usePreference<'send' | 'newline'>('enter', 'send');
     const input = useRef<HTMLTextAreaElement>(null);
     const draftTimer = useRef(0);
@@ -88,22 +87,27 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const [filled, setFilled] = useState<Filled>({});
     const [called, setCalled] = useState<string>();
     const list = useRef<SkillListHandle>(null);
+    const typedAt = useRef(0);
+    const [callsAi, setCallsAi] = useState(() => CALL.test(drafts.read(draftKey)));
 
     const model = models.find((candidate) => candidate.id === modelId);
-    const tokens = tokensBefore + summary.tokens;
     const uploading = attached.pending.length > 0;
     const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
-    const hasWords = !summary.empty || attached.files.length > 0 || skill !== null;
+    const hasWords = !empty || attached.files.length > 0 || skill !== null;
     const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
     const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
 
     function noteChange() {
         const text = input.current?.value ?? '';
-        const next = summarize(text);
-        if (next.empty !== summary.empty || next.tokens !== summary.tokens) {
-            setSummary(next);
-        }
+        setEmpty(!text.trim());
         setCalled(calledSkill(text));
+        if (props.room) {
+            setCallsAi(CALL.test(text));
+            if (text.trim() && Date.now() - typedAt.current > TYPING_EVERY) {
+                typedAt.current = Date.now();
+                props.onTyping?.();
+            }
+        }
         clearTimeout(draftTimer.current);
         draftTimer.current = window.setTimeout(() => drafts.write(draftKey, text), DRAFT_DELAY);
     }
@@ -144,6 +148,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             onSend({
                 text: words || skill?.title || '',
                 files: attached.files,
+                callsAi: !props.room || skill !== null || CALL.test(text),
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
             });
             attached.set([]);
@@ -162,6 +167,14 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             const field = input.current;
             if (field) {
                 field.value = field.value === '/' ? '' : '/';
+                field.focus();
+                noteChange();
+            }
+        },
+        callAi: () => {
+            const field = input.current;
+            if (field) {
+                field.value = CALL.test(field.value) ? field.value.replace(/(^|\s)@\s?/, '$1') : `@ ${field.value}`;
                 field.focus();
                 noteChange();
             }
@@ -226,11 +239,13 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 disabled={disabled}
                 aria-label={t('Message')}
                 placeholder={
-                    answering
-                        ? t('Write on, the question will wait in line')
-                        : skill
-                          ? t('Add something in your own words')
-                          : t('Ask or set a task')
+                    props.room
+                        ? t('Write to everyone. For an answer from the AI put @')
+                        : answering
+                          ? t('Write on, the question will wait in line')
+                          : skill
+                            ? t('Add something in your own words')
+                            : t('Ask or set a task')
                 }
                 className="field-sizing-content max-h-[40dvh] min-h-7 w-full resize-none bg-transparent pr-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground"
                 onChange={noteChange}
@@ -274,17 +289,23 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                         <span className="hidden sm:inline">{t('Internet')}</span>
                     </Button>
                 )}
+                {model?.uses_tools && props.onConnectionsChange && (
+                    <ConnectionsButton chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
+                )}
+                {props.room && (
+                    <IconButton
+                        type="button"
+                        label={t('Call the AI')}
+                        aria-pressed={callsAi}
+                        className={cn('rounded-full pointer-coarse:size-11', callsAi && 'bg-brand-soft text-brand')}
+                        onClick={handle.callAi}
+                    >
+                        <AtSignIcon />
+                    </IconButton>
+                )}
                 {props.children}
                 <span className="flex-1" />
-                <ModelPicker models={models} value={modelId} tokens={tokens} onChange={props.onModelChange} />
-                {model && (
-                    <span
-                        className="px-1 text-[13px] whitespace-nowrap text-muted-foreground tabular-nums"
-                        title={t('Approximate price of the next answer')}
-                    >
-                        ≈ {money(estimate(model, tokens))}
-                    </span>
-                )}
+                <ModelPicker models={models} value={modelId} onChange={props.onModelChange} />
                 {answering && (
                     <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={props.onStop}>
                         <SquareIcon className="size-3! fill-current" />

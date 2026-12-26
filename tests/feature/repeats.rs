@@ -13,7 +13,7 @@ async fn plan(app: &Application, user: &User, prompt: &str, only_changes: bool) 
         .json(json!({
             "title": "Prices", "prompt": prompt, "web": false, "timezone": "Europe/Warsaw", "only_changes": only_changes,
             "cadence": { "every": "day", "time": "09:00", "weekdays": [], "month_day": 1 },
-            "run_limit_nano": 100_000_000, "month_limit_nano": 1_000_000_000, "on": true,
+            "on": true,
         }))
         .await
         .assert_ok()
@@ -88,7 +88,10 @@ async fn two_failures_in_a_row_stop_a_loop(app: Application) {
         .await
         .unwrap();
     assert_eq!(state.as_deref(), Some("stopped"));
-    assert!(notices(&user).await.last().unwrap().1, "a stopped loop needs a decision");
+    assert!(
+        notices(&user).await.last().unwrap().1,
+        "a stopped loop needs a decision"
+    );
 }
 
 #[laravel::test]
@@ -162,54 +165,4 @@ async fn memory_reaches_new_chats_until_it_is_turned_off(app: Application) {
     let uid = start_chat(&app, &user, "what do you know now").await;
     let messages = settled(&app, &user, &uid).await;
     assert_eq!(messages[1]["content"], "Hello world after 1 turns");
-}
-
-#[laravel::test]
-async fn a_member_asks_for_a_larger_limit_and_the_owner_decides(app: Application) {
-    let (owner, member) = (person("ann@example.com").await, person("bob@example.com").await);
-    let (owner_id, member_id) = (owner.id, member.id);
-    let workspace_id = db::query!("SELECT workspace_id FROM members WHERE user_id = {owner_id}")
-        .scalar::<i64>()
-        .await
-        .unwrap()
-        .unwrap();
-    db::query!(
-        "INSERT INTO members (workspace_id, user_id, role, month_limit_nano, created_at) VALUES ({workspace_id}, {member_id}, 'member', 1000000000, 1)"
-    )
-    .insert()
-    .await
-    .unwrap();
-    db::query!("UPDATE users SET workspace_id = {workspace_id} WHERE id = {member_id}")
-        .update()
-        .await
-        .unwrap();
-    let member = User::find_or_fail(member_id).await.unwrap();
-
-    app.post("/limit-requests")
-        .acting_as(&member)
-        .json(json!({ "limit_nano": 20_000_000_000_i64, "note": "a big report" }))
-        .await
-        .assert_no_content();
-    let id = db::query!("SELECT id FROM limit_requests")
-        .scalar::<i64>()
-        .await
-        .unwrap()
-        .unwrap();
-    app.put(format!("/limit-requests/{id}"))
-        .acting_as(&member)
-        .json(json!({ "granted": true }))
-        .await
-        .assert_not_found();
-    app.put(format!("/limit-requests/{id}"))
-        .acting_as(&owner)
-        .json(json!({ "granted": true }))
-        .await
-        .assert_no_content();
-
-    let limit = db::query!("SELECT month_limit_nano FROM members WHERE user_id = {member_id} AND workspace_id = {workspace_id}")
-        .scalar::<i64>()
-        .await
-        .unwrap();
-    assert_eq!(limit, Some(20_000_000_000));
-    assert_eq!(notices(&member).await.len(), 1);
 }

@@ -1,13 +1,13 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::{LimitBody, LimitUploads, Throttle, ValidateSignature};
+use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    answers, artifacts, chats, exports, files, folders, inbox, invitations, library, limits, locales, loops, members,
-    memory, messages, operator, passwords, registration, search, sessions, settings, shared, skills, usage,
-    verification, workspaces,
+    admin, answers, artifacts, chats, connections, exports, files, folders, guests, inbox, invitations, library,
+    locales, loops, members, memory, messages, people, screens, search, sessions, settings, shared, skills, webhooks,
+    workspaces,
 };
-use crate::http::middleware::{operator_only, refuse_blocked};
+use crate::http::middleware::{admins_only, refuse_blocked};
 
 pub fn routes(route: &mut Router) {
     route
@@ -16,20 +16,16 @@ pub fn routes(route: &mut Router) {
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
-        route.post("/login", sessions::store);
-        route.get("/register", registration::create);
+        route.get("/register", sessions::join);
         route
-            .post("/register", registration::store)
-            .middleware(Throttle::per_hour(10).bucket("register"));
-        route.get("/forgot-password", passwords::create);
-        route
-            .post("/forgot-password", passwords::store)
-            .middleware(Throttle::per_minute(5).bucket("forgot"));
-        route.get("/reset-password/{token}", passwords::edit);
-        route
-            .post("/reset-password", passwords::update)
-            .middleware(Throttle::per_minute(5).bucket("reset"));
+            .post("/login", sessions::store)
+            .middleware(Throttle::per_minute(20).bucket("login"));
     });
+
+    route
+        .post("/webhooks/clerk", webhooks::clerk)
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Throttle::per_minute(600).bucket("webhooks"));
 
     route
         .middleware(Throttle::per_minute(120).bucket("shared"))
@@ -37,21 +33,22 @@ pub fn routes(route: &mut Router) {
             route.get("/s/{token}", shared::show);
             route.get("/s/{token}/raw", shared::raw);
             route.get("/s/{token}/download", shared::download);
+            route.get("/t/{token}", guests::show);
+            route.get("/t/{token}/files/{uid}", guests::file);
+            route.get("/t/{token}/artifacts/{uid}", guests::artifact);
+            route.get("/t/{token}/artifacts/{uid}/raw", guests::raw);
+            route.get("/t/{token}/artifacts/{uid}/download", guests::download);
+            route.get("/connect/client.json", connections::identity);
         });
+
+    route.get("/", chats::create).middleware(refuse_blocked);
 
     route
         .middleware(Authenticate)
         .middleware(refuse_blocked)
         .group(|route| {
             route.post("/logout", sessions::destroy);
-            route
-                .post("/verify-email", verification::store)
-                .middleware(Throttle::per_minute(3).bucket("verify-send"));
-            route
-                .get("/verify-email/{id}/{hash}", verification::show)
-                .middleware(Throttle::per_minute(6).bucket("verify"));
 
-            route.get("/", chats::create);
             route.get("/archive", chats::archive);
             route
                 .get("/search", search::index)
@@ -73,6 +70,37 @@ pub fn routes(route: &mut Router) {
             route.put("/c/{uid}/messages/{id}/open", messages::open);
             route.get("/c/{uid}/messages/{id}/sources/{number}", messages::source);
             route.delete("/c/{uid}/answer", answers::destroy);
+            route.put("/c/{uid}/messages/{id}/steps/{call}", screens::decide);
+            route.get("/c/{uid}/messages/{id}/screens/{call}", screens::show);
+            route.put("/c/{uid}/messages/{id}/screens/{call}", screens::measure);
+            route.get("/c/{uid}/messages/{id}/screens/{call}/raw", screens::raw);
+            route
+                .post("/c/{uid}/messages/{id}/screens/{call}/calls", screens::call)
+                .middleware(Throttle::per_minute(60).bucket("screens"));
+
+            route.get("/c/{uid}/people", people::index);
+            route
+                .post("/c/{uid}/people", people::store)
+                .middleware(Throttle::per_hour(60).bucket("people"));
+            route.put("/c/{uid}/people/{id}", people::update);
+            route.delete("/c/{uid}/people/{id}", people::destroy);
+            route.delete("/c/{uid}/invites/{id}", people::destroy_invite);
+            route.put("/c/{uid}/link", people::update_link);
+            route.post("/c/{uid}/typing", people::typing);
+
+            route.get("/connections", connections::index);
+            route.get("/connections/list", connections::list);
+            route.get("/connect/done", connections::done);
+            route
+                .middleware(Throttle::per_minute(20).bucket("connect"))
+                .group(|route| {
+                    route.post("/connections", connections::store);
+                    route.post("/connections/{uid}/login", connections::login);
+                    route.post("/connections/{uid}/check", connections::check);
+                });
+            route.patch("/connections/{uid}", connections::update);
+            route.put("/connections/{uid}/actions", connections::permit);
+            route.delete("/connections/{uid}", connections::destroy);
 
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
@@ -132,20 +160,9 @@ pub fn routes(route: &mut Router) {
             route
                 .post("/devices/test", inbox::try_out)
                 .middleware(Throttle::per_minute(5).bucket("push-test"));
-            route
-                .post("/limit-requests", limits::store)
-                .middleware(Throttle::per_hour(10).bucket("limit-requests"));
-            route.put("/limit-requests/{id}", limits::update);
-
-            route.get("/usage", usage::index);
             route.get("/settings", settings::edit);
             route.put("/settings/profile", settings::update);
-            route
-                .put("/settings/email", settings::update_email)
-                .middleware(Throttle::per_minute(5).bucket("email"));
-            route
-                .put("/settings/password", settings::update_password)
-                .middleware(Throttle::per_minute(5).bucket("password"));
+            route.get("/settings/access", settings::access);
 
             route.get("/settings/memory", memory::index);
             route.post("/settings/memory", memory::store);
@@ -158,8 +175,6 @@ pub fn routes(route: &mut Router) {
             route.put("/workspace", workspaces::update);
             route.post("/workspaces/{id}/open", workspaces::open);
             route.get("/team", members::index);
-            route.get("/team/spending", usage::workspace);
-            route.get("/team/spending/download", usage::download);
             route.put("/members/{id}", members::update);
             route.delete("/members/{id}", members::destroy);
             route
@@ -169,27 +184,52 @@ pub fn routes(route: &mut Router) {
             route.middleware(ValidateSignature).group(|route| {
                 route.get("/join/{id}", invitations::show);
                 route.post("/join/{id}", invitations::accept);
+                route.get("/chat-invite/{id}", people::show);
+                route.post("/chat-invite/{id}", people::accept);
             });
         });
 
-    route.prefix("/operator").middleware(operator_only).group(|route| {
-        route.get("/", operator::index);
-        route.get("/accounts", operator::accounts);
-        route.get("/spending", operator::spending);
-        route.get("/spending/download", operator::download_spending);
-        route.put("/platform", operator::update_platform);
-        route.post("/providers", operator::store_provider);
-        route.get("/providers/{id}/catalog", operator::show_catalog);
-        route.delete("/providers/{id}", operator::destroy_provider);
-        route.post("/models", operator::store_model);
-        route.put("/models/{id}/default", operator::make_default);
-        route.delete("/models/{id}", operator::destroy_model);
-        route.put("/roles/{role}", operator::update_role);
+    route.prefix("/admin").group(|route| {
+        route.get("/login", admin::sessions::create);
         route
-            .post("/check", operator::check)
+            .post("/login", admin::sessions::store)
+            .middleware(Throttle::per_minute(10).bucket("admin-login"));
+        route.middleware(ValidateSignature).group(|route| {
+            route.get("/welcome/{id}/{version}", admin::sessions::welcome);
+            route.post("/welcome/{id}/{version}", admin::sessions::accept);
+        });
+    });
+    route.prefix("/admin").middleware(admins_only).group(|route| {
+        route.get("/", admin::overview::index);
+        route.post("/logout", admin::sessions::destroy);
+        route.get("/spending", admin::overview::spending);
+        route.get("/spending/download", admin::overview::download);
+
+        route.get("/accounts", admin::accounts::index);
+        route.put("/platform", admin::accounts::update_platform);
+        route.get("/accounts/{id}", admin::accounts::show);
+        route.put("/accounts/{id}", admin::accounts::update);
+
+        route.get("/models", admin::models::index);
+        route.post("/models", admin::models::store_model);
+        route.put("/models/{id}/default", admin::models::make_default);
+        route.delete("/models/{id}", admin::models::destroy_model);
+        route.post("/providers", admin::models::store_provider);
+        route.get("/providers/{id}/catalog", admin::models::show_catalog);
+        route.delete("/providers/{id}", admin::models::destroy_provider);
+        route.put("/roles/{role}", admin::models::update_role);
+        route
+            .post("/check", admin::models::check)
             .middleware(Throttle::per_minute(6).bucket("check"));
-        route.put("/accounts/{id}", operator::update_account);
-        route.post("/accounts/{id}/reset-link", operator::store_reset_link);
+
+        route.get("/services", admin::services::index);
+        route.post("/services", admin::services::store);
+        route.delete("/services/{host}", admin::services::destroy);
+
+        route.get("/staff", admin::staff::index);
+        route.post("/staff", admin::staff::store);
+        route.put("/staff/{id}", admin::staff::update);
+        route.delete("/staff/{id}", admin::staff::destroy);
     });
 
     route.fallback(async || laravel::abort(404));

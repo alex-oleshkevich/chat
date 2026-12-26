@@ -1,4 +1,4 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { ChevronDownIcon, FolderIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
@@ -6,7 +6,8 @@ import { toast } from 'sonner';
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
-import { Bubble, QuestionFiles, Thinking } from '@/components/chat/message-view';
+import { Bubble } from '@/components/chat/bubble';
+import { QuestionFiles, Thinking } from '@/components/chat/message-view';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -33,6 +34,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const { user, sidebar } = usePage().props;
     const [lastModel, setLastModel] = usePreference<string>('model', '');
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
+    const [connections, setConnections] = useState<string[] | null>(null);
     const [asked, setAsked] = useState<Outgoing>();
     const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
@@ -52,6 +54,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                 files: uids,
                 skill: question.skill?.uid,
                 web: web === 'on',
+                connections,
                 folder_id,
                 model_id: model?.id,
             });
@@ -121,9 +124,10 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                             models={models}
                             modelId={model?.id ?? null}
                             onModelChange={(id) => setLastModel(String(id))}
-                            tokensBefore={400 + (folder?.instructions.length ?? 0) * 0.4}
                             web={web === 'on'}
                             onWebChange={(on) => setWeb(on ? 'on' : 'off')}
+                            connections={connections}
+                            onConnectionsChange={setConnections}
                             files={files}
                             skill={skill}
                             listSide={wide ? 'below' : 'above'}
@@ -137,16 +141,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
 }
 
 function NoModels() {
-    const { user } = usePage().props;
-
     return (
-        <div className="flex flex-col items-center gap-4 text-center text-muted-foreground">
-            <p>{t('No models are connected yet, so chats cannot start.')}</p>
-            {user?.is_operator && (
-                <Button nativeButton={false} render={<Link href="/operator" />}>
-                    {t('Connect a provider')}
-                </Button>
-            )}
-        </div>
+        <p className="text-center text-muted-foreground">{t('No models are connected yet, so chats cannot start.')}</p>
     );
 }

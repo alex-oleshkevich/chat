@@ -2,7 +2,7 @@
 
 # Chat
 
-One workspace for many AI models: chats with branches and versions, folders with their own rules, a queue of questions, search, teams, and the price of every answer. Live at <https://chat.aresa.me>.
+One workspace for many AI models: chats with branches and versions, folders with their own rules, a queue of questions, artifacts, loops, skills, connections, shared chats and teams. Live at <https://chat.aresa.me>.
 
 Backend: Rust on [Laravel for Rust](https://laravel.com) 0.5 and SQLite. Frontend: Inertia, React, Tailwind, shadcn. How the parts fit together: [docs/architecture.md](docs/architecture.md).
 
@@ -15,10 +15,12 @@ just setup
 just dev      # http://localhost:8000
 ```
 
-Sign up, then open the operator area to your account and connect a provider there:
+People sign in through [Clerk](https://clerk.com): put the keys of a development instance into `.env` (`CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`).
+
+Admins are separate from customers, with their own table and sign-in at `/admin`. Create one, open the link it prints to choose a password, and connect a model provider there:
 
 ```shell
-cargo run -- operator you@example.com
+cargo run -- admin you@example.com --name You
 ```
 
 Without a provider key, run a stand-in and connect it as "OpenAI compatible" with the address `http://127.0.0.1:4010/v1`:
@@ -33,10 +35,10 @@ node tests/browser/provider.mjs
 just check
 ```
 
-Two more checks drive a real browser against a running server and the stand-in provider. The walk needs an empty database:
+Two more checks drive a real browser against a running server and the stand-in provider. The walk needs an empty database and the Clerk development keys; it signs up a test person and deletes them at the end:
 
 ```shell
-REQUIRE_VERIFIED_EMAIL=false APP_DEBUG=false cargo run
+APP_DEBUG=false cargo run
 node tests/browser/walk.mjs             # every screen, accessibility included
 node tests/browser/frames.mjs <email>   # the main thread stays within 8.3 ms per frame
 ```
@@ -47,14 +49,15 @@ The server reads the Vite manifest and the language files once, at start. Restar
 
 ```shell
 just deploy
-just operator you@example.com
+just admin you@example.com You
 ```
 
 `just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run). Settings come from `.env.production`, which is not in git.
 
 - **Keep `APP_KEY`.** Provider keys are encrypted with it; without it they have to be entered again.
 - **One server process per database.** Answers are written by the process that started them, so a second one would close them as interrupted. That is why the old version stops before the new one starts.
-- **Exactly one proxy in front.** The app trusts the address the proxy reports, and sign-in limits count by that address.
+- **Exactly one proxy in front.** The app trusts the address the proxy reports, and the limits on requests count by that address.
 - **`APP_DEBUG=false`.** It also turns on the content security policy.
-- **A worker** (`chat queue:work`) sends email. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there. Until then nobody can confirm an address, and unconfirmed accounts cannot ask models anything. `REQUIRE_VERIFIED_EMAIL=false` lifts that rule.
+- **Clerk.** Production needs its own instance with the DNS records it asks for, the two keys, and a webhook to `/webhooks/clerk` (`session.revoked`, `session.removed`, `user.updated`, `user.deleted`) with its secret in `CLERK_WEBHOOK_SECRET`. Without the webhook a session ended in Clerk stays open here.
+- **A worker** (`chat queue:work`) sends email: invitations and finished loops. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there.
 - **Back up** the `chat-data` volume; the database is one SQLite file in it.

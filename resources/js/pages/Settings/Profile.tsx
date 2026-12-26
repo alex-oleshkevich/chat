@@ -60,59 +60,6 @@ export default function Settings() {
                             )}
                         </Form>
                     </Section>
-                    <Section title={t('Email')}>
-                        <Form method="put" action="/settings/email" resetOnSuccess={['email_password']}>
-                            {({ errors, processing }) => (
-                                <FieldGroup>
-                                    <FormField
-                                        name="email"
-                                        label={t('Email')}
-                                        type="email"
-                                        autoComplete="email"
-                                        defaultValue={user?.email}
-                                        required
-                                        error={errors.email}
-                                    />
-                                    <FormField
-                                        name="email_password"
-                                        label={t('Current password')}
-                                        type="password"
-                                        autoComplete="current-password"
-                                        required
-                                        error={errors.email_password}
-                                    />
-                                    <Save disabled={processing} />
-                                </FieldGroup>
-                            )}
-                        </Form>
-                    </Section>
-                    <Section title={t('Password')}>
-                        <Form method="put" action="/settings/password" resetOnSuccess resetOnError>
-                            {({ errors, processing }) => (
-                                <FieldGroup>
-                                    <FormField
-                                        name="current_password"
-                                        label={t('Current password')}
-                                        type="password"
-                                        autoComplete="current-password"
-                                        required
-                                        error={errors.current_password}
-                                    />
-                                    <FormField
-                                        name="password"
-                                        label={t('New password')}
-                                        type="password"
-                                        autoComplete="new-password"
-                                        minLength={10}
-                                        required
-                                        hint={t('At least 10 characters')}
-                                        error={errors.password}
-                                    />
-                                    <Save disabled={processing} />
-                                </FieldGroup>
-                            )}
-                        </Form>
-                    </Section>
                     {workspace && workspace.role !== 'member' && (
                         <Section title={t('Workspace')}>
                             <Form method="put" action="/workspace">

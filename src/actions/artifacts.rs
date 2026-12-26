@@ -117,9 +117,11 @@ pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> l
            a.user_id = {user_id} AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.uid = {uid} AND a.deleted_at IS NULL
-           AND (a.user_id = {user_id} OR (a.access <> 'private' AND a.workspace_id = {workspace_id})
+           AND ((a.user_id = {user_id} AND EXISTS (SELECT 1 FROM members s WHERE s.workspace_id = a.workspace_id AND s.user_id = {user_id} AND s.disabled_at IS NULL))
+             OR (a.access <> 'private' AND a.workspace_id = {workspace_id})
              OR EXISTS (SELECT 1 FROM chat_access c WHERE c.chat_id = a.chat_id AND c.user_id = {user_id}))
-           AND ({number} IS NULL OR v.number = {number})
+           AND ({number} IS NULL OR v.number = {number} OR NOT (a.user_id = {user_id}
+             OR EXISTS (SELECT 1 FROM chat_access c WHERE c.chat_id = a.chat_id AND c.user_id = {user_id})))
          ORDER BY v.number DESC LIMIT 1"
     )
     .select_one_as()
@@ -132,6 +134,17 @@ pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
         "SELECT a.id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
+}
+
+pub async fn version(uid: &str, number: i64) -> laravel::Result<Artifact> {
+    db::query!(
+        "SELECT a.id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+         FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         WHERE a.uid = {uid} AND v.number = {number} AND a.deleted_at IS NULL"
     )
     .select_one_as()
     .await?

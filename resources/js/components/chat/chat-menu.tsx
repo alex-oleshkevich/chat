@@ -10,6 +10,7 @@ import {
     PinOffIcon,
     SquareSlashIcon,
     Trash2Icon,
+    UsersIcon,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
@@ -32,7 +33,7 @@ import { archiveChat, patchChat, removeChat } from '@/lib/chat-actions';
 import { t } from '@/lib/i18n';
 import type { ChatItem } from '@/types';
 
-export type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned'>;
+export type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' | 'mine'>;
 
 export const chatMenu = Menu.createHandle<MenuChat>();
 
@@ -54,7 +55,13 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: () => void }) {
             <DropdownMenu handle={chatMenu}>
                 {({ payload: chat }: { payload: MenuChat | undefined }) => (
                     <DropdownMenuContent align="end" className="w-52">
-                        {chat && (
+                        {chat && !chat.mine && (
+                            <DropdownMenuItem onClick={() => router.visit(`/c/${chat.uid}?share=true`)}>
+                                <UsersIcon />
+                                {t('People and leaving')}
+                            </DropdownMenuItem>
+                        )}
+                        {chat?.mine && (
                             <>
                                 <DropdownMenuGroup>
                                     <DropdownMenuItem onClick={() => setRenaming(chat)}>

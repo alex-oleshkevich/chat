@@ -2,13 +2,11 @@ import { Form, Head, router, usePage } from '@inertiajs/react';
 import { EllipsisIcon } from 'lucide-react';
 import { useState } from 'react';
 
+import { Bar, Title } from '@/components/app-layout';
 import { Confirm } from '@/components/confirm';
 import { CopyLink } from '@/components/copy-link';
 import { FormField } from '@/components/form-field';
 import { IconButton } from '@/components/icon-button';
-import { LimitDialog } from '@/components/limit-dialog';
-import { Sectioned } from '@/components/section-nav';
-import { workspaceSections } from '@/components/sections';
 import { Monogram } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -18,7 +16,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { money, shortDate, t } from '@/lib/i18n';
+import { shortDate, t } from '@/lib/i18n';
 import type { Role } from '@/types';
 
 interface Member {
@@ -26,8 +24,6 @@ interface Member {
     name: string;
     email: string;
     role: Role;
-    month_cost_nano: number;
-    month_limit_nano: number | null;
 }
 
 interface TeamProps {
@@ -42,18 +38,20 @@ function roleName(role: Role) {
 
 export default function Team({ members, invitations, seat }: TeamProps) {
     const { flash } = usePage();
-    const [limiting, setLimiting] = useState<Member>();
     const [removing, setRemoving] = useState<Member>();
 
-    function change(member: Member, patch: Partial<Pick<Member, 'role' | 'month_limit_nano'>>) {
-        const { role, month_limit_nano } = { ...member, ...patch };
-        router.put(`/members/${member.id}`, { role, month_limit_nano }, { preserveScroll: true });
+    function changeRole(member: Member) {
+        const role = member.role === 'admin' ? 'member' : 'admin';
+        router.put(`/members/${member.id}`, { role }, { preserveScroll: true });
     }
 
     return (
         <>
-            <Head title={t('People and limits')} />
-            <Sectioned title={t('Workspace settings')} sections={workspaceSections()}>
+            <Head title={t('People')} />
+            <Bar>
+                <Title>{t('People')}</Title>
+            </Bar>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
                 <div className="flex max-w-3xl flex-col gap-10">
                     <section className="flex flex-col gap-4">
                         <Form method="post" action="/invitations" resetOnSuccess options={{ preserveScroll: true }}>
@@ -96,53 +94,35 @@ export default function Team({ members, invitations, seat }: TeamProps) {
                                             {roleName(member.role)} · {member.email}
                                         </p>
                                     </div>
-                                    <p className="text-end tabular-nums">
-                                        {member.month_limit_nano === null
-                                            ? money(member.month_cost_nano)
-                                            : t(':spent of :limit', {
-                                                  spent: money(member.month_cost_nano),
-                                                  limit: money(member.month_limit_nano),
-                                              })}
-                                    </p>
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger
-                                            disabled={locked}
-                                            render={
-                                                <IconButton label={t('Actions: :name', { name: member.name })}>
-                                                    <EllipsisIcon />
-                                                </IconButton>
-                                            }
-                                        />
-                                        <DropdownMenuContent align="end" className="w-52">
-                                            <DropdownMenuItem onClick={() => setLimiting(member)}>
-                                                {t('Limit for a month')}
-                                            </DropdownMenuItem>
-                                            {member.role !== 'owner' && (
-                                                <>
-                                                    {seat.role === 'owner' && (
-                                                        <DropdownMenuItem
-                                                            onClick={() =>
-                                                                change(member, {
-                                                                    role: member.role === 'admin' ? 'member' : 'admin',
-                                                                })
-                                                            }
-                                                        >
+                                    {member.role !== 'owner' && !locked && (
+                                        <DropdownMenu>
+                                            <DropdownMenuTrigger
+                                                render={
+                                                    <IconButton label={t('Actions: :name', { name: member.name })}>
+                                                        <EllipsisIcon />
+                                                    </IconButton>
+                                                }
+                                            />
+                                            <DropdownMenuContent align="end" className="w-52">
+                                                {seat.role === 'owner' && (
+                                                    <>
+                                                        <DropdownMenuItem onClick={() => changeRole(member)}>
                                                             {member.role === 'admin'
                                                                 ? t('Make a member')
                                                                 : t('Make an admin')}
                                                         </DropdownMenuItem>
-                                                    )}
-                                                    <DropdownMenuSeparator />
-                                                    <DropdownMenuItem
-                                                        variant="destructive"
-                                                        onClick={() => setRemoving(member)}
-                                                    >
-                                                        {t('Remove')}
-                                                    </DropdownMenuItem>
-                                                </>
-                                            )}
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
+                                                        <DropdownMenuSeparator />
+                                                    </>
+                                                )}
+                                                <DropdownMenuItem
+                                                    variant="destructive"
+                                                    onClick={() => setRemoving(member)}
+                                                >
+                                                    {t('Remove')}
+                                                </DropdownMenuItem>
+                                            </DropdownMenuContent>
+                                        </DropdownMenu>
+                                    )}
                                 </li>
                             );
                         })}
@@ -172,15 +152,7 @@ export default function Team({ members, invitations, seat }: TeamProps) {
                         </section>
                     )}
                 </div>
-            </Sectioned>
-            {limiting && (
-                <LimitDialog
-                    title={t('Limit for :name', { name: limiting.name })}
-                    limitNano={limiting.month_limit_nano}
-                    onSave={(month_limit_nano) => change(limiting, { month_limit_nano })}
-                    onClose={() => setLimiting(undefined)}
-                />
-            )}
+            </div>
             <Confirm
                 open={removing !== undefined}
                 title={t('Remove :name?', { name: removing?.name ?? '' })}

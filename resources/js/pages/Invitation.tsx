@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 
 interface InvitationProps {
-    state: 'closed' | 'other_email' | 'unverified' | 'open';
+    state: 'closed' | 'other_email' | 'open';
     workspace: string | null;
 }
 
@@ -20,19 +20,6 @@ export default function Invitation({ state, workspace }: InvitationProps) {
                 <p>{t('Your own chats stay private: people in the workspace do not see them.')}</p>
                 <Button size="lg" onClick={() => router.post(url)}>
                     {t('Join')}
-                </Button>
-            </>
-        );
-    }
-
-    if (state === 'unverified') {
-        return (
-            <>
-                <Head title={t('Invitation')} />
-                <Heading>{t('Confirm your email first')}</Heading>
-                <p>{t('Open the link from our letter, then come back to this invitation.')}</p>
-                <Button size="lg" onClick={() => router.post('/verify-email')}>
-                    {t('Send the letter again')}
                 </Button>
             </>
         );

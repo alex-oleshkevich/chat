@@ -7,6 +7,8 @@ use laravel::prelude::*;
 
 pub use handle_inertia_requests::HandleInertiaRequests;
 
+use crate::actions::admins;
+use crate::config::clerk::Clerk;
 use crate::models::User;
 
 pub const LOCALES: [&str; 4] = ["en", "ru", "uk", "pl"];
@@ -37,8 +39,17 @@ pub async fn refuse_blocked(auth: Auth<User>, request: Request, next: Next) -> l
     Ok(next.run(request).await)
 }
 
-const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; \
-     worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+fn site_policy() -> String {
+    let clerk = Clerk::current().frontend().unwrap_or_default();
+
+    format!(
+        "default-src 'self'; img-src 'self' data: blob: https://img.clerk.com; style-src 'self' 'unsafe-inline'; \
+         script-src 'self' {clerk} https://challenges.cloudflare.com https://*.protect.clerk.com; \
+         connect-src 'self' {clerk} https://*.protect.clerk.com:*; \
+         frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com; \
+         worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+    )
+}
 
 #[middleware]
 pub async fn content_policy(request: Request, next: Next) -> laravel::Result<Response> {
@@ -47,18 +58,14 @@ pub async fn content_policy(request: Request, next: Next) -> laravel::Result<Res
         return Ok(response);
     }
 
-    Ok(response.with_header("content-security-policy", CONTENT_POLICY))
+    Ok(response.with_header("content-security-policy", site_policy()))
 }
 
-// Everyone else gets 404: the operator area must not reveal that it exists.
 #[middleware]
-pub async fn operator_only(auth: Auth<User>, request: Request, next: Next) -> laravel::Result<Response> {
-    laravel::abort_unless(
-        auth.user()
-            .await?
-            .is_some_and(|user| user.is_operator && user.blocked_at.is_none()),
-        404,
-    )?;
+pub async fn admins_only(request: Request, next: Next) -> laravel::Result<Response> {
+    if admins::current(request.session()?).await?.is_none() {
+        return Ok(Redirect::to("/admin/login").into_response());
+    }
 
     Ok(next.run(request).await)
 }

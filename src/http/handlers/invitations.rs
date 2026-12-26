@@ -33,9 +33,6 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Invite>) -> lar
 
     laravel::abort_if(*role == Role::Owner, 422)?;
     members::check_authority(&seat, *role)?;
-    if user.email_verified_at.is_none() {
-        invalid!(email => "Confirm your own email first.");
-    }
 
     let member = db::query!(
         "SELECT u.id FROM members m JOIN users u ON u.id = m.user_id
@@ -120,7 +117,6 @@ pub async fn show(user: Authenticated<User>, Params(id): Params<i64>) -> laravel
     let state = match &invitation {
         None => "closed",
         Some(invitation) if invitation.email != user.email => "other_email",
-        Some(_) if user.email_verified_at.is_none() => "unverified",
         Some(_) => "open",
     };
 
@@ -141,7 +137,7 @@ pub async fn accept(
         role,
     } = find_open(id).await?.or_abort(404)?;
     // The link is also shown to the inviter, so having it does not prove whose mailbox this is.
-    laravel::abort_unless(email == user.email && user.email_verified_at.is_some(), 403)?;
+    laravel::abort_unless(email == user.email, 403)?;
     let (user_id, now) = (user.id, now_ms());
 
     db::transaction(async |_| {

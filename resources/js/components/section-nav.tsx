@@ -18,7 +18,6 @@ interface SectionedProps {
     children: ReactNode;
 }
 
-/** Settings with a list of sections beside them. */
 export function Sectioned({ title, sections, actions, children }: SectionedProps) {
     const path = usePage().url.split('?')[0];
 

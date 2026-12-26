@@ -8,16 +8,20 @@ import {
     GlobeIcon,
     PencilIcon,
     RefreshCwIcon,
+    SparklesIcon,
     SquareSlashIcon,
     TriangleAlertIcon,
 } from 'lucide-react';
-import { memo, useCallback, useState, type KeyboardEvent } from 'react';
+import { lazy, memo, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
 
+import { AskCard } from '@/components/chat/ask-card';
 import { FileChip } from '@/components/chat/attachments';
+import { Bubble } from '@/components/chat/bubble';
+import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, Pictures } from '@/components/chat/produced';
-import { Receipt } from '@/components/chat/receipt';
 import { Steps } from '@/components/chat/steps';
+import { Monogram } from '@/components/sidebar';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import {
@@ -27,10 +31,10 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
-import { t, tn } from '@/lib/i18n';
-import type { ArtifactLink, FileCard, Message } from '@/types';
+import { shortDate, t, tn } from '@/lib/i18n';
+import type { ArtifactLink, FileCard, FormAnswer, Message, Outgoing } from '@/types';
 
-const LONG_QUESTION = 1400;
+const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
 
 export const retryMenu = Menu.createHandle<number>();
 
@@ -44,30 +48,16 @@ interface MessageViewProps {
     onOpenVersion: (id: number) => void;
     onEdit: (id: number, text: string) => void;
     onRetry: (id: number) => void;
+    onForm?: (question: Outgoing) => void;
+    sent?: FormAnswer[];
+    room?: boolean;
+    mine?: boolean;
+    reader?: boolean;
 }
 
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
     return props.message.role === 'user' ? <UserMessage {...props} /> : <Answer {...props} />;
 });
-
-export function Bubble({ text }: { text: string }) {
-    const [whole, setWhole] = useState(false);
-    const long = text.length > LONG_QUESTION;
-
-    return (
-        <div
-            dir="auto"
-            className="max-w-[min(540px,88%)] rounded-3xl bg-accent px-4 py-2.5 text-[15.5px] leading-normal wrap-anywhere whitespace-pre-wrap"
-        >
-            {long && !whole ? `${text.slice(0, LONG_QUESTION)}…` : text}
-            {long && (
-                <button type="button" className="mt-1 block font-medium text-brand" onClick={() => setWhole(!whole)}>
-                    {whole ? t('Show less') : t('Show all')}
-                </button>
-            )}
-        </div>
-    );
-}
 
 export function QuestionFiles({ files }: { files: FileCard[] }) {
     if (files.length === 0) {
@@ -85,7 +75,7 @@ export function QuestionFiles({ files }: { files: FileCard[] }) {
     );
 }
 
-function UserMessage({ message, busy, onOpenVersion, onEdit }: MessageViewProps) {
+function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, reader }: MessageViewProps) {
     const [draft, setDraft] = useState<string>();
 
     if (draft !== undefined) {
@@ -129,6 +119,26 @@ function UserMessage({ message, busy, onOpenVersion, onEdit }: MessageViewProps)
         );
     }
 
+    if (room && !mine) {
+        return (
+            <div className="flex items-start gap-3">
+                <Monogram name={message.author ?? '?'} round />
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                    <p className="text-[13px] text-muted-foreground">
+                        <span className="me-2 text-sm font-medium text-foreground">{message.author}</span>
+                        {shortDate(message.created_at)}
+                    </p>
+                    <QuestionFiles files={message.files} />
+                    {message.form ? (
+                        <Answers answers={message.form.answers} />
+                    ) : (
+                        message.content !== '' && <Bubble text={message.content} />
+                    )}
+                </div>
+            </div>
+        );
+    }
+
     return (
         <div className="group/question -mb-3 flex flex-col items-end gap-1">
             {message.skill && (
@@ -138,22 +148,30 @@ function UserMessage({ message, busy, onOpenVersion, onEdit }: MessageViewProps)
                 </span>
             )}
             <QuestionFiles files={message.files} />
-            {message.content !== '' && <Bubble text={message.content} />}
+            {message.form ? (
+                <Answers answers={message.form.answers} />
+            ) : (
+                message.content !== '' && <Bubble text={message.content} />
+            )}
             <div className="flex h-8 items-center text-muted-foreground opacity-0 transition-opacity group-focus-within/question:opacity-100 group-hover/question:opacity-100 has-[[data-versions]]:opacity-100 pointer-coarse:opacity-100">
                 <Versions message={message} busy={busy} onOpen={onOpenVersion} />
                 <CopyButton text={message.content} />
-                <IconButton label={t('Edit')} disabled={busy} onClick={() => setDraft(message.content)}>
-                    <PencilIcon />
-                </IconButton>
+                {mine && !reader && (
+                    <IconButton label={t('Edit')} disabled={busy} onClick={() => setDraft(message.content)}>
+                        <PencilIcon />
+                    </IconButton>
+                )}
             </div>
         </div>
     );
 }
 
 export function Answer(props: MessageViewProps) {
-    const { chatUid, message, thinking, busy, onOpenVersion, onRetry, onSource, onArtifact } = props;
+    const { chatUid, message, thinking, busy, onOpenVersion, onRetry, onSource, onArtifact, onForm, sent, reader } =
+        props;
+    const base = `/c/${chatUid}/messages/${message.id}`;
     const growing = message.status === 'streaming';
-    const working = message.steps.some((step) => step.status === 'running');
+    const working = message.steps.some((step) => step.status === 'running' || step.status === 'asking');
     const cite = useCallback(
         (number: number, sentence: string) => onSource(message.id, number, sentence),
         [onSource, message.id],
@@ -171,11 +189,35 @@ export function Answer(props: MessageViewProps) {
             )}
             <Pictures files={message.files} />
             <ArtifactCards links={message.artifacts} onOpen={onArtifact} />
+            {message.screens.map((link) => (
+                <Suspense key={link.call_id} fallback={<div className="h-80 rounded-2xl bg-muted" />}>
+                    <ServiceScreen link={link} base={base} />
+                </Suspense>
+            ))}
+            {message.steps.map(
+                (step) =>
+                    step.detail?.form && (
+                        <DrawnForm
+                            key={step.call_id}
+                            callId={step.call_id}
+                            form={step.detail.form}
+                            sent={sent}
+                            onSend={growing ? undefined : onForm}
+                        />
+                    ),
+            )}
+            {growing &&
+                message.steps.map(
+                    (step) => step.status === 'asking' && <AskCard key={step.call_id} step={step} base={base} />,
+                )}
             {growing && !working && (message.content === '' || thinking) && <Thinking deep={thinking} />}
             {!growing && <Ending message={message} busy={busy} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
-                    <Receipt message={message} />
+                    <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+                        <SparklesIcon className="size-3.5 shrink-0" />
+                        <span className="truncate">{message.model_name}</span>
+                    </span>
                     {message.sources.length > 0 && (
                         <button
                             type="button"
@@ -189,17 +231,19 @@ export function Answer(props: MessageViewProps) {
                     <div className="ms-auto flex items-center text-muted-foreground">
                         <Versions message={message} busy={busy} onOpen={onOpenVersion} />
                         {message.content !== '' && <CopyButton text={message.content} />}
-                        {message.content !== '' && <SaveMenu base={`/c/${chatUid}/messages/${message.id}/download`} />}
-                        <Menu.Trigger
-                            handle={retryMenu}
-                            payload={message.id}
-                            disabled={busy}
-                            render={
-                                <IconButton label={t('Another answer')}>
-                                    <RefreshCwIcon />
-                                </IconButton>
-                            }
-                        />
+                        {message.content !== '' && <SaveMenu base={`${base}/download`} />}
+                        {!reader && (
+                            <Menu.Trigger
+                                handle={retryMenu}
+                                payload={message.id}
+                                disabled={busy}
+                                render={
+                                    <IconButton label={t('Another answer')}>
+                                        <RefreshCwIcon />
+                                    </IconButton>
+                                }
+                            />
+                        )}
                     </div>
                 </div>
             )}

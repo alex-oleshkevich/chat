@@ -87,7 +87,7 @@ fn refused() -> laravel::Error {
     laravel::abort_with(422, lang::get!("This address cannot be opened."))
 }
 
-async fn resolve(url: &Url) -> laravel::Result<(String, Vec<SocketAddr>)> {
+pub async fn resolve(url: &Url) -> laravel::Result<(String, Vec<SocketAddr>)> {
     if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
         return Err(refused());
     }
@@ -101,11 +101,16 @@ async fn resolve(url: &Url) -> laravel::Result<(String, Vec<SocketAddr>)> {
             .map_err(|_| laravel::abort_with(422, lang::get!("There is no such site.")))?
             .collect(),
     };
-    if addresses.is_empty() || addresses.iter().any(|address| !is_public(address.ip())) {
+    if addresses.is_empty() || addresses.iter().any(|address| !is_reachable(address.ip())) {
         return Err(refused());
     }
 
     Ok((host, addresses))
+}
+
+/// Development servers live on this machine; a release never reaches them.
+pub fn is_reachable(ip: IpAddr) -> bool {
+    is_public(ip) || (cfg!(debug_assertions) && ip.is_loopback())
 }
 
 fn is_public(ip: IpAddr) -> bool {

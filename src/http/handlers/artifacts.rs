@@ -50,7 +50,12 @@ pub struct ArtifactPatch {
 }
 
 async fn described(artifact: Artifact) -> laravel::Result<Value> {
-    let versions = artifacts::versions(artifact.id).await?;
+    // What the author took out of an older version stays with the author and the people of the chat.
+    let versions = if artifact.mine || artifact.chat_uid.is_some() {
+        artifacts::versions(artifact.id).await?
+    } else {
+        Vec::new()
+    };
 
     Ok(json!({ "artifact": artifact, "versions": versions }))
 }
@@ -177,6 +182,7 @@ pub async fn update(
 ) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
     let user_id = user.id;
+    laravel::abort_unless(artifacts::find(&user, &seat, &uid, None).await?.mine, 404)?;
     let title = patch.title.as_deref().map(str::trim).filter(|title| !title.is_empty());
     // Closing the link forgets its address, so an old copy of it never opens again.
     let token = text::random(32);
@@ -195,6 +201,8 @@ pub async fn update(
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    laravel::abort_unless(artifacts::find(&user, &seat, &uid, None).await?.mine, 404)?;
     let (user_id, now) = (user.id, now_ms());
 
     let changed = db::query!(

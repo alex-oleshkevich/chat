@@ -37,6 +37,6 @@ deploy $TAG=datetime("%Y%m%d-%H%M%S"):
     docker -H ssh://root@ssh.aresa.me build -t chat:$TAG .
     {{ uc }} -c default deploy --no-build --yes
 
-# Open the operator area to an account on the live service
-operator email:
-    {{ uc }} -c default exec chat ./chat operator {{ quote(email) }}
+# Create an admin of the live service, or give one a new link to choose a password
+admin email name:
+    {{ uc }} -c default exec chat ./chat admin {{ quote(email) }} --name {{ quote(name) }}
