@@ -20,7 +20,10 @@ const page = await context.newPage();
 page.setDefaultTimeout(60_000);
 const problems = [];
 page.on('console', (message) => {
-    if (message.type() === 'error' && !page.url().endsWith('/nowhere')) {
+    const expected =
+        page.url().endsWith('/nowhere') ||
+        /^(Executing inline event handler|Blocked script execution)/.test(message.text());
+    if (message.type() === 'error' && !expected) {
         problems.push(`${page.url()} ${message.text()}`);
     }
 });
@@ -197,11 +200,113 @@ await step('search', async () => {
     await shot('found');
 });
 
+await step('artifact', async () => {
+    await page.goto(base);
+    await composer.fill('make a page about the fair');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    const frame = page.frameLocator('iframe');
+    await frame.getByRole('heading', { name: 'Fair calculator' }).waitFor();
+    await frame.getByRole('button', { name: 'Double' }).click();
+    await frame.getByText('24 cups').waitFor();
+    await answersDone();
+    await check('artifact');
+    await page.getByRole('button', { name: 'Edit by hand' }).click();
+    await frame.getByRole('heading', { name: 'Fair calculator' }).click();
+    await page.getByText('Text size').waitFor();
+    await check('artifact-edit');
+});
+
+await step('sheet', async () => {
+    await page.goto(base);
+    await composer.fill('make a table of prices');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await page.getByText('205').first().waitFor();
+    await answersDone();
+    await check('sheet');
+});
+
+await step('loop', async () => {
+    await page.goto(`${base}/loops`);
+    await check('loops-empty');
+    await page.getByRole('button', { name: 'New loop' }).click();
+    await page.getByLabel('What should repeat and when?').fill('Every Monday at nine collect the news about fairs');
+    await page.getByRole('button', { name: 'Fill in the form' }).click();
+    await page.getByLabel('Name', { exact: true }).waitFor();
+    assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'News about fairs');
+    await check('loop-new');
+    await page.getByRole('button', { name: 'Try it once' }).click();
+    await page.getByText('That is all for').waitFor();
+    await page.getByRole('switch', { name: 'The loop is on' }).click();
+    await page.getByText('Next run:').waitFor();
+    await page.getByRole('button', { name: 'Run now' }).click();
+    await page.getByRole('heading', { name: /Result of/ }).waitFor();
+    await page.getByText('That is all for').waitFor();
+    await check('loop');
+    await page.goto(`${base}/loops`);
+    await page.getByRole('link', { name: 'News about fairs' }).waitFor();
+    await check('loops');
+});
+
+await step('inbox', async () => {
+    await page.waitForTimeout(12_000);
+    await page.goto(`${base}/inbox`);
+    await page.getByRole('main').getByText('News about fairs').first().waitFor();
+    await check('inbox');
+});
+
+await step('skill', async () => {
+    await page.goto(base);
+    await page.goto(`${base}/skills`);
+    await page.getByRole('button', { name: 'Take', exact: true }).first().click();
+    await page.getByRole('link', { name: 'Short summary' }).waitFor();
+    await check('skills');
+    await page.goto(`${base}/skills/new`);
+    await page.getByLabel('Name', { exact: true }).fill('Fair plan');
+    await page.getByLabel('How to do it').fill('Start with the numbers.');
+    await page.getByRole('button', { name: 'Add a field' }).click();
+    await page.getByLabel('Name of the field').fill('City');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL(/\/skills\/(?!new)/);
+    await check('skill');
+    await page.goto(base);
+    await composer.pressSequentially('/fair');
+    await page.getByRole('option', { name: /Fair plan/ }).waitFor();
+    await shot('skill-pick');
+    await composer.press('Enter');
+    await page.getByLabel('City').fill('Gdansk');
+    await shot('skill-run');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.getByText('City: Gdansk').first().waitFor();
+    await shot('skill-answer');
+});
+
+await step('memory', async () => {
+    await page.goto(`${base}/settings/memory`);
+    await page.getByLabel('What to remember').fill('Prices in euros');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByText('Prices in euros').waitFor();
+    await check('memory');
+});
+
 await step('pages', async () => {
-    for (const name of ['usage', 'settings', 'team', 'archive']) {
+    for (const name of [
+        'usage',
+        'settings',
+        'settings/notifications',
+        'team',
+        'team/spending',
+        'archive',
+        'library',
+        'operator/accounts',
+        'operator/spending',
+    ]) {
         await page.goto(`${base}/${name}`);
         await page.getByRole('main').getByRole('heading').first().waitFor();
-        await check(name);
+        await check(name.replace('/', '-'));
     }
     await page.goto(`${base}/team`);
     await page.getByLabel('Invite by email').fill('friend@example.com');

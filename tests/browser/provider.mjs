@@ -21,6 +21,42 @@ function answerTo(question) {
     return `${paragraph}\n\n${table}\n\nThat is all for “${question.slice(0, 40)}”.`;
 }
 
+const page = `<!doctype html><meta charset="utf-8"><title>Fair</title><style>body{font:18px system-ui;margin:40px;color:#17171a}
+button{font:inherit;padding:10px 18px;border-radius:12px;border:0;background:#17171a;color:#fff}</style>
+<h1>Fair calculator</h1><p id="total">12 cups</p><button onclick="total.textContent='24 cups'">Double</button>`;
+const sheet = JSON.stringify({
+    sheets: [
+        {
+            name: 'Prices',
+            rows: [
+                ['Item', 'Price', 'Count', 'Total'],
+                ['Mug', 12.5, 10, '=B2*C2'],
+                ['Plate', 20, 4, '=B3*C3'],
+                ['All', '', '', '=SUM(D2:D3)'],
+            ],
+        },
+    ],
+});
+const made = {
+    page: { kind: 'page', title: 'Fair calculator', content: page },
+    table: { kind: 'sheet', title: 'Fair prices', content: sheet },
+};
+const forms = {
+    prompt: {
+        title: 'News about fairs',
+        prompt: 'Collect the news about fairs and give the main points.',
+        cadence: { every: 'week', time: '09:00', weekdays: [1], month_day: 1 },
+        only_changes: true,
+    },
+    instructions: {
+        title: 'Fair plan',
+        about: 'A table of what to take',
+        instructions: 'Start with the numbers. Then make a table.',
+        fields: [{ label: 'City', kind: 'line', required: true, options: [] }],
+    },
+    title: { title: 'What to take to the fair' },
+};
+
 createServer(async (request, response) => {
     if (request.url.endsWith('/models')) {
         response.setHeader('content-type', 'application/json');
@@ -40,7 +76,7 @@ createServer(async (request, response) => {
     for await (const piece of request) {
         body += piece;
     }
-    const { messages } = JSON.parse(body);
+    const { messages, stream, response_format, tools } = JSON.parse(body);
     const last = messages.at(-1).content;
     const question = typeof last === 'string' ? last : last.map((part) => part.text ?? '').join('');
     if (/fail/i.test(question)) {
@@ -50,12 +86,44 @@ createServer(async (request, response) => {
         return;
     }
 
+    if (!stream) {
+        const wanted = JSON.stringify(response_format ?? tools ?? '');
+        const [, form] = Object.entries(forms).find(([name]) => wanted.includes(`"${name}"`)) ?? [];
+        response.setHeader('content-type', 'application/json');
+        response.end(
+            JSON.stringify({
+                id: 'fake',
+                model: 'fake-small',
+                choices: [
+                    { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(form) } },
+                ],
+                usage: { prompt_tokens: 200, completion_tokens: 60 },
+            }),
+        );
+
+        return;
+    }
+    const wish = /make a (page|table)/i.exec(question)?.[1];
+
     const answer = answerTo(question);
     const send = (data) =>
         response.write(
             `data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-large', ...data })}\n\n`,
         );
     response.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (wish && messages.at(-1).role !== 'tool') {
+        const call = { name: 'create_artifact', arguments: JSON.stringify(made[wish]) };
+        send({
+            choices: [
+                { index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] } },
+            ],
+        });
+        send({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+        send({ choices: [], usage: { prompt_tokens: 400, completion_tokens: 300 } });
+        response.end('data: [DONE]\n\n');
+
+        return;
+    }
     for (const word of answer.match(/\s*\S+\s*/g) ?? []) {
         if (response.destroyed) {
             return;
