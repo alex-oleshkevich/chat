@@ -1,0 +1,182 @@
+import { router } from '@inertiajs/react';
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef } from 'react';
+import { toast } from 'sonner';
+
+import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
+import { reason, send } from '@/lib/http';
+import type { MessagePage } from '@/types';
+
+const HIDDEN_TAB_DELAY = 250;
+const RECONNECT_DELAY = 3000;
+
+function newId() {
+    return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join(
+        '',
+    );
+}
+
+let unsure: { id: string; content: string } | undefined;
+
+/** A question sent again after a lost reply keeps its id, so the server never asks (and charges) twice. */
+export function questionId(content: string) {
+    if (unsure?.content !== content) {
+        unsure = { id: newId(), content };
+    }
+
+    return unsure.id;
+}
+
+export function questionArrived() {
+    unsure = undefined;
+}
+
+export function useChat(uid: string, page: MessagePage) {
+    const [state, dispatch] = useReducer(reduce, page, open);
+    const path = useMemo(() => branch(state), [state]);
+    const base = `/c/${uid}`;
+    const { lost } = state;
+    const loadingOlder = useRef(false);
+    const cursor = useEffectEvent(() => state.cursor);
+
+    useEffect(() => {
+        if (!lost) {
+            return;
+        }
+        let timer = 0;
+        const abort = new AbortController();
+        const read = () => {
+            send<MessagePage>('GET', `${base}/messages`, undefined, abort.signal)
+                .then((fresh) => dispatch({ type: 'page', page: fresh, at_head: true }))
+                .catch(() => {
+                    if (!abort.signal.aborted) {
+                        timer = window.setTimeout(read, RECONNECT_DELAY);
+                    }
+                });
+        };
+        read();
+
+        return () => {
+            abort.abort();
+            clearTimeout(timer);
+        };
+    }, [base, lost]);
+
+    useEffect(() => {
+        if (lost) {
+            return;
+        }
+        let source: EventSource;
+        let last = cursor();
+        let reconnect = 0;
+        let waiting: Numbered[] = [];
+        let frame = 0;
+        let timer = 0;
+
+        const flush = () => {
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+            frame = timer = 0;
+            const events = waiting;
+            waiting = [];
+            if (events.length > 0) {
+                dispatch({ type: 'events', events });
+            }
+            if (events.some((event) => event.type === 'message' && event.message.role === 'assistant')) {
+                router.reload({ only: ['sidebar'] });
+            }
+        };
+        const receive = (seq: string, event: ServerEvent) => {
+            last = Number(seq);
+            waiting.push({ ...event, seq: last });
+            // Hidden tabs get no animation frames, so a timer keeps the queue of questions moving there.
+            if (document.hidden) {
+                timer ||= window.setTimeout(flush, HIDDEN_TAB_DELAY);
+            } else {
+                frame ||= requestAnimationFrame(flush);
+            }
+        };
+
+        const connect = () => {
+            source = new EventSource(`${base}/events?after=${last}`);
+            source.addEventListener('chat', (event: MessageEvent<string>) =>
+                receive(event.lastEventId, JSON.parse(event.data) as ServerEvent),
+            );
+            source.addEventListener('reset', () => dispatch({ type: 'lost' }));
+            // The browser retries a dropped connection itself, but gives up on an error status.
+            source.addEventListener('error', () => {
+                if (source.readyState === EventSource.CLOSED) {
+                    reconnect = window.setTimeout(connect, RECONNECT_DELAY);
+                }
+            });
+        };
+
+        connect();
+        document.addEventListener('visibilitychange', flush);
+
+        return () => {
+            source.close();
+            clearTimeout(reconnect);
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+            document.removeEventListener('visibilitychange', flush);
+        };
+    }, [base, lost]);
+
+    async function attempt(work: Promise<unknown>) {
+        try {
+            await work;
+
+            return true;
+        } catch (error) {
+            toast.error(reason(error));
+
+            return false;
+        }
+    }
+
+    async function ask(content: string, modelId: number | null, replaces?: number) {
+        const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
+        const question = { client_id: questionId(content), content, parent_id: parentId };
+        dispatch({ type: 'asked', question });
+
+        const { client_id } = question;
+        const accepted = await attempt(
+            send('POST', `${base}/messages`, { client_id, content, model_id: modelId, replaces }),
+        );
+        if (accepted) {
+            questionArrived();
+        } else {
+            dispatch({ type: 'refused' });
+        }
+
+        return accepted;
+    }
+
+    async function loadOlder() {
+        const oldest = path[0];
+        if (!oldest?.parent_id || loadingOlder.current) {
+            return;
+        }
+        loadingOlder.current = true;
+        await attempt(
+            send<MessagePage>('GET', `${base}/messages?before=${oldest.id}`).then((older) =>
+                dispatch({ type: 'page', page: older, at_head: false }),
+            ),
+        );
+        loadingOlder.current = false;
+    }
+
+    return {
+        path,
+        asking: state.asking,
+        thinking: state.thinking,
+        answering: state.asking !== null || path.at(-1)?.status === 'streaming',
+        hasMore: path[0] !== undefined && path[0].parent_id !== null,
+        ask,
+        loadOlder,
+        retry: (id: number, modelId: number | null) =>
+            attempt(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId })),
+        openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),
+        stop: () => attempt(send('DELETE', `${base}/answer`)),
+    };
+}

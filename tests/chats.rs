@@ -1,0 +1,415 @@
+mod support;
+
+use app::actions::{answers, upkeep};
+use app::support::clock::now_ms;
+use laravel::db;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+use support::{connect_model, person, settled, start_chat};
+
+#[laravel::test]
+async fn a_question_gets_an_answer_and_a_receipt(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    let uid = start_chat(&app, &user, "What is new?").await;
+    let messages = settled(&app, &user, &uid).await;
+
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1]["content"], "Hello world after 1 turns");
+    assert_eq!(messages[1]["status"], "done");
+    assert_eq!(messages[1]["cost_nano"], 60 * 1000 + 40 * 100 + 10 * 5000);
+    assert_eq!(messages[1]["estimated"], false);
+    app.get(format!("/c/{uid}")).acting_as(&user).await.assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn sending_twice_keeps_one_message(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "First question").await;
+    assert_eq!(start_chat(&app, &user, "First question").await, uid);
+    settled(&app, &user, &uid).await;
+
+    for _ in 0..2 {
+        app.post(format!("/c/{uid}/messages"))
+            .acting_as(&user)
+            .json(json!({ "client_id": "client-second", "content": "And then?" }))
+            .await
+            .assert_status(204);
+    }
+
+    let messages = settled(&app, &user, &uid).await;
+    assert_eq!(messages.len(), 4);
+    assert_eq!(messages[3]["content"], "Hello world after 3 turns");
+}
+
+#[laravel::test]
+async fn stopping_keeps_the_text_and_bills_an_estimate(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "slow please").await;
+    wait_for_text(&uid).await;
+
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-second", "content": "Too early" }))
+        .await
+        .assert_status(409);
+    app.delete(format!("/c/{uid}/answer"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+
+    let messages = settled(&app, &user, &uid).await;
+    assert_eq!(messages[1]["status"], "stopped");
+    assert_eq!(messages[1]["content"], "Hello");
+    assert_eq!(messages[1]["estimated"], true);
+    assert!(messages[1]["cost_nano"].as_i64().unwrap() > 0);
+}
+
+#[laravel::test]
+async fn stopping_before_the_first_word_still_pays_for_the_question(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "silent please").await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    app.delete(format!("/c/{uid}/answer"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+
+    let messages = settled(&app, &user, &uid).await;
+    assert_eq!(
+        (&messages[1]["status"], &messages[1]["content"]),
+        (&json!("stopped"), &json!(""))
+    );
+    assert!(messages[1]["cost_nano"].as_i64().unwrap() > 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_provider_is_told_how_long_the_answer_may_be(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let model_id = connect_model().await;
+    let uid = start_chat(&app, &user, "limit of an unknown model").await;
+    assert_eq!(
+        settled(&app, &user, &uid).await[1]["content"],
+        "limit null Hello world after 1 turns"
+    );
+
+    db::query!("UPDATE ai_models SET max_output_tokens = 1000 WHERE id = {model_id}")
+        .update()
+        .await?;
+    let uid = start_chat(&app, &user, "limit of a small model").await;
+    assert_eq!(
+        settled(&app, &user, &uid).await[1]["content"],
+        "limit 1000 Hello world after 1 turns"
+    );
+
+    // 5 000 pico-dollars per token leave room for about 600 tokens after the question.
+    let workspace_id = user.workspace_id;
+    let spent = db::query!("SELECT sum(cost_nano) FROM usage_calls")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    let limit = spent + 4_000_000;
+    db::query!("UPDATE workspaces SET month_limit_nano = {limit} WHERE id = {workspace_id}")
+        .update()
+        .await?;
+    let uid = start_chat(&app, &user, "limit of a small budget").await;
+    let answer = settled(&app, &user, &uid).await[1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let told: u64 = answer.split(' ').nth(1).unwrap().parse().unwrap();
+    assert!((500..800).contains(&told), "{told}");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_rejected_key_fails_the_answer_for_free(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    let uid = start_chat(&app, &user, "broken provider").await;
+    let messages = settled(&app, &user, &uid).await;
+
+    assert_eq!(messages[1]["status"], "failed");
+    assert_eq!(messages[1]["error_code"], "key_rejected");
+    assert_eq!(messages[1]["cost_nano"], Value::Null);
+}
+
+#[laravel::test]
+async fn an_answer_that_hits_the_limit_says_so(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    let uid = start_chat(&app, &user, "cut this").await;
+    assert_eq!(settled(&app, &user, &uid).await[1]["status"], "truncated");
+}
+
+#[laravel::test]
+async fn edits_and_retries_become_versions(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "First wording").await;
+    let first = settled(&app, &user, &uid).await;
+
+    app.post(format!("/c/{uid}/messages/{}/answers", first[1]["id"]))
+        .acting_as(&user)
+        .json(json!({}))
+        .await
+        .assert_status(204);
+    let retried = settled(&app, &user, &uid).await;
+    assert_eq!(retried[0]["id"], first[0]["id"]);
+    assert_eq!(retried[1]["versions"], json!([first[1]["id"], retried[1]["id"]]));
+
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-edited", "content": "Better wording", "replaces": first[0]["id"] }))
+        .await
+        .assert_status(204);
+    let edited = settled(&app, &user, &uid).await;
+    assert_eq!(edited[0]["content"], "Better wording");
+    assert_eq!(edited[1]["content"], "Hello world after 1 turns");
+
+    app.put(format!("/c/{uid}/messages/{}/open", first[0]["id"]))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+    let back = settled(&app, &user, &uid).await;
+    assert_eq!(back[1]["id"], retried[1]["id"]);
+
+    app.get(format!("/c/{uid}?at={}", edited[1]["id"]))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+    let found = settled(&app, &user, &uid).await;
+    assert_eq!(found[1]["id"], edited[1]["id"]);
+}
+
+#[laravel::test]
+async fn a_long_chat_opens_from_its_end(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "First question").await;
+    settled(&app, &user, &uid).await;
+    let chat_id = chat_id(&uid).await;
+    for number in 0..60_i64 {
+        db::query!(
+            "INSERT INTO messages (chat_id, parent_id, role, content, status, created_at)
+             SELECT id, head_id, 'user', 'line ' || {number}, 'done', 1 FROM chats WHERE id = {chat_id}"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE chats SET head_id = (SELECT max(id) FROM messages) WHERE id = {chat_id}")
+            .update()
+            .await?;
+    }
+
+    let newest: Value = app.get(format!("/c/{uid}/messages")).acting_as(&user).await.json();
+    let page = newest["messages"].as_array().unwrap();
+    assert_eq!((page.len(), newest["has_more"].as_bool()), (40, Some(true)));
+    assert_eq!(page[39]["content"], "line 59");
+
+    let older: Value = app
+        .get(format!("/c/{uid}/messages?before={}", page[0]["id"]))
+        .acting_as(&user)
+        .await
+        .json();
+    assert_eq!(
+        (older["messages"].as_array().unwrap().len(), older["has_more"].as_bool()),
+        (22, Some(false))
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn nobody_reads_or_changes_someone_elses_chat(app: Application) {
+    let (ann, eve) = (person("ann@example.com").await, person("eve@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &ann, "Private matter").await;
+    let answer = settled(&app, &ann, &uid).await[1]["id"].clone();
+
+    app.get(format!("/c/{uid}")).acting_as(&eve).await.assert_not_found();
+    app.get(format!("/c/{uid}/messages"))
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    app.get(format!("/c/{uid}/events"))
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    app.patch(format!("/c/{uid}"))
+        .acting_as(&eve)
+        .json(json!({ "title": "Mine" }))
+        .await
+        .assert_not_found();
+    app.delete(format!("/c/{uid}")).acting_as(&eve).await.assert_not_found();
+    app.delete(format!("/c/{uid}/answer"))
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    app.post(format!("/c/{uid}/restore"))
+        .acting_as(&eve)
+        .await
+        .assert_not_found();
+    app.post(format!("/c/{uid}/messages/{answer}/answers"))
+        .acting_as(&eve)
+        .json(json!({}))
+        .await
+        .assert_not_found();
+    app.get("/search?q=private").acting_as(&eve).await.assert_json_count(0);
+    app.get("/search?q=PRIV").acting_as(&ann).await.assert_json_count(2);
+}
+
+#[laravel::test]
+async fn a_spent_budget_stops_new_answers(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let workspace_id = user.workspace_id;
+    db::query!("UPDATE workspaces SET month_limit_nano = 1000 WHERE id = {workspace_id}")
+        .update()
+        .await?;
+
+    app.post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-one", "content": "Hi" }))
+        .await
+        .assert_status(409);
+    assert_eq!(
+        db::query!("SELECT count(*) FROM messages").scalar::<i64>().await?,
+        Some(0)
+    );
+
+    db::query!("UPDATE workspaces SET month_limit_nano = NULL WHERE id = {workspace_id}")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET day_limit_nano = 0").update().await?;
+    app.post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-one", "content": "Hi" }))
+        .await
+        .assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unconfirmed_email_cannot_spend_money(app: Application) -> laravel::Result<()> {
+    let mut user = person("ann@example.com").await;
+    connect_model().await;
+    laravel::model::update!(user {
+        email_verified_at: None
+    })
+    .await?;
+
+    app.post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-one", "content": "Hi" }))
+        .await
+        .assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_answer_cut_by_a_restart_keeps_its_text(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "What is new?").await;
+    settled(&app, &user, &uid).await;
+    let (chat_id, now) = (chat_id(&uid).await, now_ms() - 60_000);
+    let id = db::query!(
+        "INSERT INTO messages (chat_id, parent_id, role, content, status, created_at)
+         SELECT id, head_id, 'assistant', 'Half of', 'streaming', {now} FROM chats WHERE id = {chat_id} RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .unwrap();
+
+    db::query!(
+        "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
+           provider_name, model_slug, model_name, status, hold_nano, created_at)
+         SELECT workspace_id, user_id, chat_id, {id}, origin, funding, kind, provider_kind, provider_name, model_slug,
+           model_name, 'sent', 900000000, {now} FROM usage_calls LIMIT 1"
+    )
+    .insert()
+    .await?;
+    let model_id = db::query!("SELECT id FROM ai_models").scalar::<i64>().await?;
+    db::query!("UPDATE messages SET model_id = {model_id} WHERE id = {id}")
+        .update()
+        .await?;
+
+    answers::recover(app.resolve().await).await?;
+    let cost = db::query!("SELECT cost_nano FROM usage_calls WHERE message_id = {id}")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    assert!((1..10_000_000).contains(&cost), "{cost}");
+
+    let status = db::query!("SELECT status FROM messages WHERE id = {id}")
+        .scalar::<String>()
+        .await?;
+    assert_eq!(status.as_deref(), Some("interrupted"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn trash_is_emptied_after_a_month(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "Old matter").await;
+    settled(&app, &user, &uid).await;
+
+    app.delete(format!("/c/{uid}"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+    app.get(format!("/c/{uid}")).acting_as(&user).await.assert_not_found();
+    upkeep::empty_trash().await?;
+    app.post(format!("/c/{uid}/restore"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+
+    db::query!("UPDATE chats SET deleted_at = 1 WHERE uid = {uid}")
+        .update()
+        .await?;
+    upkeep::empty_trash().await?;
+    assert_eq!(
+        db::query!("SELECT count(*) FROM messages").scalar::<i64>().await?,
+        Some(0)
+    );
+    assert_eq!(
+        db::query!("SELECT count(*) FROM usage_calls").scalar::<i64>().await?,
+        Some(1)
+    );
+    Ok(())
+}
+
+async fn chat_id(uid: &str) -> i64 {
+    db::query!("SELECT id FROM chats WHERE uid = {uid}")
+        .scalar::<i64>()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn wait_for_text(uid: &str) {
+    let chat_id = chat_id(uid).await;
+    for _ in 0..200 {
+        let written = db::query!(
+            "SELECT count(*) FROM messages WHERE chat_id = {chat_id} AND role = 'assistant' AND content <> ''"
+        )
+        .scalar::<i64>()
+        .await
+        .unwrap();
+        if written == Some(1) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    panic!("the answer never started");
+}

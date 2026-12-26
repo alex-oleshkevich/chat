@@ -1,0 +1,47 @@
+# Architecture
+
+One binary serves pages, streams answers and runs upkeep. A second process of the same binary sends email. Everything is stored in one SQLite file.
+
+```mermaid
+flowchart LR
+    B[Browser] -- pages, commands --> H[Handlers]
+    B -- events --> E[Event stream]
+    H --> A[Actions]
+    A -- starts --> W[Answer writer]
+    W -- request --> P[(Model provider)]
+    W -- text and events --> D[(SQLite)]
+    A --> D
+    D --> E
+    W -. wakes .-> E
+    D --> Q[Queue worker] --> M[(Email)]
+```
+
+## An answer, step by step
+
+1. `POST /c/{uid}/messages` stores the question, reserves money and creates an empty answer in one transaction, then starts a writer that no longer depends on the request.
+2. The writer reads the provider's stream. Every 33 ms it appends the text to the message and adds an event with the next number of this chat, both in one transaction.
+3. `/c/{uid}/events?after=N` sends every event after N and waits for more. A dropped connection continues from its last number. If those events are already pruned, it sends `reset` and the browser reads the page again.
+4. A page carries the number of the last event it includes. The browser skips events up to that number, so text never appears twice.
+5. At the end the writer settles the bill and closes the message. The `recover-answers` tick closes answers that no writer owns, which happens after a restart, and bills the text they already have.
+
+A question sent again after a lost reply keeps its `client_id`, so it is asked and billed once.
+
+## Branches
+
+A message knows its parent. Editing a question or asking again adds a sibling, and `chats.head_id` points at the end of the branch on screen. Nothing is overwritten.
+
+## Money
+
+- Amounts are whole nano-dollars, prices whole pico-dollars per token.
+- Three limits apply: the platform's day, the workspace's month and the person's month. The tightest one counts.
+- Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.
+- `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Future plans can be billed from these rows, and deleting a chat does not remove them.
+- An answer that ended before the provider reported its usage is billed by an estimate and marked `estimated`.
+
+## Who sees what
+
+Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. The operator area answers 404 to customers, and their pages do not mention it.
+
+## 120 Hz
+
+The main thread has 8.3 ms per frame. Finished Markdown blocks are kept and only the last one is parsed again, code is coloured in a worker, events are applied once per frame, and the rest of the page does not render while an answer grows. `tests/browser/frames.mjs` measures it.

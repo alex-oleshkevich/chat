@@ -1,0 +1,148 @@
+import type { Message, MessagePage } from '@/types';
+
+export interface Question {
+    client_id: string;
+    content: string;
+    parent_id: number | null;
+}
+
+export interface ChatState {
+    known: ReadonlyMap<number, Message>;
+    head: number | null;
+    asking: Question | null;
+    thinking: number | null;
+    /** The number of the last event already applied. */
+    cursor: number;
+    /** The events no longer add up to the chat, so the page must be read again. */
+    lost: boolean;
+}
+
+export type ServerEvent =
+    | { type: 'message'; message: Message }
+    | { type: 'delta'; id: number; text: string }
+    | { type: 'thinking'; id: number }
+    | { type: 'head'; id: number };
+
+export type Numbered = ServerEvent & { seq: number };
+
+export type Action =
+    | { type: 'events'; events: Numbered[] }
+    | { type: 'page'; page: MessagePage; at_head: boolean }
+    | { type: 'asked'; question: Question }
+    | { type: 'refused' }
+    | { type: 'lost' };
+
+export function open(page: MessagePage): ChatState {
+    const last = page.messages.at(-1);
+
+    return {
+        known: new Map(page.messages.map((message) => [message.id, message])),
+        head: last?.id ?? null,
+        asking: null,
+        thinking: null,
+        cursor: page.cursor,
+        lost: false,
+    };
+}
+
+export function reduce(state: ChatState, action: Action): ChatState {
+    switch (action.type) {
+        case 'asked':
+            return { ...state, asking: action.question };
+        case 'refused':
+            return { ...state, asking: null };
+        case 'lost':
+            return { ...state, lost: true };
+        case 'page': {
+            const known = new Map(state.known);
+            for (const message of action.page.messages) {
+                known.set(message.id, message);
+            }
+            if (!action.at_head) {
+                return { ...state, known };
+            }
+            const head = action.page.messages.at(-1)?.id ?? null;
+
+            return {
+                ...state,
+                known,
+                head,
+                asking: answers(known, head, state.asking) ? null : state.asking,
+                cursor: action.page.cursor,
+                lost: false,
+            };
+        }
+        case 'events':
+            return applyAll(state, action.events);
+    }
+}
+
+function applyAll(state: ChatState, events: Numbered[]): ChatState {
+    const known = new Map(state.known);
+    let { head, asking, thinking, cursor, lost } = state;
+
+    for (const event of events) {
+        if (event.seq <= cursor) {
+            continue;
+        }
+        cursor = event.seq;
+        switch (event.type) {
+            case 'message': {
+                const { message } = event;
+                known.set(message.id, message);
+                for (const id of message.versions) {
+                    const version = known.get(id);
+                    if (version && version.versions.length !== message.versions.length) {
+                        known.set(id, { ...version, versions: message.versions });
+                    }
+                }
+                if (thinking === message.id) {
+                    thinking = null;
+                }
+                break;
+            }
+            case 'delta': {
+                const message = known.get(event.id);
+                if (message) {
+                    known.set(event.id, { ...message, content: message.content + event.text });
+                }
+                thinking = null;
+                break;
+            }
+            case 'thinking':
+                thinking = event.id;
+                break;
+            case 'head':
+                lost ||= !known.has(event.id);
+                head = event.id;
+                if (answers(known, head, asking)) {
+                    asking = null;
+                }
+                break;
+        }
+    }
+
+    return { known, head, asking, thinking, cursor, lost };
+}
+
+function answers(messages: ReadonlyMap<number, Message>, head: number | null, asking: Question | null) {
+    const parentId = head === null ? null : messages.get(head)?.parent_id;
+
+    return asking !== null && parentId != null && messages.get(parentId)?.client_id === asking.client_id;
+}
+
+/** The visible branch: from the newest message up through its parents. */
+export function branch(state: ChatState): Message[] {
+    const tip = state.asking ? state.asking.parent_id : state.head;
+    const path: Message[] = [];
+
+    for (let message = known(state, tip); message; message = known(state, message.parent_id)) {
+        path.push(message);
+    }
+
+    return path.reverse();
+}
+
+function known(state: ChatState, id: number | null) {
+    return id === null ? undefined : state.known.get(id);
+}

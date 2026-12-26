@@ -1,0 +1,54 @@
+use laravel::container::Inject;
+use laravel::db;
+use laravel::prelude::*;
+
+use crate::actions::{answers, chats};
+use crate::models::{AiModel, Seat, User};
+use crate::support::live::Live;
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct Retry {
+    model_id: Option<i64>,
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Params((uid, id)): Params<(String, i64)>,
+    Valid(form): Valid<Retry>,
+) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+
+    answers::launch(async move {
+        db::transaction(async |_| {
+            let chat = chats::find(&user, &seat, &uid).await?;
+            let message = chats::message(chat.id, id).await?;
+            let question_id = if message.role == "assistant" {
+                message.parent_id.or_abort(404)?
+            } else {
+                message.id
+            };
+            let model = AiModel::pick(form.model_id.or(chat.model_id)).await?;
+            let run = answers::begin(&user, &seat, chat.id, question_id, model).await?;
+
+            Ok((StatusCode::NO_CONTENT, Some(run)))
+        })
+        .await
+    })
+    .await
+}
+
+pub async fn destroy(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    live: Inject<Live>,
+) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    let chat = chats::find(&user, &seat, &uid).await?;
+
+    if let Some(answer_id) = chats::active_answer(chat.id).await? {
+        live.stop(answer_id);
+    }
+
+    Ok(StatusCode::NO_CONTENT)
+}

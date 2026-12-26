@@ -1,0 +1,11 @@
+{% extends "laravel::mail.message" %}
+{% import "laravel::mail.components" as mail %}
+
+{% block content %}
+    <h1>{{ __("You are invited to :workspace", workspace=workspace) }}</h1>
+    <p>{{ __(":inviter invites you to work together in :workspace.", inviter=inviter, workspace=workspace) }}</p>
+
+    {{ mail.button(__("Join"), url) }}
+
+    <p>{{ __("The link works for 7 days.") }}</p>
+{% endblock %}

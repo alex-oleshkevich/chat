@@ -1,0 +1,292 @@
+use laravel::container::Inject;
+use laravel::db;
+use laravel::http::sse::{self, EventStream};
+use laravel::inertia::{self, Page, props};
+use laravel::prelude::*;
+use laravel::str;
+use serde_json::json;
+
+use crate::actions::chats::{self, Shelf};
+use crate::actions::{answers, budgets};
+use crate::models::{AiModel, Seat, User};
+use crate::support::clock::now_ms;
+use crate::support::live::Live;
+
+#[laravel::query]
+pub struct NewChatPage {
+    folder: Option<i64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewChat {
+    #[validate(required, min_length(8), max_length(64))]
+    client_id: String,
+    #[validate(required, max_length(400_000))]
+    content: String,
+    folder_id: Option<i64>,
+    model_id: Option<i64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct ChatPatch {
+    #[validate(max_length(120))]
+    title: Option<String>,
+    pinned: Option<bool>,
+    archived: Option<bool>,
+    /// Zero takes the chat out of its folder.
+    folder_id: Option<i64>,
+    model_id: Option<i64>,
+}
+
+#[laravel::query]
+pub struct ShowPage {
+    /// Open the chat scrolled to this message.
+    at: Option<i64>,
+}
+
+#[laravel::query]
+pub struct After {
+    #[default]
+    after: i64,
+}
+
+#[laravel::auth::page(home)]
+pub async fn create(user: Authenticated<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
+    let seat = Seat::of(&user).await?;
+    if let Some(folder_id) = query.folder {
+        chats::check_folder(&user, &seat, folder_id).await?;
+    }
+
+    Ok(inertia::render(
+        "Chat/New",
+        props! { models => AiModel::all().await?, folder_id => query.folder },
+    ))
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<NewChat>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let seat = Seat::of(&user).await?;
+
+    let uid = answers::launch(async move {
+        db::transaction(async |_| {
+            let NewChat { client_id, content, folder_id, model_id } = &form;
+            let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
+
+            let known = db::query!("SELECT uid FROM chats WHERE user_id = {user_id} AND client_id = {client_id}")
+                .scalar::<String>()
+                .await?;
+            if let Some(uid) = known {
+                return Ok((uid, None));
+            }
+            if let Some(folder_id) = folder_id {
+                chats::check_folder(&user, &seat, *folder_id).await?;
+            }
+
+            let model = AiModel::pick(*model_id).await?;
+            let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
+            let chat_id = db::query!(
+                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, created_at, updated_at)
+                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {now}, {now})
+                 RETURNING id"
+            )
+            .insert_returning_id()
+            .await?
+            .or_abort(500)?;
+            let question_id = chats::ask(chat_id, None, client_id, content).await?;
+            let run = answers::begin(&user, &seat, chat_id, question_id, model).await?;
+
+            Ok((uid, Some(run)))
+        })
+        .await
+    })
+    .await?;
+
+    Ok(Json(json!({ "uid": uid })))
+}
+
+pub async fn show(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Query(query): Query<ShowPage>,
+) -> laravel::Result<Page> {
+    let seat = Seat::of(&user).await?;
+    if let Some(message_id) = query.at {
+        let chat = chats::find(&user, &seat, &uid).await?;
+        if !chats::is_open(&chat, message_id).await? && chats::active_answer(chat.id).await?.is_none() {
+            chats::open_version(chat.id, message_id).await?;
+        }
+    }
+    let (chat, page) = db::transaction(async |_| {
+        let chat = chats::find(&user, &seat, &uid).await?;
+        let page = chats::page(&chat, None, query.at).await?;
+
+        Ok((chat, page))
+    })
+    .await?;
+
+    Ok(inertia::render(
+        "Chat/Show",
+        props! {
+            chat => json!({
+                "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id,
+            }),
+            page,
+            at => query.at,
+            models => AiModel::all().await?,
+        },
+    ))
+}
+
+pub async fn update(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Valid(patch): Valid<ChatPatch>,
+) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    let chat_id = chats::find(&user, &seat, &uid).await?.id;
+    let now = now_ms();
+
+    db::transaction(async |_| {
+        if let Some(title) = patch.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
+            db::query!("UPDATE chats SET title = {title} WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+        if let Some(pinned) = patch.pinned {
+            db::query!("UPDATE chats SET pinned_at = CASE WHEN {pinned} THEN {now} END WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+        if let Some(archived) = patch.archived {
+            db::query!("UPDATE chats SET archived_at = CASE WHEN {archived} THEN {now} END WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+        if let Some(folder_id) = patch.folder_id {
+            if folder_id != 0 {
+                chats::check_folder(&user, &seat, folder_id).await?;
+            }
+            db::query!("UPDATE chats SET folder_id = nullif({folder_id}, 0) WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+        if let Some(model_id) = patch.model_id {
+            AiModel::pick(Some(model_id)).await?;
+            db::query!("UPDATE chats SET model_id = {model_id} WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+
+        Ok(())
+    })
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn destroy(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    live: Inject<Live>,
+) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    let (chat_id, now) = (chats::find(&user, &seat, &uid).await?.id, now_ms());
+
+    if let Some(answer_id) = chats::active_answer(chat_id).await? {
+        live.stop(answer_id);
+    }
+    db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
+        .update()
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+
+    let restored = db::query!(
+        "UPDATE chats SET deleted_at = NULL WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id}"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(restored == 0, 404)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn archive(user: Authenticated<User>) -> laravel::Result<Page> {
+    let seat = Seat::of(&user).await?;
+
+    Ok(inertia::render(
+        "Chat/Archive",
+        props! {
+            archived => chats::list(&user, &seat, Shelf::Archived).await?,
+            trashed => chats::list(&user, &seat, Shelf::Trashed).await?,
+        },
+    ))
+}
+
+// Sends everything after the cursor, then waits for the journal to grow. `reset` means the cursor is already pruned.
+pub async fn events(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Query(query): Query<After>,
+    live: Inject<Live>,
+    request: Request,
+) -> laravel::Result<EventStream> {
+    let seat = Seat::of(&user).await?;
+    let chat = chats::find(&user, &seat, &uid).await?;
+    let resumed = request
+        .headers()
+        .get("last-event-id")
+        .and_then(|id| id.to_str().ok()?.parse().ok());
+    let mut cursor: i64 = resumed.unwrap_or(query.after);
+    let chat_id = chat.id;
+    let mut changes = live.subscribe(chat_id);
+
+    Ok(EventStream::channel(async move |sender| {
+        loop {
+            changes.borrow_and_update();
+            let newest = db::query!("SELECT seq FROM chats WHERE id = {chat_id}").scalar::<i64>().await?.unwrap_or(0);
+            let events: Vec<(i64, String)> =
+                db::query!("SELECT seq, payload FROM chat_events WHERE chat_id = {chat_id} AND seq > {cursor} ORDER BY seq LIMIT 500")
+                    .select()
+                    .await?
+                    .iter()
+                    .map(|row| Ok((row.try_get("seq")?, row.try_get("payload")?)))
+                    .collect::<laravel::Result<_>>()?;
+            let next = events.first().map_or(newest + 1, |(seq, _)| *seq);
+            if next != cursor + 1 {
+                sender.send(sse::Event::new("reset", "").id(newest.to_string())).await?;
+                cursor = newest;
+                continue;
+            }
+
+            let full = events.len() == 500;
+            for (seq, payload) in events {
+                sender.send(sse::Event::new("chat", payload).id(seq.to_string())).await?;
+                cursor = seq;
+            }
+
+            if !full && changes.changed().await.is_err() {
+                return Ok(());
+            }
+        }
+    })
+    .without_end_event())
+}
+
+pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Value> {
+    Ok(json!({
+        "chats": chats::list(user, seat, Shelf::Open).await?,
+        "folders": chats::folders(user, seat).await?,
+        "month_cost_nano": budgets::month_cost(seat.workspace_id, Some(user.id)).await?,
+        "month_limit_nano": seat.month_limit_nano.or(seat.workspace_limit_nano),
+    }))
+}

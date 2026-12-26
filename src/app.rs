@@ -1,0 +1,53 @@
+use laravel::foundation::ApplicationBuilder;
+use laravel::prelude::*;
+use laravel::validation::PasswordRule;
+use laravel::{inertia, model};
+
+use crate::actions::{answers, upkeep};
+use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
+use crate::models::User;
+use crate::routes;
+
+laravel::db::migrations!(fn migrations = "database/migrations");
+
+pub fn configure() -> ApplicationBuilder {
+    Application::configure()
+        .with_migrations(migrations())
+        .with_schema(laravel::db::schema!("database/schema"))
+        .with_auth(|auth, _| {
+            auth.session::<model::Users<User>>();
+        })
+        .with_services(|app| {
+            app.instance(PasswordRule::min(10));
+        })
+        .with_routing(|routing, _| {
+            routing.web(routes::web::routes).health("/up");
+        })
+        .with_middleware(|middleware, config| {
+            // Vite serves scripts from its own port in development.
+            if !config.app.debug {
+                middleware.append(content_policy);
+            }
+            middleware.trust_proxies(["*"]).web(|web| {
+                web.append(localize).append(inertia::middleware(HandleInertiaRequests));
+            });
+        })
+        .with_ticks(|ticks, _| {
+            ticks
+                .every(10.seconds(), answers::recover)
+                .name("recover-answers")
+                .when(|host| host.is_server());
+            ticks
+                .every(1.minutes(), upkeep::prune_journal)
+                .name("prune-journal")
+                .when(|host| host.is_server());
+            ticks
+                .every(1.hours(), upkeep::empty_trash)
+                .name("empty-trash")
+                .when(|host| host.is_server());
+        })
+}
+
+pub fn create() -> Application {
+    configure().create()
+}

@@ -1,0 +1,136 @@
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ChevronDownIcon, FolderIcon } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { toast } from 'sonner';
+
+import { Bar } from '@/components/app-layout';
+import { startChatIn } from '@/components/chat/chat-menu';
+import { Composer, type ComposerHandle } from '@/components/chat/composer';
+import { Bubble, Thinking } from '@/components/chat/message-view';
+import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { reason, send } from '@/lib/http';
+import { t } from '@/lib/i18n';
+import { usePreference } from '@/lib/storage';
+import { questionArrived, questionId } from '@/lib/use-chat';
+import type { Model } from '@/types';
+
+interface NewProps {
+    models: Model[];
+    folder_id: number | null;
+}
+
+export default function New({ models, folder_id }: NewProps) {
+    const { user, sidebar } = usePage().props;
+    const [lastModel, setLastModel] = usePreference<string>('model', '');
+    const [asked, setAsked] = useState<string>();
+    const composer = useRef<ComposerHandle>(null);
+
+    const folders = sidebar?.folders ?? [];
+    const folder = folders.find((candidate) => candidate.id === folder_id);
+    const model = models.find((candidate) => String(candidate.id) === lastModel) ?? models[0];
+
+    async function start(content: string) {
+        setAsked(content);
+        try {
+            const { uid } = await send<{ uid: string }>('POST', '/chats', {
+                client_id: questionId(content),
+                content,
+                folder_id,
+                model_id: model?.id,
+            });
+            questionArrived();
+            router.visit(`/c/${uid}`);
+        } catch (error) {
+            setAsked(undefined);
+            composer.current?.put(content);
+            toast.error(reason(error));
+        }
+    }
+
+    return (
+        <>
+            <Head title={t('New chat')} />
+            <Bar>
+                {folders.length > 0 && (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-ms-2 max-w-60" />}>
+                            <FolderIcon />
+                            <span className="truncate">{folder?.name ?? t('No folder')}</span>
+                            <ChevronDownIcon />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent className="max-h-80 w-56">
+                            <DropdownMenuRadioGroup
+                                value={folder_id ?? 0}
+                                onValueChange={(id: number) => startChatIn(id || null)}
+                            >
+                                <DropdownMenuRadioItem closeOnClick value={0}>
+                                    {t('No folder')}
+                                </DropdownMenuRadioItem>
+                                {folders.map((item) => (
+                                    <DropdownMenuRadioItem closeOnClick key={item.id} value={item.id}>
+                                        <span className="truncate">{item.name}</span>
+                                    </DropdownMenuRadioItem>
+                                ))}
+                            </DropdownMenuRadioGroup>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                )}
+            </Bar>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 md:px-6">
+                {asked !== undefined && (
+                    <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-2 pt-2">
+                        <div className="flex justify-end">
+                            <Bubble text={asked} />
+                        </div>
+                        <Thinking />
+                    </div>
+                )}
+                <div
+                    hidden={asked !== undefined}
+                    className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-end gap-8 md:justify-start md:pt-[17dvh]"
+                >
+                    <h1 className="my-auto px-2 text-center text-[clamp(26px,4vw,34px)] leading-tight font-semibold tracking-tight text-balance md:my-0">
+                        {models.length === 0
+                            ? t('The models are on their way')
+                            : t('What shall we do, :name?', { name: user?.name.split(' ')[0] ?? '' })}
+                    </h1>
+                    {models.length === 0 ? (
+                        <NoModels />
+                    ) : (
+                        <Composer
+                            ref={composer}
+                            draftKey={`new:${folder_id ?? 0}`}
+                            models={models}
+                            modelId={model?.id ?? null}
+                            onModelChange={(id) => setLastModel(String(id))}
+                            tokensBefore={400 + (folder?.instructions.length ?? 0) * 0.4}
+                            onSend={start}
+                        />
+                    )}
+                </div>
+            </div>
+        </>
+    );
+}
+
+function NoModels() {
+    const { user } = usePage().props;
+
+    return (
+        <div className="flex flex-col items-center gap-4 text-center text-muted-foreground">
+            <p>{t('No models are connected yet, so chats cannot start.')}</p>
+            {user?.is_operator && (
+                <Button nativeButton={false} render={<Link href="/operator" />}>
+                    {t('Connect a provider')}
+                </Button>
+            )}
+        </div>
+    );
+}
