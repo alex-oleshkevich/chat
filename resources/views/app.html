@@ -4,6 +4,16 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
         <meta name="color-scheme" content="light dark">
+        {% if page.component == "Landing" %}
+        <title data-inertia="">One chat for every AI model · Chat</title>
+        <meta name="description" content="Ask, compare answers, make documents and pages, hand over the work that repeats. Change the AI model in the middle of a chat and nothing is lost.">
+        <meta property="og:type" content="website">
+        <meta property="og:site_name" content="Chat">
+        <meta property="og:title" content="One chat for every AI model you use">
+        <meta property="og:description" content="Ask, compare answers, make documents and pages, hand over the work that repeats.">
+        <meta property="og:image" content="{{ url("/og.png") }}">
+        <meta name="twitter:card" content="summary_large_image">
+        {% endif %}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
         <script src="/theme.js"></script>
 
