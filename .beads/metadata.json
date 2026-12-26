@@ -1,7 +1,7 @@
 {
-  "database": "dolt",
-  "backend": "dolt",
-  "dolt_mode": "embedded",
-  "dolt_database": "chat",
-  "project_id": "371a31da-0c87-41c9-945e-0e91cec91697"
+    "database": "dolt",
+    "backend": "dolt",
+    "dolt_mode": "embedded",
+    "dolt_database": "chat",
+    "project_id": "371a31da-0c87-41c9-945e-0e91cec91697"
 }
