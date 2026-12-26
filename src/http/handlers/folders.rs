@@ -1,7 +1,8 @@
-use laravel::db;
 use laravel::prelude::*;
+use laravel::{db, lang};
 
 use crate::actions::chats;
+use crate::actions::files::{self, FileCard, StoredFile};
 use crate::http::handlers;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -57,4 +58,48 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     db::query!("DELETE FROM folders WHERE id = {id}").delete().await?;
 
     Ok(redirect!(handlers::chats::create))
+}
+
+pub async fn files(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Json<Vec<FileCard>>> {
+    chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
+
+    let known: Vec<StoredFile> = db::query!(
+        "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, NULL AS text, f.note
+         FROM folder_files k JOIN files f ON f.id = k.file_id WHERE k.folder_id = {id} AND f.deleted_at IS NULL ORDER BY f.name"
+    )
+    .select_as()
+    .await?;
+
+    Ok(Json(known.iter().map(StoredFile::card).collect()))
+}
+
+pub async fn add_file(
+    user: Authenticated<User>,
+    Params((id, uid)): Params<(i64, String)>,
+) -> laravel::Result<StatusCode> {
+    chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
+    let file = files::find(&user, &uid).await?;
+    if file.text.is_none() {
+        laravel::abort!(422, "{}", lang::get!("This file has no text to answer from."));
+    }
+
+    db::query!("INSERT INTO folder_files (folder_id, file_id) VALUES ({id}, {file.id}) ON CONFLICT DO NOTHING")
+        .insert()
+        .await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_file(
+    user: Authenticated<User>,
+    Params((id, uid)): Params<(i64, String)>,
+) -> laravel::Result<StatusCode> {
+    chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
+    db::query!(
+        "DELETE FROM folder_files WHERE folder_id = {id} AND file_id = (SELECT id FROM files WHERE uid = {uid})"
+    )
+    .delete()
+    .await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }

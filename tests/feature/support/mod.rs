@@ -106,6 +106,16 @@ async fn serve(mut socket: TcpStream) {
             break body;
         }
     };
+    if let Some(texts) = body["input"].as_array() {
+        let near = |text: &str, words: &[&str]| f32::from(u8::from(words.iter().any(|word| text.contains(word))));
+        let data: Vec<Value> = texts
+            .iter()
+            .map(|text| text.as_str().unwrap())
+            .map(|text| json!({ "embedding": [near(text, &["price", "discount", "cheap"]), near(text, &["cat", "pet"]), 0.01] }))
+            .collect();
+        answer_json(&mut socket, &json!({ "data": data, "usage": { "total_tokens": 1000 } })).await;
+        return;
+    }
     let messages = body["messages"].as_array().unwrap();
     let after_tool = messages.last().unwrap()["role"] == "tool";
     let question = messages.last().unwrap()["content"]
@@ -128,13 +138,8 @@ async fn serve(mut socket: TcpStream) {
         let answer = json!({
             "model": "test-model", "usage": { "prompt_tokens": 100, "completion_tokens": 10 },
             "choices": [{ "index": 0, "finish_reason": "stop", "message": { "role": "assistant", "content": plan.to_string() } }],
-        })
-        .to_string();
-        let head = format!(
-            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
-            answer.len()
-        );
-        let _ = socket.write_all((head + &answer).as_bytes()).await;
+        });
+        answer_json(&mut socket, &answer).await;
         return;
     }
 
@@ -200,6 +205,15 @@ async fn serve(mut socket: TcpStream) {
     .await;
     let _ = send(&mut socket, &json!({ "choices": [], "usage": usage })).await;
     let _ = socket.write_all(b"data: [DONE]\n\n").await;
+}
+
+async fn answer_json(socket: &mut TcpStream, answer: &Value) {
+    let answer = answer.to_string();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+        answer.len()
+    );
+    let _ = socket.write_all((head + &answer).as_bytes()).await;
 }
 
 async fn voice(mut socket: TcpStream, head: &str, mut read: usize) {

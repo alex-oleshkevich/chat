@@ -1,0 +1,81 @@
+use crate::support::{add_model, connect_model, person, settled, start_chat};
+use app::actions::meanings;
+use app::models::User;
+use laravel::db;
+use laravel::http::client::Attachment;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+async fn look(app: &Application, user: &User, words: &str) -> Vec<Value> {
+    let found: Value = app
+        .get(format!("/search/meaning?q={words}"))
+        .acting_as(user)
+        .await
+        .assert_ok()
+        .json();
+
+    found.as_array().unwrap().clone()
+}
+
+#[laravel::test]
+async fn other_words_find_the_place_only_for_its_owner(app: Application) -> laravel::Result<()> {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &user, "No discount on mugs").await;
+    settled(&app, &user, &uid).await;
+    let pets = start_chat(&app, &user, "My cat is ill").await;
+    settled(&app, &user, &pets).await;
+    assert_eq!(look(&app, &user, "cheaper").await, Vec::<Value>::new());
+
+    add_model("meaner", "embedding").await;
+    meanings::understand().await?;
+    let found = look(&app, &user, "cheaper").await;
+
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["chat_uid"], uid.as_str());
+    assert_eq!(found[0]["text"], "No discount on mugs");
+    assert!(look(&app, &stranger, "cheaper").await.is_empty());
+    let paid =
+        db::query!("SELECT count(*) FROM usage_calls WHERE kind = 'embedding' AND funding = 'house' AND cost_nano > 0")
+            .scalar::<i64>()
+            .await?;
+    assert_eq!(paid, Some(1));
+    Ok(())
+}
+
+#[laravel::test]
+async fn files_of_a_folder_belong_to_its_owner(app: Application) -> laravel::Result<()> {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    add_model("meaner", "embedding").await;
+    app.post("/folders")
+        .acting_as(&user)
+        .json(json!({ "name": "Shop" }))
+        .await;
+    let folder = db::query!("SELECT id FROM folders").scalar::<i64>().await?.unwrap();
+    let file: Value = app
+        .post("/files")
+        .acting_as(&user)
+        .attach(
+            "file",
+            Attachment::from_data(b"The price of a mug is 12".to_vec(), "prices.txt"),
+        )
+        .await
+        .assert_ok()
+        .json();
+    let address = format!("/folders/{folder}/files/{}", file["uid"].as_str().unwrap());
+
+    app.put(&address).acting_as(&stranger).await.assert_not_found();
+    app.put(&address).acting_as(&user).await.assert_status(204);
+    meanings::understand().await?;
+    let shelf = meanings::Shelf::Folder(folder);
+
+    assert_eq!(
+        meanings::find(user.id, &shelf, "cheap", 5).await?[0].1.title,
+        "prices.txt"
+    );
+    assert!(meanings::find(stranger.id, &shelf, "cheap", 5).await?.is_empty());
+    app.delete(&address).acting_as(&user).await.assert_status(204);
+    assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
+    Ok(())
+}

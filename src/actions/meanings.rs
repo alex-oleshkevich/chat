@@ -1,0 +1,384 @@
+use std::collections::HashSet;
+use std::time::Duration;
+
+use laravel::db;
+use laravel::prelude::*;
+use serde::Serialize;
+use serde_json::json;
+
+use crate::actions::media;
+use crate::models::{AiModel, Job, Purpose};
+use crate::support::clock::now_ms;
+
+const PART_CHARS: usize = 1200;
+const MOST_PARTS: usize = 400;
+const AT_ONCE: usize = 64;
+const ROUNDS: usize = 20;
+/// Texts further from the question than this have nothing in common with it.
+const LEAST_ALIKE: f32 = 0.45;
+/// How much worse than the best one a find may be.
+const SPREAD: f32 = 0.15;
+
+pub async fn model() -> laravel::Result<Option<AiModel>> {
+    let (purpose, job) = (Purpose::Embedding, Job::Embedding);
+
+    db::query!(
+        "SELECT m.* FROM available_models m LEFT JOIN model_roles r ON r.role = {job}
+         WHERE m.purpose = {purpose} ORDER BY m.id IS r.model_id DESC, m.id LIMIT 1"
+    )
+    .select_one_as()
+    .await
+}
+
+#[derive(db::FromRow)]
+struct Waiting {
+    message_id: Option<i64>,
+    file_id: Option<i64>,
+    user_id: i64,
+    workspace_id: i64,
+    text: String,
+}
+
+/// Turns new messages and files into vectors, a few at a time.
+pub async fn understand() -> laravel::Result<()> {
+    let Some(model) = model().await? else {
+        return Ok(());
+    };
+    forget_other_models(&model.slug).await?;
+
+    for _ in 0..ROUNDS {
+        let waiting = waiting().await?;
+        if waiting.is_empty() {
+            break;
+        }
+        // Only the owner's work is measured together, so that every sum belongs to one person.
+        let user_id = waiting[0].user_id;
+        for batch in batches(waiting.into_iter().filter(|text| text.user_id == user_id)) {
+            learn(&model, batch).await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn forget_other_models(slug: &str) -> laravel::Result<()> {
+    let old = db::query!("SELECT id FROM meanings WHERE model <> {slug} LIMIT 1")
+        .scalar::<i64>()
+        .await?;
+    if old.is_none() {
+        return Ok(());
+    }
+
+    db::transaction(async |_| {
+        db::query!("DELETE FROM meanings").delete().await?;
+        db::query!("UPDATE messages SET understood = 0").update().await?;
+        db::query!("UPDATE files SET understood = 0").update().await?;
+
+        Ok(())
+    })
+    .await
+}
+
+async fn waiting() -> laravel::Result<Vec<Waiting>> {
+    db::query!(
+        "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
+           FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0 AND m.status <> 'streaming' ORDER BY m.id LIMIT 32)
+         UNION ALL
+         SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
+           WHERE f.understood = 0 ORDER BY f.id LIMIT 4)"
+    )
+    .select_as()
+    .await
+}
+
+struct Part {
+    message_id: Option<i64>,
+    file_id: Option<i64>,
+    part: i64,
+    text: String,
+}
+
+struct Batch {
+    user_id: i64,
+    workspace_id: i64,
+    parts: Vec<Part>,
+    messages: Vec<i64>,
+    files: Vec<i64>,
+}
+
+/// Every text is whole in one batch, so a failed batch is simply tried again.
+fn batches(waiting: impl Iterator<Item = Waiting>) -> Vec<Batch> {
+    let mut batches: Vec<Batch> = Vec::new();
+    for text in waiting {
+        let parts = parts(&text.text).into_iter().zip(0..).map(|(piece, part)| Part {
+            message_id: text.message_id,
+            file_id: text.file_id,
+            part,
+            text: piece,
+        });
+        if batches.last().is_none_or(|batch| batch.parts.len() >= AT_ONCE) {
+            batches.push(Batch {
+                user_id: text.user_id,
+                workspace_id: text.workspace_id,
+                parts: Vec::new(),
+                messages: Vec::new(),
+                files: Vec::new(),
+            });
+        }
+        let batch = batches.last_mut().unwrap();
+        batch.parts.extend(parts);
+        batch.messages.extend(text.message_id);
+        batch.files.extend(text.file_id);
+    }
+
+    batches
+}
+
+async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
+    let mut vectors = Vec::with_capacity(batch.parts.len());
+    let mut cost = 0;
+    for some in batch.parts.chunks(AT_ONCE) {
+        let texts: Vec<&str> = some.iter().map(|part| part.text.as_str()).collect();
+        let (more, nano) = embed(model, &texts).await?;
+        vectors.extend(more);
+        cost += nano;
+    }
+
+    let (user_id, workspace_id, now) = (batch.user_id, batch.workspace_id, now_ms());
+    db::transaction(async |_| {
+        for (part, vector) in batch.parts.iter().zip(&vectors) {
+            let packed = pack(vector);
+            db::query!(
+                "INSERT INTO meanings (message_id, file_id, part, model, vector)
+                 VALUES ({part.message_id}, {part.file_id}, {part.part}, {model.slug}, {packed})"
+            )
+            .insert()
+            .await?;
+        }
+        for id in &batch.messages {
+            db::query!("UPDATE messages SET understood = 1 WHERE id = {id}")
+                .update()
+                .await?;
+        }
+        for id in &batch.files {
+            db::query!("UPDATE files SET understood = 1 WHERE id = {id}").update().await?;
+        }
+        if cost > 0 {
+            // The service pays for this itself: a person did not ask for it, so it does not touch their plan.
+            db::query!(
+                "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+                   model_name, status, outcome, hold_nano, cost_nano, cost_source, created_at, finished_at)
+                 VALUES ({workspace_id}, {user_id}, 'search', 'house', 'embedding', {model.kind}, {model.provider_name}, {model.slug},
+                   {model.name}, 'settled', 'ok', 0, {cost}, 'provider', {now}, {now})"
+            )
+            .insert()
+            .await?;
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>>, i64)> {
+    if texts.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+    let body = json!({ "model": model.slug, "input": texts });
+    let answer = media::call(model, "/embeddings", &body, Duration::from_secs(60)).await?;
+    let vectors: Vec<Vec<f32>> = answer["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|item| serde_json::from_value(item["embedding"].clone()))
+        .collect::<Result<_, _>>()?;
+    if vectors.len() != texts.len() {
+        laravel::abort!(
+            502,
+            "The model gave {} vectors for {} texts.",
+            vectors.len(),
+            texts.len()
+        );
+    }
+    let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or(0);
+    let cost = media::nano(&answer["usage"]).unwrap_or_else(|| tokens.saturating_mul(model.input_pico) / 1000);
+
+    Ok((vectors, cost))
+}
+
+/// One byte for a number is enough to compare directions and takes four times less room.
+#[expect(clippy::cast_possible_truncation, reason = "the numbers are between -127 and 127")]
+fn pack(vector: &[f32]) -> Vec<u8> {
+    let most = vector
+        .iter()
+        .fold(f32::MIN_POSITIVE, |most, number| most.max(number.abs()));
+
+    vector
+        .iter()
+        .map(|number| ((number / most * 127.0).round() as i8).cast_unsigned())
+        .collect()
+}
+
+fn alike(one: &[u8], other: &[u8]) -> f32 {
+    let (mut dot, mut left, mut right) = (0_i32, 0_i32, 0_i32);
+    for (one, other) in one.iter().zip(other) {
+        let (one, other) = (i32::from(one.cast_signed()), i32::from(other.cast_signed()));
+        dot += one * other;
+        left += one * one;
+        right += other * other;
+    }
+
+    dot as f32 / ((left as f32) * (right as f32)).sqrt().max(1.0)
+}
+
+/// Pieces of a text that end at the end of a line or a sentence where possible.
+pub fn parts(text: &str) -> Vec<String> {
+    let mut parts = Vec::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() && parts.len() < MOST_PARTS {
+        let end = rest.char_indices().nth(PART_CHARS).map_or(rest.len(), |(at, _)| at);
+        let cut = if end == rest.len() {
+            end
+        } else {
+            let half = rest.floor_char_boundary(end / 2);
+            ["\n", ". ", "! ", "? ", " "]
+                .iter()
+                .find_map(|mark| rest[half..end].rfind(mark).map(|at| half + at + mark.len()))
+                .unwrap_or(end)
+        };
+        parts.push(rest[..cut].trim().to_owned());
+        rest = rest[cut..].trim_start();
+    }
+
+    parts
+}
+
+/// Where to look.
+pub enum Shelf {
+    /// Everything this person can open.
+    Everything { workspace_id: i64 },
+    /// The files put into one folder.
+    Folder(i64),
+}
+
+#[derive(Debug, Serialize, db::FromRow)]
+pub struct Find {
+    pub chat_uid: Option<String>,
+    pub message_id: Option<i64>,
+    pub file_uid: Option<String>,
+    pub title: String,
+    pub text: String,
+    pub updated_at: i64,
+}
+
+#[derive(db::FromRow)]
+struct Known {
+    message_id: Option<i64>,
+    file_id: Option<i64>,
+    part: i64,
+    vector: Vec<u8>,
+}
+
+pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> laravel::Result<Vec<(i64, Find)>> {
+    let Some(model) = model().await? else {
+        return Ok(Vec::new());
+    };
+    // shortcut: a question costs about a ten-millionth of a dollar and is not written down; count it when models get dear.
+    let (vectors, _) = embed(&model, &[question]).await?;
+    let wanted = pack(&vectors[0]);
+
+    // shortcut: every vector of the person is compared, a few milliseconds for ten thousand texts; take sqlite-vec when it is felt.
+    let known: Vec<Known> = match shelf {
+        Shelf::Everything { workspace_id } => {
+            db::query!(
+                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
+                   JOIN chats c ON c.id = m.chat_id JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
+                 WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
+                 UNION ALL
+                 SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
+                 WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL"
+            )
+            .select_as()
+            .await?
+        }
+        Shelf::Folder(folder_id) => {
+            db::query!(
+                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
+                   JOIN folder_files k ON k.file_id = f.id JOIN folders o ON o.id = k.folder_id
+                 WHERE k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL"
+            )
+            .select_as()
+            .await?
+        }
+    };
+
+    let mut ranked: Vec<(f32, Known)> = known
+        .into_iter()
+        .map(|text| (alike(&wanted, &text.vector), text))
+        .collect();
+    ranked.sort_by(|one, other| other.0.total_cmp(&one.0));
+    let least = ranked
+        .first()
+        .map_or(LEAST_ALIKE, |best| (best.0 - SPREAD).max(LEAST_ALIKE));
+
+    let mut seen = HashSet::new();
+    let mut finds = Vec::new();
+    for (alike, text) in ranked {
+        if alike < least || finds.len() == most {
+            break;
+        }
+        // One place is enough from a message, but a long file may answer with several.
+        if text.message_id.is_some() && !seen.insert(text.message_id) {
+            continue;
+        }
+        finds.push((text.part, open(&text).await?));
+    }
+
+    Ok(finds)
+}
+
+async fn open(place: &Known) -> laravel::Result<Find> {
+    let (message_id, file_id) = (place.message_id, place.file_id);
+    let mut found: Find = db::query!(
+        "SELECT c.uid AS chat_uid, m.id AS message_id, NULL AS file_uid, c.title, m.content AS text, m.created_at AS updated_at
+         FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = {message_id}
+         UNION ALL
+         SELECT NULL, NULL, f.uid, f.name, coalesce(f.text, ''), f.created_at FROM files f WHERE f.id = {file_id}"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)?;
+    found.text = parts(&found.text)
+        .into_iter()
+        .nth(usize::try_from(place.part).unwrap_or(0))
+        .unwrap_or_default();
+
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_texts_are_cut_between_sentences() {
+        let text = "Цены держим. ".repeat(300);
+        let parts = parts(&text);
+
+        assert!(parts.len() > 2);
+        assert!(
+            parts
+                .iter()
+                .all(|part| part.ends_with("держим.") && part.chars().count() <= PART_CHARS)
+        );
+        assert_eq!(parts.join(" "), text.trim());
+    }
+
+    #[test]
+    fn packed_vectors_keep_their_direction() {
+        let one = pack(&[0.02, -0.01, 0.03]);
+
+        assert!(alike(&one, &pack(&[0.2, -0.1, 0.3])) > 0.999);
+        assert!(alike(&one, &pack(&[-0.02, 0.01, -0.03])) < -0.999);
+    }
+}

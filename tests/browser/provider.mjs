@@ -57,6 +57,8 @@ const forms = {
     title: { title: 'What to take to the fair' },
 };
 
+// One blue dot.
+const blue = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
 const tone = Buffer.alloc(44 + 24_000);
 tone.write('RIFF', 0);
 tone.writeUInt32LE(tone.length - 8, 4);
@@ -79,6 +81,8 @@ createServer(async (request, response) => {
                 data: [
                     { id: 'fake-large', name: 'Fake Large' },
                     { id: 'fake-small', name: 'Fake Small' },
+                    { id: 'fake-image-1', name: 'Fake Brush' },
+                    { id: 'fake-embedding', name: 'Fake Sense' },
                     { id: 'fake-tts', name: 'Fake Voice' },
                     { id: 'fake-transcribe', name: 'Fake Ear' },
                 ],
@@ -91,6 +95,22 @@ createServer(async (request, response) => {
     let body = '';
     for await (const piece of request) {
         body += piece;
+    }
+    if (request.url.endsWith('/embeddings')) {
+        const near = (text, words) => (words.test(text) ? 1 : 0);
+        const data = JSON.parse(body).input.map((text) => ({
+            embedding: [near(text, /fair|market/i), near(text, /cat|pet/i), 0.01],
+        }));
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ data, usage: { total_tokens: 100 } }));
+
+        return;
+    }
+    if (request.url.endsWith('/images')) {
+        response.setHeader('content-type', 'application/json');
+        response.end(JSON.stringify({ data: [{ b64_json: blue }] }));
+
+        return;
     }
     if (request.url.endsWith('/audio/speech')) {
         response.setHeader('content-type', 'audio/wav');

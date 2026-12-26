@@ -3,6 +3,8 @@ import {
     BrainIcon,
     ChevronDownIcon,
     FileSearchIcon,
+    FolderSearchIcon,
+    HistoryIcon,
     GlobeIcon,
     ImageIcon,
     LayersIcon,
@@ -20,6 +22,8 @@ import type { Step } from '@/types';
 
 const ICONS: Record<string, LucideIcon> = {
     web_search: GlobeIcon,
+    search_folder: FolderSearchIcon,
+    search_past: HistoryIcon,
     read_page: BookOpenIcon,
     read_file: FileSearchIcon,
     make_image: ImageIcon,
@@ -36,6 +40,10 @@ function words(step: Step): string {
     switch (step.tool) {
         case 'web_search':
             return running ? t('Searching the internet') : t('Searched the internet');
+        case 'search_folder':
+            return running ? t('Looking in the folder') : t('Looked in the folder');
+        case 'search_past':
+            return running ? t('Looking in your chats and files') : t('Looked in your chats and files');
         case 'read_page':
             return running ? t('Reading a page') : t('Read a page');
         case 'read_file':

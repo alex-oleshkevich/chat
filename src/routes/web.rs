@@ -1,11 +1,11 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, Throttle, ValidateSignature};
+use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, Throttle, Timeout, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, answers, artifacts, chats, connections, exports, files, folders, guests, inbox, invitations, library,
-    locales, loops, members, memory, messages, people, plans, screens, search, sessions, settings, shared, skills,
-    voice, webhooks, workspaces,
+    locales, loops, members, memory, messages, people, photos, plans, screens, search, sessions, settings, shared,
+    skills, voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -58,6 +58,9 @@ pub fn routes(route: &mut Router) {
             route
                 .get("/search", search::index)
                 .middleware(Throttle::per_minute(240).bucket("search"));
+            route
+                .get("/search/meaning", search::meaning)
+                .middleware(Throttle::per_minute(60).bucket("meaning"));
 
             route
                 .middleware(Throttle::per_minute(60).bucket("answers"))
@@ -68,6 +71,7 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
+                .middleware(Timeout::after(2.minutes()))
                 .group(|route| {
                     route
                         .post("/voice", voice::store)
@@ -118,6 +122,9 @@ pub fn routes(route: &mut Router) {
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
             route.delete("/folders/{id}", folders::destroy);
+            route.get("/folders/{id}/files", folders::files);
+            route.put("/folders/{id}/files/{uid}", folders::add_file);
+            route.delete("/folders/{id}/files/{uid}", folders::remove_file);
 
             route
                 .post("/files", files::store)
@@ -126,6 +133,13 @@ pub fn routes(route: &mut Router) {
             route.get("/files/{uid}", files::show);
             route.patch("/files/{uid}", files::update);
             route.delete("/files/{uid}", files::destroy);
+
+            route.get("/photo/{uid}", photos::show);
+            route
+                .post("/photo/{uid}", photos::store)
+                .middleware(LimitUploads::megabytes(3))
+                .middleware(Timeout::after(6.minutes()))
+                .middleware(Throttle::per_minute(20).bucket("photos"));
 
             route.get("/library", library::index);
             route.get("/a/{uid}", artifacts::open);
@@ -150,6 +164,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/loops/{uid}", loops::destroy);
             route
                 .middleware(Throttle::per_minute(20).bucket("runs"))
+                .middleware(Timeout::after(2.minutes()))
                 .group(|route| {
                     route.post("/loops/draft", loops::understand);
                     route.post("/loops/{uid}/runs", loops::run);
@@ -253,7 +268,8 @@ pub fn routes(route: &mut Router) {
         route.put("/roles/{role}", admin::models::update_role);
         route
             .post("/check", admin::models::check)
-            .middleware(Throttle::per_minute(6).bucket("check"));
+            .middleware(Throttle::per_minute(6).bucket("check"))
+            .middleware(Timeout::after(3.minutes()));
 
         route.get("/services", admin::services::index);
         route.post("/services", admin::services::store);

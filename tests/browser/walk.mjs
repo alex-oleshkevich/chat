@@ -149,14 +149,18 @@ await step('admin', async () => {
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
-    for (const [purpose, name] of [
-        ['Voice', 'Fake Voice'],
-        ['Hearing', 'Fake Ear'],
+    for (const [purpose, name, price] of [
+        ['Voice', 'Fake Voice', '1000 letters, $'],
+        ['Hearing', 'Fake Ear', 'One minute, $'],
+        ['Pictures', 'Fake Brush', 'One picture, $'],
+        ['Meaning', 'Fake Sense'],
     ]) {
         await office.getByRole('button', { name: 'Add a model' }).click();
         await office.getByRole('button', { name: purpose, exact: true }).click();
         await office.getByRole('option', { name }).click();
-        await office.getByLabel(purpose === 'Voice' ? '1000 letters, $' : 'One minute, $').fill('0.01');
+        if (price) {
+            await office.getByLabel(price).fill('0.01');
+        }
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
@@ -194,6 +198,66 @@ await step('voice', async () => {
     await shot('reading');
     await stop.click();
     await page.getByRole('button', { name: 'Read aloud' }).last().waitFor();
+});
+
+await step('photo', async () => {
+    const wide = await page.evaluate(() => {
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [1200, 800];
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#e8e4da';
+        context.fillRect(0, 0, 1200, 800);
+        context.fillStyle = '#b4532a';
+        context.fillRect(450, 250, 300, 300);
+
+        return canvas.toDataURL('image/jpeg').split(',')[1];
+    });
+    await page.goto(`${base}/library`);
+    await page
+        .locator('input[type=file]')
+        .setInputFiles({ name: 'cup.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(wide, 'base64') });
+    await page.getByRole('button', { name: 'cup.jpg' }).first().click();
+    await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.waitForURL(/\/photo\//);
+    await page.getByRole('button', { name: /^Square/ }).click();
+    await check('photo-crop');
+    await page.getByRole('button', { name: 'Text', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Words on the picture' }).fill('Handmade cups');
+    await check('photo-text');
+    await page.getByRole('button', { name: 'Size', exact: true }).click();
+    await page.getByLabel('Width').fill('400');
+    await page.getByRole('button', { name: 'Color', exact: true }).click();
+    await page.getByLabel(/^Light/).fill('130');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByRole('link', { name: 'version 2' }).waitFor();
+    const size = () =>
+        page.evaluate(async () => {
+            const image = new Image();
+            image.src = location.pathname.replace('/photo/', '/files/');
+            await image.decode();
+
+            return [image.naturalWidth, image.naturalHeight];
+        });
+    assert.deepEqual(await size(), [400, 400]);
+
+    await page.getByRole('link', { name: 'Original' }).click();
+    await page.waitForFunction(() => document.querySelector('a[aria-current=true]')?.innerText === 'Original');
+    await page.getByRole('button', { name: 'Erase', exact: true }).first().click();
+    const place = await page.getByRole('img', { name: 'Paint here' }).boundingBox();
+    await page.mouse.move(place.x + place.width * 0.4, place.y + place.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(place.x + place.width * 0.6, place.y + place.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await check('photo-erase');
+    await page.getByRole('button', { name: 'Erase', exact: true }).last().click();
+    await page.getByRole('link', { name: /version 3/ }).waitFor();
+    assert.deepEqual(await size(), [1200, 800]);
+    await shot('photo-erased');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check('photo-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(fair);
 });
 
 await step('stream', async () => {
@@ -281,6 +345,13 @@ await step('search', async () => {
     await page.keyboard.press('Enter');
     await page.waitForURL(/at=/);
     await shot('found');
+    // New texts are understood every twenty seconds.
+    await page.waitForTimeout(25_000);
+    await page.keyboard.press('Control+k');
+    await page.keyboard.type('street market');
+    await page.getByText('Close in meaning').waitFor();
+    await check('search-meaning');
+    await page.keyboard.press('Escape');
 });
 
 await step('artifact', async () => {

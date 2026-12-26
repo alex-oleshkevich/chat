@@ -12,6 +12,7 @@ use crate::actions::cadence::Cadence;
 use crate::actions::charges::Work;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::loops::{self, Plan};
+use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
 use crate::actions::{facts, files, forms, web};
 use crate::models::{AiModel, Job, Seat, User};
@@ -64,6 +65,15 @@ impl Desk {
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
         }
+        if meanings::model().await?.is_some() {
+            if self.knowledge().await?.is_some() {
+                tools = tools.with(search_folder::tool());
+            }
+            // In a chat with several people the finds would be shown to all of them.
+            if !self.room {
+                tools = tools.with(search_past::tool());
+            }
+        }
         if !self.unattended {
             tools = tools.with(forms::tool());
         }
@@ -73,6 +83,34 @@ impl Desk {
         }
 
         Ok((tools, labels))
+    }
+
+    /// The folder of this chat, if it is the person's own and has files to answer from.
+    async fn knowledge(&self) -> laravel::Result<Option<i64>> {
+        let (chat_id, user_id) = (self.chat_id, self.user.id);
+
+        db::query!(
+            "SELECT o.id FROM chats c JOIN folders o ON o.id = c.folder_id WHERE c.id = {chat_id} AND o.user_id = {user_id}
+               AND EXISTS (SELECT 1 FROM folder_files k WHERE k.folder_id = o.id)"
+        )
+        .scalar::<i64>()
+        .await
+    }
+
+    async fn look_up(&self, shelf: &Shelf, question: &str) -> laravel::Result<Value> {
+        let site = laravel::config().app.url.trim_end_matches('/').to_owned();
+        let mut places = Vec::new();
+        for (part, find) in meanings::find(self.user.id, shelf, question, 8).await? {
+            let url = match (&find.file_uid, &find.chat_uid, find.message_id) {
+                (Some(uid), _, _) => format!("{site}/files/{uid}#{}", part + 1),
+                (_, Some(uid), Some(id)) => format!("{site}/c/{uid}?at={id}"),
+                _ => continue,
+            };
+            let number = note_source(self.answer_id, &url, &find.title, &find.text).await?;
+            places.push(json!({ "source": number, "name": find.title, "file": find.file_uid, "text": find.text }));
+        }
+
+        Ok(json!({ "places": places, "how_to_cite": HOW_TO_CITE }))
     }
 
     /// True once the chat holds words written by strangers: pages, files or answers of connected services.
@@ -109,6 +147,9 @@ impl Desk {
         Ok(found.unwrap_or(false))
     }
 }
+
+const HOW_TO_CITE: &str =
+    "Put the number in square brackets right after the statement, like [1]. Cite only these sources.";
 
 fn piece(text: &str, from: usize) -> (String, Option<usize>) {
     let part: String = text.chars().skip(from).take(PAGE_CHARS).collect();
@@ -151,6 +192,25 @@ async fn note_source(message_id: i64, url: &str, title: &str, text: &str) -> lar
     .await
 }
 
+/// Search the files the person put into the folder of this chat: rules, price lists, contracts, notes. Use it before
+/// answering anything these files may know. Ask with a full question, in the language of the files.
+#[ai::tool]
+async fn search_folder(agent: &ChatAgent, #[validate(max_length(400))] query: String) -> laravel::Result<Value> {
+    match agent.desk.knowledge().await? {
+        Some(folder_id) => agent.desk.look_up(&Shelf::Folder(folder_id), &query).await,
+        None => laravel::abort!(422, "There are no files in the folder any more."),
+    }
+}
+
+/// Search the person's earlier chats and files by meaning. Use it when they refer to something they talked about,
+/// decided or uploaded before and it is not in this chat.
+#[ai::tool]
+async fn search_past(agent: &ChatAgent, #[validate(max_length(400))] query: String) -> laravel::Result<Value> {
+    let workspace_id = agent.desk.seat.workspace_id;
+
+    agent.desk.look_up(&Shelf::Everything { workspace_id }, &query).await
+}
+
 /// Search the internet. Returns pages with their text and a number for each. Use it for anything recent, local or
 /// that you are not sure about. Several short queries work better than one long.
 #[ai::tool]
@@ -170,7 +230,7 @@ async fn web_search(
 
     Ok(json!({
         "pages": pages,
-        "how_to_cite": "Put the number in square brackets right after the statement, like [1]. Cite only these pages.",
+        "how_to_cite": HOW_TO_CITE,
     }))
 }
 
@@ -240,6 +300,8 @@ async fn make_image(
         prompt: &prompt,
         shape: shape.as_deref(),
         from: sources,
+        place: None,
+        label: None,
     };
     let file = media::draw(&desk.work("image"), &model, picture).await?;
     files::attach(desk.answer_id, file.id).await?;

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::Duration;
 
 use base64::Engine;
@@ -13,6 +14,7 @@ use crate::actions::catalog;
 use crate::actions::charges::{self, Work};
 use crate::actions::files::{self, FileKind, Origin, StoredFile};
 use crate::actions::own_keys;
+use crate::actions::photos::Place;
 use crate::models::{AiModel, Job, ProviderKind};
 
 pub const SHAPES: [&str; 7] = ["1:1", "4:5", "3:4", "2:3", "3:2", "16:9", "9:16"];
@@ -23,6 +25,10 @@ pub struct Picture<'a> {
     pub shape: Option<&'a str>,
     /// Pictures to change or to take the look from.
     pub from: Vec<StoredFile>,
+    /// The place to change. Everything else comes back from the first picture.
+    pub place: Option<Place>,
+    /// What people see instead of the prompt.
+    pub label: Option<String>,
 }
 
 pub struct SearchResult {
@@ -84,6 +90,7 @@ struct Drawn {
 /// The reseller has its own request for pictures, the makers are asked through the framework.
 async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel::Result<Drawn> {
     let shape = picture.shape.filter(|shape| SHAPES.contains(shape));
+    let place = picture.place.as_ref().map(|place| place.shown.as_slice());
     let from = picture.from.iter().filter(|file| file.kind == FileKind::Image).take(8);
 
     let key = model.key()?.unwrap_or_default();
@@ -98,6 +105,10 @@ async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel::Res
             let mut references = Vec::new();
             for file in from {
                 references.push(json!({ "type": "image_url", "image_url": { "url": data_url(file).await? } }));
+            }
+            if let Some(shown) = place {
+                let url = format!("data:image/jpeg;base64,{}", BASE64_STANDARD.encode(shown));
+                references.push(json!({ "type": "image_url", "image_url": { "url": url } }));
             }
             if !references.is_empty() {
                 body["input_references"] = json!(references);
@@ -118,11 +129,14 @@ async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel::Res
         .provider(maker)
         .model(model.slug.as_str())
         .timeout(300.seconds())
-        .attachments(from.map(|file| {
-            Attachment::from_storage(file.path())
-                .content_type(&file.mime)
-                .name(&file.name)
-        }));
+        .attachments(
+            from.map(|file| {
+                Attachment::from_storage(file.path())
+                    .content_type(&file.mime)
+                    .name(&file.name)
+            })
+            .chain(place.map(|shown| Attachment::from_bytes(shown, "image/jpeg").name("place.jpg"))),
+        );
     if let Some(shape) = shape {
         request = request.size(shape);
     }
@@ -159,13 +173,25 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
         laravel::abort!(422, "{}", lang::get!("The model returned nothing."));
     }
 
+    let bytes = match picture.place {
+        Some(place) => place.put_back(bytes).await?,
+        None => bytes,
+    };
+
     let mime = match image::guess_format(&bytes) {
         Ok(image::ImageFormat::Jpeg) => ("image/jpeg", "jpg"),
         Ok(image::ImageFormat::WebP) => ("image/webp", "webp"),
         Ok(image::ImageFormat::Png) => ("image/png", "png"),
         _ => ("application/octet-stream", "bin"),
     };
-    let short: String = picture.prompt.chars().take(60).collect();
+    let label = picture.label.as_deref().unwrap_or(picture.prompt);
+    let stem = match picture.from.first() {
+        Some(source) if picture.label.is_some() => Path::new(&source.name)
+            .file_stem()
+            .map_or(label.into(), |stem| stem.to_string_lossy()),
+        _ => label.into(),
+    };
+    let short: String = stem.chars().take(60).collect();
     let name = format!("{}.{}", short.replace(['/', '\\', '\n'], " ").trim(), mime.1);
 
     files::store(
@@ -177,7 +203,7 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
         Origin {
             chat_id: work.chat_id,
             parent_id: picture.from.first().map(|file| file.id),
-            prompt: Some(picture.prompt.to_owned()),
+            prompt: Some(label.to_owned()),
             model_name: Some(model.name.clone()),
             edited: !picture.from.is_empty(),
         },

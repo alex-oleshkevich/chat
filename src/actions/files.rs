@@ -4,6 +4,7 @@ use calamine::Reader;
 use laravel::prelude::*;
 use laravel::{db, lang, storage, str};
 use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
 use tokio::task::spawn_blocking;
 
 use crate::actions::plans;
@@ -223,11 +224,11 @@ pub async fn erase(uid: &str) -> laravel::Result<()> {
 const PREVIEW_SIDE: u32 = 720;
 const MOST_SIDE: u32 = 16_000;
 
+/// Unpacked pictures are large, so only a few are held in memory at once.
+pub static UNPACKING: Semaphore = Semaphore::const_new(2);
+
 /// The path of a small copy, made at the first request.
 pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
-    // Unpacked pictures are large, so only a few are held in memory at once.
-    static ROOM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
-
     let small = [file.width, file.height]
         .into_iter()
         .flatten()
@@ -240,7 +241,7 @@ pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
         return Ok(path);
     }
 
-    let _room = ROOM.acquire().await?;
+    let _room = UNPACKING.acquire().await?;
     let bytes = bytes(file).await?;
     let Some(made) = spawn_blocking(move || shrink(&bytes)).await? else {
         return Ok(file.path());
@@ -250,7 +251,7 @@ pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
     Ok(path)
 }
 
-fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
+pub fn unpack(bytes: &[u8]) -> Option<image::DynamicImage> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MOST_SIDE);
@@ -261,7 +262,12 @@ fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
     let turn = image::ImageDecoder::orientation(&mut decoder).ok()?;
     let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
     picture.apply_orientation(turn);
-    let picture = picture.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE * 2);
+
+    Some(picture)
+}
+
+fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
+    let picture = unpack(bytes)?.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE * 2);
 
     let mut made = Cursor::new(Vec::new());
     if picture.color().has_alpha() {

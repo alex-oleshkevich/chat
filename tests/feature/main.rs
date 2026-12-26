@@ -2,6 +2,7 @@ mod accounts;
 mod admins;
 mod chats;
 mod entry;
+mod meanings;
 mod plans;
 mod repeats;
 mod sharing;

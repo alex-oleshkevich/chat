@@ -42,6 +42,7 @@ export function useChat(uid: string, page: MessagePage) {
     const base = `/c/${uid}`;
     const { lost } = state;
     const loadingOlder = useRef(false);
+    const starting = useRef<Promise<unknown>>(undefined);
     const cursor = useEffectEvent(() => state.cursor);
 
     useEffect(() => {
@@ -147,6 +148,20 @@ export function useChat(uid: string, page: MessagePage) {
         }
     }
 
+    function start(work: Promise<unknown>) {
+        const started = attempt(work);
+        starting.current = started;
+
+        return started;
+    }
+
+    async function stop() {
+        // The server has nothing to stop until the question reaches it.
+        await starting.current;
+
+        return attempt(send('DELETE', `${base}/answer`));
+    }
+
     async function ask(
         { text: content, files, skill, form, callsAi = true }: Outgoing,
         web: boolean,
@@ -166,7 +181,7 @@ export function useChat(uid: string, page: MessagePage) {
         dispatch({ type: 'asked', question });
 
         const { client_id } = question;
-        const accepted = await attempt(
+        const accepted = await start(
             send('POST', `${base}/messages`, {
                 client_id,
                 content,
@@ -212,8 +227,8 @@ export function useChat(uid: string, page: MessagePage) {
         ask,
         loadOlder,
         retry: (id: number, modelId: number | null) =>
-            attempt(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId })),
+            start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId })),
         openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),
-        stop: () => attempt(send('DELETE', `${base}/answer`)),
+        stop,
     };
 }
