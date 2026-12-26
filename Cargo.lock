@@ -723,6 +723,7 @@ dependencies = [
  "dom_smoothie",
  "futures-util",
  "image",
+ "infer",
  "jsonwebtoken",
  "laravel-rust",
  "mimalloc",

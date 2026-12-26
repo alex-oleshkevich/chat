@@ -3,9 +3,9 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, answers, artifacts, chats, connections, exports, files, folders, guests, inbox, invitations, library,
-    locales, loops, members, memory, messages, people, photos, plans, screens, search, sessions, settings, shared,
-    skills, voice, webhooks, workspaces,
+    addresses, admin, answers, artifacts, brand, chats, comments, connections, elements, exports, files, folders,
+    guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages, people, photos,
+    plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -28,6 +28,12 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
 
     route
+        .post("/webhooks/mail", webhooks::mail)
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Timeout::after(3.minutes()))
+        .middleware(Throttle::per_minute(600).bucket("webhooks"));
+
+    route
         .post("/webhooks/paddle", webhooks::paddle)
         .without_middleware::<PreventRequestForgery>()
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
@@ -46,6 +52,7 @@ pub fn routes(route: &mut Router) {
             route.get("/connect/client.json", connections::identity);
         });
 
+    route.get("/legal/{page}", legal::show);
     route.get("/", chats::create).middleware(refuse_blocked);
 
     route
@@ -134,6 +141,7 @@ pub fn routes(route: &mut Router) {
             route.patch("/files/{uid}", files::update);
             route.delete("/files/{uid}", files::destroy);
 
+            route.get("/video/{uid}", videos::show);
             route.get("/photo/{uid}", photos::show);
             route
                 .post("/photo/{uid}", photos::store)
@@ -141,6 +149,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Timeout::after(6.minutes()))
                 .middleware(Throttle::per_minute(20).bucket("photos"));
 
+            route.get("/chats/older", chats::older);
             route.get("/library", library::index);
             route.get("/a/{uid}", artifacts::open);
             route.get("/artifacts/{uid}", artifacts::show);
@@ -151,6 +160,13 @@ pub fn routes(route: &mut Router) {
                 .post("/artifacts/{uid}/versions", artifacts::store)
                 .middleware(LimitBody::megabytes(5));
             route.delete("/artifacts/{uid}", artifacts::destroy);
+            route
+                .post("/artifacts/{uid}/element", elements::store)
+                .middleware(LimitBody::megabytes(5))
+                .middleware(Timeout::after(3.minutes()))
+                .middleware(Throttle::per_minute(20).bucket("elements"));
+            route.post("/artifacts/{uid}/comments", comments::store);
+            route.delete("/artifacts/{uid}/comments/{id}", comments::destroy);
             route.get("/c/{uid}/download", exports::chat);
             route.get("/c/{uid}/messages/{id}/download", exports::message);
 
@@ -182,6 +198,8 @@ pub fn routes(route: &mut Router) {
 
             route.get("/inbox", inbox::index);
             route.put("/inbox", inbox::read);
+            route.put("/inbox/address", addresses::store);
+            route.delete("/inbox/address", addresses::destroy);
             route.put("/inbox/{id}", inbox::close);
             route.post("/devices", inbox::store_device);
             route.delete("/devices", inbox::destroy_device);
@@ -207,6 +225,16 @@ pub fn routes(route: &mut Router) {
             route.put("/settings/keys", plans::stop);
             route.delete("/settings/keys/{kind}", plans::destroy_key);
 
+            route.get("/settings/brand", brand::edit);
+            route.put("/settings/brand", brand::update);
+            route.get("/settings/data", takeout::index);
+            route
+                .get("/export", takeout::show)
+                .middleware(Throttle::per_minute(3).bucket("export"));
+            route
+                .post("/import", imports::store)
+                .middleware(LimitBody::megabytes(20))
+                .middleware(Timeout::after(2.minutes()));
             route.get("/settings/memory", memory::index);
             route.post("/settings/memory", memory::store);
             route.put("/settings/memory", memory::turn);

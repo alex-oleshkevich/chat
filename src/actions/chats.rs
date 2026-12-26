@@ -82,6 +82,16 @@ pub struct MessageCard {
     pub form: Option<serde_json::Value>,
     #[db(json)]
     pub screens: Vec<ScreenLink>,
+    /// Ordered videos that are not here yet.
+    #[db(json)]
+    pub videos: Vec<VideoLink>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct VideoLink {
+    pub id: i64,
+    pub title: String,
+    pub failed: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -206,6 +216,9 @@ pub async fn folders(user: &User, seat: &Seat) -> laravel::Result<Vec<Folder>> {
     .await
 }
 
+/// How many chats of one list come at once. The sidebar has the same number.
+const PORTION: i64 = 100;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Shelf {
     Open,
@@ -213,19 +226,37 @@ pub enum Shelf {
     Trashed,
 }
 
+/// The newest chats of every folder and of the list without a folder.
 pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec<ChatItem>> {
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
     let (archived, trashed) = (shelf == Shelf::Archived, shelf == Shelf::Trashed);
 
     db::query!(
-        "SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
-           EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
-           c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests
+        "SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests FROM (
+           SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
+             EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
+             c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests,
+             row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
+           FROM chats c
+           WHERE c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
+             AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
+               OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))))
+         WHERE place <= {PORTION} ORDER BY pinned DESC, updated_at DESC"
+    )
+    .select_as()
+    .await
+}
+
+pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64) -> laravel::Result<Vec<ChatItem>> {
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+
+    db::query!(
+        "SELECT c.uid, c.title, c.folder_id, 0 AS pinned, c.updated_at, 0 AS answering, 1 AS mine,
+           (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests
          FROM chats c
-         WHERE c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
-           AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-             OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id})))
-         ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200"
+         WHERE c.kind = 'chat' AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
+           AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS {folder_id} AND c.updated_at < {before}
+         ORDER BY c.updated_at DESC LIMIT {PORTION}"
     )
     .select_as()
     .await

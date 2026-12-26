@@ -5,6 +5,7 @@ use laravel::str as text;
 use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author};
+use crate::actions::brands::{self, Brand};
 use crate::actions::exports;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -49,7 +50,7 @@ pub struct ArtifactPatch {
     access: Option<String>,
 }
 
-async fn described(artifact: Artifact) -> laravel::Result<Value> {
+async fn described(artifact: Artifact, user: &User) -> laravel::Result<Value> {
     // What the author took out of an older version stays with the author and the people of the chat.
     let versions = if artifact.mine || artifact.chat_uid.is_some() {
         artifacts::versions(artifact.id).await?
@@ -57,7 +58,10 @@ async fn described(artifact: Artifact) -> laravel::Result<Value> {
         Vec::new()
     };
 
-    Ok(json!({ "artifact": artifact, "versions": versions }))
+    let comments = artifacts::comments(&artifact, user).await?;
+    let brand = Brand::of(artifact.workspace_id).await?;
+
+    Ok(json!({ "artifact": artifact, "versions": versions, "comments": comments, "brand": brand.colors() }))
 }
 
 pub async fn open(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<Page> {
@@ -66,7 +70,7 @@ pub async fn open(user: Authenticated<User>, Params(uid): Params<String>) -> lar
 
     Ok(inertia::render(
         "Artifact",
-        props! { opened => described(found).await? },
+        props! { opened => described(found, &user).await? },
     ))
 }
 
@@ -78,7 +82,7 @@ pub async fn show(
     let seat = Seat::of(&user).await?;
 
     Ok(Json(
-        described(artifacts::find(&user, &seat, &uid, shown.version).await?).await?,
+        described(artifacts::find(&user, &seat, &uid, shown.version).await?, &user).await?,
     ))
 }
 
@@ -89,13 +93,10 @@ pub async fn raw(
 ) -> laravel::Result<Response> {
     let seat = Seat::of(&user).await?;
 
-    Ok(sandboxed(
-        artifacts::find(&user, &seat, &uid, shown.version).await?,
-        shown.edit,
-    ))
+    sandboxed(artifacts::find(&user, &seat, &uid, shown.version).await?, shown.edit).await
 }
 
-pub fn sandboxed(artifact: Artifact, edit: bool) -> Response {
+pub async fn sandboxed(artifact: Artifact, edit: bool) -> laravel::Result<Response> {
     let mut html = match artifact.kind {
         ArtifactKind::Page => artifact.content,
         _ => format!(
@@ -103,6 +104,7 @@ pub fn sandboxed(artifact: Artifact, edit: bool) -> Response {
             artifact.content
         ),
     };
+    html = brands::put_logo(html, artifact.workspace_id).await?;
     let mut policy = SANDBOX.to_owned();
     if edit {
         // Scripts of the page rest while it is edited, so what they draw is not saved into it.
@@ -114,13 +116,13 @@ pub fn sandboxed(artifact: Artifact, edit: bool) -> Response {
         );
     }
 
-    html.into_response().with_headers([
+    Ok(html.into_response().with_headers([
         ("content-type", "text/html; charset=utf-8"),
         ("content-security-policy", policy.as_str()),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("cache-control", "private, no-store"),
-    ])
+    ]))
 }
 
 pub async fn download(
@@ -139,19 +141,13 @@ pub async fn download(
 
 pub async fn export(artifact: Artifact, format: &str) -> laravel::Result<Response> {
     let Artifact {
-        kind, title, content, ..
+        kind,
+        title,
+        content,
+        workspace_id,
+        ..
     } = artifact;
-    let (bytes, ending) = match (kind, format) {
-        (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
-        (ArtifactKind::Sheet, _) => (exports::xlsx(&content)?, "xlsx"),
-        (ArtifactKind::Document, "docx") => (exports::docx(&content)?, "docx"),
-        (ArtifactKind::Document, "pdf") => (exports::pdf(content).await?, "pdf"),
-        (ArtifactKind::Document, _) => (content.into_bytes(), "md"),
-        (ArtifactKind::Page, _) => (content.into_bytes(), "html"),
-        (ArtifactKind::Drawing, _) => (content.into_bytes(), "svg"),
-        (ArtifactKind::Diagram, _) => (content.into_bytes(), "mmd"),
-        (ArtifactKind::Code, _) => (content.into_bytes(), if title.contains('.') { "" } else { "txt" }),
-    };
+    let (bytes, ending) = exports::artifact(kind, &title, content, format, workspace_id).await?;
 
     Ok(exports::attachment(bytes, &title, ending))
 }
@@ -166,13 +162,16 @@ pub async fn store(
     if found.kind == ArtifactKind::Sheet {
         exports::read_sheets(&form.content)?;
     }
+    let content = brands::take_logo(form.content, found.workspace_id).await?;
     let author = Author {
         name: &user.name,
         message_id: None,
     };
-    artifacts::save(&found, &form.content, form.note.as_deref().unwrap_or_default(), author).await?;
+    artifacts::save(&found, &content, form.note.as_deref().unwrap_or_default(), author).await?;
 
-    Ok(Json(described(artifacts::find(&user, &seat, &uid, None).await?).await?))
+    Ok(Json(
+        described(artifacts::find(&user, &seat, &uid, None).await?, &user).await?,
+    ))
 }
 
 pub async fn update(
@@ -197,7 +196,9 @@ pub async fn update(
     .await?;
     laravel::abort_if(changed == 0, 404)?;
 
-    Ok(Json(described(artifacts::find(&user, &seat, &uid, None).await?).await?))
+    Ok(Json(
+        described(artifacts::find(&user, &seat, &uid, None).await?, &user).await?,
+    ))
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {

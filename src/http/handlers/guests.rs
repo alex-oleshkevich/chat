@@ -154,7 +154,7 @@ pub async fn artifact(Params((token, uid)): Params<(String, String)>) -> laravel
 }
 
 pub async fn raw(Params((token, uid)): Params<(String, String)>) -> laravel::Result<Response> {
-    Ok(sandboxed(artifact_of(&token, &uid).await?, false))
+    sandboxed(artifact_of(&token, &uid).await?, false).await
 }
 
 pub async fn download(

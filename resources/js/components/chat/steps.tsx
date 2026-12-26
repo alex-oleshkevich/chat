@@ -13,6 +13,7 @@ import {
     RepeatIcon,
     TriangleAlertIcon,
     type LucideIcon,
+    VideoIcon,
 } from 'lucide-react';
 import { useState } from 'react';
 
@@ -27,6 +28,7 @@ const ICONS: Record<string, LucideIcon> = {
     read_page: BookOpenIcon,
     read_file: FileSearchIcon,
     make_image: ImageIcon,
+    make_video: VideoIcon,
     create_artifact: LayersIcon,
     read_artifact: FileSearchIcon,
     edit_artifact: PencilIcon,
@@ -50,6 +52,8 @@ function words(step: Step): string {
             return running ? t('Reading a file') : t('Read a file');
         case 'make_image':
             return running ? t('Drawing') : t('Drew a picture');
+        case 'make_video':
+            return running ? t('Ordering a video') : t('Ordered a video');
         case 'create_artifact':
             return running ? t('Making') : t('Made');
         case 'read_artifact':

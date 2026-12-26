@@ -257,9 +257,12 @@ pub async fn run(
 pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
     let item = loops::find(&user, &uid).await?;
     loops::turn(&item, false).await?;
-    let (id, now) = (item.id, now_ms());
+    let (id, chat_id, now) = (item.id, item.chat_id, now_ms());
 
     db::query!("UPDATE loops SET deleted_at = {now} WHERE id = {id}")
+        .update()
+        .await?;
+    db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
         .update()
         .await?;
 

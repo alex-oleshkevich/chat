@@ -40,6 +40,14 @@ pub async fn empty_trash() -> laravel::Result<()> {
         db::query!("DELETE FROM artifacts WHERE deleted_at < {before}")
             .delete()
             .await?;
+        db::query!(
+            "DELETE FROM loops WHERE deleted_at < {before} OR chat_id IN (SELECT id FROM chats WHERE deleted_at < {before})"
+        )
+        .delete()
+        .await?;
+        db::query!("DELETE FROM skills WHERE deleted_at < {before}")
+            .delete()
+            .await?;
         db::query!("DELETE FROM chats WHERE deleted_at < {before}")
             .delete()
             .await?;

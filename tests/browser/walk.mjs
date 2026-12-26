@@ -2,10 +2,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
+import { deflateRawSync } from 'node:zlib';
 
 import AxeBuilder from '@axe-core/playwright';
 import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
 import { chromium } from 'playwright';
+
+import { frames } from './frames.mjs';
 
 const base = process.env.APP_URL ?? 'http://localhost:8000';
 const shots = process.env.SHOTS ?? 'storage/app/shots';
@@ -86,6 +89,14 @@ await step('landing', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+await step('legal', async () => {
+    await page.goto(base);
+    await page.getByRole('link', { name: 'Privacy' }).click();
+    await page.getByRole('heading', { name: 'Privacy policy' }).waitFor();
+    await check('legal');
+    await page.goto(base);
+});
+
 await step('sign-up', async () => {
     await page.getByRole('button', { name: 'Create an account' }).first().click();
     await page.getByLabel('Email address').fill(email);
@@ -136,7 +147,7 @@ await step('admin', async () => {
     await shot('admin-connect', office);
     await office.getByRole('button', { name: 'Check and connect' }).click();
     for (const [name, input, output] of [
-        ['Fake Large', '4', '20'],
+        ['Fake Large', '0.4', '2'],
         ['Fake Small', '0.1', '0.5'],
     ]) {
         await office.getByRole('button', { name: 'Add a model' }).click();
@@ -153,6 +164,7 @@ await step('admin', async () => {
         ['Voice', 'Fake Voice', '1000 letters, $'],
         ['Hearing', 'Fake Ear', 'One minute, $'],
         ['Pictures', 'Fake Brush', 'One picture, $'],
+        ['Video', 'Fake Film', 'One second, $'],
         ['Meaning', 'Fake Sense'],
     ]) {
         await office.getByRole('button', { name: 'Add a model' }).click();
@@ -366,9 +378,28 @@ await step('artifact', async () => {
     await answersDone();
     await check('artifact');
     await page.getByRole('button', { name: 'Edit by hand' }).click();
+    await page.waitForURL(/\/a\//);
     await frame.getByRole('heading', { name: 'Fair calculator' }).click();
     await page.getByText('Text size').waitFor();
     await check('artifact-edit');
+    await page.getByLabel('Say what to change').fill('say it is for two days');
+    await page.getByRole('button', { name: 'Change', exact: true }).click();
+    await frame.getByRole('heading', { name: 'Fair calculator for two days' }).waitFor();
+    await frame.getByRole('button', { name: 'Double' }).waitFor();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await frame.getByRole('heading', { name: 'Fair calculator', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Redo' }).click();
+    await page.getByLabel('Leave a comment here').fill('Shorter, please');
+    await page.getByRole('button', { name: 'Comment', exact: true }).click();
+    await page.getByRole('button', { name: /Shorter, please/ }).waitFor();
+    await page.getByRole('button', { name: 'Screen' }).click();
+    await page.getByRole('menuitem', { name: 'On a phone' }).click();
+    await check('artifact-changed');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Saved as version 2.').waitFor();
+    await frame.getByRole('heading', { name: 'Fair calculator for two days' }).waitFor();
+    await frame.getByRole('button', { name: 'Double' }).click();
+    await frame.getByText('24 cups').waitFor();
 });
 
 await step('sheet', async () => {
@@ -379,6 +410,36 @@ await step('sheet', async () => {
     await page.getByText('205').first().waitFor();
     await answersDone();
     await check('sheet');
+});
+
+await step('video', async () => {
+    await page.goto(base);
+    await composer.fill('make a video of cups');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await page.getByText('The video is being made').waitFor();
+    await answersDone();
+    await check('video-ordered');
+    await page.locator('main video').waitFor({ timeout: 60_000 });
+    await page.getByText('The video is being made').waitFor({ state: 'hidden' });
+
+    await page.getByRole('button', { name: 'Cut or join' }).click();
+    await page.waitForURL(/\/video\//);
+    const end = page.getByRole('slider', { name: 'End' });
+    await page.waitForFunction(() => document.querySelector('input[type=range]')?.max > 2);
+    await end.fill('2');
+    await page.getByRole('button', { name: 'Add a video' }).click();
+    await page.getByRole('menuitem', { name: /Cups/ }).first().click();
+    await page.getByRole('listitem').nth(1).getByRole('slider', { name: 'Start' }).fill('2');
+    await check('video-cut');
+    const cut = page.url();
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL((url) => /\/video\//.test(url.href) && url.href !== cut);
+    await page.waitForFunction(() => {
+        const length = document.querySelector('main video, video[controls]')?.duration;
+
+        return length > 2.7 && length < 3.4;
+    });
 });
 
 await step('loop', async () => {
@@ -407,7 +468,12 @@ await step('inbox', async () => {
     await page.waitForTimeout(12_000);
     await page.goto(`${base}/inbox`);
     await page.getByRole('main').getByText('News about fairs').first().waitFor();
+    await page.getByRole('button', { name: 'Get an address' }).click();
+    const address = page.getByRole('status').getByRole('textbox');
+    assert.match(await address.inputValue(), /^[a-z0-9]{12}@in\.test$/);
     await check('inbox');
+    await page.getByRole('button', { name: 'Turn off' }).click();
+    await page.getByRole('button', { name: 'Get an address' }).waitFor();
 });
 
 await step('skill', async () => {
@@ -444,6 +510,74 @@ await step('memory', async () => {
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     await page.getByText('Prices in euros').waitFor();
     await check('memory');
+});
+
+await step('brand', async () => {
+    await page.goto(`${base}/settings/brand`);
+    await page.getByLabel('Logo', { exact: true }).setInputFiles({
+        name: 'logo.svg',
+        mimeType: 'image/svg+xml',
+        buffer: Buffer.from(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="32"><rect width="32" height="32" rx="8" fill="#1f3a8a"/></svg>',
+        ),
+    });
+    await page.getByRole('img', { name: 'Logo' }).waitFor();
+    await page.getByLabel('Main as a code').fill('#1f3a8a');
+    await page.getByLabel('Accent as a code').fill('#f2c94c');
+    await page.getByLabel('How your texts sound').fill('Simple and warm.');
+    await check('brand');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Saved.').waitFor();
+    await page.reload();
+    await page.getByRole('img', { name: 'Logo' }).waitFor();
+});
+
+await step('data', async () => {
+    const at = '2025-03-04T10:00:00Z';
+    const old = [
+        {
+            uuid: 'old-1',
+            name: 'Glaze for mugs',
+            chat_messages: [
+                { sender: 'human', text: 'Which glaze is safe for food?', created_at: at },
+                { sender: 'assistant', text: 'One without lead.', created_at: at },
+            ],
+        },
+    ];
+    const json = deflateRawSync(Buffer.from(JSON.stringify(old)));
+    const name = Buffer.from('data/conversations.json');
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50, 0);
+    head.writeUInt16LE(name.length, 26);
+    const entry = Buffer.alloc(46);
+    entry.writeUInt32LE(0x02014b50, 0);
+    entry.writeUInt16LE(8, 10);
+    entry.writeUInt32LE(json.length, 20);
+    entry.writeUInt16LE(name.length, 28);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt32LE(46 + name.length, 12);
+    end.writeUInt32LE(30 + name.length + json.length, 16);
+
+    await page.goto(`${base}/settings/data`);
+    await check('data');
+    await page.getByLabel('Archive with chats').setInputFiles({
+        name: 'export.zip',
+        mimeType: 'application/zip',
+        buffer: Buffer.concat([head, name, json, entry, name, end]),
+    });
+    await page.getByText('Chats found: 1').waitFor();
+    await page.getByRole('button', { name: 'Bring them all' }).click();
+    await page.getByText('Chats added: 1.').waitFor();
+    await page.getByRole('button', { name: 'Claude', exact: true }).click();
+    await page.getByRole('link', { name: 'Glaze for mugs' }).click();
+    await page.getByText('One without lead.').waitFor();
+    await page.goto(`${base}/settings/data`);
+    const [archive] = await Promise.all([
+        page.waitForEvent('download'),
+        page.getByRole('button', { name: 'Download everything' }).click(),
+    ]);
+    assert.equal(await archive.failure(), null);
 });
 
 await step('pages', async () => {
@@ -548,6 +682,14 @@ await step('dark-and-phone', async () => {
     await page.getByRole('link', { name: 'New chat', exact: true }).click();
     await shot('phone-new');
 });
+
+if (process.env.FRAMES) {
+    await step('frames', async () => {
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await page.goto(base);
+        problems.push(...(await frames(browser, page)));
+    });
+}
 
 await step('language', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });

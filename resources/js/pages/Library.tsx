@@ -185,6 +185,7 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
                 {item.start ?? <Icon className="m-auto mt-8 size-8" />}
             </span>
         );
+    const place = `/${item.is_artifact ? 'a' : item.kind === 'video' ? 'video' : 'files'}/${item.uid}`;
     const cover = 'block aspect-4/3 w-full overflow-hidden rounded-xl bg-muted shadow-hairline';
 
     return (
@@ -193,30 +194,19 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
                 <button type="button" aria-label={item.name} className={cover} onClick={onOpen}>
                     {face}
                 </button>
-            ) : item.is_artifact ? (
-                <Link href={`/a/${item.uid}`} aria-hidden tabIndex={-1} className={cover}>
+            ) : item.is_artifact || item.kind === 'video' ? (
+                <Link href={place} aria-hidden tabIndex={-1} className={cover}>
                     {face}
                 </Link>
             ) : (
-                <a
-                    href={`/files/${item.uid}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-hidden
-                    tabIndex={-1}
-                    className={cover}
-                >
+                <a href={place} target="_blank" rel="noreferrer" aria-hidden tabIndex={-1} className={cover}>
                     {face}
                 </a>
             )}
             <div className="mt-2 flex items-center gap-2">
                 <Icon className="size-4 shrink-0 text-muted-foreground" />
                 <h2 className="min-w-0 flex-1 truncate font-medium">
-                    {onOpen ? (
-                        item.name
-                    ) : (
-                        <a href={item.is_artifact ? `/a/${item.uid}` : `/files/${item.uid}`}>{item.name}</a>
-                    )}
+                    {onOpen ? item.name : <a href={place}>{item.name}</a>}
                 </h2>
                 <button
                     type="button"

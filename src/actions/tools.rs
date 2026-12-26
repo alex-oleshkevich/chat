@@ -14,6 +14,7 @@ use crate::actions::connections::{self, Sessions};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
+use crate::actions::videos::{self, Scene};
 use crate::actions::{facts, files, forms, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
@@ -64,6 +65,9 @@ impl Desk {
         }
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
+        }
+        if videos::model().await?.is_some() {
+            tools = tools.with(make_video::tool());
         }
         if meanings::model().await?.is_some() {
             if self.knowledge().await?.is_some() {
@@ -307,6 +311,40 @@ async fn make_image(
     files::attach(desk.answer_id, file.id).await?;
 
     Ok(json!({ "file": file.uid, "made_by": model.name, "shown_to_person": true }))
+}
+
+/// Make a short video of 4 to 10 seconds with one scene. It takes a few minutes and then appears in this chat by itself,
+/// so after ordering it say only that it is being made. Order one video at a time unless the person wants several.
+#[ai::tool(sequential)]
+async fn make_video(
+    agent: &ChatAgent,
+    /// The scene: who and what, movement, camera, light, sounds and words spoken.
+    #[validate(max_length(4000))]
+    prompt: String,
+    /// How long, 4 to 10.
+    seconds: u32,
+    /// Width to height: 16:9, 9:16 or 1:1.
+    shape: Option<String>,
+    /// The id of a picture from this chat to start with.
+    first_picture: Option<String>,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let model = videos::model()
+        .await?
+        .ok_or_else(|| laravel::abort_with(422, "No model for videos is connected."))?;
+    let first = match first_picture {
+        Some(uid) => Some(files::find(&desk.user, &uid).await?),
+        None => None,
+    };
+    let scene = Scene {
+        prompt: &prompt,
+        seconds: seconds.clamp(4, 10),
+        shape: shape.as_deref(),
+        first,
+    };
+    videos::order(desk, model, scene).await?;
+
+    Ok(json!({ "ordered": true, "ready": "in a few minutes, the person is told by the app" }))
 }
 
 /// Create a file that opens beside the chat, where the person can use, edit, download and share it. Use it for anything

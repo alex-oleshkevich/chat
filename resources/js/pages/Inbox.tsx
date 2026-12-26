@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
+import { CopyLink } from '@/components/copy-link';
 import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { reason, send } from '@/lib/http';
@@ -29,7 +30,14 @@ const ICONS: Record<Item['kind'], LucideIcon> = {
     team: UsersIcon,
 };
 
-export default function Inbox({ items }: { items: Item[] }) {
+interface InboxProps {
+    items: Item[];
+    takes_mail: boolean;
+    /** Letters sent here become chats. */
+    address: string | null;
+}
+
+export default function Inbox({ items, takes_mail: takesMail, address }: InboxProps) {
     const waiting = items.filter((item) => item.needs);
     const rest = items.filter((item) => !item.needs);
 
@@ -53,6 +61,7 @@ export default function Inbox({ items }: { items: Item[] }) {
                 </Button>
             </Bar>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
+                {takesMail && <MailAddress address={address} />}
                 {items.length === 0 ? (
                     <div className="mx-auto mt-[12dvh] flex max-w-sm flex-col items-center gap-3 text-center">
                         <InboxIcon className="size-8 text-muted-foreground" />
@@ -151,5 +160,46 @@ function Decision({ item }: { item: Item }) {
                 </Button>
             </div>
         </li>
+    );
+}
+
+function MailAddress({ address }: { address: string | null }) {
+    async function change(method: 'PUT' | 'DELETE') {
+        try {
+            await send(method, '/inbox/address');
+            router.reload({ only: ['address'] });
+        } catch (error) {
+            toast.error(reason(error));
+        }
+    }
+
+    return (
+        <section aria-label={t('Your address for letters')} className="mb-9 flex max-w-xl flex-col gap-3">
+            <h2 className="text-base font-semibold tracking-tight">{t('Your address for letters')}</h2>
+            {address ? (
+                <>
+                    <CopyLink link={address}>
+                        {t('Forward a letter here from your own mail and it becomes a chat with its files.')}
+                    </CopyLink>
+                    <div className="flex gap-2">
+                        <Button size="sm" variant="outline" onClick={() => change('PUT')}>
+                            {t('Get another address')}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => change('DELETE')}>
+                            {t('Turn off')}
+                        </Button>
+                    </div>
+                </>
+            ) : (
+                <>
+                    <p className="text-muted-foreground">
+                        {t('Get an address of your own, forward letters to it and ask about them in a chat.')}
+                    </p>
+                    <Button size="sm" variant="outline" className="self-start" onClick={() => change('PUT')}>
+                        {t('Get an address')}
+                    </Button>
+                </>
+            )}
+        </section>
     );
 }

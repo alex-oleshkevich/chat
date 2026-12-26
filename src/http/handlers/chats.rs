@@ -13,6 +13,7 @@ use tokio::time::{Instant, timeout_at};
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Shelf};
 use crate::actions::{accounts, files, notices, plans, skills};
+use crate::config::company::Company;
 use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
@@ -87,7 +88,12 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
 
         return Ok(inertia::render(
             "Landing",
-            props! { models, plans, signup_open => accounts::signup_open().await? },
+            props! {
+                models,
+                plans,
+                signup_open => accounts::signup_open().await?,
+                has_rules => Company::current().is_known(),
+            },
         ));
     };
     let seat = Seat::of(&user).await?;
@@ -371,6 +377,21 @@ pub async fn events(
         }
     })
     .without_end_event())
+}
+
+#[laravel::query]
+pub struct Older {
+    folder: Option<i64>,
+    before: i64,
+}
+
+pub async fn older(
+    user: Authenticated<User>,
+    Query(wanted): Query<Older>,
+) -> laravel::Result<Json<Vec<chats::ChatItem>>> {
+    let seat = Seat::of(&user).await?;
+
+    Ok(Json(chats::older(&user, &seat, wanted.folder, wanted.before).await?))
 }
 
 pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Value> {

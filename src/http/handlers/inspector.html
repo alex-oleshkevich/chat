@@ -11,39 +11,97 @@
 </style>
 <script data-inspector nonce="NONCE">
     (() => {
+        // Undoing puts the old body back, so the tools must live outside of it.
+        document.head.append(...document.querySelectorAll('[data-inspector]'));
+        const MOST_STEPS = 50;
         const own = ['data-picked', 'data-pointed', 'contenteditable'];
         const clear = (name) => document.querySelectorAll(`[${name}]`).forEach((node) => node.removeAttribute(name));
+        const send = (message) => parent.postMessage(message, '*');
         let picked;
-        const outer = () => {
-            const copy = picked.cloneNode(true);
-            for (const node of [copy, ...copy.querySelectorAll('*')]) own.forEach((name) => node.removeAttribute(name));
+        let past = [];
+        let future = [];
+        let lastStep;
+
+        const clean = (node) => {
+            const copy = node.cloneNode(true);
+            for (const part of [copy, ...copy.querySelectorAll('*')]) own.forEach((name) => part.removeAttribute(name));
+            copy.querySelectorAll('[data-inspector]').forEach((part) => part.remove());
             return copy.outerHTML;
         };
-        const whole = () => {
-            const copy = document.documentElement.cloneNode(true);
-            for (const node of copy.querySelectorAll('*')) own.forEach((name) => node.removeAttribute(name));
-            copy.querySelectorAll('[data-inspector]').forEach((node) => node.remove());
-            return '<!doctype html>\n' + copy.outerHTML;
+        const place = () => {
+            const steps = [];
+            for (let node = picked; node !== document.body && node.parentElement; node = node.parentElement) {
+                steps.unshift(`:nth-child(${[...node.parentElement.children].indexOf(node) + 1})`);
+            }
+            return ['body', ...steps].join('>');
         };
         const tell = () => {
+            if (!picked) return send({ type: 'none' });
             const style = getComputedStyle(picked);
-            parent.postMessage(
-                {
-                    type: 'picked',
-                    tag: picked.tagName.toLowerCase(),
-                    html: outer().slice(0, 4000),
-                    text: picked.children.length === 0 ? picked.textContent : null,
-                    color: style.color,
-                    background: style.backgroundColor,
-                    size: parseFloat(style.fontSize),
-                    weight: style.fontWeight,
-                    align: style.textAlign,
-                    radius: parseFloat(style.borderRadius) || 0,
-                    padding: parseFloat(style.padding) || 0,
-                },
-                '*',
-            );
+            send({
+                type: 'picked',
+                tag: picked.tagName.toLowerCase(),
+                place: place(),
+                html: clean(picked),
+                text: picked.children.length === 0 ? picked.textContent : null,
+                color: style.color,
+                background: style.backgroundColor,
+                size: parseFloat(style.fontSize),
+                radius: parseFloat(style.borderRadius) || 0,
+                padding: parseFloat(style.padding) || 0,
+            });
         };
+        const pick = (node) => {
+            clear('data-picked');
+            picked = node;
+            picked?.setAttribute('data-picked', '');
+            tell();
+        };
+
+        const page = () => ({ html: document.body.innerHTML, style: document.body.getAttribute('style') ?? '' });
+        const show = (saved) => {
+            document.body.innerHTML = saved.html;
+            document.body.setAttribute('style', saved.style);
+            clear('data-pointed');
+            picked = document.querySelector('[data-picked]') ?? undefined;
+            tell();
+        };
+        const count = () => send({ type: 'steps', past: past.length, future: future.length });
+        // Dragging a color sends many values, and together they are one step.
+        const remember = (step) => {
+            if (step && step === lastStep) return;
+            past = [...past, page()].slice(-MOST_STEPS);
+            future = [];
+            lastStep = step;
+            count();
+        };
+        const travel = (from, to) => {
+            if (from.length === 0) return;
+            to.push(page());
+            lastStep = undefined;
+            show(from.pop());
+            count();
+        };
+        const undo = () => travel(past, future);
+        const redo = () => travel(future, past);
+
+        const replace = (html) => {
+            const parsed = new DOMParser().parseFromString(html, 'text/html');
+            if (picked === document.body) {
+                document.body.innerHTML = parsed.body.innerHTML;
+                document.body.setAttribute('style', parsed.body.getAttribute('style') ?? '');
+                document.body.className = parsed.body.className;
+                return tell();
+            }
+            const holder = document.createElement('template');
+            holder.innerHTML = html;
+            const next = [...holder.content.children].find((node) => node.tagName !== 'STYLE');
+            if (!next) return;
+            const old = picked;
+            old.replaceWith(...holder.content.childNodes);
+            pick(next);
+        };
+
         addEventListener('mouseover', (event) => {
             clear('data-pointed');
             event.target.setAttribute('data-pointed', '');
@@ -54,34 +112,50 @@
             (event) => {
                 event.preventDefault();
                 event.stopPropagation();
-                clear('data-picked');
-                picked = event.target;
-                picked.setAttribute('data-picked', '');
-                tell();
+                lastStep = undefined;
+                pick(event.target === document.documentElement ? document.body : event.target);
             },
             true,
         );
+        addEventListener('keydown', (event) => {
+            if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ') {
+                event.preventDefault();
+                (event.shiftKey ? redo : undo)();
+            }
+        });
         addEventListener('message', ({ data }) => {
-            if (data.type === 'save') parent.postMessage({ type: 'whole', html: whole() }, '*');
+            if (data.type === 'save')
+                send({ type: 'whole', html: '<!doctype html>\n' + clean(document.documentElement) });
+            if (data.type === 'undo') undo();
+            if (data.type === 'redo') redo();
+            if (data.type === 'find') {
+                const found = document.querySelector(data.place);
+                if (found) {
+                    pick(found);
+                    found.scrollIntoView({ block: 'center' });
+                }
+            }
             if (!picked) return;
             if (data.type === 'style') {
+                remember(`${data.name} ${place()}`);
                 picked.style.setProperty(data.name, data.value);
                 tell();
             }
             if (data.type === 'text') {
+                remember();
                 picked.textContent = data.value;
                 tell();
             }
-            if (data.type === 'remove') {
+            if (data.type === 'replace') {
+                remember();
+                replace(data.html);
+            }
+            if (data.type === 'remove' && picked !== document.body) {
+                remember();
                 picked.remove();
-                picked = undefined;
+                pick(undefined);
             }
-            if (data.type === 'up' && picked.parentElement && picked.parentElement !== document.documentElement) {
-                clear('data-picked');
-                picked = picked.parentElement;
-                picked.setAttribute('data-picked', '');
-                tell();
-            }
+            if (data.type === 'up' && picked !== document.body) pick(picked.parentElement);
         });
     })();
 </script>

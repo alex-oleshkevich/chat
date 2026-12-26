@@ -63,3 +63,57 @@ jobs:
 
             - name: Build assets
               run: npm run build
+
+    browser:
+        name: Browser
+        runs-on: ubuntu-latest
+        env:
+            CARGO_TERM_COLOR: always
+            CARGO_INCREMENTAL: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+            APP_URL: http://localhost:8000
+            APP_DEBUG: 'false'
+            MAIL_MAILER: log
+            MAIL_IN_DOMAIN: in.test
+            MAIL_IN_WEBHOOK_SECRET: whsec_bGV0dGVycw==
+            RESEND_API_KEY: re_test
+            COMPANY_NAME: Cups Ltd
+            COMPANY_ADDRESS: 1 Clay street
+            COMPANY_EMAIL: help@cups.test
+            DATABASE_URL: sqlite://walk.sqlite?mode=rwc&journal_mode=wal
+            # A development instance of Clerk. Its test addresses get no letters.
+            CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+            CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
+        steps:
+            - uses: actions/checkout@v7
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci && npx playwright install --with-deps chromium
+
+            - name: Build
+              run: cp .env.example .env && npm run build && cargo build
+
+            - name: Walk through the app, check accessibility and the frame budget
+              run: |
+                  ./target/debug/chat key:generate
+                  ./target/debug/chat migrate --force
+                  PORT=4010 node tests/browser/provider.mjs &
+                  ./target/debug/chat serve --port 8000 &
+                  sleep 5
+                  FRAMES=1 node tests/browser/walk.mjs
+
+            - name: Keep the screens
+              if: failure()
+              uses: actions/upload-artifact@v7
+              with:
+                  name: screens
+                  path: storage/app/shots

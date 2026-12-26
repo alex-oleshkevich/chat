@@ -349,6 +349,13 @@ async fn trash_is_emptied_after_a_month(app: Application) -> laravel::Result<()>
         .await
         .assert_status(204);
 
+    db::query!(
+        "INSERT INTO loops (uid, workspace_id, user_id, chat_id, title, prompt, cadence, timezone, run_limit_nano,
+           month_limit_nano, state, created_at, updated_at)
+         SELECT 'loop', workspace_id, user_id, id, 'News', 'Tell the news', '{{}}', 'UTC', 1, 1, 'on', 0, 0 FROM chats WHERE uid = {uid}"
+    )
+    .insert()
+    .await?;
     db::query!("UPDATE chats SET deleted_at = 1 WHERE uid = {uid}")
         .update()
         .await?;

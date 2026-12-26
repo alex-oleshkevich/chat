@@ -1,4 +1,4 @@
-use crate::support::person;
+use crate::support::{connect_model, person, start_chat};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -158,7 +158,31 @@ async fn an_account_deleted_in_clerk_is_let_go(app: Application) -> laravel::Res
     tell(&app, &event, b"guess").await.assert_unauthorized();
     assert!(User::find_or_fail(ann.id).await?.clerk_id.is_some());
 
+    connect_model().await;
+    let uid = start_chat(&app, &ann, "hello").await;
+    let user_id = ann.id;
+    db::query!("INSERT INTO facts (user_id, workspace_id, text, created_at, updated_at) SELECT id, workspace_id, 'Likes tea', 0, 0 FROM users WHERE id = {user_id}")
+        .insert()
+        .await?;
+
     tell(&app, &event, b"secret").await.assert_no_content();
     assert!(User::find_or_fail(ann.id).await?.clerk_id.is_none());
+    let left = db::query!(
+        "SELECT (SELECT count(*) FROM chats WHERE user_id = {user_id} AND deleted_at IS NULL)
+              + (SELECT count(*) FROM facts WHERE user_id = {user_id})"
+    )
+    .scalar::<i64>()
+    .await?;
+    assert_eq!(left, Some(0), "{uid}");
     Ok(())
+}
+
+#[laravel::test]
+async fn the_rules_name_who_runs_the_service(app: Application) {
+    for page in ["privacy", "terms", "refunds"] {
+        let text = app.get(format!("/legal/{page}")).await.assert_ok().text();
+        assert!(text.contains("Cups Ltd") && text.contains("help@cups.test"), "{page}");
+        assert!(!text.contains(":company"), "{page}");
+    }
+    app.get("/legal/other").await.assert_not_found();
 }

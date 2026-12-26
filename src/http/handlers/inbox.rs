@@ -5,6 +5,7 @@ use serde::Serialize;
 
 use crate::actions::notices::Wishes;
 use crate::actions::push;
+use crate::config::mailbox::Mailbox;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -67,7 +68,15 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     .select_as()
     .await?;
 
-    Ok(inertia::render("Inbox", props! { items }))
+    let mailbox = Mailbox::current();
+    let key = db::query!("SELECT mail_key FROM users WHERE id = {user_id} AND mail_key IS NOT NULL")
+        .scalar::<String>()
+        .await?;
+
+    Ok(inertia::render(
+        "Inbox",
+        props! { items, takes_mail => mailbox.is_open(), address => key.map(|key| mailbox.address(&key)) },
+    ))
 }
 
 pub async fn edit_wishes(user: Authenticated<User>) -> laravel::Result<Page> {

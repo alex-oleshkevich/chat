@@ -19,7 +19,8 @@ import {
     SettingsIcon,
     UsersIcon,
 } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 
 import { chatMenu } from '@/components/chat/chat-menu';
 import { IconButton } from '@/components/icon-button';
@@ -33,6 +34,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
+import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { clearDrafts, usePreference } from '@/lib/storage';
 import { cn } from 'cn';
@@ -42,6 +44,9 @@ interface SidebarProps {
     onSearch: () => void;
     onFolder: (folder: Folder | 'new') => void;
 }
+
+/** How many chats of one list come at once. The server has the same number. */
+const PORTION = 100;
 
 const row =
     'group/row flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 hover:bg-hover pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground';
@@ -146,6 +151,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                         {shelves.get(null)?.map((chat) => (
                             <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} />
                         ))}
+                        <Older chats={shelves.get(null) ?? []} openUid={openUid} />
                     </section>
                 )}
             </nav>
@@ -200,7 +206,57 @@ function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProp
                 </span>
             </div>
             {open && chats.map((chat) => <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested />)}
+            {open && <Older chats={chats} openUid={openUid} nested />}
         </div>
+    );
+}
+
+interface OlderProps {
+    /** What is already shown above. */
+    chats: ChatItem[];
+    openUid: string | undefined;
+    nested?: boolean;
+}
+
+function Older({ chats, openUid, nested = false }: OlderProps) {
+    const [older, setOlder] = useState<ChatItem[]>([]);
+    const [over, setOver] = useState(false);
+    const shown = new Set(chats.map((chat) => chat.uid));
+    const last = older.at(-1) ?? chats.at(-1);
+    if (chats.length < PORTION || !last) {
+        return null;
+    }
+
+    async function read({ folder_id: folder, updated_at: before }: ChatItem) {
+        try {
+            const next = await send<ChatItem[]>(
+                'GET',
+                `/chats/older?before=${before}${folder === null ? '' : `&folder=${folder}`}`,
+            );
+            setOlder((known) => [...known, ...next]);
+            setOver(next.length < PORTION);
+        } catch (error) {
+            toast.error(reason(error));
+        }
+    }
+
+    return (
+        <>
+            {older
+                .filter((chat) => !shown.has(chat.uid))
+                .map((chat) => (
+                    <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested={nested} />
+                ))}
+            {!over && (
+                <button
+                    type="button"
+                    className={cn(row, 'w-full text-muted-foreground', nested && 'ps-9')}
+                    onClick={() => read(last)}
+                >
+                    {t('Show older chats')}
+                </button>
+            )}
+        </>
     );
 }
 

@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { MessageSquareIcon } from 'lucide-react';
 
 import { Bar, Title } from '@/components/app-layout';
@@ -9,6 +9,8 @@ import type { OpenedArtifact } from '@/types';
 
 export default function ArtifactPage({ opened }: { opened: OpenedArtifact }) {
     const { artifact } = opened;
+    const { url } = usePage();
+    const editing = artifact.kind === 'page' && url.includes('?edit=true');
 
     return (
         <>
@@ -32,7 +34,7 @@ export default function ArtifactPage({ opened }: { opened: OpenedArtifact }) {
                 )}
             </Bar>
             <div className="min-h-0 flex-1 md:px-3">
-                <ArtifactView key={artifact.uid} uid={artifact.uid} initial={opened} />
+                <ArtifactView key={artifact.uid} uid={artifact.uid} initial={opened} editing={editing} />
             </div>
         </>
     );

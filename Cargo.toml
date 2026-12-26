@@ -24,6 +24,7 @@ pdf-extract = "0.12.1"
 docx-rs = "0.4.22"
 quick-xml = "0.43.0"
 zip = "9.10.1"
+infer = "0.19.0"
 dom_smoothie = "0.20.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 base64 = "0.23.1"

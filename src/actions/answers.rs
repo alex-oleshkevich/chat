@@ -11,6 +11,7 @@ use laravel::{db, task};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
+use crate::actions::brands::Brand;
 use crate::actions::budgets;
 use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::files::{self, FileKind, StoredFile};
@@ -535,6 +536,7 @@ async fn instructions(chat_id: i64, with_tools: bool) -> laravel::Result<String>
              one who called you and do not start your answer with a name.",
         );
     }
+    text.push_str(&Brand::of_chat(chat_id).await?.for_prompt());
     text.push_str(&facts::for_prompt(chat_id).await?);
 
     Ok(text)

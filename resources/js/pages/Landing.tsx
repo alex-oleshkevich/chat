@@ -6,6 +6,7 @@ import { Consents, Together, TwoAnswers, Versions } from '@/components/landing/p
 import { Stage } from '@/components/landing/stage';
 import { LanguageSelect } from '@/components/language-select';
 import { Button } from '@/components/ui/button';
+import { LegalLinks } from '@/pages/Legal';
 import { count, price, t, tn } from '@/lib/i18n';
 import type { PlanCard } from '@/types';
 import { cn } from 'cn';
@@ -16,9 +17,10 @@ interface LandingProps {
     models: string[];
     plans: PlanCard[];
     signup_open: boolean;
+    has_rules: boolean;
 }
 
-export default function Landing({ models, plans, signup_open }: LandingProps) {
+export default function Landing({ models, plans, signup_open, has_rules: hasRules }: LandingProps) {
     return (
         <div className="min-h-dvh bg-canvas">
             <Head title={t('One chat for every AI model')} />
@@ -239,6 +241,7 @@ export default function Landing({ models, plans, signup_open }: LandingProps) {
                     <Link href="/login" className="hover:text-foreground">
                         {t('Sign in')}
                     </Link>
+                    {hasRules && <LegalLinks />}
                     <LanguageSelect />
                 </div>
             </footer>

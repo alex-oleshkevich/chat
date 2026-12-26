@@ -1,34 +1,51 @@
-import { ArrowUpIcon, CornerLeftUpIcon, SparklesIcon, Trash2Icon } from 'lucide-react';
+import {
+    ArrowUpIcon,
+    CheckIcon,
+    CornerLeftUpIcon,
+    MessageSquarePlusIcon,
+    Redo2Icon,
+    SparklesIcon,
+    Trash2Icon,
+    Undo2Icon,
+} from 'lucide-react';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { t } from '@/lib/i18n';
+import { reason, send } from '@/lib/http';
+import { shortDate, t } from '@/lib/i18n';
+import type { OpenedArtifact } from '@/types';
+import { cn } from 'cn';
 
 interface Picked {
     tag: string;
+    /** The path to the element in the page. */
+    place: string;
     html: string;
     text: string | null;
     color: string;
     background: string;
     size: number;
-    weight: string;
-    align: string;
     radius: number;
     padding: number;
 }
 
-type Told = ({ type: 'picked' } & Picked) | { type: 'whole'; html: string };
+type Told =
+    | ({ type: 'picked' } & Picked)
+    | { type: 'none' }
+    | { type: 'steps'; past: number; future: number }
+    | { type: 'whole'; html: string };
 
-interface PageEditorProps {
+interface PageEditorProps extends Omit<OpenedArtifact, 'versions'> {
     raw: string;
-    title: string;
+    frameClass: string;
     onSave: (html: string) => void;
     onCancel: () => void;
-    /** Sends a request about the picked element to the model. */
-    onAsk?: (text: string) => void;
+    onCommentsChange: () => void;
 }
 
 function hex(color: string) {
@@ -39,22 +56,40 @@ function hex(color: string) {
         : `#${[red, green, blue].map((part) => Math.round(part).toString(16).padStart(2, '0')).join('')}`;
 }
 
-export function PageEditor({ raw, title, onSave, onCancel, onAsk }: PageEditorProps) {
+export function PageEditor({
+    artifact,
+    comments,
+    brand,
+    raw,
+    frameClass,
+    onSave,
+    onCancel,
+    onCommentsChange,
+}: PageEditorProps) {
     const frame = useRef<HTMLIFrameElement>(null);
     const [picked, setPicked] = useState<Picked>();
-    const [changed, setChanged] = useState(false);
-    const [wish, setWish] = useState('');
+    const [steps, setSteps] = useState({ past: 0, future: 0 });
+    const [working, setWorking] = useState(false);
+    const base = `/artifacts/${artifact.uid}`;
+    const { mine } = artifact;
 
     const hear = useEffectEvent((event: MessageEvent<Told>) => {
         // The page has no origin of its own, so its window is the only thing to recognize it by.
         if (event.source !== frame.current?.contentWindow) {
             return;
         }
-        if (event.data.type === 'picked') {
-            setPicked(event.data);
+        const told = event.data;
+        if (told.type === 'picked') {
+            setPicked(told);
         }
-        if (event.data.type === 'whole') {
-            onSave(event.data.html);
+        if (told.type === 'none') {
+            setPicked(undefined);
+        }
+        if (told.type === 'steps') {
+            setSteps(told);
+        }
+        if (told.type === 'whole') {
+            onSave(told.html);
         }
     });
     useEffect(() => {
@@ -65,145 +100,304 @@ export function PageEditor({ raw, title, onSave, onCancel, onAsk }: PageEditorPr
     }, []);
 
     const tell = (message: object) => frame.current?.contentWindow?.postMessage(message, '*');
-    const style = (name: string, value: string) => {
-        setChanged(true);
-        tell({ type: 'style', name, value });
-    };
+    const style = (name: string, value: string) => tell({ type: 'style', name, value });
+
+    async function attempt(work: () => Promise<void>) {
+        setWorking(true);
+        try {
+            await work();
+
+            return true;
+        } catch (error) {
+            toast.error(reason(error));
+
+            return false;
+        } finally {
+            setWorking(false);
+        }
+    }
+
+    const change = (wish: string) =>
+        attempt(async () => {
+            const { html } = await send<{ html: string }>('POST', `${base}/element`, { html: picked?.html, wish });
+            tell({ type: 'replace', html });
+        });
+    const comment = (text: string) =>
+        attempt(async () => {
+            await send('POST', `${base}/comments`, { text, place: picked?.place });
+            onCommentsChange();
+        });
+    const close = (id: number) =>
+        attempt(async () => {
+            await send('DELETE', `${base}/comments/${id}`);
+            onCommentsChange();
+        });
 
     return (
         <div className="flex size-full min-h-0 flex-col gap-2 lg:flex-row">
-            <iframe
-                ref={frame}
-                src={`${raw}&edit=true`}
-                title={title}
-                sandbox="allow-scripts"
-                className="min-h-0 w-full flex-1 rounded-xl bg-white"
-            />
+            <div className="flex min-h-0 min-w-0 flex-1">
+                <iframe
+                    ref={frame}
+                    src={`${raw}&edit=true`}
+                    title={artifact.title}
+                    sandbox="allow-scripts"
+                    className={cn('size-full rounded-xl bg-white', frameClass, working && 'pointer-events-none')}
+                />
+            </div>
             <aside
-                aria-label={t('Edit by hand')}
-                className="flex max-h-[45%] w-full shrink-0 flex-col gap-4 overflow-y-auto rounded-xl bg-card p-4 shadow-hairline lg:max-h-none lg:w-64"
+                aria-label={mine ? t('Edit by hand') : t('Comments')}
+                className="flex max-h-[45%] w-full shrink-0 flex-col gap-4 overflow-y-auto rounded-xl bg-card p-4 shadow-hairline lg:max-h-none lg:w-72"
             >
+                {mine && (
+                    <div className="flex items-center gap-1">
+                        <IconButton
+                            label={t('Undo')}
+                            disabled={steps.past === 0}
+                            onClick={() => tell({ type: 'undo' })}
+                        >
+                            <Undo2Icon />
+                        </IconButton>
+                        <IconButton
+                            label={t('Redo')}
+                            disabled={steps.future === 0}
+                            onClick={() => tell({ type: 'redo' })}
+                        >
+                            <Redo2Icon />
+                        </IconButton>
+                        <Button size="sm" variant="ghost" className="ms-auto" onClick={onCancel}>
+                            {t('Cancel')}
+                        </Button>
+                        <Button size="sm" disabled={steps.past === 0 || working} onClick={() => tell({ type: 'save' })}>
+                            {t('Save')}
+                        </Button>
+                    </div>
+                )}
                 {picked ? (
-                    <>
-                        <header className="flex items-center gap-1">
-                            <h2 className="flex-1 font-mono text-[13px] text-muted-foreground">{picked.tag}</h2>
-                            <IconButton label={t('Take the outer element')} onClick={() => tell({ type: 'up' })}>
-                                <CornerLeftUpIcon />
-                            </IconButton>
-                            <IconButton
-                                label={t('Remove the element')}
-                                onClick={() => {
-                                    setChanged(true);
-                                    setPicked(undefined);
-                                    tell({ type: 'remove' });
-                                }}
-                            >
+                    <header className="flex items-center gap-1">
+                        <h2 className="flex-1 truncate font-medium">{picked.text?.trim() || part(picked.tag)}</h2>
+                        <IconButton label={t('Take the outer element')} onClick={() => tell({ type: 'up' })}>
+                            <CornerLeftUpIcon />
+                        </IconButton>
+                        {mine && (
+                            <IconButton label={t('Remove the element')} onClick={() => tell({ type: 'remove' })}>
                                 <Trash2Icon />
                             </IconButton>
-                        </header>
+                        )}
+                    </header>
+                ) : (
+                    <p className="text-muted-foreground">
+                        {mine
+                            ? t('Click anything on the page to change it.')
+                            : t('Click anything on the page to comment on it.')}
+                    </p>
+                )}
+                {picked && mine && (
+                    <>
+                        <Ask
+                            key={`wish ${picked.place}`}
+                            id="wish"
+                            icon={<SparklesIcon className="size-4 text-brand" />}
+                            label={t('Say what to change')}
+                            hint={t('For example: make it calmer and add a second button')}
+                            action={t('Change')}
+                            working={working}
+                            onSend={change}
+                        />
                         {picked.text !== null && (
                             <Textarea
-                                key={picked.html.slice(0, 40)}
+                                key={`${picked.place} ${picked.text}`}
                                 aria-label={t('Text')}
                                 defaultValue={picked.text}
-                                onBlur={(event) => {
-                                    if (event.target.value !== picked.text) {
-                                        setChanged(true);
-                                        tell({ type: 'text', value: event.target.value });
-                                    }
-                                }}
+                                onBlur={(event) =>
+                                    event.target.value !== picked.text &&
+                                    tell({ type: 'text', value: event.target.value })
+                                }
                             />
                         )}
-                        <Row label={t('Text color')}>
-                            <Color value={hex(picked.color)} onChange={(value) => style('color', value)} />
-                        </Row>
-                        <Row label={t('Background')}>
-                            <Color
-                                value={hex(picked.background)}
-                                onChange={(value) => style('background-color', value)}
-                            />
-                        </Row>
-                        <Row label={t('Text size')}>
-                            <Pixels value={picked.size} onChange={(value) => style('font-size', value)} />
-                        </Row>
-                        <Row label={t('Inner space')}>
-                            <Pixels value={picked.padding} onChange={(value) => style('padding', value)} />
-                        </Row>
-                        <Row label={t('Round corners')}>
-                            <Pixels value={picked.radius} onChange={(value) => style('border-radius', value)} />
-                        </Row>
-                        {onAsk && (
-                            <form
-                                className="flex flex-col gap-2 border-t pt-4"
-                                onSubmit={(event) => {
-                                    event.preventDefault();
-                                    if (wish.trim()) {
-                                        onAsk(
-                                            t('In “:title” change this element: :wish', { title, wish: wish.trim() }) +
-                                                `\n\n\`\`\`html\n${picked.html.slice(0, 1500)}\n\`\`\``,
-                                        );
-                                        setWish('');
-                                        onCancel();
-                                    }
-                                }}
-                            >
-                                <label htmlFor="wish" className="flex items-center gap-2 font-medium">
-                                    <SparklesIcon className="size-4 text-brand" />
-                                    {t('Or say what to change')}
-                                </label>
-                                <Textarea id="wish" value={wish} onChange={(event) => setWish(event.target.value)} />
-                                <Button type="submit" size="sm" variant="brand" disabled={!wish.trim()}>
-                                    <ArrowUpIcon />
-                                    {t('Send')}
-                                </Button>
-                            </form>
-                        )}
+                        <Color
+                            label={t('Text color')}
+                            value={hex(picked.color)}
+                            brand={brand}
+                            onChange={(value) => style('color', value)}
+                        />
+                        <Color
+                            label={t('Background')}
+                            value={hex(picked.background)}
+                            brand={brand}
+                            onChange={(value) => style('background-color', value)}
+                        />
+                        <Pixels
+                            label={t('Text size')}
+                            value={picked.size}
+                            onChange={(value) => style('font-size', value)}
+                        />
+                        <Pixels
+                            label={t('Inner space')}
+                            value={picked.padding}
+                            onChange={(value) => style('padding', value)}
+                        />
+                        <Pixels
+                            label={t('Round corners')}
+                            value={picked.radius}
+                            onChange={(value) => style('border-radius', value)}
+                        />
                     </>
-                ) : (
-                    <p className="text-muted-foreground">{t('Click anything on the page to change it.')}</p>
                 )}
-                <footer className="mt-auto flex gap-2 pt-2">
-                    <Button size="sm" disabled={!changed} onClick={() => tell({ type: 'save' })}>
-                        {t('Save')}
-                    </Button>
-                    <Button size="sm" variant="ghost" onClick={onCancel}>
-                        {t('Cancel')}
-                    </Button>
-                </footer>
+                {(picked || comments.length > 0) && (
+                    <section aria-label={t('Comments')} className="flex flex-col gap-3 border-t pt-4">
+                        {picked && (
+                            <Ask
+                                key={`comment ${picked.place}`}
+                                id="comment"
+                                icon={<MessageSquarePlusIcon className="size-4" />}
+                                label={t('Leave a comment here')}
+                                action={t('Comment')}
+                                working={working}
+                                onSend={comment}
+                            />
+                        )}
+                        <ul className="flex flex-col gap-1">
+                            {comments.map((item) => (
+                                <li key={item.id} className="flex items-start gap-1">
+                                    <button
+                                        type="button"
+                                        className="min-w-0 flex-1 rounded-lg p-2 text-start hover:bg-accent"
+                                        onClick={() => tell({ type: 'find', place: item.place })}
+                                    >
+                                        <span className="block wrap-anywhere">{item.text}</span>
+                                        <span className="block text-xs text-muted-foreground">
+                                            {item.author}, {shortDate(item.created_at)}
+                                        </span>
+                                    </button>
+                                    {(mine || item.mine) && (
+                                        <IconButton label={t('Done')} onClick={() => close(item.id)}>
+                                            <CheckIcon />
+                                        </IconButton>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
             </aside>
         </div>
     );
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+function part(tag: string) {
+    if (tag === 'body') {
+        return t('The whole page');
+    }
+
+    return tag === 'img' || tag === 'svg' ? t('Picture') : t('Part of the page');
+}
+
+interface AskProps {
+    id: string;
+    icon: ReactNode;
+    label: string;
+    hint?: string;
+    action: string;
+    working: boolean;
+    /** Tells if the words are no longer needed. */
+    onSend: (text: string) => Promise<boolean>;
+}
+
+function Ask({ id, icon, label, hint, action, working, onSend }: AskProps) {
+    const [text, setText] = useState('');
+
+    async function submit() {
+        if (text.trim() && !working && (await onSend(text.trim()))) {
+            setText('');
+        }
+    }
+
+    return (
+        <form
+            className="flex flex-col gap-2"
+            onSubmit={(event) => {
+                event.preventDefault();
+                void submit();
+            }}
+        >
+            <label htmlFor={id} className="flex items-center gap-2 font-medium">
+                {icon}
+                {label}
+            </label>
+            <Textarea
+                id={id}
+                dir="auto"
+                maxLength={1000}
+                placeholder={hint}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        void submit();
+                    }
+                }}
+            />
+            <Button type="submit" size="sm" variant="outline" className="self-end" disabled={!text.trim() || working}>
+                {working ? <Spinner /> : <ArrowUpIcon />}
+                {action}
+            </Button>
+        </form>
+    );
+}
+
+interface ColorProps {
+    label: string;
+    value: string;
+    brand: string[];
+    onChange: (value: string) => void;
+}
+
+function Color({ label, value, brand, onChange }: ColorProps) {
+    return (
+        <div className="flex items-center justify-between gap-2">
+            <span className="text-muted-foreground">{label}</span>
+            <span className="flex items-center gap-1.5">
+                {brand.map((color) => (
+                    <button
+                        key={color}
+                        type="button"
+                        aria-label={`${label} ${color}`}
+                        className="size-6 rounded-full shadow-hairline"
+                        style={{ backgroundColor: color }}
+                        onClick={() => onChange(color)}
+                    />
+                ))}
+                <input
+                    type="color"
+                    aria-label={label}
+                    value={value}
+                    className="h-8 w-12 rounded-md bg-transparent"
+                    onChange={(event) => onChange(event.target.value)}
+                />
+            </span>
+        </div>
+    );
+}
+
+interface PixelsProps {
+    label: string;
+    value: number;
+    onChange: (value: string) => void;
+}
+
+function Pixels({ label, value, onChange }: PixelsProps) {
     return (
         <label className="flex items-center justify-between gap-3">
             <span className="text-muted-foreground">{label}</span>
-            {children}
+            <Input
+                type="number"
+                min={0}
+                max={400}
+                className="h-8 w-20"
+                value={Math.round(value)}
+                onChange={(event) => onChange(`${event.target.value}px`)}
+            />
         </label>
-    );
-}
-
-function Color({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-    return (
-        <input
-            type="color"
-            value={value}
-            className="h-8 w-14 rounded-md bg-transparent"
-            onChange={(event) => onChange(event.target.value)}
-        />
-    );
-}
-
-function Pixels({ value, onChange }: { value: number; onChange: (value: string) => void }) {
-    return (
-        <Input
-            type="number"
-            min={0}
-            max={400}
-            className="h-8 w-20"
-            value={Math.round(value)}
-            onChange={(event) => onChange(`${event.target.value}px`)}
-        />
     );
 }

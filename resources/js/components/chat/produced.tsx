@@ -1,12 +1,13 @@
-import { DownloadIcon, MessageSquarePlusIcon, PencilIcon } from 'lucide-react';
+import { DownloadIcon, MessageSquarePlusIcon, PencilIcon, ScissorsIcon, VideoOffIcon } from 'lucide-react';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ARTIFACT_ICONS, artifactName } from '@/lib/files';
 import { t } from '@/lib/i18n';
-import type { ArtifactLink, FileCard } from '@/types';
+import type { ArtifactLink, FileCard, Message } from '@/types';
 import { cn } from 'cn';
 
 export function Pictures({ files }: { files: FileCard[] }) {
@@ -29,7 +30,18 @@ export function Pictures({ files }: { files: FileCard[] }) {
                         />
                     </button>
                 ) : file.kind === 'video' ? (
-                    <video key={file.uid} src={`/files/${file.uid}`} controls className="max-h-[60dvh] rounded-2xl" />
+                    <div key={file.uid} className="flex flex-col items-start gap-2">
+                        <video src={`/files/${file.uid}`} controls className="max-h-[60dvh] rounded-2xl" />
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            nativeButton={false}
+                            render={<Link href={`/video/${file.uid}`} />}
+                        >
+                            <ScissorsIcon />
+                            {t('Cut or join')}
+                        </Button>
+                    </div>
                 ) : (
                     <audio key={file.uid} src={`/files/${file.uid}`} controls className="w-full" />
                 ),
@@ -37,6 +49,27 @@ export function Pictures({ files }: { files: FileCard[] }) {
             {shown && <PictureDialog file={shown} onClose={() => setShown(undefined)} />}
         </div>
     );
+}
+
+// Events written before an update of the site have no videos.
+export function OrderedVideos({ videos = [] }: Partial<Pick<Message, 'videos'>>) {
+    return videos.map((video) => (
+        <div key={video.id} className="flex w-full max-w-md items-center gap-3 rounded-2xl border bg-card p-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-muted-foreground">
+                {video.failed ? <VideoOffIcon className="size-5" /> : <Spinner className="size-5" />}
+            </span>
+            <span className="min-w-0 flex-1">
+                <span className="block font-medium">
+                    {video.failed ? t('The video did not work out') : t('The video is being made')}
+                </span>
+                <span className="block text-[13px] text-muted-foreground">
+                    {video.failed
+                        ? t('Ask for it again in other words.')
+                        : t('It takes a few minutes. You can close the page, it will be here.')}
+                </span>
+            </span>
+        </div>
+    ));
 }
 
 export function PictureDialog({ file, onClose }: { file: FileCard; onClose: () => void }) {

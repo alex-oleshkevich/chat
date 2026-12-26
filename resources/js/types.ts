@@ -146,9 +146,22 @@ export interface ArtifactVersion {
     created_at: number;
 }
 
+export interface ArtifactComment {
+    id: number;
+    /** The path to the element in the page. */
+    place: string;
+    text: string;
+    author: string;
+    mine: boolean;
+    created_at: number;
+}
+
 export interface OpenedArtifact {
     artifact: Artifact;
     versions: ArtifactVersion[];
+    comments: ArtifactComment[];
+    /** Colors of the brand. */
+    brand: string[];
 }
 
 export type ProviderKind = 'openrouter' | 'openai' | 'anthropic' | 'deepseek' | 'xai' | 'compatible';
@@ -179,6 +192,8 @@ export interface Message {
     author: string | null;
     form: { call_id: string; answers: FormAnswer[] } | null;
     screens: ScreenLink[];
+    /** Ordered videos that are not here yet. */
+    videos: { id: number; title: string; failed: boolean }[];
 }
 
 export interface Outgoing {

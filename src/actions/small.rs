@@ -23,11 +23,31 @@ pub async fn ask<T>(work: &Work<'_>, instructions: &str, text: &str) -> laravel:
 where
     T: Schema + Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
 {
-    let model = own_keys::prefer(work.user.id, AiModel::for_job(Job::Fast).await?).await?;
+    ask_model(
+        work,
+        AiModel::for_job(Job::Fast).await?,
+        MOST_TOKENS,
+        instructions,
+        text,
+    )
+    .await
+}
+
+pub async fn ask_model<T>(
+    work: &Work<'_>,
+    model: AiModel,
+    most_tokens: u32,
+    instructions: &str,
+    text: &str,
+) -> laravel::Result<T>
+where
+    T: Schema + Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+{
+    let model = own_keys::prefer(work.user.id, model).await?;
     let price = model.price();
     let most = price.cost_nano(&ai::Usage {
         input_tokens: estimate_tokens(instructions.chars().count() + text.chars().count()) * 2,
-        output_tokens: u64::from(MOST_TOKENS) * 2,
+        output_tokens: u64::from(most_tokens) * 2,
         ..ai::Usage::default()
     });
 
@@ -37,8 +57,8 @@ where
         .prompt(text)
         .provider(model.target()?)
         .model(model.slug.as_str())
-        .max_tokens(MOST_TOKENS)
-        .timeout(60.seconds())
+        .max_tokens(most_tokens)
+        .timeout(2.minutes())
         .await;
     match answer {
         Ok(answer) => {

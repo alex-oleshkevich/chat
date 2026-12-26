@@ -29,6 +29,8 @@ pub enum ArtifactKind {
 pub struct Artifact {
     #[serde(skip)]
     pub id: i64,
+    #[serde(skip)]
+    pub workspace_id: i64,
     pub uid: String,
     pub kind: ArtifactKind,
     pub title: String,
@@ -111,7 +113,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> l
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::query!(
-        "SELECT a.id, a.uid, a.kind, a.title, a.access, a.starred,
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred,
            (SELECT c.uid FROM chats c JOIN chat_access x ON x.chat_id = c.id WHERE c.id = a.chat_id AND x.user_id = {user_id}) AS chat_uid,
            CASE WHEN a.user_id = {user_id} THEN a.token END AS token,
            a.user_id = {user_id} AS mine, v.number, v.content, a.updated_at
@@ -131,7 +133,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> l
 
 pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
     db::query!(
-        "SELECT a.id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
     )
@@ -142,7 +144,7 @@ pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
 
 pub async fn version(uid: &str, number: i64) -> laravel::Result<Artifact> {
     db::query!(
-        "SELECT a.id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.uid = {uid} AND v.number = {number} AND a.deleted_at IS NULL"
     )
@@ -154,6 +156,27 @@ pub async fn version(uid: &str, number: i64) -> laravel::Result<Artifact> {
 pub async fn versions(id: i64) -> laravel::Result<Vec<Version>> {
     db::query!(
         "SELECT number, note, author, created_at FROM artifact_versions WHERE artifact_id = {id} ORDER BY number DESC"
+    )
+    .select_as()
+    .await
+}
+
+#[derive(Clone, Debug, Serialize, db::FromRow)]
+pub struct Comment {
+    pub id: i64,
+    pub place: String,
+    pub text: String,
+    pub author: String,
+    pub mine: bool,
+    pub created_at: i64,
+}
+
+pub async fn comments(artifact: &Artifact, user: &User) -> laravel::Result<Vec<Comment>> {
+    let (id, user_id) = (artifact.id, user.id);
+
+    db::query!(
+        "SELECT c.id, c.place, c.text, u.name AS author, c.user_id = {user_id} AS mine, c.created_at
+         FROM artifact_comments c JOIN users u ON u.id = c.user_id WHERE c.artifact_id = {id} ORDER BY c.id"
     )
     .select_as()
     .await

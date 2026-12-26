@@ -1,9 +1,11 @@
 import {
     BellIcon,
+    ArchiveIcon,
     BrainIcon,
     GaugeIcon,
     KeyRoundIcon,
     LockIcon,
+    PaletteIcon,
     PlugIcon,
     SquareSlashIcon,
     UserIcon,
@@ -19,6 +21,8 @@ export const mySections = (): SectionLink[] => [
     { href: '/settings/keys', icon: KeyRoundIcon, name: t('My own keys') },
     { href: '/skills', icon: SquareSlashIcon, name: t('Skills') },
     { href: '/connections', icon: PlugIcon, name: t('Connections') },
+    { href: '/settings/brand', icon: PaletteIcon, name: t('Brand') },
     { href: '/settings/memory', icon: BrainIcon, name: t('Memory') },
+    { href: '/settings/data', icon: ArchiveIcon, name: t('Your data') },
     { href: '/settings/notifications', icon: BellIcon, name: t('Notifications') },
 ];

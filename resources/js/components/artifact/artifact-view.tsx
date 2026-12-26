@@ -1,16 +1,23 @@
 import {
+    CheckIcon,
     DownloadIcon,
     EllipsisIcon,
     HistoryIcon,
     LockIcon,
     Maximize2Icon,
+    MessageSquareIcon,
+    MonitorIcon,
     MousePointerClickIcon,
     Share2Icon,
+    SmartphoneIcon,
+    SparklesIcon,
     StarIcon,
+    TabletIcon,
     Trash2Icon,
     UsersIcon,
     GlobeIcon,
     XIcon,
+    type LucideIcon,
 } from 'lucide-react';
 import { Link, router } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
@@ -41,6 +48,7 @@ interface ArtifactViewProps {
     /** Grows when the chat makes a new version, so the view reads it again. */
     newest?: number;
     initial?: OpenedArtifact;
+    editing?: boolean;
     onClose?: () => void;
     onAsk?: (text: string) => void;
 }
@@ -54,13 +62,23 @@ const FORMATS: Record<ArtifactKind, Record<string, string>> = {
     code: { txt: '' },
 };
 
-export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: ArtifactViewProps) {
+type Screen = 'computer' | 'tablet' | 'phone';
+
+const SCREENS: Record<Screen, { icon: LucideIcon; name: () => string; frame: string }> = {
+    computer: { icon: MonitorIcon, name: () => t('On a computer'), frame: '' },
+    tablet: { icon: TabletIcon, name: () => t('On a tablet'), frame: 'mx-auto max-w-[768px]' },
+    phone: { icon: SmartphoneIcon, name: () => t('On a phone'), frame: 'mx-auto max-w-[390px]' },
+};
+
+export function ArtifactView({ uid, newest = 0, initial, editing = false, onClose, onAsk }: ArtifactViewProps) {
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
-    const [mode, setMode] = useState<'look' | 'code' | 'edit'>('look');
+    const [mode, setMode] = useState<'look' | 'code' | 'edit'>(editing ? 'edit' : 'look');
     const [code, setCode] = useState<string>();
     const [removing, setRemoving] = useState(false);
+    const [screen, setScreen] = useState<Screen>('computer');
+    const [readings, setReadings] = useState(0);
 
     useEffect(() => {
         const abort = new AbortController();
@@ -73,12 +91,12 @@ export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: Artif
         );
 
         return () => abort.abort();
-    }, [base, version, newest]);
+    }, [base, version, newest, readings]);
 
     if (!opened || opened.artifact.uid !== uid) {
         return <Skeleton className="m-4 h-full" />;
     }
-    const { artifact, versions } = opened;
+    const { artifact, versions, comments, brand } = opened;
     const last = versions[0]?.number ?? artifact.number;
     const raw = `${base}/raw?version=${artifact.number}`;
 
@@ -116,6 +134,7 @@ export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: Artif
         }
     }
 
+    const ScreenIcon = SCREENS[screen].icon;
     const formats = Object.entries(FORMATS[artifact.kind]);
 
     return (
@@ -140,15 +159,44 @@ export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: Artif
                         </button>
                     ))}
                 </div>
-                {artifact.kind === 'page' && artifact.mine && (
-                    <IconButton
-                        label={t('Edit by hand')}
-                        aria-pressed={mode === 'edit'}
-                        className={mode === 'edit' ? 'bg-brand-soft text-brand' : undefined}
-                        onClick={() => setMode(mode === 'edit' ? 'look' : 'edit')}
-                    >
-                        <MousePointerClickIcon />
-                    </IconButton>
+                {artifact.kind === 'page' && (
+                    <>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger
+                                render={
+                                    <IconButton label={t('Screen')} className="hidden md:inline-flex">
+                                        <ScreenIcon />
+                                    </IconButton>
+                                }
+                            />
+                            <DropdownMenuContent align="end" className="w-48">
+                                {(Object.keys(SCREENS) as Screen[]).map((item) => {
+                                    const { icon: Icon, name } = SCREENS[item];
+
+                                    return (
+                                        <DropdownMenuItem key={item} onClick={() => setScreen(item)}>
+                                            <Icon />
+                                            <span className="flex-1">{name()}</span>
+                                            {screen === item && <CheckIcon className="text-brand" />}
+                                        </DropdownMenuItem>
+                                    );
+                                })}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        <IconButton
+                            label={artifact.mine ? t('Edit by hand') : t('Comments')}
+                            aria-pressed={mode === 'edit'}
+                            className={mode === 'edit' ? 'bg-brand-soft text-brand' : undefined}
+                            // Beside the chat there is too little room for a page and its tools.
+                            onClick={() =>
+                                onClose
+                                    ? router.visit(`/a/${uid}?edit=true`)
+                                    : setMode(mode === 'edit' ? 'look' : 'edit')
+                            }
+                        >
+                            {artifact.mine ? <MousePointerClickIcon /> : <MessageSquareIcon />}
+                        </IconButton>
+                    </>
                 )}
                 <DropdownMenu>
                     <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
@@ -224,6 +272,21 @@ export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: Artif
                                 <StarIcon className={artifact.starred ? 'fill-current' : undefined} />
                                 {artifact.starred ? t('Remove from favorites') : t('Add to favorites')}
                             </DropdownMenuItem>
+                            {artifact.kind === 'page' && onAsk && (
+                                <DropdownMenuItem
+                                    onClick={() =>
+                                        onAsk(
+                                            t(
+                                                'Make three other looks for “:title”. Save each one on its own and leave this one as it is.',
+                                                { title: artifact.title },
+                                            ),
+                                        )
+                                    }
+                                >
+                                    <SparklesIcon />
+                                    {t('Make three other looks')}
+                                </DropdownMenuItem>
+                            )}
                             {onClose && (
                                 <DropdownMenuItem render={<Link href={`/a/${uid}`} />}>
                                     <Maximize2Icon />
@@ -268,16 +331,20 @@ export function ArtifactView({ uid, newest = 0, initial, onClose, onAsk }: Artif
                     <ArtifactBody
                         artifact={artifact}
                         raw={raw}
+                        frameClass={SCREENS[screen].frame}
                         onChange={artifact.mine ? (content) => save(content, t('Edited by hand')) : undefined}
                     />
                 )}
                 {mode === 'edit' && (
                     <PageEditor
+                        artifact={artifact}
+                        comments={comments}
+                        brand={brand}
                         raw={raw}
-                        title={artifact.title}
+                        frameClass={SCREENS[screen].frame}
                         onSave={(html) => save(html, t('Edited by hand'))}
                         onCancel={() => setMode('look')}
-                        onAsk={onAsk}
+                        onCommentsChange={() => setReadings((count) => count + 1)}
                     />
                 )}
                 {mode === 'code' && (

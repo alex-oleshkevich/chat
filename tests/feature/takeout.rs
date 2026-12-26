@@ -1,0 +1,70 @@
+use std::io::{Cursor, Read};
+
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+use crate::support::{connect_model, person, settled, start_chat};
+
+fn old_chats() -> Value {
+    json!({ "from": "ChatGPT", "chats": [{
+        "id": "abc", "title": "Old talk",
+        "messages": [
+            { "asked": true, "text": "What is a kiln?", "at": 1_700_000_000_000_i64 },
+            { "asked": false, "text": "A very hot oven.", "at": 1_700_000_001_000_i64 },
+        ],
+    }] })
+}
+
+#[laravel::test]
+async fn chats_of_another_service_come_once(app: Application) {
+    let user = person("ann@example.com").await;
+
+    for added in [1, 0] {
+        let answer: Value = app
+            .post("/import")
+            .json(old_chats())
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(answer["added"], added);
+    }
+
+    let hits: Value = app.get("/search?q=kiln").acting_as(&user).await.assert_ok().json();
+    let uid = hits[0]["uid"].as_str().unwrap();
+    let messages = settled(&app, &user, uid).await;
+    assert_eq!(messages.len(), 2);
+    assert_eq!(messages[1]["content"], "A very hot oven.");
+    assert_eq!(messages[1]["model_name"], "ChatGPT");
+}
+
+#[laravel::test]
+async fn everything_leaves_in_one_archive(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "make a page").await;
+    settled(&app, &user, &uid).await;
+    let stranger = person("bob@example.com").await;
+    start_chat(&app, &stranger, "secret of bob").await;
+
+    let response = app.get("/export").acting_as(&user).await;
+    response.assert_ok();
+    let mut archive = zip::ZipArchive::new(Cursor::new(response.bytes().to_vec())).unwrap();
+
+    let names: Vec<String> = archive.file_names().map(|name| name.unwrap().into_owned()).collect();
+    assert_eq!(
+        names,
+        [
+            "chats/0001 make a page.md",
+            "chats-json/0002 make a page.json",
+            "made-here/0003 Cups.html"
+        ]
+    );
+    let mut page = String::new();
+    archive
+        .by_name("made-here/0003 Cups.html")
+        .unwrap()
+        .read_to_string(&mut page)
+        .unwrap();
+    assert_eq!(page, "<h1>Cups</h1>");
+}

@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::actions::{answers, catalog, loops, meanings, plans, upkeep};
+use crate::actions::{answers, catalog, loops, meanings, plans, upkeep, videos};
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
@@ -40,6 +40,10 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(10.seconds(), loops::tick)
                 .name("run-loops")
+                .when(|host| host.is_server());
+            ticks
+                .every(15.seconds(), videos::collect)
+                .name("collect-videos")
                 .when(|host| host.is_server());
             ticks
                 .every(20.seconds(), meanings::understand)

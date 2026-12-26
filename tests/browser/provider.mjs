@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const port = Number(process.env.PORT ?? 4010);
@@ -40,8 +41,11 @@ const sheet = JSON.stringify({
 const made = {
     page: { kind: 'page', title: 'Fair calculator', content: page },
     table: { kind: 'sheet', title: 'Fair prices', content: sheet },
+    video: { prompt: 'Cups turn on a wheel', seconds: 5 },
 };
+const film = readFileSync(new URL('cups.webm', import.meta.url));
 const forms = {
+    html: { html: '<h1 style="letter-spacing: -0.02em">Fair calculator for two days</h1>' },
     prompt: {
         title: 'News about fairs',
         prompt: 'Collect the news about fairs and give the main points.',
@@ -82,6 +86,7 @@ createServer(async (request, response) => {
                     { id: 'fake-large', name: 'Fake Large' },
                     { id: 'fake-small', name: 'Fake Small' },
                     { id: 'fake-image-1', name: 'Fake Brush' },
+                    { id: 'sora-fake', name: 'Fake Film' },
                     { id: 'fake-embedding', name: 'Fake Sense' },
                     { id: 'fake-tts', name: 'Fake Voice' },
                     { id: 'fake-transcribe', name: 'Fake Ear' },
@@ -103,6 +108,26 @@ createServer(async (request, response) => {
         }));
         response.setHeader('content-type', 'application/json');
         response.end(JSON.stringify({ data, usage: { total_tokens: 100 } }));
+
+        return;
+    }
+    if (request.url.includes('/videos')) {
+        if (request.url.includes('/content')) {
+            response.setHeader('content-type', 'video/webm');
+            response.end(film);
+
+            return;
+        }
+        const id = request.url.split('/videos/')[1];
+        const age = Date.now() - Number(id ?? 0);
+        response.setHeader('content-type', 'application/json');
+        response.end(
+            JSON.stringify(
+                id
+                    ? { id, status: age > 8000 ? 'completed' : 'in_progress', usage: { cost: 0.01 } }
+                    : { id: String(Date.now()), status: 'pending' },
+            ),
+        );
 
         return;
     }
@@ -151,7 +176,7 @@ createServer(async (request, response) => {
 
         return;
     }
-    const wish = /make a (page|table)/i.exec(question)?.[1];
+    const wish = /make a (page|table|video)/i.exec(question)?.[1];
 
     const answer = answerTo(question);
     const send = (data) =>
@@ -160,7 +185,10 @@ createServer(async (request, response) => {
         );
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     if (wish && messages.at(-1).role !== 'tool') {
-        const call = { name: 'create_artifact', arguments: JSON.stringify(made[wish]) };
+        const call = {
+            name: wish === 'video' ? 'make_video' : 'create_artifact',
+            arguments: JSON.stringify(made[wish]),
+        };
         send({
             choices: [
                 { index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] } },

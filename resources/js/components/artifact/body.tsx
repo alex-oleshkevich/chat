@@ -5,15 +5,17 @@ import { Markdown } from '@/components/chat/markdown';
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
 import type { Artifact } from '@/types';
+import { cn } from 'cn';
 
 interface ArtifactBodyProps {
     artifact: Pick<Artifact, 'kind' | 'title' | 'content'>;
     /** Where the page itself is served, apart from this site. */
     raw: string;
+    frameClass?: string;
     onChange?: (content: string) => void;
 }
 
-export function ArtifactBody({ artifact, raw, onChange }: ArtifactBodyProps) {
+export function ArtifactBody({ artifact, raw, frameClass, onChange }: ArtifactBodyProps) {
     switch (artifact.kind) {
         case 'page':
         case 'drawing':
@@ -23,7 +25,7 @@ export function ArtifactBody({ artifact, raw, onChange }: ArtifactBodyProps) {
                     src={raw}
                     title={artifact.title}
                     sandbox="allow-scripts allow-forms allow-modals"
-                    className="size-full rounded-xl bg-white"
+                    className={cn('size-full rounded-xl bg-white', frameClass)}
                 />
             );
         case 'document':

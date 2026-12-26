@@ -2,6 +2,7 @@ use laravel::model::{create, update};
 use laravel::{db, lang};
 
 use crate::actions::identity::Profile;
+use crate::actions::{paddle, plans};
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -70,6 +71,42 @@ pub async fn of(profile: &Profile) -> laravel::Result<Option<User>> {
             Ok(Some(register(profile).await?))
         }
     }
+}
+
+/// Lets a person go. Their work goes the way of the trash bin, and secrets are erased at once.
+pub async fn close(mut user: User) -> laravel::Result<()> {
+    let user_id = user.id;
+    let paid = plans::standing(user_id).await?.subscription;
+    if let Some(subscription) = paid.filter(|subscription| subscription.source == "paddle" && !subscription.ends)
+        && let Err(error) = paddle::end(&subscription).await
+    {
+        tracing::error!(%error, user_id, "the plan of a deleted account was not cancelled");
+    }
+
+    let now = now_ms();
+    db::transaction(async |_| {
+        for query in [
+            db::query!("UPDATE chats SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
+            db::query!("UPDATE files SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
+            db::query!("UPDATE artifacts SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
+            db::query!("UPDATE loops SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
+            db::query!("UPDATE skills SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
+            db::query!(
+                "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = 0, status = 'login'
+                 WHERE user_id = {user_id}"
+            ),
+            db::query!("UPDATE users SET mail_key = NULL WHERE id = {user_id}"),
+            db::query!("DELETE FROM own_keys WHERE user_id = {user_id}"),
+            db::query!("DELETE FROM facts WHERE user_id = {user_id}"),
+            db::query!("DELETE FROM push_subscriptions WHERE user_id = {user_id}"),
+        ] {
+            query.statement().await?;
+        }
+        update!(user { clerk_id: None }).await?;
+
+        Ok(())
+    })
+    .await
 }
 
 pub async fn keep(user: &mut User, profile: &Profile) -> laravel::Result<()> {

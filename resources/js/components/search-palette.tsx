@@ -44,6 +44,10 @@ interface SearchPaletteProps {
     onOpenChange: (open: boolean) => void;
 }
 
+function plain(markdown: string) {
+    return markdown.replace(/\]\([^)]*\)?|[*_`#[\]|]+/g, '');
+}
+
 export function SearchPalette({ open, onOpenChange }: SearchPaletteProps) {
     return (
         <CommandDialog
@@ -152,7 +156,9 @@ function Search({ onClose }: { onClose: () => void }) {
                                         {place.file_uid ? <FileTextIcon /> : <MessageSquareIcon />}
                                         <span className="flex min-w-0 flex-1 flex-col">
                                             <span className="truncate font-medium">{place.title}</span>
-                                            <span className="line-clamp-2 text-muted-foreground">{place.text}</span>
+                                            <span className="line-clamp-2 text-muted-foreground">
+                                                {plain(place.text)}
+                                            </span>
                                         </span>
                                         <CommandShortcut className="self-start tracking-normal tabular-nums">
                                             {shortDate(place.updated_at)}

@@ -9,7 +9,7 @@ import { AuthLayout } from '@/components/auth-layout';
 import { loadLanguage } from '@/lib/i18n';
 
 const alone = ['Error', 'Invitation', 'ChatInvitation', 'Admin/Login', 'Admin/Welcome'];
-const bare = ['Shared', 'Guest', 'Landing'];
+const bare = ['Shared', 'Guest', 'Landing', 'Legal'];
 
 void loadLanguage(document.documentElement.lang).then(() =>
     createInertiaApp({

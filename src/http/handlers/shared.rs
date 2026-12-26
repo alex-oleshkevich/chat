@@ -18,7 +18,7 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
 }
 
 pub async fn raw(Params(token): Params<String>) -> laravel::Result<Response> {
-    Ok(sandboxed(artifacts::by_token(&token).await?, false))
+    sandboxed(artifacts::by_token(&token).await?, false).await
 }
 
 pub async fn download(Params(token): Params<String>, Query(wanted): Query<Wanted>) -> laravel::Result<Response> {

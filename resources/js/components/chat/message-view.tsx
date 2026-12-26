@@ -19,7 +19,7 @@ import { FileChip } from '@/components/chat/attachments';
 import { Bubble } from '@/components/chat/bubble';
 import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
-import { ArtifactCards, Pictures } from '@/components/chat/produced';
+import { ArtifactCards, OrderedVideos, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
 import { ReadAloudButton } from '@/components/chat/voice';
 import { Monogram } from '@/components/sidebar';
@@ -189,6 +189,7 @@ export function Answer(props: MessageViewProps) {
                 />
             )}
             <Pictures files={message.files} />
+            <OrderedVideos videos={message.videos} />
             <ArtifactCards links={message.artifacts} onOpen={onArtifact} />
             {message.screens.map((link) => (
                 <Suspense key={link.call_id} fallback={<div className="h-80 rounded-2xl bg-muted" />}>

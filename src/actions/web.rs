@@ -145,6 +145,15 @@ fn is_public(ip: IpAddr) -> bool {
     }
 }
 
+/// The words of a page or a letter, without its looks.
+pub fn words(html: &str) -> String {
+    let Ok(reader) = dom_smoothie::Readability::new(html, None, None) else {
+        return String::new();
+    };
+
+    reader.doc.select("body").formatted_text().trim().to_owned()
+}
+
 pub async fn read_page(address: &str) -> laravel::Result<WebPage> {
     let page = fetch(address, MAX_PAGE_BYTES).await?;
 

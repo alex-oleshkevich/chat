@@ -5,12 +5,16 @@ use docx_rs::{
     Run, RunFonts, SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
 };
 use laravel::prelude::*;
+use laravel::{db, lang};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::task::spawn_blocking;
 use typst_as_lib::TypstEngine;
 use typst_as_lib::typst_kit_options::TypstKitFontOptions;
+
+use crate::actions::artifacts::ArtifactKind;
+use crate::actions::brands;
 
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
@@ -85,9 +89,8 @@ pub fn xlsx(content: &str) -> laravel::Result<Vec<u8>> {
     Ok(book.save_to_buffer()?)
 }
 
-/// A file for the person to save. `ending` may be empty when the title already has one.
-pub fn attachment(bytes: Vec<u8>, title: &str, ending: &str) -> Response {
-    let mut name: String = title
+pub fn file_name(title: &str) -> String {
+    title
         .chars()
         .map(|letter| {
             if letter.is_control() || "/\\:*?\"<>|".contains(letter) {
@@ -97,7 +100,35 @@ pub fn attachment(bytes: Vec<u8>, title: &str, ending: &str) -> Response {
             }
         })
         .take(100)
-        .collect();
+        .collect()
+}
+
+/// What a made thing becomes on a disk: its bytes and the ending of its name.
+pub async fn artifact(
+    kind: ArtifactKind,
+    title: &str,
+    content: String,
+    format: &str,
+    workspace_id: i64,
+) -> laravel::Result<(Vec<u8>, &'static str)> {
+    let content = brands::put_logo(content, workspace_id).await?;
+
+    Ok(match (kind, format) {
+        (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
+        (ArtifactKind::Sheet, _) => (xlsx(&content)?, "xlsx"),
+        (ArtifactKind::Document, "docx") => (docx(&content)?, "docx"),
+        (ArtifactKind::Document, "pdf") => (pdf(content).await?, "pdf"),
+        (ArtifactKind::Document, _) => (content.into_bytes(), "md"),
+        (ArtifactKind::Page, _) => (content.into_bytes(), "html"),
+        (ArtifactKind::Drawing, _) => (content.into_bytes(), "svg"),
+        (ArtifactKind::Diagram, _) => (content.into_bytes(), "mmd"),
+        (ArtifactKind::Code, _) => (content.into_bytes(), if title.contains('.') { "" } else { "txt" }),
+    })
+}
+
+/// A file for the person to save. `ending` may be empty when the title already has one.
+pub fn attachment(bytes: Vec<u8>, title: &str, ending: &str) -> Response {
+    let mut name = file_name(title);
     if !ending.is_empty() {
         name = format!("{}.{ending}", name.trim());
     }
@@ -435,6 +466,38 @@ impl Writer {
             self.document = std::mem::take(&mut self.document).add_paragraph(paragraph);
         }
     }
+}
+
+/// The open branch of a chat as one text.
+pub async fn markdown_of(title: &str, head_id: Option<i64>) -> laravel::Result<String> {
+    let mut markdown = format!("# {}\n", title);
+    for row in db::query!(
+        "WITH RECURSIVE path(id, parent_id, depth) AS (
+           SELECT id, parent_id, 0 FROM messages WHERE id = {head_id}
+           UNION ALL
+           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
+         )
+         SELECT m.role, m.content, coalesce(m.model_name, '') AS model_name FROM path p JOIN messages m ON m.id = p.id
+         ORDER BY p.depth DESC"
+    )
+    .select()
+    .await?
+    .iter()
+    {
+        let (role, content, model): (String, String, String) = (
+            row.try_get("role")?,
+            row.try_get("content")?,
+            row.try_get("model_name")?,
+        );
+        let who = if role == "user" {
+            lang::get!("Question").to_string()
+        } else {
+            model
+        };
+        markdown.push_str(&format!("\n### {who}\n\n{content}\n"));
+    }
+
+    Ok(markdown)
 }
 
 #[cfg(test)]

@@ -68,7 +68,7 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "broken" rejects the key, "cut" hits the output limit, "make a page" calls the tool that creates one, a "previous_result"
+/// "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
 /// has not changed, and euros in the memory are told. A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
@@ -99,6 +99,9 @@ async fn serve(mut socket: TcpStream) {
         {
             return voice(socket, head, request.len()).await;
         }
+        if text.starts_with("GET ") && text.contains("/videos/") {
+            return film(socket, text.contains("/content")).await;
+        }
         if let Some(body) = text
             .split_once("\r\n\r\n")
             .and_then(|(_, body)| serde_json::from_str::<Value>(body).ok())
@@ -114,6 +117,10 @@ async fn serve(mut socket: TcpStream) {
             .map(|text| json!({ "embedding": [near(text, &["price", "discount", "cheap"]), near(text, &["cat", "pet"]), 0.01] }))
             .collect();
         answer_json(&mut socket, &json!({ "data": data, "usage": { "total_tokens": 1000 } })).await;
+        return;
+    }
+    if body["duration"].is_number() {
+        answer_json(&mut socket, &json!({ "id": "film-1", "status": "pending" })).await;
         return;
     }
     let messages = body["messages"].as_array().unwrap();
@@ -132,7 +139,7 @@ async fn serve(mut socket: TcpStream) {
 
     if body["stream"] != true {
         let plan = json!({
-            "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
+            "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": 0 },
         });
         let answer = json!({
@@ -149,9 +156,18 @@ async fn serve(mut socket: TcpStream) {
     let delta = |text: &str| json!({ "choices": [{ "delta": { "content": text } }] });
     let usage =
         json!({ "prompt_tokens": 100, "completion_tokens": 10, "prompt_tokens_details": { "cached_tokens": 40 } });
-    if question.contains("make a page") && !after_tool {
-        let page = json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>" }).to_string();
-        let call = json!({ "index": 0, "id": "call_1", "type": "function", "function": { "name": "create_artifact", "arguments": page } });
+    let wish = if question.contains("make a page") {
+        Some((
+            "create_artifact",
+            json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>" }),
+        ))
+    } else if question.contains("make a video") {
+        Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
+    } else {
+        None
+    };
+    if let Some((tool, arguments)) = wish.filter(|_| !after_tool) {
+        let call = json!({ "index": 0, "id": "call_1", "type": "function", "function": { "name": tool, "arguments": arguments.to_string() } });
         let _ = send(
             &mut socket,
             &json!({ "choices": [{ "delta": { "tool_calls": [call] } }] }),
@@ -232,6 +248,16 @@ async fn voice(mut socket: TcpStream, head: &str, mut read: usize) {
     let length = answer.len();
     let _ = socket
         .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: {kind}\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{answer}").as_bytes())
+        .await;
+}
+
+async fn film(mut socket: TcpStream, wants_bytes: bool) {
+    if !wants_bytes {
+        let ready = json!({ "id": "film-1", "status": "completed", "usage": { "cost": 0.25 } });
+        return answer_json(&mut socket, &ready).await;
+    }
+    let _ = socket
+        .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: video/mp4\r\ncontent-length: 4\r\nconnection: close\r\n\r\nfilm")
         .await;
 }
 

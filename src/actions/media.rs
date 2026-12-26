@@ -73,7 +73,7 @@ pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> 
     Ok(response.json()?)
 }
 
-async fn data_url(file: &StoredFile) -> laravel::Result<String> {
+pub async fn data_url(file: &StoredFile) -> laravel::Result<String> {
     let bytes = files::bytes(file).await?;
     if bytes.len() as u64 > MAX_IMAGE_BYTES {
         laravel::abort!(422, "{}", lang::get!("The picture is larger than 20 MB."));

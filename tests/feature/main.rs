@@ -1,11 +1,15 @@
 mod accounts;
 mod admins;
 mod chats;
+mod design;
 mod entry;
+mod letters;
 mod meanings;
 mod plans;
 mod repeats;
 mod sharing;
 mod support;
+mod takeout;
 mod tools;
+mod videos;
 mod voice;
