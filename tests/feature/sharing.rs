@@ -30,6 +30,18 @@ async fn a_guest_link_shows_the_chat_until_it_is_closed(app: Application) {
     app.get(&address).await.assert_not_found();
 }
 
+async fn invite(app: &Application, owner: &User, base: &str) -> String {
+    let shared = app
+        .post(format!("{base}/people"))
+        .acting_as(owner)
+        .json(json!({ "email": "bob@example.com", "role": "writer" }))
+        .await
+        .json();
+    let link = shared["invites"][0]["link"].as_str().unwrap();
+
+    link[link.find("/chat-invite").unwrap()..].to_owned()
+}
+
 #[laravel::test]
 async fn an_invited_person_writes_and_a_removed_one_sees_nothing(app: Application) {
     let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
@@ -39,14 +51,9 @@ async fn an_invited_person_writes_and_a_removed_one_sees_nothing(app: Applicatio
     let base = format!("/c/{uid}");
     app.get(&base).acting_as(&guest).await.assert_not_found();
 
-    let shared = app
-        .post(format!("{base}/people"))
-        .acting_as(&owner)
-        .json(json!({ "email": "bob@example.com", "role": "writer" }))
-        .await
-        .json();
-    let link = shared["invites"][0]["link"].as_str().unwrap();
-    let invitation = &link[link.find("/chat-invite").unwrap()..];
+    let closed = invite(&app, &owner, &base).await;
+    let invitation = &invite(&app, &owner, &base).await;
+    app.post(&closed).acting_as(&guest).await.assert_not_found();
     app.post(invitation).acting_as(&guest).await.assert_redirect_to(&base);
     app.post(invitation).acting_as(&guest).await.assert_not_found();
 

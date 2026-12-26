@@ -184,9 +184,9 @@ pub fn routes(route: &mut Router) {
             route.middleware(ValidateSignature).group(|route| {
                 route.get("/join/{id}", invitations::show);
                 route.post("/join/{id}", invitations::accept);
-                route.get("/chat-invite/{id}", people::show);
-                route.post("/chat-invite/{id}", people::accept);
             });
+            route.get("/chat-invite/{token}", people::show);
+            route.post("/chat-invite/{token}", people::accept);
         });
 
     route.prefix("/admin").group(|route| {

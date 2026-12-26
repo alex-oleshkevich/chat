@@ -119,6 +119,16 @@ static HTTP: LazyLock<reqwest::Client> = LazyLock::new(|| {
         .expect("the client has no dynamic settings")
 });
 
+/// The resolver above never sees an address that is a bare number, so what the service names is checked here.
+pub async fn check_doors(metadata: &AuthorizationMetadata) -> laravel::Result<()> {
+    let doors = [&metadata.authorization_endpoint, &metadata.token_endpoint];
+    for door in doors.into_iter().chain(&metadata.registration_endpoint) {
+        check_address(door).await?;
+    }
+
+    Ok(())
+}
+
 /// An address a person may connect to. The host is checked again at every request.
 pub async fn check_address(address: &str) -> laravel::Result<Url> {
     let refused = || laravel::abort_with(422, lang::get!("This address cannot be opened."));
@@ -234,10 +244,10 @@ async fn signed_in(connection_id: i64, url: &str) -> Result<AuthorizationManager
     let secret = Secret::of(connection_id)
         .await
         .map_err(|error| Trouble::Down(error.to_string()))?;
+    // Without the checked metadata the library would look it up again by itself.
+    let metadata = secret.metadata.clone().ok_or(Trouble::Login(None))?;
     let mut manager = manager(connection_id, url).await.map_err(|error| Trouble::of(&error))?;
-    if let Some(metadata) = secret.metadata.clone() {
-        manager.set_metadata(metadata);
-    }
+    manager.set_metadata(metadata);
     if !manager
         .initialize_from_store()
         .await
@@ -301,6 +311,7 @@ pub async fn start_login(
             .resolve_metadata_from_challenge(challenge.as_deref())
             .await?
             .metadata;
+        check_doors(&metadata).await.map_err(broken)?;
         manager.set_metadata(metadata.clone());
 
         let mut request = AuthorizationRequest::new(return_address())

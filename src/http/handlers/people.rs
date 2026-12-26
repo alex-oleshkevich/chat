@@ -28,6 +28,7 @@ struct Invite {
     id: i64,
     email: String,
     role: String,
+    token: String,
 }
 
 #[derive(Serialize, db::FromRow)]
@@ -65,10 +66,6 @@ pub struct LinkForm {
     days: i64,
 }
 
-fn invite_link(id: i64) -> laravel::Result<String> {
-    Ok(url::temporary_signed_route(show, INVITE_DAYS.days(), id)?.to_string())
-}
-
 async fn described(chat: &Chat) -> laravel::Result<Value> {
     let (chat_id, workspace_id) = (chat.id, chat.workspace_id);
     let people: Vec<Someone> = db::query!(
@@ -81,7 +78,7 @@ async fn described(chat: &Chat) -> laravel::Result<Value> {
     let owner = chat.role == "owner";
     let (invites, link, colleagues): (Vec<Invite>, Option<Link>, Vec<Someone>) = if owner {
         (
-            db::query!("SELECT id, email, role FROM chat_invites WHERE chat_id = {chat_id} ORDER BY id")
+            db::query!("SELECT id, email, role, token FROM chat_invites WHERE chat_id = {chat_id} ORDER BY id")
                 .select_as()
                 .await?,
             db::query!("SELECT token, live, with_files, expires_at FROM chat_links WHERE chat_id = {chat_id}")
@@ -102,7 +99,7 @@ async fn described(chat: &Chat) -> laravel::Result<Value> {
     let invites = invites
         .into_iter()
         .map(|invite| {
-            let link = invite_link(invite.id)?;
+            let link = url::route(show, invite.token)?.to_string();
 
             Ok(json!({ "id": invite.id, "email": invite.email, "role": invite.role, "link": link }))
         })
@@ -139,7 +136,7 @@ pub async fn store(
     let seat = Seat::of(&user).await?;
     let chat = chats::own(&user, &seat, &uid).await?;
     let Invitation { email, role } = &form;
-    let (chat_id, workspace_id, now) = (chat.id, chat.workspace_id, now_ms());
+    let (chat_id, workspace_id, now, token) = (chat.id, chat.workspace_id, now_ms(), str::random(40));
     laravel::abort_if(*email == user.email, 422)?;
 
     let colleague = db::query!(
@@ -168,8 +165,9 @@ pub async fn store(
         .await?;
     } else {
         db::query!(
-            "INSERT INTO chat_invites (chat_id, email, role, created_at) VALUES ({chat_id}, {email}, {role}, {now})
-             ON CONFLICT (chat_id, email) DO UPDATE SET role = excluded.role, created_at = excluded.created_at"
+            "INSERT INTO chat_invites (chat_id, email, role, token, created_at) VALUES ({chat_id}, {email}, {role}, {token}, {now})
+             ON CONFLICT (chat_id, email) DO UPDATE
+               SET role = excluded.role, token = excluded.token, created_at = excluded.created_at"
         )
         .insert()
         .await?;
@@ -262,12 +260,12 @@ struct Open {
     inviter: String,
 }
 
-async fn find_open(id: i64) -> laravel::Result<Option<Open>> {
+async fn find_open(token: &str) -> laravel::Result<Option<Open>> {
     let since = now_ms() - INVITE_DAYS * DAY_MS;
 
     db::query!(
         "SELECT i.chat_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
-         JOIN users u ON u.id = c.user_id WHERE i.id = {id} AND c.deleted_at IS NULL AND i.created_at > {since}"
+         JOIN users u ON u.id = c.user_id WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
     )
     .select_one()
     .await?
@@ -283,8 +281,8 @@ async fn find_open(id: i64) -> laravel::Result<Option<Open>> {
     .transpose()
 }
 
-pub async fn show(_: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Page> {
-    let open = find_open(id).await?;
+pub async fn show(_: Authenticated<User>, Params(token): Params<String>) -> laravel::Result<Page> {
+    let open = find_open(&token).await?;
 
     Ok(inertia::render(
         "ChatInvitation",
@@ -297,12 +295,14 @@ pub async fn show(_: Authenticated<User>, Params(id): Params<i64>) -> laravel::R
 }
 
 /// The link works once: the first person who opens it takes the place.
-pub async fn accept(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Redirect> {
-    let open = find_open(id).await?.or_abort(404)?;
+pub async fn accept(user: Authenticated<User>, Params(token): Params<String>) -> laravel::Result<Redirect> {
+    let open = find_open(&token).await?.or_abort(404)?;
     let user_id = user.id;
 
     db::transaction(async |_| {
-        let taken = db::query!("DELETE FROM chat_invites WHERE id = {id}").delete().await?;
+        let taken = db::query!("DELETE FROM chat_invites WHERE token = {token}")
+            .delete()
+            .await?;
         laravel::abort_if(taken == 0, 404)?;
 
         join(open.chat_id, user_id, &open.role).await

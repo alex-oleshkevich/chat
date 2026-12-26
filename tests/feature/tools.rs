@@ -1,5 +1,5 @@
 use crate::support::{bill, connect_model, person, settled, start_chat};
-use app::actions::web;
+use app::actions::{connectors, web};
 use app::models::User;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -61,4 +61,25 @@ async fn share(app: &Application, user: &User, artifact: &str, access: &str) -> 
         .json();
 
     changed["artifact"]["token"].as_str().unwrap_or_default().to_owned()
+}
+
+#[laravel::test]
+async fn a_service_cannot_send_sign_in_requests_inside(_app: Application) {
+    let named = |token: &str| {
+        serde_json::from_value(json!({
+            "authorization_endpoint": "https://1.1.1.1/authorize",
+            "token_endpoint": token,
+        }))
+        .unwrap()
+    };
+
+    assert!(connectors::check_doors(&named("https://1.1.1.1/token")).await.is_ok());
+    for inside in [
+        "http://169.254.169.254/token",
+        "https://10.0.0.1/token",
+        "https://[fd00::1]/token",
+        "file:///etc/passwd",
+    ] {
+        assert!(connectors::check_doors(&named(inside)).await.is_err(), "{inside}");
+    }
 }
