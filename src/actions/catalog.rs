@@ -1,12 +1,13 @@
 use std::time::Duration;
 
 use laravel::http::client;
-use laravel::lang;
 use laravel::validation::invalid;
+use laravel::{crypt, db, lang};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::models::ProviderKind;
+use crate::models::{ProviderKind, Purpose};
+use crate::support::clock::now_ms;
 use crate::support::price::Price;
 
 #[derive(Debug, Serialize)]
@@ -16,7 +17,14 @@ pub struct CatalogModel {
     pub context_tokens: Option<i64>,
     pub max_output_tokens: Option<i64>,
     pub price: Option<Price>,
+    pub purpose: Purpose,
+    pub sees_images: bool,
+    pub uses_tools: bool,
+    pub unit_nano: Option<i64>,
 }
+
+// The provider sizes a picture in tokens; one of about a megapixel takes this many.
+const PICTURE_TOKENS: f64 = 4175.0;
 
 pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
     let listing = match kind {
@@ -24,7 +32,17 @@ pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> lar
         ProviderKind::Openrouter => {
             // The model list is public, so only this call proves the key works.
             get(&format!("{base_url}/key"), kind, key).await?;
-            get(&format!("{base_url}/models"), kind, key).await?
+            let mut listing = get(&format!("{base_url}/models?output_modalities=all"), kind, key).await?;
+            let videos = get(&format!("{base_url}/videos/models"), kind, key).await?;
+            for video in videos["data"].as_array().into_iter().flatten() {
+                let known = listing["data"]
+                    .as_array_mut()
+                    .and_then(|models| models.iter_mut().find(|model| model["id"] == video["id"]));
+                if let Some(model) = known {
+                    model["pricing_skus"] = video["pricing_skus"].clone();
+                }
+            }
+            listing
         }
         _ => get(&format!("{base_url}/models"), kind, key).await?,
     };
@@ -79,7 +97,17 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
         .unwrap_or(&slug)
         .to_owned();
 
+    let purpose = purpose_of(model, &slug);
+    let holds = |list: &Value, item: &str| {
+        list.as_array()
+            .is_none_or(|list| list.iter().any(|known| known == item))
+    };
+
     Some(CatalogModel {
+        purpose,
+        sees_images: holds(&model["architecture"]["input_modalities"], "image"),
+        uses_tools: holds(&model["supported_parameters"], "tools"),
+        unit_nano: unit_price(model, purpose),
         context_tokens: model["max_input_tokens"].as_i64().or(model["context_length"].as_i64()),
         max_output_tokens: model["max_tokens"]
             .as_i64()
@@ -87,6 +115,68 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
         price: listed_price(&model["pricing"]).or_else(|| known_price(&slug)),
         name,
         slug,
+    })
+}
+
+fn purpose_of(model: &Value, slug: &str) -> Purpose {
+    let gives = |what: &str| {
+        model["architecture"]["output_modalities"]
+            .as_array()
+            .is_some_and(|list| list.iter().any(|known| known == what))
+    };
+
+    if gives("image") || slug.contains("-image-") || slug.starts_with("dall-e") {
+        Purpose::Image
+    } else if gives("video") || slug.starts_with("sora") {
+        Purpose::Video
+    } else if gives("speech") || slug.contains("-tts") {
+        Purpose::Speech
+    } else if gives("transcription") || slug.contains("transcribe") || slug.starts_with("whisper") {
+        Purpose::Transcription
+    } else if gives("embeddings") || slug.contains("embedding") {
+        Purpose::Embedding
+    } else {
+        Purpose::Chat
+    }
+}
+
+fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
+    let dollars = |value: &Value| value.as_str()?.parse::<f64>().ok().filter(|price| *price > 0.0);
+    let pricing = &model["pricing"];
+    let price = match purpose {
+        Purpose::Image => dollars(&pricing["image_output"])? * PICTURE_TOKENS,
+        Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
+        Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
+        Purpose::Video => second_of_video(&model["pricing_skus"])?,
+        _ => return None,
+    };
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a price of one unit is a few dollars at most"
+    )]
+    Some((price * 1e9).round() as i64)
+}
+
+// Every family names its price differently, so the most usual size is looked for first.
+fn second_of_video(prices: &Value) -> Option<f64> {
+    let prices = prices.as_object()?;
+    let output = |name: &str| {
+        !["input", "reference", "continuation", "minimum", "long", "4k"]
+            .iter()
+            .any(|word| name.contains(word))
+    };
+    let (name, value) = ["720p", "768p", "1080p", ""]
+        .iter()
+        .find_map(|size| prices.iter().find(|(name, _)| output(name) && name.contains(size)))?;
+    let price: f64 = value.as_str()?.parse().ok()?;
+
+    Some(if name.starts_with("video_tokens") {
+        price * 1280.0 * 720.0 * 24.0 / 1024.0
+    } else if name.starts_with("cents") {
+        price / 100.0
+    } else {
+        price
     })
 }
 
@@ -98,14 +188,20 @@ fn listed_price(pricing: &Value) -> Option<Price> {
         (usd >= 0.0).then_some((usd * 1e12).round() as i64)
     };
     let input_pico = pico("prompt")?;
+    let longer = &pricing["overrides"][0];
+    let long_price: Option<f64> = longer["prompt"].as_str().and_then(|usd| usd.parse().ok());
+    #[expect(clippy::cast_precision_loss, reason = "prices are far below 2^52 picodollars")]
+    let multiplier = long_price
+        .filter(|_| input_pico > 0)
+        .map_or(1, |usd| (usd * 1e12 / input_pico as f64).ceil() as i64);
 
     Some(Price {
         input_pico,
         output_pico: pico("completion")?,
         cache_read_pico: pico("input_cache_read").unwrap_or(input_pico),
         cache_write_pico: pico("input_cache_write").unwrap_or(input_pico),
-        long_after_tokens: None,
-        long_multiplier: 1,
+        long_after_tokens: longer["min_prompt_tokens"].as_i64().filter(|_| multiplier > 1),
+        long_multiplier: multiplier.max(1),
     })
 }
 
@@ -128,6 +224,111 @@ fn known_price(slug: &str) -> Option<Price> {
         long_after_tokens: is_haiku.then_some(100_000),
         long_multiplier: if is_haiku { 5 } else { 1 },
     })
+}
+
+/// Asks every provider what it offers now and notes models that are gone, new prices and the money left.
+pub async fn check_all() -> laravel::Result<()> {
+    let providers: Vec<(i64, ProviderKind, String, Option<String>)> =
+        db::query!("SELECT id, kind, base_url, key_cipher FROM providers WHERE deleted_at IS NULL")
+            .select()
+            .await?
+            .iter()
+            .map(|row| {
+                Ok((
+                    row.try_get("id")?,
+                    row.try_get("kind")?,
+                    row.try_get("base_url")?,
+                    row.try_get("key_cipher")?,
+                ))
+            })
+            .collect::<laravel::Result<_>>()?;
+
+    for (id, kind, base_url, sealed) in providers {
+        let key = sealed.as_deref().map(crypt::decrypt_string).transpose()?;
+        let (found, now) = (fetch(kind, &base_url, key.as_deref()).await, now_ms());
+        let problem = found.is_err().then_some("silent");
+        let balance = if kind == ProviderKind::Openrouter {
+            balance(&base_url, key.as_deref()).await
+        } else {
+            None
+        };
+        db::query!(
+            "UPDATE providers SET checked_at = {now}, problem = {problem}, balance_nano = {balance} WHERE id = {id}"
+        )
+        .update()
+        .await?;
+        if let Ok(found) = found {
+            refresh(id, kind, &found, now).await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
+    db::transaction(async |_| {
+        let ours: Vec<(i64, String)> =
+            db::query!("SELECT id, slug FROM ai_models WHERE provider_id = {provider_id} AND deleted_at IS NULL")
+                .select()
+                .await?
+                .iter()
+                .map(|row| Ok((row.try_get("id")?, row.try_get("slug")?)))
+                .collect::<laravel::Result<_>>()?;
+
+        for (id, slug) in ours {
+            let Some(model) = found.iter().find(|model| model.slug == slug) else {
+                db::query!("UPDATE ai_models SET checked_at = {now}, problem = 'gone' WHERE id = {id}")
+                    .update()
+                    .await?;
+                continue;
+            };
+            db::query!("UPDATE ai_models SET checked_at = {now}, problem = NULL WHERE id = {id}")
+                .update()
+                .await?;
+            // Other providers do not publish capabilities or prices.
+            if kind == ProviderKind::Openrouter {
+                let CatalogModel {
+                    purpose,
+                    sees_images,
+                    uses_tools,
+                    unit_nano,
+                    ..
+                } = model;
+                db::query!(
+                    "UPDATE ai_models SET kind = {purpose}, sees_images = {sees_images}, uses_tools = {uses_tools},
+                       unit_nano = {unit_nano} WHERE id = {id}"
+                )
+                .update()
+                .await?;
+                if let Some(price) = &model.price {
+                    db::query!(
+                        "UPDATE ai_models SET input_pico = {price.input_pico}, output_pico = {price.output_pico},
+                           cache_read_pico = {price.cache_read_pico}, cache_write_pico = {price.cache_write_pico},
+                           long_after_tokens = {price.long_after_tokens}, long_multiplier = {price.long_multiplier}
+                         WHERE id = {id}"
+                    )
+                    .update()
+                    .await?;
+                }
+            }
+        }
+
+        Ok(())
+    })
+    .await
+}
+
+async fn balance(base_url: &str, key: Option<&str>) -> Option<i64> {
+    let account = get(&format!("{base_url}/credits"), ProviderKind::Openrouter, key)
+        .await
+        .ok()?;
+    let left = account["data"]["total_credits"].as_f64()? - account["data"]["total_usage"].as_f64()?;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "nobody keeps billions of dollars on an account"
+    )]
+    Some((left * 1e9) as i64)
 }
 
 pub fn clean_url(kind: ProviderKind, raw: Option<&str>) -> laravel::Result<String> {
@@ -177,5 +378,42 @@ mod tests {
             (4_000_000, 20_000_000, 4_000_000)
         );
         assert!(listed_price(&json!({ "prompt": "-1", "completion": "-1" })).is_none());
+
+        let long = json!({ "prompt": "0.0000001", "completion": "0.0000005",
+            "overrides": [{ "min_prompt_tokens": 100_000, "prompt": "0.0000005" }] });
+        let price = listed_price(&long).unwrap();
+        assert_eq!((price.long_after_tokens, price.long_multiplier), (Some(100_000), 5));
+    }
+
+    #[test]
+    fn models_are_told_apart_by_what_they_give() {
+        let read = |gives: &str, pricing: Value, skus: Value| {
+            let model = json!({ "id": "a/b", "architecture": { "input_modalities": ["text"], "output_modalities": [gives] },
+                "supported_parameters": [], "pricing": pricing, "pricing_skus": skus });
+            let model = read_model(&model).unwrap();
+
+            (model.purpose, model.unit_nano, model.sees_images || model.uses_tools)
+        };
+
+        assert_eq!(
+            read(
+                "image",
+                json!({ "image_output": "0.00000239520958083832" }),
+                json!(null)
+            ),
+            (Purpose::Image, Some(10_000_000), false)
+        );
+        assert_eq!(
+            read(
+                "video",
+                json!({}),
+                json!({ "cents_per_second_output_720p": "15", "cents_per_second_output_4k": "41" })
+            ),
+            (Purpose::Video, Some(150_000_000), false)
+        );
+        assert_eq!(
+            read("transcription", json!({ "prompt": "0.0000611111111111" }), json!(null)),
+            (Purpose::Transcription, Some(3_666_667), false)
+        );
     }
 }

@@ -1,8 +1,12 @@
 import { t } from '@/lib/i18n';
+import type { FileCard } from '@/types';
+
+const MAX_UPLOAD = 50 * 1024 * 1024;
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export async function send<T = void>(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+    const json = body !== undefined && !(body instanceof FormData);
     const token = /(?:^|; )XSRF-TOKEN=([^;]*)/.exec(document.cookie)?.[1] ?? '';
 
     const response = await fetch(url, {
@@ -11,9 +15,9 @@ export async function send<T = void>(method: Method, url: string, body?: unknown
         headers: {
             Accept: 'application/json',
             'X-XSRF-TOKEN': decodeURIComponent(token),
-            ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+            ...(json ? { 'Content-Type': 'application/json' } : {}),
         },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        body: json ? JSON.stringify(body) : (body as FormData | undefined),
     }).catch((error: unknown) => {
         if (signal?.aborted) {
             throw error;
@@ -34,4 +38,17 @@ export async function send<T = void>(method: Method, url: string, body?: unknown
 
 export function reason(error: unknown) {
     return error instanceof Error ? error.message : t('Something went wrong. Please try again.');
+}
+
+export async function upload(file: File, parent?: string): Promise<FileCard> {
+    if (file.size > MAX_UPLOAD) {
+        throw new Error(t('The file is larger than 50 MB.'));
+    }
+    const form = new FormData();
+    form.set('file', file);
+    if (parent) {
+        form.set('parent', parent);
+    }
+
+    return send<FileCard>('POST', '/files', form);
 }

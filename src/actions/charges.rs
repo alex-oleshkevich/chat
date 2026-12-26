@@ -1,0 +1,104 @@
+use laravel::db;
+use laravel::prelude::*;
+
+use crate::actions::budgets;
+use crate::models::{AiModel, Seat, User};
+use crate::support::clock::now_ms;
+
+/// Money set aside for one paid call that is not a chat answer. It must be closed with `paid` or `free`.
+pub struct Hold {
+    call_id: i64,
+    nano: i64,
+}
+
+pub struct Work<'a> {
+    pub user: &'a User,
+    pub seat: &'a Seat,
+    pub chat_id: Option<i64>,
+    pub message_id: Option<i64>,
+    pub origin: &'static str,
+    pub kind: &'static str,
+}
+
+pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<Hold> {
+    let Work {
+        user,
+        seat,
+        chat_id,
+        message_id,
+        origin,
+        kind,
+    } = *work;
+    let (workspace_id, user_id, now) = (seat.workspace_id, user.id, now_ms());
+
+    let call_id = db::transaction(async |_| {
+        let room = budgets::room(user, seat).await?;
+        if room.nano < nano {
+            laravel::abort!(409, "{}", room.refusal);
+        }
+
+        db::query!(
+            "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
+               provider_name, model_slug, model_name, status, hold_nano, created_at)
+             VALUES ({workspace_id}, {user_id}, {chat_id}, {message_id}, {origin}, 'platform_key', {kind}, {model.kind},
+               {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {now}) RETURNING id"
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)
+    })
+    .await?;
+
+    Ok(Hold { call_id, nano })
+}
+
+impl Hold {
+    pub fn id(&self) -> i64 {
+        self.call_id
+    }
+
+    pub fn resume(call_id: i64, nano: i64) -> Self {
+        Self { call_id, nano }
+    }
+
+    /// `cost` is what the provider reported. Without it the money set aside is the price.
+    pub async fn paid(self, meter: &str, quantity: i64, cost: Option<i64>) -> laravel::Result<i64> {
+        let (call_id, now) = (self.call_id, now_ms());
+        let (nano, source) = cost.map_or((self.nano, "estimated"), |cost| (cost, "provider"));
+
+        db::transaction(async |_| {
+            let closed = db::query!(
+                "UPDATE usage_calls SET status = 'settled', outcome = 'ok', cost_nano = {nano}, cost_source = {source},
+                   finished_at = {now} WHERE id = {call_id} AND status = 'sent'"
+            )
+            .update()
+            .await?;
+            if closed > 0 {
+                db::query!(
+                    "INSERT INTO usage_entries (call_id, seq, meter, quantity, amount_nano, created_at)
+                     VALUES ({call_id}, 0, {meter}, {quantity}, {nano}, {now})"
+                )
+                .insert()
+                .await?;
+            }
+
+            Ok(())
+        })
+        .await?;
+
+        Ok(nano)
+    }
+
+    pub async fn free(self, outcome: &str) -> laravel::Result<()> {
+        let (call_id, now) = (self.call_id, now_ms());
+
+        db::query!(
+            "UPDATE usage_calls SET status = 'void', outcome = {outcome}, finished_at = {now}
+             WHERE id = {call_id} AND status = 'sent'"
+        )
+        .update()
+        .await?;
+
+        Ok(())
+    }
+}

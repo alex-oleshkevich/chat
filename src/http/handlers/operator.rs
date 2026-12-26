@@ -6,9 +6,10 @@ use laravel::{crypt, db};
 use serde::Serialize;
 
 use crate::actions::budgets::month_start_ms;
-use crate::actions::catalog;
+use crate::actions::{catalog, exports, reports};
 use crate::http::handlers::passwords;
-use crate::models::{AiModel, ProviderKind, User};
+use crate::http::handlers::usage::Month;
+use crate::models::{AiModel, Job, ProviderKind, Purpose, User};
 use crate::support::clock::now_ms;
 
 #[derive(Serialize, db::FromRow)]
@@ -18,6 +19,16 @@ struct Provider {
     name: String,
     base_url: String,
     key_hint: String,
+    checked_at: Option<i64>,
+    problem: Option<String>,
+    balance_nano: Option<i64>,
+}
+
+#[derive(Serialize, db::FromRow)]
+struct ModelRole {
+    role: Job,
+    model_id: Option<i64>,
+    spare_id: Option<i64>,
 }
 
 #[derive(Serialize, db::FromRow)]
@@ -83,6 +94,18 @@ pub struct ModelForm {
     long_after_tokens: Option<i64>,
     #[validate(between(1, 100))]
     long_multiplier: i64,
+    purpose: Purpose,
+    sees_images: bool,
+    uses_tools: bool,
+    #[validate(between(0, 1_000_000_000_000))]
+    unit_nano: Option<i64>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct RoleForm {
+    model_id: Option<i64>,
+    spare_id: Option<i64>,
 }
 
 #[laravel::input]
@@ -99,13 +122,40 @@ pub struct AccountSearch {
     q: String,
 }
 
-pub async fn index(Query(search): Query<AccountSearch>) -> laravel::Result<Page> {
-    let (text, start) = (search.q.trim().to_lowercase(), month_start_ms());
-
+pub async fn index() -> laravel::Result<Page> {
     let providers: Vec<Provider> =
-        db::query!("SELECT id, kind, name, base_url, key_hint FROM providers WHERE deleted_at IS NULL ORDER BY id")
+        db::query!("SELECT id, kind, name, base_url, key_hint, checked_at, problem, balance_nano FROM providers WHERE deleted_at IS NULL ORDER BY id")
             .select_as()
             .await?;
+    let roles: Vec<ModelRole> = db::query!("SELECT role, model_id, spare_id FROM model_roles")
+        .select_as()
+        .await?;
+
+    Ok(inertia::render(
+        "Operator/Models",
+        props! { providers, roles, models => AiModel::all().await? },
+    ))
+}
+
+pub async fn spending(Query(query): Query<Month>) -> laravel::Result<Page> {
+    let report = reports::month(None, None, &query.month).await?;
+
+    Ok(inertia::render("Operator/Spending", props! { report }))
+}
+
+pub async fn download_spending(Query(query): Query<Month>) -> laravel::Result<Response> {
+    let csv = reports::csv(None, &query.month).await?;
+
+    Ok(exports::attachment(
+        csv.into_bytes(),
+        &format!("service {}", query.month),
+        "csv",
+    ))
+}
+
+pub async fn accounts(Query(search): Query<AccountSearch>) -> laravel::Result<Page> {
+    let (text, start) = (search.q.trim().to_lowercase(), month_start_ms());
+
     let platform: Option<Platform> =
         db::query!("SELECT signup_open, new_workspace_limit_nano, day_limit_nano FROM platform")
             .select_one_as()
@@ -122,8 +172,8 @@ pub async fn index(Query(search): Query<AccountSearch>) -> laravel::Result<Page>
     .await?;
 
     Ok(inertia::render(
-        "Operator",
-        props! { providers, platform, accounts, models => AiModel::all().await?, q => search.q },
+        "Operator/Accounts",
+        props! { platform, accounts, q => search.q },
     ))
 }
 
@@ -215,14 +265,42 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
 
     db::query!(
         "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
-           long_after_tokens, long_multiplier, context_tokens, max_output_tokens, is_default, created_at)
+           long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools,
+           unit_nano, checked_at, is_default, created_at)
          SELECT id, {slug}, {form.name}, {form.input_pico}, {form.output_pico}, {form.cache_read_pico}, {form.cache_write_pico},
            {form.long_after_tokens}, {form.long_multiplier}, {form.context_tokens}, {form.max_output_tokens},
-           NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL), {now}
+           {form.purpose}, {form.sees_images}, {form.uses_tools}, {form.unit_nano}, {now},
+           {form.purpose} = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL), {now}
          FROM providers WHERE id = {provider_id} AND deleted_at IS NULL"
     )
     .insert()
     .await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>) -> laravel::Result<Redirect> {
+    let RoleForm { model_id, spare_id } = form;
+    let purpose = role.purpose();
+    for id in [model_id, spare_id].into_iter().flatten() {
+        let fits = db::query!("SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}")
+            .scalar::<i64>()
+            .await?;
+        laravel::abort_if(fits.is_none(), 422)?;
+    }
+
+    db::query!(
+        "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {model_id}, {spare_id})
+         ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
+    )
+    .insert()
+    .await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn check() -> laravel::Result<Redirect> {
+    catalog::check_all().await?;
 
     Ok(Redirect::back())
 }
@@ -247,6 +325,13 @@ pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> 
 
 pub async fn destroy_model(Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let now = now_ms();
+
+    db::query!(
+        "UPDATE model_roles SET model_id = nullif(model_id, {id}), spare_id = nullif(spare_id, {id})
+         WHERE {id} IN (model_id, spare_id)"
+    )
+    .update()
+    .await?;
 
     db::query!("UPDATE ai_models SET deleted_at = {now}, is_default = 0 WHERE id = {id}")
         .update()

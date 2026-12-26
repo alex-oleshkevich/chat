@@ -65,7 +65,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
     return (
         <OpenDrawer value={() => setDrawer(true)}>
             <div className="flex h-dvh">
-                <aside className="hidden w-66 shrink-0 md:block">{sidebar}</aside>
+                <aside aria-label={t('Menu')} className="hidden w-66 shrink-0 md:block">
+                    {sidebar}
+                </aside>
                 <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline">
                     {props.user && !props.user.verified && <VerifyEmail email={props.user.email} />}
                     {children}

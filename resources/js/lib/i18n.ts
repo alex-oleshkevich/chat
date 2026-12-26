@@ -5,14 +5,16 @@ const files = import.meta.glob<Record<string, Entry>>('../../../lang/*.json', { 
 export const LANGUAGES = { en: 'English', ru: 'Русский', uk: 'Українська', pl: 'Polski' } as const;
 
 let entries: Record<string, Entry> = {};
-let locale = 'en';
-let plural = new Intl.PluralRules(locale);
+let current = 'en';
+let plural = new Intl.PluralRules(current);
 
 export async function loadLanguage(next: string) {
     entries = (await files[`../../../lang/${next}.json`]?.()) ?? {};
-    locale = next;
+    current = next;
     plural = new Intl.PluralRules(next);
 }
+
+export const locale = () => current;
 
 type Values = Record<string, string | number>;
 
@@ -32,7 +34,7 @@ export function tn(count: number, one: string, many: string, values: Values = {}
         (typeof entry === 'object' ? (entry[plural.select(count)] ?? entry.other) : undefined) ??
         (count === 1 ? one : many);
 
-    return fill(text, { count: count.toLocaleString(locale), ...values });
+    return fill(text, { count: count.toLocaleString(current), ...values });
 }
 
 const dollarStyle = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' } as const;
@@ -42,11 +44,11 @@ let fractions: Intl.NumberFormat | undefined;
 export function money(nano: number) {
     const dollars = nano / 1e9;
     if (dollars > 0 && dollars < 0.01) {
-        fractions ??= new Intl.NumberFormat(locale, { ...dollarStyle, maximumSignificantDigits: 1 });
+        fractions ??= new Intl.NumberFormat(current, { ...dollarStyle, maximumSignificantDigits: 1 });
 
         return fractions.format(Math.max(dollars, 0.0001));
     }
-    cents ??= new Intl.NumberFormat(locale, { ...dollarStyle, trailingZeroDisplay: 'stripIfInteger' });
+    cents ??= new Intl.NumberFormat(current, { ...dollarStyle, trailingZeroDisplay: 'stripIfInteger' });
 
     return cents.format(dollars);
 }
@@ -55,10 +57,10 @@ export function shortDate(ms: number) {
     const date = new Date(ms);
     const now = new Date();
     if (date.toDateString() === now.toDateString()) {
-        return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+        return date.toLocaleTimeString(current, { hour: '2-digit', minute: '2-digit' });
     }
 
-    return date.toLocaleDateString(locale, {
+    return date.toLocaleDateString(current, {
         day: 'numeric',
         month: 'short',
         year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
@@ -66,9 +68,9 @@ export function shortDate(ms: number) {
 }
 
 export function monthName(ms: number) {
-    return new Date(ms).toLocaleDateString(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return new Date(ms).toLocaleDateString(current, { month: 'long', year: 'numeric', timeZone: 'UTC' });
 }
 
 export function approx(count: number) {
-    return new Intl.NumberFormat(locale, { maximumSignificantDigits: 2 }).format(count);
+    return new Intl.NumberFormat(current, { maximumSignificantDigits: 2 }).format(count);
 }

@@ -288,6 +288,26 @@
     }
 }
 
+.prose-chat .cite {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    margin-inline: 2px;
+    padding-inline: 5px;
+    border-radius: 9px;
+    background: var(--accent);
+    color: var(--muted-foreground);
+    font-size: 11.5px;
+    line-height: 1;
+    vertical-align: 2px;
+    font-variant-numeric: tabular-nums;
+    &:hover {
+        background: var(--brand);
+        color: var(--brand-foreground);
+    }
+}
+
 .caret {
     display: inline-block;
     width: 2px;

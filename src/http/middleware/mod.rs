@@ -42,10 +42,12 @@ const CONTENT_POLICY: &str = "default-src 'self'; img-src 'self' data: blob:; st
 
 #[middleware]
 pub async fn content_policy(request: Request, next: Next) -> laravel::Result<Response> {
-    Ok(next
-        .run(request)
-        .await
-        .with_header("content-security-policy", CONTENT_POLICY))
+    let response = next.run(request).await;
+    if response.headers().contains_key("content-security-policy") {
+        return Ok(response);
+    }
+
+    Ok(response.with_header("content-security-policy", CONTENT_POLICY))
 }
 
 // Everyone else gets 404: the operator area must not reveal that it exists.

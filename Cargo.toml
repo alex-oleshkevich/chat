@@ -18,6 +18,20 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "sync", "time"]
 tracing = "0.1"
 tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false }
+calamine = "0.41.0"
+rust_xlsxwriter = "0.107.0"
+pdf-extract = "0.12.1"
+docx-rs = "0.4.22"
+quick-xml = "0.43.0"
+zip = "9.10.1"
+dom_smoothie = "0.20.0"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+base64 = "0.23.1"
+url = "2.5.9"
+typst-as-lib = { version = "0.18", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }
+typst-pdf = "0.15"
+web-push-native = "0.6"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

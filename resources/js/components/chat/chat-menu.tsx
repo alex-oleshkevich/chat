@@ -1,6 +1,16 @@
 import { Menu } from '@base-ui/react/menu';
-import { router, usePage } from '@inertiajs/react';
-import { ArchiveIcon, FolderIcon, FolderPlusIcon, PencilIcon, PinIcon, PinOffIcon, Trash2Icon } from 'lucide-react';
+import { Link, router, usePage } from '@inertiajs/react';
+import {
+    ArchiveIcon,
+    FileDownIcon,
+    FolderIcon,
+    FolderPlusIcon,
+    PencilIcon,
+    PinIcon,
+    PinOffIcon,
+    SquareSlashIcon,
+    Trash2Icon,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import {
@@ -85,6 +95,33 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: () => void }) {
                                             </DropdownMenuItem>
                                         </DropdownMenuSubContent>
                                     </DropdownMenuSub>
+                                    <DropdownMenuSub>
+                                        <DropdownMenuSubTrigger>
+                                            <FileDownIcon />
+                                            {t('Save as a file')}
+                                        </DropdownMenuSubTrigger>
+                                        <DropdownMenuSubContent className="w-40">
+                                            {Object.entries({ pdf: 'PDF', docx: 'Word', md: 'Markdown' }).map(
+                                                ([format, name]) => (
+                                                    <DropdownMenuItem
+                                                        key={format}
+                                                        render={
+                                                            <a
+                                                                href={`/c/${chat.uid}/download?format=${format}`}
+                                                                download
+                                                            />
+                                                        }
+                                                    >
+                                                        {name}
+                                                    </DropdownMenuItem>
+                                                ),
+                                            )}
+                                        </DropdownMenuSubContent>
+                                    </DropdownMenuSub>
+                                    <DropdownMenuItem render={<Link href={`/skills/new?chat=${chat.uid}`} />}>
+                                        <SquareSlashIcon />
+                                        {t('Save as a skill')}
+                                    </DropdownMenuItem>
                                     <DropdownMenuItem onClick={() => archiveChat(chat)}>
                                         <ArchiveIcon />
                                         {t('Archive')}

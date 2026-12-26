@@ -1,6 +1,8 @@
 import '../css/app.css';
 import { createInertiaApp, router } from '@inertiajs/react';
 
+import { Fragment } from 'react';
+
 import { AppLayout } from '@/components/app-layout';
 import { AuthLayout } from '@/components/auth-layout';
 import { loadLanguage } from '@/lib/i18n';
@@ -15,7 +17,7 @@ void loadLanguage(document.documentElement.lang).then(() =>
                 return AuthLayout;
             }
 
-            return AppLayout;
+            return name === 'Shared' ? Fragment : AppLayout;
         },
         progress: { color: 'var(--brand)', showSpinner: false },
     }),

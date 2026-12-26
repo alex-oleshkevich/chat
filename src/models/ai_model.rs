@@ -35,6 +35,57 @@ impl ProviderKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    Chat,
+    Image,
+    Video,
+    Speech,
+    Transcription,
+    Embedding,
+}
+
+/// Work the service gives to a model the operator chose for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Job {
+    Chat,
+    Fast,
+    Search,
+    Image,
+    ImageEdit,
+    Video,
+    Speech,
+    Transcription,
+    Embedding,
+}
+
+impl Job {
+    pub const ALL: [Self; 9] = [
+        Self::Chat,
+        Self::Fast,
+        Self::Search,
+        Self::Image,
+        Self::ImageEdit,
+        Self::Video,
+        Self::Speech,
+        Self::Transcription,
+        Self::Embedding,
+    ];
+
+    pub fn purpose(self) -> Purpose {
+        match self {
+            Self::Chat | Self::Fast | Self::Search => Purpose::Chat,
+            Self::Image | Self::ImageEdit => Purpose::Image,
+            Self::Video => Purpose::Video,
+            Self::Speech => Purpose::Speech,
+            Self::Transcription => Purpose::Transcription,
+            Self::Embedding => Purpose::Embedding,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, db::FromRow)]
 pub struct AiModel {
     pub id: i64,
@@ -52,6 +103,13 @@ pub struct AiModel {
     pub context_tokens: Option<i64>,
     pub max_output_tokens: Option<i64>,
     pub is_default: bool,
+    pub purpose: Purpose,
+    pub sees_images: bool,
+    pub uses_tools: bool,
+    /// The expected price of one picture, one second of video, a minute of listening or a thousand letters read aloud.
+    pub unit_nano: Option<i64>,
+    pub checked_at: Option<i64>,
+    pub problem: Option<String>,
     #[serde(skip)]
     pub base_url: String,
     #[serde(skip)]
@@ -65,16 +123,24 @@ impl AiModel {
             .await
     }
 
+    pub async fn for_chat() -> laravel::Result<Vec<Self>> {
+        db::query!("SELECT * FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id")
+            .select_as()
+            .await
+    }
+
     pub async fn pick(wanted: Option<i64>) -> laravel::Result<Self> {
         let Some(id) = wanted else {
-            let model = db::query!("SELECT * FROM available_models ORDER BY is_default DESC, created_at, id LIMIT 1")
-                .select_one_as()
-                .await?;
+            let model = db::query!(
+                "SELECT * FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id LIMIT 1"
+            )
+            .select_one_as()
+            .await?;
 
             return model.ok_or_else(|| laravel::abort_with(409, lang::get!("No models are available yet.")));
         };
 
-        db::query!("SELECT * FROM available_models WHERE id = {id}")
+        db::query!("SELECT * FROM available_models WHERE id = {id} AND purpose = 'chat'")
             .select_one_as()
             .await?
             .ok_or_else(|| {
@@ -83,6 +149,39 @@ impl AiModel {
                     lang::get!("This model is no longer available. Choose another one."),
                 )
             })
+    }
+
+    pub async fn for_job(job: Job) -> laravel::Result<Self> {
+        let chosen: Option<Self> = db::query!(
+            "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
+             WHERE r.role = {job} ORDER BY m.id = r.model_id AND m.problem IS NULL DESC, m.problem IS NULL DESC LIMIT 1"
+        )
+        .select_one_as()
+        .await?;
+        if let Some(model) = chosen {
+            return Ok(model);
+        }
+
+        let stand_in = match job {
+            Job::Chat | Job::Fast => return Self::pick(None).await,
+            Job::ImageEdit => return Box::pin(Self::for_job(Job::Image)).await,
+            // The search runs beside the model, so the cheapest one will do.
+            Job::Search => {
+                db::query!(
+                    "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' ORDER BY input_pico LIMIT 1"
+                )
+                .select_one_as()
+                .await?
+            }
+            _ => {
+                let purpose = job.purpose();
+                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} ORDER BY problem IS NULL DESC, id LIMIT 1")
+                    .select_one_as()
+                    .await?
+            }
+        };
+
+        stand_in.ok_or_else(|| laravel::abort_with(409, lang::get!("This is not set up yet.")))
     }
 
     pub fn price(&self) -> Price {

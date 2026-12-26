@@ -1,7 +1,9 @@
 use laravel::prelude::*;
 use laravel::{db, lang};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+use crate::actions::artifacts::ArtifactKind;
+use crate::actions::files::{self, FileCard};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -19,6 +21,7 @@ pub struct Chat {
     pub model_id: Option<i64>,
     pub head_id: Option<i64>,
     pub seq: i64,
+    pub web: bool,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -58,6 +61,50 @@ pub struct MessageCard {
     pub output_tokens: Option<i64>,
     #[db(json)]
     pub versions: Vec<i64>,
+    #[db(json)]
+    pub files: Vec<FileCard>,
+    #[db(json)]
+    pub steps: Vec<Step>,
+    #[db(json)]
+    pub sources: Vec<SourceLink>,
+    #[db(json)]
+    pub artifacts: Vec<ArtifactLink>,
+    #[db(json)]
+    pub extras: Vec<Extra>,
+    /// The name of the skill this question used.
+    pub skill: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Step {
+    pub call_id: String,
+    pub seq: i64,
+    pub tool: String,
+    pub title: String,
+    pub status: String,
+    pub detail: Option<serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SourceLink {
+    pub number: i64,
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ArtifactLink {
+    pub uid: String,
+    pub title: String,
+    pub kind: ArtifactKind,
+    pub number: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Extra {
+    pub kind: String,
+    pub model: String,
+    pub cost_nano: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -66,7 +113,9 @@ pub enum ChatEvent {
     Message { message: Box<MessageCard> },
     Delta { id: i64, text: String },
     Thinking { id: i64 },
+    Step { id: i64, step: Step },
     Head { id: i64 },
+    Title { title: String },
 }
 
 #[derive(Debug, Serialize)]
@@ -90,7 +139,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> 
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::query!(
-        "SELECT id, uid, title, folder_id, model_id, head_id, seq FROM chats
+        "SELECT id, uid, title, folder_id, model_id, head_id, seq, web FROM chats
          WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL"
     )
     .select_one_as()
@@ -137,7 +186,7 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
         "SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
            EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering
          FROM chats c
-         WHERE c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND (c.deleted_at IS NOT NULL) = {trashed}
+         WHERE c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed}
            AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
          ORDER BY c.pinned_at IS NULL, c.updated_at DESC LIMIT 200"
     )
@@ -264,6 +313,20 @@ pub async fn ask(chat_id: i64, parent: Option<i64>, client_id: &str, content: &s
     Ok(id)
 }
 
+/// The files a person put into their question.
+pub async fn attach(user: &User, chat_id: i64, message_id: i64, uids: &[String]) -> laravel::Result<()> {
+    for uid in uids {
+        let file = files::find(user, uid).await?;
+        let file_id = file.id;
+        files::attach(message_id, file_id).await?;
+        db::query!("UPDATE files SET chat_id = {chat_id} WHERE id = {file_id} AND chat_id IS NULL")
+            .update()
+            .await?;
+    }
+
+    Ok(())
+}
+
 pub async fn ensure_idle(chat_id: i64) -> laravel::Result<()> {
     if active_answer(chat_id).await?.is_some() {
         laravel::abort!(409, "{}", lang::get!("Wait for the answer or stop it."));
@@ -315,6 +378,7 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
         "SELECT c.uid, c.title, NULL AS message_id, highlight(title_fts, 0, char(2), char(3)) AS snippet, c.updated_at
          FROM title_fts JOIN chats c ON c.id = title_fts.rowid
          WHERE title_fts MATCH {words} AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.deleted_at IS NULL
+           AND c.kind = 'chat'
          ORDER BY c.updated_at DESC LIMIT 8"
     )
     .select_as()
@@ -326,7 +390,7 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
                m.created_at AS updated_at
              FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
              WHERE message_fts MATCH {words} AND c.user_id = {user_id} AND c.workspace_id = {workspace_id}
-               AND c.deleted_at IS NULL
+               AND c.deleted_at IS NULL AND c.kind = 'chat'
              ORDER BY rank LIMIT 24"
         )
         .select_as::<Hit>()

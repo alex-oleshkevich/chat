@@ -35,7 +35,7 @@ pub struct NewPassword {
 }
 
 pub async fn edit(_: Authenticated<User>) -> Page {
-    inertia::render("Settings", props! {})
+    inertia::render("Settings/Profile", props! {})
 }
 
 pub async fn update(

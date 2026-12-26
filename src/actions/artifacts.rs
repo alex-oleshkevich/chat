@@ -1,0 +1,204 @@
+use laravel::ai::Schema;
+use laravel::prelude::*;
+use laravel::{db, lang, str};
+use serde::{Deserialize, Serialize};
+
+use crate::models::{Seat, User};
+use crate::support::clock::now_ms;
+
+const MAX_CONTENT: usize = 2_000_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, Schema)]
+#[serde(rename_all = "snake_case")]
+pub enum ArtifactKind {
+    /// An interactive web page or small app: one self-contained HTML file.
+    Page,
+    /// A text document in Markdown.
+    Document,
+    /// A spreadsheet as JSON.
+    Sheet,
+    /// A vector picture in SVG.
+    Drawing,
+    /// A Mermaid diagram.
+    Diagram,
+    /// Source code or a config file.
+    Code,
+}
+
+#[derive(Clone, Debug, Serialize, db::FromRow)]
+pub struct Artifact {
+    #[serde(skip)]
+    pub id: i64,
+    pub uid: String,
+    pub kind: ArtifactKind,
+    pub title: String,
+    pub access: String,
+    pub starred: bool,
+    pub chat_uid: Option<String>,
+    pub token: Option<String>,
+    pub mine: bool,
+    pub number: i64,
+    pub content: String,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, db::FromRow)]
+pub struct Version {
+    pub number: i64,
+    pub note: String,
+    pub author: String,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, Schema)]
+pub struct Edit {
+    /// Text to replace, exactly as it stands in the file. It must occur only once.
+    pub old: String,
+    /// The text to put in its place.
+    pub new: String,
+}
+
+pub struct Author<'a> {
+    pub name: &'a str,
+    pub message_id: Option<i64>,
+}
+
+fn check_size(content: &str) -> laravel::Result<()> {
+    if content.len() > MAX_CONTENT {
+        laravel::abort!(422, "{}", lang::get!("This is too large to save."));
+    }
+
+    Ok(())
+}
+
+pub async fn create(
+    user: &User,
+    seat: &Seat,
+    chat_id: Option<i64>,
+    kind: ArtifactKind,
+    title: &str,
+    content: &str,
+    author: Author<'_>,
+) -> laravel::Result<Artifact> {
+    check_size(content)?;
+    let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
+    let (workspace_id, user_id, title) = (seat.workspace_id, user.id, title.chars().take(120).collect::<String>());
+    let Author { name, message_id } = author;
+
+    db::transaction(async |_| {
+        let id = db::query!(
+            "INSERT INTO artifacts (uid, workspace_id, user_id, chat_id, kind, title, created_at, updated_at)
+             VALUES ({uid}, {workspace_id}, {user_id}, {chat_id}, {kind}, {title}, {now}, {now}) RETURNING id"
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)?;
+        db::query!(
+            "INSERT INTO artifact_versions (artifact_id, number, content, note, author, message_id, created_at)
+             VALUES ({id}, 1, {content}, '', {name}, {message_id}, {now})"
+        )
+        .insert()
+        .await?;
+
+        Ok(())
+    })
+    .await?;
+
+    find(user, seat, &uid, None).await
+}
+
+pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> laravel::Result<Artifact> {
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+
+    db::query!(
+        "SELECT a.id, a.uid, a.kind, a.title, a.access, a.starred,
+           (SELECT c.uid FROM chats c JOIN chat_access x ON x.chat_id = c.id WHERE c.id = a.chat_id AND x.user_id = {user_id}) AS chat_uid,
+           CASE WHEN a.user_id = {user_id} THEN a.token END AS token,
+           a.user_id = {user_id} AS mine, v.number, v.content, a.updated_at
+         FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         WHERE a.uid = {uid} AND a.deleted_at IS NULL
+           AND (a.user_id = {user_id} OR (a.access <> 'private' AND a.workspace_id = {workspace_id})
+             OR EXISTS (SELECT 1 FROM chat_access c WHERE c.chat_id = a.chat_id AND c.user_id = {user_id}))
+           AND ({number} IS NULL OR v.number = {number})
+         ORDER BY v.number DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
+}
+
+pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
+    db::query!(
+        "SELECT a.id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+         FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
+}
+
+pub async fn versions(id: i64) -> laravel::Result<Vec<Version>> {
+    db::query!(
+        "SELECT number, note, author, created_at FROM artifact_versions WHERE artifact_id = {id} ORDER BY number DESC"
+    )
+    .select_as()
+    .await
+}
+
+pub async fn save(artifact: &Artifact, content: &str, note: &str, author: Author<'_>) -> laravel::Result<i64> {
+    laravel::abort_unless(artifact.mine, 403)?;
+    check_size(content)?;
+    let (id, now, Author { name, message_id }) = (artifact.id, now_ms(), author);
+    let note: String = note.chars().take(200).collect();
+
+    db::transaction(async |_| {
+        let number = db::query!("SELECT max(number) + 1 FROM artifact_versions WHERE artifact_id = {id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(1);
+        db::query!(
+            "INSERT INTO artifact_versions (artifact_id, number, content, note, author, message_id, created_at)
+             VALUES ({id}, {number}, {content}, {note}, {name}, {message_id}, {now})"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE artifacts SET updated_at = {now} WHERE id = {id}")
+            .update()
+            .await?;
+
+        Ok(number)
+    })
+    .await
+}
+
+pub fn apply(content: &str, edits: &[Edit]) -> laravel::Result<String> {
+    let mut text = content.to_owned();
+    for edit in edits {
+        match text.matches(&edit.old).count() {
+            1 if !edit.old.is_empty() => text = text.replacen(&edit.old, &edit.new, 1),
+            0 => laravel::abort!(422, "This text is not in the file: {}", edit.old),
+            _ => laravel::abort!(422, "This text occurs more than once, give more of it: {}", edit.old),
+        }
+    }
+
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_must_point_at_one_place() {
+        let edit = |old: &str, new: &str| Edit {
+            old: old.to_owned(),
+            new: new.to_owned(),
+        };
+
+        assert_eq!(apply("a b c", &[edit("b", "B"), edit("c", "C")]).unwrap(), "a B C");
+        assert!(apply("a b b", &[edit("b", "B")]).is_err());
+        assert!(apply("a", &[edit("x", "y")]).is_err());
+        assert!(apply("a", &[edit("", "y")]).is_err());
+    }
+}

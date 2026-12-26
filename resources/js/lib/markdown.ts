@@ -1,18 +1,26 @@
+import { tex } from '@mdit/plugin-tex';
 import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 import remend from 'remend';
 
 import { t } from '@/lib/i18n';
+import { math } from '@/lib/math';
 
 export interface Block {
     html: string;
     code?: { text: string; language: string };
 }
 
-const md = new MarkdownIt({ html: false, linkify: true });
+const md = new MarkdownIt({ html: false, linkify: true }).use(tex, {
+    render: (text, display) => math.render(text, display),
+    delimiters: 'all',
+});
 const escape = md.utils.escapeHtml;
 
-const openLink = (href: string) => `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer nofollow">`;
+const openLink = (href: string) =>
+    href.startsWith('/') && !href.startsWith('//')
+        ? `<a href="${escape(href)}">`
+        : `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer nofollow">`;
 
 md.renderer.rules.link_open = (tokens, index) => openLink(String(tokens[index].attrGet('href') ?? ''));
 // A remote picture would tell its server that this answer was opened, so it stays a link.
@@ -29,12 +37,33 @@ md.renderer.rules.fence = md.renderer.rules.code_block = (tokens, index) =>
     `<button type="button" data-copy>${escape(t('Copy'))}</button></div>` +
     `<pre tabindex="0"><code>${escape(tokens[index].content)}</code></pre></div>`;
 
+md.inline.ruler.before('link', 'cite', (state, silent) => {
+    const { cites } = state.env as unknown as Env;
+    const found = cites ? /^\[(\d{1,3})\](?!\()/.exec(state.src.slice(state.pos, state.pos + 6)) : null;
+    if (!found) {
+        return false;
+    }
+    if (!silent) {
+        state.push('cite', '', 0).content = found[1];
+    }
+    state.pos += found[0].length;
+
+    return true;
+});
+md.renderer.rules.cite = (tokens, index) => {
+    const number = tokens[index].content;
+
+    return `<button type="button" class="cite" data-source="${number}" aria-label="${escape(t('Source :number', { number }))}">${number}</button>`;
+};
+
+type Env = { cites: boolean };
+
 function languageOf(token: Token) {
     return token.info.trim().split(/\s+/)[0] ?? '';
 }
 
-function split(source: string) {
-    const env = {};
+function split(source: string, cites: boolean) {
+    const env: Env = { cites };
     const tokens = md.parse(source, env);
     const parts: { block: Block; line: number }[] = [];
     let start = 0;
@@ -66,8 +95,8 @@ function offsetOfLine(text: string, line: number) {
     return offset;
 }
 
-export function render(text: string): Block[] {
-    return split(text).map((part) => part.block);
+export function render(text: string, cites: boolean): Block[] {
+    return split(text, cites).map((part) => part.block);
 }
 
 /** Parses a growing answer: finished blocks are kept, only the last one is read again. */
@@ -75,6 +104,8 @@ export class GrowingMarkdown {
     private seen = '';
     private finished: Block[] = [];
     private offset = 0;
+
+    constructor(private readonly cites: boolean) {}
 
     update(raw: string): Block[] {
         const text = raw.replaceAll('\r\n', '\n');
@@ -85,7 +116,7 @@ export class GrowingMarkdown {
         this.seen = text;
 
         const tail = text.slice(this.offset);
-        const parts = split(remend(tail, { linkMode: 'text-only' }));
+        const parts = split(remend(tail, { linkMode: 'text-only' }), this.cites);
         const last = parts.pop();
         if (!last) {
             return this.finished;

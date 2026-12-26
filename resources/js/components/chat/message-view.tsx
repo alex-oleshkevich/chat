@@ -4,25 +4,40 @@ import {
     ChevronLeftIcon,
     ChevronRightIcon,
     CopyIcon,
+    FileDownIcon,
+    GlobeIcon,
     PencilIcon,
     RefreshCwIcon,
+    SquareSlashIcon,
     TriangleAlertIcon,
 } from 'lucide-react';
-import { memo, useState, type KeyboardEvent } from 'react';
+import { memo, useCallback, useState, type KeyboardEvent } from 'react';
 
+import { FileChip } from '@/components/chat/attachments';
 import { Markdown } from '@/components/chat/markdown';
+import { ArtifactCards, Pictures } from '@/components/chat/produced';
 import { Receipt } from '@/components/chat/receipt';
+import { Steps } from '@/components/chat/steps';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
-import { t } from '@/lib/i18n';
-import type { Message } from '@/types';
+import { t, tn } from '@/lib/i18n';
+import type { ArtifactLink, FileCard, Message } from '@/types';
 
 const LONG_QUESTION = 1400;
 
 export const retryMenu = Menu.createHandle<number>();
 
 interface MessageViewProps {
+    chatUid: string;
+    onSource: (messageId: number, number: number, sentence: string) => void;
+    onArtifact: (link: ArtifactLink) => void;
     message: Message;
     thinking: boolean;
     busy: boolean;
@@ -50,6 +65,22 @@ export function Bubble({ text }: { text: string }) {
                     {whole ? t('Show less') : t('Show all')}
                 </button>
             )}
+        </div>
+    );
+}
+
+export function QuestionFiles({ files }: { files: FileCard[] }) {
+    if (files.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="flex flex-wrap justify-end gap-2">
+            {files.map((file) => (
+                <a key={file.uid} href={`/files/${file.uid}`} target="_blank" rel="noreferrer" title={file.name}>
+                    <FileChip file={file} />
+                </a>
+            ))}
         </div>
     );
 }
@@ -100,7 +131,14 @@ function UserMessage({ message, busy, onOpenVersion, onEdit }: MessageViewProps)
 
     return (
         <div className="group/question -mb-3 flex flex-col items-end gap-1">
-            <Bubble text={message.content} />
+            {message.skill && (
+                <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+                    <SquareSlashIcon className="size-3.5" />
+                    {message.skill}
+                </span>
+            )}
+            <QuestionFiles files={message.files} />
+            {message.content !== '' && <Bubble text={message.content} />}
             <div className="flex h-8 items-center text-muted-foreground opacity-0 transition-opacity group-focus-within/question:opacity-100 group-hover/question:opacity-100 has-[[data-versions]]:opacity-100 pointer-coarse:opacity-100">
                 <Versions message={message} busy={busy} onOpen={onOpenVersion} />
                 <CopyButton text={message.content} />
@@ -112,20 +150,46 @@ function UserMessage({ message, busy, onOpenVersion, onEdit }: MessageViewProps)
     );
 }
 
-function Answer({ message, thinking, busy, onOpenVersion, onRetry }: MessageViewProps) {
+export function Answer(props: MessageViewProps) {
+    const { chatUid, message, thinking, busy, onOpenVersion, onRetry, onSource, onArtifact } = props;
     const growing = message.status === 'streaming';
+    const working = message.steps.some((step) => step.status === 'running');
+    const cite = useCallback(
+        (number: number, sentence: string) => onSource(message.id, number, sentence),
+        [onSource, message.id],
+    );
 
     return (
         <div className="flex flex-col gap-1.5">
-            {message.content !== '' && <Markdown text={message.content} growing={growing} />}
-            {growing && (message.content === '' || thinking) && <Thinking deep={thinking} />}
+            <Steps steps={message.steps} growing={growing} />
+            {message.content !== '' && (
+                <Markdown
+                    text={message.content}
+                    growing={growing}
+                    onCite={message.sources.length > 0 ? cite : undefined}
+                />
+            )}
+            <Pictures files={message.files} />
+            <ArtifactCards links={message.artifacts} onOpen={onArtifact} />
+            {growing && !working && (message.content === '' || thinking) && <Thinking deep={thinking} />}
             {!growing && <Ending message={message} busy={busy} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
                     <Receipt message={message} />
+                    {message.sources.length > 0 && (
+                        <button
+                            type="button"
+                            className="flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
+                            onClick={() => onSource(message.id, message.sources[0].number, '')}
+                        >
+                            <GlobeIcon className="size-3.5" />
+                            {tn(message.sources.length, ':count source', ':count sources')}
+                        </button>
+                    )}
                     <div className="ms-auto flex items-center text-muted-foreground">
                         <Versions message={message} busy={busy} onOpen={onOpenVersion} />
                         {message.content !== '' && <CopyButton text={message.content} />}
+                        {message.content !== '' && <SaveMenu base={`/c/${chatUid}/messages/${message.id}/download`} />}
                         <Menu.Trigger
                             handle={retryMenu}
                             payload={message.id}
@@ -140,6 +204,29 @@ function Answer({ message, thinking, busy, onOpenVersion, onRetry }: MessageView
                 </div>
             )}
         </div>
+    );
+}
+
+export function SaveMenu({ base }: { base: string }) {
+    const formats = { pdf: 'PDF', docx: 'Word', md: 'Markdown' };
+
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                render={
+                    <IconButton label={t('Save as a file')}>
+                        <FileDownIcon />
+                    </IconButton>
+                }
+            />
+            <DropdownMenuContent align="end" className="w-40">
+                {Object.entries(formats).map(([format, name]) => (
+                    <DropdownMenuItem key={format} render={<a href={`${base}?format=${format}`} download />}>
+                        {name}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 

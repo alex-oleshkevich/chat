@@ -1,29 +1,47 @@
-import { ArrowUpIcon, PlusIcon, SquareIcon, XIcon } from 'lucide-react';
+import { ArrowUpIcon, GlobeIcon, PlusIcon, SquareIcon, SquareSlashIcon, XIcon } from 'lucide-react';
 import {
     memo,
     useEffect,
     useImperativeHandle,
     useRef,
     useState,
+    type ClipboardEvent,
     type KeyboardEvent,
     type ReactNode,
     type Ref,
 } from 'react';
 
+import {
+    AttachmentTray,
+    BlindWarning,
+    DropArea,
+    FilePicker,
+    useAttachments,
+    type PickerHandle,
+} from '@/components/chat/attachments';
 import { ModelPicker } from '@/components/chat/model-picker';
+import {
+    missing,
+    SkillForm,
+    SkillList,
+    toWords,
+    type Filled,
+    type SkillListHandle,
+} from '@/components/chat/skill-picker';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { money, t } from '@/lib/i18n';
 import { estimate, tokensIn } from '@/lib/price';
 import { drafts, usePreference } from '@/lib/storage';
-import type { Model } from '@/types';
+import type { FileCard, Model, Outgoing, Skill } from '@/types';
+import { cn } from 'cn';
 
 const DRAFT_DELAY = 300;
 const PRICE_STEP = 100;
 
 export interface ComposerHandle {
     focus: () => void;
-    put: (text: string) => void;
+    put: (question: Outgoing) => void;
 }
 
 interface ComposerProps {
@@ -32,7 +50,12 @@ interface ComposerProps {
     modelId: number | null;
     onModelChange: (id: number) => void;
     tokensBefore: number;
-    onSend: (text: string) => void;
+    web: boolean;
+    onWebChange: (web: boolean) => void;
+    files?: FileCard[];
+    skill?: Skill | null;
+    listSide?: 'above' | 'below';
+    onSend: (question: Outgoing) => void;
     answering?: boolean;
     onStop?: () => unknown;
     disabled?: boolean;
@@ -44,6 +67,12 @@ function summarize(text: string) {
     return { empty: text.trim() === '', tokens: Math.ceil(tokensIn(text) / PRICE_STEP) * PRICE_STEP };
 }
 
+/** The words after a slash at the very start, where a skill is called by name. */
+function calledSkill(text: string) {
+    return /^\/([^\n/]{0,40})$/.exec(text)?.[1];
+}
+
+const NO_FILES: FileCard[] = [];
 const touch = matchMedia('(pointer: coarse)');
 
 export const Composer = memo(function Composer(props: ComposerProps) {
@@ -53,10 +82,20 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const [enterKey] = usePreference<'send' | 'newline'>('enter', 'send');
     const input = useRef<HTMLTextAreaElement>(null);
     const draftTimer = useRef(0);
+    const picker = useRef<PickerHandle>(null);
+    const attached = useAttachments(props.files ?? NO_FILES);
+    const [skill, setSkill] = useState(props.skill ?? null);
+    const [filled, setFilled] = useState<Filled>({});
+    const [called, setCalled] = useState<string>();
+    const list = useRef<SkillListHandle>(null);
 
     const model = models.find((candidate) => candidate.id === modelId);
     const tokens = tokensBefore + summary.tokens;
-    const canSend = !summary.empty && model !== undefined && !disabled;
+    const uploading = attached.pending.length > 0;
+    const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
+    const hasWords = !summary.empty || attached.files.length > 0 || skill !== null;
+    const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
+    const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
 
     function noteChange() {
         const text = input.current?.value ?? '';
@@ -64,6 +103,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
         if (next.empty !== summary.empty || next.tokens !== summary.tokens) {
             setSummary(next);
         }
+        setCalled(calledSkill(text));
         clearTimeout(draftTimer.current);
         draftTimer.current = window.setTimeout(() => drafts.write(draftKey, text), DRAFT_DELAY);
     }
@@ -79,10 +119,11 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 
     useImperativeHandle(props.ref, () => ({
         focus: () => input.current?.focus(),
-        put(next) {
+        put({ text, files }) {
             const field = input.current;
+            attached.set((known) => [...known, ...files]);
             if (field) {
-                field.value = field.value.trim() ? `${next}\n\n${field.value}` : next;
+                field.value = field.value.trim() ? `${text}\n\n${field.value}` : text;
                 field.focus();
                 noteChange();
             }
@@ -92,16 +133,49 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const handle = {
         submit: () => {
             const field = input.current;
-            const text = field?.value.trim();
-            if (!field || !text || !canSend) {
+            const text = field?.value.trim() ?? '';
+            if (!field || !canSend) {
                 return;
             }
             field.value = '';
             noteChange();
             drafts.write(draftKey, '');
-            onSend(text);
+            const words = skill ? [toWords(skill.fields, filled), text].filter(Boolean).join('\n\n') : text;
+            onSend({
+                text: words || skill?.title || '',
+                files: attached.files,
+                ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
+            });
+            attached.set([]);
+            setSkill(null);
+            setFilled({});
+        },
+        pick: (chosen: Skill) => {
+            if (input.current) {
+                input.current.value = '';
+            }
+            noteChange();
+            setSkill(chosen);
+            setFilled({});
+        },
+        callSkill: () => {
+            const field = input.current;
+            if (field) {
+                field.value = field.value === '/' ? '' : '/';
+                field.focus();
+                noteChange();
+            }
+        },
+        paste: (event: ClipboardEvent) => {
+            if (event.clipboardData.files.length > 0) {
+                event.preventDefault();
+                void attached.add(event.clipboardData.files);
+            }
         },
         keyDown: (event: KeyboardEvent) => {
+            if (called !== undefined && !event.nativeEvent.isComposing && list.current?.keyDown(event)) {
+                return;
+            }
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.shiftKey) {
                 return;
             }
@@ -115,12 +189,34 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 
     return (
         <form
-            className="flex flex-col gap-2 rounded-4xl bg-card pt-3.5 pr-2.5 pb-2.5 pl-4 shadow-composer"
+            className="relative flex flex-col gap-2 rounded-4xl bg-card pt-3.5 pr-2.5 pb-2.5 pl-4 shadow-composer"
             onSubmit={(event) => {
                 event.preventDefault();
                 handle.submit();
             }}
         >
+            {called !== undefined && (
+                <SkillList
+                    ref={list}
+                    words={called}
+                    side={props.listSide ?? 'above'}
+                    onPick={handle.pick}
+                    onClose={() => setCalled(undefined)}
+                />
+            )}
+            <DropArea onDrop={attached.add} />
+            <FilePicker ref={picker} onPick={attached.add} />
+            {skill && (
+                <SkillForm
+                    skill={skill}
+                    filled={filled}
+                    onFill={setFilled}
+                    onAttach={() => picker.current?.open()}
+                    onClose={() => setSkill(null)}
+                />
+            )}
+            <AttachmentTray {...attached} />
+            {blind && <BlindWarning />}
             <textarea
                 ref={input}
                 autoFocus={!touch.matches}
@@ -129,12 +225,55 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 defaultValue={drafts.read(draftKey)}
                 disabled={disabled}
                 aria-label={t('Message')}
-                placeholder={answering ? t('Write on, the question will wait in line') : t('Ask or set a task')}
+                placeholder={
+                    answering
+                        ? t('Write on, the question will wait in line')
+                        : skill
+                          ? t('Add something in your own words')
+                          : t('Ask or set a task')
+                }
                 className="field-sizing-content max-h-[40dvh] min-h-7 w-full resize-none bg-transparent pr-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground"
                 onChange={noteChange}
                 onKeyDown={handle.keyDown}
+                onPaste={handle.paste}
             />
             <div className="flex items-center justify-end gap-1.5">
+                <IconButton
+                    type="button"
+                    label={t('Add files')}
+                    className="-ms-1.5 rounded-full pointer-coarse:size-11"
+                    onClick={() => picker.current?.open()}
+                >
+                    <PlusIcon />
+                </IconButton>
+                <IconButton
+                    type="button"
+                    label={t('Skills')}
+                    className="rounded-full pointer-coarse:size-11"
+                    onClick={handle.callSkill}
+                >
+                    <SquareSlashIcon />
+                </IconButton>
+                {model?.uses_tools && (
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-pressed={props.web}
+                        aria-label={t('Internet')}
+                        title={props.web ? t('May search the internet') : t('Without the internet')}
+                        className={cn(
+                            'rounded-full pointer-coarse:h-11',
+                            props.web
+                                ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand'
+                                : 'text-muted-foreground',
+                        )}
+                        onClick={() => props.onWebChange(!props.web)}
+                    >
+                        <GlobeIcon />
+                        <span className="hidden sm:inline">{t('Internet')}</span>
+                    </Button>
+                )}
                 {props.children}
                 <span className="flex-1" />
                 <ModelPicker models={models} value={modelId} tokens={tokens} onChange={props.onModelChange} />
@@ -159,6 +298,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                         size={answering ? 'sm' : 'icon'}
                         className="rounded-full"
                         disabled={!canSend}
+                        title={lacks && t('Fill in: :name', { name: lacks.label })}
                         aria-label={answering ? t('Add to the line') : t('Send')}
                     >
                         {answering ? <PlusIcon /> : <ArrowUpIcon />}
@@ -171,7 +311,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 });
 
 interface QueueProps {
-    questions: string[];
+    questions: Outgoing[];
     paused: boolean;
     onEdit: (index: number) => void;
     onRemove: (index: number) => void;
@@ -197,14 +337,14 @@ export function Queue({ questions, paused, onEdit, onRemove, onResume }: QueuePr
             </header>
             <ol className="max-h-36 overflow-y-auto">
                 {questions.map((question, index) => (
-                    <li key={`${index}-${question}`} className="flex items-center gap-1">
+                    <li key={`${index}-${question.text}`} className="flex items-center gap-1">
                         <button
                             type="button"
                             className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start"
                             title={t('Edit')}
                             onClick={() => onEdit(index)}
                         >
-                            {question}
+                            {question.text || question.files.map((file) => file.name).join(', ')}
                         </button>
                         <IconButton label={t('Remove from the line')} onClick={() => onRemove(index)}>
                             <XIcon />

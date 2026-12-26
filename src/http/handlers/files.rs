@@ -1,0 +1,123 @@
+use laravel::db;
+use laravel::http::UploadedFile;
+use laravel::prelude::*;
+use laravel::storage;
+
+use crate::actions::files::{self, FileCard, FileKind, Origin};
+use crate::models::{Seat, User};
+use crate::support::clock::now_ms;
+
+const POLICY: &str = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct Upload {
+    #[validate(required, max_kilobytes(51_200))]
+    file: UploadedFile,
+    /// The picture this one was made from.
+    parent: Option<String>,
+}
+
+#[laravel::query]
+pub struct View {
+    #[default]
+    download: bool,
+    #[default]
+    small: bool,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct FilePatch {
+    #[validate(max_length(200))]
+    name: Option<String>,
+    starred: Option<bool>,
+}
+
+pub async fn store(
+    Authenticated(user): Authenticated<User>,
+    Valid(form): Valid<Upload>,
+) -> laravel::Result<Json<FileCard>> {
+    let seat = Seat::of(&user).await?;
+    let parent = match &form.parent {
+        Some(uid) => Some(files::find(&user, uid).await?.id),
+        None => None,
+    };
+    let (name, detected) = (
+        form.file.client_name().to_owned(),
+        form.file.content_type().map(ToString::to_string),
+    );
+    let bytes = form.file.bytes().await?.to_vec();
+    laravel::abort_if(bytes.is_empty(), 422)?;
+    let origin = Origin {
+        parent_id: parent,
+        edited: parent.is_some(),
+        ..Origin::default()
+    };
+
+    Ok(Json(
+        files::store(&user, &seat, &name, detected.as_deref(), bytes, origin)
+            .await?
+            .card(),
+    ))
+}
+
+pub async fn show(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Query(view): Query<View>,
+) -> laravel::Result<Response> {
+    let file = files::find(&user, &uid).await?;
+    let safe = !matches!(file.kind, FileKind::Other | FileKind::Sheet | FileKind::Document);
+
+    let response = if view.download || !safe {
+        storage::download(&file.path())?.name(&file.name).into_response()
+    } else if view.small && file.kind == FileKind::Image {
+        storage::response(&files::preview(&file).await?)?.into_response()
+    } else {
+        storage::response(&file.path())?.name(&file.name).into_response()
+    };
+    let mime = match (view.small, response.headers().get("content-type")) {
+        (true, Some(found)) if file.kind == FileKind::Image => found.to_str().unwrap_or_default().to_owned(),
+        _ => file.mime.clone(),
+    };
+
+    Ok(response.with_headers([
+        ("content-type", mime.as_str()),
+        ("content-security-policy", POLICY),
+        ("x-content-type-options", "nosniff"),
+        ("cache-control", "private, max-age=31536000, immutable"),
+    ]))
+}
+
+pub async fn update(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Valid(patch): Valid<FilePatch>,
+) -> laravel::Result<StatusCode> {
+    let user_id = user.id;
+    let name = patch.name.as_deref().map(str::trim).filter(|name| !name.is_empty());
+
+    let changed = db::query!(
+        "UPDATE files SET name = coalesce({name}, name), starred = coalesce({patch.starred}, starred)
+         WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(changed == 0, 404)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
+    let (user_id, now) = (user.id, now_ms());
+
+    let changed = db::query!(
+        "UPDATE files SET deleted_at = {now} WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(changed == 0, 404)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}

@@ -4,10 +4,12 @@ import { EllipsisIcon, ListIcon } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
+import { ArtifactView } from '@/components/artifact/artifact-view';
 import { chatMenu } from '@/components/chat/chat-menu';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
-import { Bubble, MessageView, retryMenu, Thinking } from '@/components/chat/message-view';
+import { Bubble, MessageView, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
 import { ModelRow } from '@/components/chat/model-picker';
+import { SourceView } from '@/components/chat/source-view';
 import { IconButton } from '@/components/icon-button';
 import {
     DropdownMenu,
@@ -25,41 +27,61 @@ import {
     MessageScrollerViewport,
     useMessageScroller,
 } from '@/components/ui/message-scroller';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { patchChat } from '@/lib/chat-actions';
 import { shortDate, t } from '@/lib/i18n';
 import { tokensBefore } from '@/lib/price';
 import { useChat } from '@/lib/use-chat';
-import type { Message, MessagePage, Model } from '@/types';
+import { useWide } from '@/lib/use-wide';
+import type { ArtifactLink, Message, MessagePage, Model, Outgoing } from '@/types';
+import { cn } from 'cn';
 
 const NAVIGATION_FROM = 3;
 
 interface ShowProps {
-    chat: { uid: string; title: string; folder_id: number | null; model_id: number | null };
+    chat: { uid: string; title: string; folder_id: number | null; model_id: number | null; web: boolean };
     page: MessagePage;
     at: number | null;
     models: Model[];
 }
 
+type Aside =
+    | { type: 'source'; messageId: number; number: number; sentence: string }
+    | { type: 'artifact'; uid: string };
+
 export default function Show({ chat, page, at, models }: ShowProps) {
     const talk = useChat(chat.uid, page);
     const { path, asking, answering, ask, retry, openVersion } = talk;
     const [modelId, setModelId] = useState(chat.model_id);
+    const [web, setWeb] = useState(chat.web);
     const [queue, setQueue] = useQueue(chat.uid);
+    const [aside, setAside] = useState<Aside>();
+    const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
 
     const model = models.find((candidate) => candidate.id === modelId) ?? models[0];
     const lastStatus = path.at(-1)?.status;
     const paused = queue.length > 0 && !answering && lastStatus !== 'done';
 
-    async function submit(text: string) {
+    // A new artifact opens by itself, as the person asked for it a moment ago.
+    const made = path.at(-1)?.artifacts.at(-1);
+    const [seen, setSeen] = useState(() => made && !isFresh(path.at(-1)) && `${made.uid}:${made.number}`);
+    if (made && seen !== `${made.uid}:${made.number}`) {
+        setSeen(`${made.uid}:${made.number}`);
+        if (wide) {
+            setAside({ type: 'artifact', uid: made.uid });
+        }
+    }
+
+    async function submit(question: Outgoing) {
         if (answering) {
-            setQueue([...queue, text]);
+            setQueue([...queue, question]);
 
             return;
         }
-        if (!(await ask(text, model?.id ?? null))) {
-            composer.current?.put(text);
+        if (!(await ask(question, web, model?.id ?? null))) {
+            composer.current?.put(question);
         }
     }
 
@@ -88,88 +110,151 @@ export default function Show({ chat, page, at, models }: ShowProps) {
     const handle = useStable({
         submit,
         chooseModel,
+        setWeb,
+        openSource: (messageId: number, number: number, sentence: string) =>
+            setAside({ type: 'source', messageId, number, sentence }),
+        openArtifact: ({ uid }: ArtifactLink) => setAside({ type: 'artifact', uid }),
         stop: talk.stop,
         openVersion,
         retry: (id: number) => retry(id, model?.id ?? null),
         retryWith: retry,
         edit: async (id: number, text: string) => {
-            if (!(await ask(text, model?.id ?? null, id))) {
-                composer.current?.put(text);
+            const question = { text, files: path.find((message) => message.id === id)?.files ?? [] };
+            if (!(await ask(question, web, model?.id ?? null, id))) {
+                composer.current?.put(question);
             }
         },
     });
     const questions = useQuestions(path);
 
     const tokens = tokensBefore(path);
+    const close = () => setAside(undefined);
+    const cited = aside?.type === 'source' ? path.find((message) => message.id === aside.messageId) : undefined;
+    const panel =
+        aside?.type === 'artifact' ? (
+            <ArtifactView
+                key={aside.uid}
+                uid={aside.uid}
+                newest={made?.uid === aside.uid ? made.number : 0}
+                onClose={close}
+                onAsk={(text) => handle.submit({ text, files: [] })}
+            />
+        ) : aside && cited ? (
+            <SourceView
+                chatUid={chat.uid}
+                message={cited}
+                number={aside.number}
+                sentence={aside.sentence}
+                onNumber={(number) => setAside({ ...aside, number, sentence: '' })}
+                onClose={close}
+            />
+        ) : null;
 
     return (
         <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={48}>
             <Head title={chat.title} />
-            <ChatBar chat={chat} questions={questions} />
-            <MessageScroller className="flex-1">
-                <MessageScrollerViewport aria-label={t('Messages')}>
-                    <MessageScrollerContent className="mx-auto w-full max-w-[720px] px-4 pt-2 pb-8 md:px-2">
-                        {talk.hasMore && <Older onVisible={talk.loadOlder} />}
-                        {path.map((message) => (
-                            <MessageScrollerItem
-                                key={message.id}
-                                messageId={String(message.id)}
-                                scrollAnchor={message.role === 'user'}
-                            >
-                                <MessageView
-                                    message={message}
-                                    thinking={talk.thinking === message.id}
-                                    busy={answering}
-                                    onOpenVersion={handle.openVersion}
-                                    onEdit={handle.edit}
-                                    onRetry={handle.retry}
-                                />
-                            </MessageScrollerItem>
-                        ))}
-                        {asking && (
-                            <MessageScrollerItem key={asking.client_id} messageId={asking.client_id} scrollAnchor>
-                                <div className="flex flex-col gap-6">
-                                    <div className="flex justify-end">
-                                        <Bubble text={asking.content} />
-                                    </div>
-                                    <Thinking />
-                                </div>
-                            </MessageScrollerItem>
-                        )}
-                    </MessageScrollerContent>
-                </MessageScrollerViewport>
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-background to-transparent" />
-                <MessageScrollerButton className="rounded-full shadow-lift" />
-            </MessageScroller>
-            <div className="mx-auto w-full max-w-[752px] px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
-                <Queue
-                    questions={queue}
-                    paused={paused}
-                    onResume={next}
-                    onRemove={(index) => setQueue(queue.filter((_, position) => position !== index))}
-                    onEdit={(index) => {
-                        composer.current?.put(queue[index]);
-                        setQueue(queue.filter((_, position) => position !== index));
-                    }}
-                />
-                <div className="relative">
-                    <Composer
-                        ref={composer}
-                        draftKey={chat.uid}
-                        models={models}
-                        modelId={model?.id ?? null}
-                        onModelChange={handle.chooseModel}
-                        tokensBefore={tokens}
-                        onSend={handle.submit}
-                        answering={answering}
-                        onStop={handle.stop}
-                    />
+            <div className="flex min-h-0 flex-1">
+                <div className="flex min-w-0 flex-1 flex-col">
+                    <ChatBar chat={chat} questions={questions} />
+                    <MessageScroller className="flex-1">
+                        <MessageScrollerViewport aria-label={t('Messages')}>
+                            <MessageScrollerContent className="mx-auto w-full max-w-[720px] px-4 pt-2 pb-8 md:px-2">
+                                {talk.hasMore && <Older onVisible={talk.loadOlder} />}
+                                {path.map((message) => (
+                                    <MessageScrollerItem
+                                        key={message.id}
+                                        messageId={String(message.id)}
+                                        scrollAnchor={message.role === 'user'}
+                                    >
+                                        <MessageView
+                                            chatUid={chat.uid}
+                                            onSource={handle.openSource}
+                                            onArtifact={handle.openArtifact}
+                                            message={message}
+                                            thinking={talk.thinking === message.id}
+                                            busy={answering}
+                                            onOpenVersion={handle.openVersion}
+                                            onEdit={handle.edit}
+                                            onRetry={handle.retry}
+                                        />
+                                    </MessageScrollerItem>
+                                ))}
+                                {asking && (
+                                    <MessageScrollerItem
+                                        key={asking.client_id}
+                                        messageId={asking.client_id}
+                                        scrollAnchor
+                                    >
+                                        <div className="flex flex-col gap-6">
+                                            <div className="flex flex-col items-end gap-1">
+                                                <QuestionFiles files={asking.files} />
+                                                {asking.content && <Bubble text={asking.content} />}
+                                            </div>
+                                            <Thinking />
+                                        </div>
+                                    </MessageScrollerItem>
+                                )}
+                            </MessageScrollerContent>
+                        </MessageScrollerViewport>
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-background to-transparent" />
+                        <MessageScrollerButton className="rounded-full shadow-lift" />
+                    </MessageScroller>
+                    <div className="mx-auto w-full max-w-[752px] px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
+                        <Queue
+                            questions={queue}
+                            paused={paused}
+                            onResume={next}
+                            onRemove={(index) => setQueue(queue.filter((_, position) => position !== index))}
+                            onEdit={(index) => {
+                                composer.current?.put(queue[index]);
+                                setQueue(queue.filter((_, position) => position !== index));
+                            }}
+                        />
+                        <div className="relative">
+                            <Composer
+                                ref={composer}
+                                draftKey={chat.uid}
+                                models={models}
+                                modelId={model?.id ?? null}
+                                onModelChange={handle.chooseModel}
+                                tokensBefore={tokens}
+                                web={web}
+                                onWebChange={handle.setWeb}
+                                onSend={handle.submit}
+                                answering={answering}
+                                onStop={handle.stop}
+                            />
+                        </div>
+                    </div>
                 </div>
+                {wide && panel && (
+                    <aside
+                        aria-label={t('Details')}
+                        className={cn(
+                            'my-2 me-2 shrink-0 overflow-hidden rounded-2xl bg-canvas',
+                            aside?.type === 'artifact' ? 'w-[58%]' : 'w-95',
+                        )}
+                    >
+                        {panel}
+                    </aside>
+                )}
             </div>
+            <Sheet open={!wide && panel !== null} onOpenChange={(open) => !open && close()}>
+                <SheetContent side="bottom" showCloseButton={false} className="h-[92dvh]! rounded-t-2xl bg-canvas p-0">
+                    <SheetTitle className="sr-only">{t('Details')}</SheetTitle>
+                    <div className="min-h-0 flex-1">{panel}</div>
+                </SheetContent>
+            </Sheet>
             <RetryMenu models={models} tokens={tokens} onPick={handle.retryWith} />
             {at !== null && <OpenAt id={at} />}
         </MessageScrollerProvider>
     );
+}
+
+const FRESH_MS = 60_000;
+
+function isFresh(message: Message | undefined) {
+    return message !== undefined && Date.now() - message.created_at < FRESH_MS;
 }
 
 type Handlers = Record<string, (...args: never[]) => unknown>;
@@ -198,9 +283,13 @@ function useQuestions(path: Message[]) {
 
 function useQueue(uid: string) {
     const key = `queue:${uid}`;
-    const [queue, setQueue] = useState<string[]>(() => JSON.parse(localStorage.getItem(key) ?? '[]') as string[]);
+    const [queue, setQueue] = useState<Outgoing[]>(() =>
+        (JSON.parse(localStorage.getItem(key) ?? '[]') as (Outgoing | string)[]).map((item) =>
+            typeof item === 'string' ? { text: item, files: [] } : item,
+        ),
+    );
 
-    function change(next: string[]) {
+    function change(next: Outgoing[]) {
         setQueue(next);
         if (next.length > 0) {
             localStorage.setItem(key, JSON.stringify(next));

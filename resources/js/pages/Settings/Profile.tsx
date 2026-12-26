@@ -1,12 +1,13 @@
 import { Form, Head, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
-import { Bar, Title } from '@/components/app-layout';
+import { Choice } from '@/components/choice';
 import { FormField } from '@/components/form-field';
 import { LanguageSelect } from '@/components/language-select';
+import { Sectioned } from '@/components/section-nav';
+import { mySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { t } from '@/lib/i18n';
 import { usePreference, type Theme } from '@/lib/storage';
 
@@ -18,10 +19,7 @@ export default function Settings() {
     return (
         <>
             <Head title={t('Settings')} />
-            <Bar>
-                <Title>{t('Settings')}</Title>
-            </Bar>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-16 md:px-6">
+            <Sectioned title={t('Settings')} sections={mySections()}>
                 <div className="flex max-w-xl flex-col gap-10">
                     <Section title={t('On this device')}>
                         <Line label={t('Language')}>
@@ -136,7 +134,7 @@ export default function Settings() {
                         </Section>
                     )}
                 </div>
-            </div>
+            </Sectioned>
         </>
     );
 }
@@ -164,31 +162,5 @@ function Save({ disabled }: { disabled: boolean }) {
         <Button type="submit" className="self-start" disabled={disabled}>
             {t('Save')}
         </Button>
-    );
-}
-
-interface ChoiceProps<T extends string> {
-    label: string;
-    value: T;
-    options: Record<T, string>;
-    onChange: (value: T) => void;
-}
-
-function Choice<T extends string>({ label, value, options, onChange }: ChoiceProps<T>) {
-    return (
-        <Select items={options} value={value} onValueChange={(next) => next && onChange(next)}>
-            <SelectTrigger aria-label={label} className="w-52">
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectGroup>
-                    {(Object.entries(options) as [T, string][]).map(([key, text]) => (
-                        <SelectItem key={key} value={key}>
-                            {text}
-                        </SelectItem>
-                    ))}
-                </SelectGroup>
-            </SelectContent>
-        </Select>
     );
 }

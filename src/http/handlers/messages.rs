@@ -1,7 +1,8 @@
 use laravel::db;
 use laravel::prelude::*;
 
-use crate::actions::{answers, chats};
+use crate::actions::answers::{self, Terms};
+use crate::actions::{chats, skills};
 use crate::models::{AiModel, Seat, User};
 
 #[laravel::query]
@@ -14,8 +15,14 @@ pub struct Older {
 pub struct NewMessage {
     #[validate(required, min_length(8), max_length(64))]
     client_id: String,
-    #[validate(required, max_length(400_000))]
+    #[validate(max_length(400_000))]
+    #[serde(default)]
     content: String,
+    #[validate(max_items(20))]
+    #[serde(default)]
+    files: Vec<String>,
+    skill: Option<String>,
+    web: Option<bool>,
     model_id: Option<i64>,
     /// The edited message: the new text becomes another version next to it.
     replaces: Option<i64>,
@@ -38,6 +45,32 @@ pub async fn index(
     Ok(Json(page))
 }
 
+pub async fn source(
+    user: Authenticated<User>,
+    Params((uid, id, number)): Params<(String, i64, i64)>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let seat = Seat::of(&user).await?;
+    let chat_id = chats::find(&user, &seat, &uid).await?.id;
+
+    let row = db::query!(
+        "SELECT s.url, s.title, s.text, s.read_at FROM sources s JOIN messages m ON m.id = s.message_id
+         WHERE m.id = {id} AND m.chat_id = {chat_id} AND s.number = {number}"
+    )
+    .select_one()
+    .await?
+    .or_abort(404)?;
+    let (url, title, text, read_at): (String, String, String, i64) = (
+        row.try_get("url")?,
+        row.try_get("title")?,
+        row.try_get("text")?,
+        row.try_get("read_at")?,
+    );
+
+    Ok(Json(
+        serde_json::json!({ "url": url, "title": title, "text": text, "read_at": read_at }),
+    ))
+}
+
 pub async fn store(
     Authenticated(user): Authenticated<User>,
     Params(uid): Params<String>,
@@ -51,10 +84,14 @@ pub async fn store(
             let NewMessage {
                 client_id,
                 content,
+                files,
+                skill,
+                web,
                 model_id,
                 replaces,
             } = &form;
             let chat_id = chat.id;
+            laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
 
             let known = db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND client_id = {client_id}")
                 .scalar::<i64>()
@@ -74,7 +111,15 @@ pub async fn store(
             };
             let model = AiModel::pick(model_id.or(chat.model_id)).await?;
             let question_id = chats::ask(chat_id, parent, client_id, content).await?;
-            let run = answers::begin(&user, &seat, chat_id, question_id, model).await?;
+            chats::attach(&user, chat_id, question_id, files).await?;
+            let web = web.unwrap_or(chat.web);
+            db::query!("UPDATE chats SET web = {web} WHERE id = {chat_id}")
+                .update()
+                .await?;
+            if let Some(skill) = skill {
+                skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
+            }
+            let run = answers::begin(&user, &seat, chat_id, question_id, model, Terms::chat(web)).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
         })

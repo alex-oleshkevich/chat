@@ -1,0 +1,54 @@
+use laravel::ai::{self, Schema};
+use laravel::prelude::*;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::actions::charges::{self, Work};
+use crate::models::{AiModel, Job};
+use crate::support::price::estimate_tokens;
+
+pub const TITLE: &str =
+    "Give this chat a title: two to six words in the language of the question, no quotes, no full stop.";
+
+#[derive(Clone, Debug, Serialize, Deserialize, Schema)]
+pub struct Titled {
+    pub title: String,
+}
+
+const MOST_TOKENS: u32 = 4_000;
+
+/// Asks the model for small jobs and gets a filled form back.
+pub async fn ask<T>(work: &Work<'_>, instructions: &str, text: &str) -> laravel::Result<T>
+where
+    T: Schema + Serialize + DeserializeOwned + Clone + Send + Sync + 'static,
+{
+    let model = AiModel::for_job(Job::Fast).await?;
+    let price = model.price();
+    let most = price.cost_nano(&ai::Usage {
+        input_tokens: estimate_tokens(instructions.chars().count() + text.chars().count()) * 2,
+        output_tokens: u64::from(MOST_TOKENS) * 2,
+        ..ai::Usage::default()
+    });
+
+    let hold = charges::hold(work, &model, most).await?;
+    let answer = ai::agent(instructions)
+        .output::<T>()
+        .prompt(text)
+        .provider(model.target()?)
+        .model(model.slug.as_str())
+        .max_tokens(MOST_TOKENS)
+        .timeout(60.seconds())
+        .await;
+    match answer {
+        Ok(answer) => {
+            hold.paid("tokens", 1, Some(price.cost_nano(&answer.usage))).await?;
+
+            Ok(answer.output)
+        }
+        Err(error) => {
+            hold.free("error").await?;
+
+            Err(error)
+        }
+    }
+}

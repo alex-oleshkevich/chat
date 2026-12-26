@@ -45,7 +45,8 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "broken" rejects the key, "cut" hits the output limit.
+/// "broken" rejects the key, "cut" hits the output limit, "make a page" calls the tool that creates one, a "previous_result"
+/// has not changed, and euros in the memory are told. A request without a stream wants a form and gets a plan.
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -77,7 +78,11 @@ async fn serve(mut socket: TcpStream) {
         }
     };
     let messages = body["messages"].as_array().unwrap();
-    let question = messages.last().unwrap()["content"].as_str().unwrap().to_owned();
+    let after_tool = messages.last().unwrap()["role"] == "tool";
+    let question = messages.last().unwrap()["content"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
 
     if question.contains("broken") {
         let _ = socket
@@ -86,17 +91,63 @@ async fn serve(mut socket: TcpStream) {
         return;
     }
 
+    if body["stream"] != true {
+        let plan = json!({
+            "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
+            "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": 0 },
+        });
+        let answer = json!({
+            "model": "test-model", "usage": { "prompt_tokens": 100, "completion_tokens": 10 },
+            "choices": [{ "index": 0, "finish_reason": "stop", "message": { "role": "assistant", "content": plan.to_string() } }],
+        })
+        .to_string();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+            answer.len()
+        );
+        let _ = socket.write_all((head + &answer).as_bytes()).await;
+        return;
+    }
+
     let _ = socket
         .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n")
         .await;
     let delta = |text: &str| json!({ "choices": [{ "delta": { "content": text } }] });
+    let usage =
+        json!({ "prompt_tokens": 100, "completion_tokens": 10, "prompt_tokens_details": { "cached_tokens": 40 } });
+    if question.contains("make a page") && !after_tool {
+        let page = json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>" }).to_string();
+        let call = json!({ "index": 0, "id": "call_1", "type": "function", "function": { "name": "create_artifact", "arguments": page } });
+        let _ = send(
+            &mut socket,
+            &json!({ "choices": [{ "delta": { "tool_calls": [call] } }] }),
+        )
+        .await;
+        let _ = send(
+            &mut socket,
+            &json!({ "choices": [{ "delta": {}, "finish_reason": "tool_calls" }] }),
+        )
+        .await;
+        let _ = send(&mut socket, &json!({ "choices": [], "usage": usage })).await;
+        let _ = socket.write_all(b"data: [DONE]\n\n").await;
+        return;
+    }
     if question.contains("silent") {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
     if question.contains("limit") {
         let _ = send(&mut socket, &delta(&format!("limit {} ", body["max_tokens"]))).await;
     }
+    if question.contains("previous_result") {
+        let _ = send(&mut socket, &delta("NOTHING_NEW")).await;
+        let _ = send(&mut socket, &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }], "usage": usage })).await;
+        let _ = socket.write_all(b"data: [DONE]\n\n").await;
+        return;
+    }
     let _ = send(&mut socket, &delta("Hello")).await;
+    if messages[0]["content"].as_str().is_some_and(|rules| rules.contains("Prices in euros")) {
+        let _ = send(&mut socket, &delta(" knows euros")).await;
+    }
     if question.contains("slow") {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
@@ -111,8 +162,6 @@ async fn serve(mut socket: TcpStream) {
         &json!({ "choices": [{ "delta": {}, "finish_reason": reason }] }),
     )
     .await;
-    let usage =
-        json!({ "prompt_tokens": 100, "completion_tokens": 10, "prompt_tokens_details": { "cached_tokens": 40 } });
     let _ = send(&mut socket, &json!({ "choices": [], "usage": usage })).await;
     let _ = socket.write_all(b"data: [DONE]\n\n").await;
 }

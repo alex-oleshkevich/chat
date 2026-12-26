@@ -7,13 +7,17 @@ import {
     EllipsisIcon,
     FolderIcon,
     FolderOpenIcon,
+    InboxIcon,
+    LibraryIcon,
     LogOutIcon,
     MessageSquareIcon,
     PinIcon,
     PlusIcon,
+    RepeatIcon,
     SearchIcon,
     SettingsIcon,
     ShieldIcon,
+    SquareSlashIcon,
     UsersIcon,
     WalletIcon,
 } from 'lucide-react';
@@ -44,9 +48,18 @@ interface SidebarProps {
 const row =
     'group/row flex h-8 items-center gap-2.5 rounded-[9px] px-2.5 hover:bg-hover pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground';
 
+function sections() {
+    return [
+        { href: '/inbox', icon: InboxIcon, name: t('Inbox') },
+        { href: '/loops', icon: RepeatIcon, name: t('Loops') },
+        { href: '/library', icon: LibraryIcon, name: t('Library') },
+        { href: '/skills', icon: SquareSlashIcon, name: t('Skills') },
+    ];
+}
+
 export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     const { url, props } = usePage();
-    const { chats, folders } = props.sidebar ?? { chats: [], folders: [] };
+    const { chats, folders, unread } = props.sidebar ?? { chats: [], folders: [], unread: 0 };
     const openUid = /^\/c\/([^/?]+)/.exec(url)?.[1];
 
     const shelves = useMemo(() => {
@@ -84,6 +97,28 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                     Ctrl K
                 </kbd>
             </button>
+            <nav aria-label={t('Sections')} className="-my-1 flex shrink-0 flex-col">
+                {sections().map(({ href, icon: Icon, name }) => (
+                    <Link
+                        key={href}
+                        href={href}
+                        prefetch
+                        aria-current={url.startsWith(href) ? 'page' : undefined}
+                        className={cn(row, url.startsWith(href) && 'bg-hover font-medium')}
+                    >
+                        <Icon />
+                        <span className="flex-1 truncate">{name}</span>
+                        {href === '/inbox' && unread > 0 && (
+                            <span
+                                aria-label={t(':count new', { count: unread })}
+                                className="grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-medium text-brand-foreground tabular-nums"
+                            >
+                                {unread}
+                            </span>
+                        )}
+                    </Link>
+                ))}
+            </nav>
             <nav
                 aria-label={t('Chats')}
                 className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin]"

@@ -1,8 +1,9 @@
-import type { Message, MessagePage } from '@/types';
+import type { FileCard, Message, MessagePage, Step } from '@/types';
 
 export interface Question {
     client_id: string;
     content: string;
+    files: FileCard[];
     parent_id: number | null;
 }
 
@@ -21,7 +22,9 @@ export type ServerEvent =
     | { type: 'message'; message: Message }
     | { type: 'delta'; id: number; text: string }
     | { type: 'thinking'; id: number }
-    | { type: 'head'; id: number };
+    | { type: 'step'; id: number; step: Step }
+    | { type: 'head'; id: number }
+    | { type: 'title'; title: string };
 
 export type Numbered = ServerEvent & { seq: number };
 
@@ -105,6 +108,16 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
                 const message = known.get(event.id);
                 if (message) {
                     known.set(event.id, { ...message, content: message.content + event.text });
+                }
+                thinking = null;
+                break;
+            }
+            case 'step': {
+                const message = known.get(event.id);
+                if (message) {
+                    const rest = message.steps.filter((step) => step.call_id !== event.step.call_id);
+                    const steps = [...rest, event.step].sort((one, other) => one.seq - other.seq);
+                    known.set(event.id, { ...message, steps });
                 }
                 thinking = null;
                 break;

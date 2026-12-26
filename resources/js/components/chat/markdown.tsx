@@ -1,12 +1,29 @@
-import { memo, useEffect, useRef, useState, type MouseEvent } from 'react';
+import { memo, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react';
 
 import { highlight } from '@/lib/highlight';
 import { t } from '@/lib/i18n';
-import { GrowingMarkdown, render, type Block } from '@/lib/markdown';
+import { GrowingMarkdown, render } from '@/lib/markdown';
+import { math } from '@/lib/math';
 
 interface MarkdownProps {
     text: string;
     growing: boolean;
+    /** Numbers in square brackets open the sources of the answer. */
+    onCite?: (number: number, sentence: string) => void;
+}
+
+function sentenceAround(button: HTMLElement) {
+    const block = button.closest('p, li, td, h1, h2, h3, h4');
+    const before = document.createRange();
+    before.selectNodeContents(block ?? button);
+    before.setEndBefore(button);
+
+    return (
+        before
+            .toString()
+            .split(/(?<=[.!?])\s/)
+            .at(-1) ?? ''
+    );
 }
 
 async function copyCode(event: MouseEvent<HTMLDivElement>) {
@@ -21,18 +38,25 @@ async function copyCode(event: MouseEvent<HTMLDivElement>) {
     setTimeout(() => (button.textContent = t('Copy')), 1500);
 }
 
-export const Markdown = memo(function Markdown({ text, growing }: MarkdownProps) {
-    const parser = useRef<GrowingMarkdown>(null);
-    let blocks: Block[];
-    if (growing) {
-        parser.current ??= new GrowingMarkdown();
-        blocks = parser.current.update(text);
-    } else {
-        blocks = render(text);
+export const Markdown = memo(function Markdown({ text, growing, onCite }: MarkdownProps) {
+    const cites = onCite !== undefined;
+    const formulas = useSyncExternalStore(math.subscribe, math.ready);
+    // Finished blocks are kept inside, so the parser starts again only when they would look different.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const parser = useMemo(() => new GrowingMarkdown(cites), [cites, formulas]);
+    const blocks = growing ? parser.update(text) : render(text, cites);
+
+    function click(event: MouseEvent<HTMLDivElement>) {
+        const cite = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-source]');
+        if (cite) {
+            onCite?.(Number(cite.dataset.source), sentenceAround(cite));
+        } else {
+            void copyCode(event);
+        }
     }
 
     return (
-        <div className="prose-chat" dir="auto" onClick={copyCode}>
+        <div className="prose-chat" dir="auto" onClick={click}>
             {blocks.map((block, index) =>
                 block.code ? (
                     <Code key={index} {...block.code} open={growing && index === blocks.length - 1} />

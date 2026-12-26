@@ -2,7 +2,8 @@ use laravel::container::Inject;
 use laravel::db;
 use laravel::prelude::*;
 
-use crate::actions::{answers, chats};
+use crate::actions::answers::{self, Terms};
+use crate::actions::chats;
 use crate::models::{AiModel, Seat, User};
 use crate::support::live::Live;
 
@@ -29,7 +30,7 @@ pub async fn store(
                 message.id
             };
             let model = AiModel::pick(form.model_id.or(chat.model_id)).await?;
-            let run = answers::begin(&user, &seat, chat.id, question_id, model).await?;
+            let run = answers::begin(&user, &seat, chat.id, question_id, model, Terms::chat(chat.web)).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
         })

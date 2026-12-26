@@ -1,11 +1,9 @@
-mod support;
-
+use crate::support::{connect_model, person, settled, start_chat};
 use app::actions::{answers, upkeep};
 use app::support::clock::now_ms;
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
-use support::{connect_model, person, settled, start_chat};
 
 #[laravel::test]
 async fn a_question_gets_an_answer_and_a_receipt(app: Application) -> laravel::Result<()> {

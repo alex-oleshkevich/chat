@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
 import { reason, send } from '@/lib/http';
-import type { MessagePage } from '@/types';
+import type { MessagePage, Outgoing } from '@/types';
 
 const HIDDEN_TAB_DELAY = 250;
 const RECONNECT_DELAY = 3000;
@@ -81,7 +81,9 @@ export function useChat(uid: string, page: MessagePage) {
             if (events.length > 0) {
                 dispatch({ type: 'events', events });
             }
-            if (events.some((event) => event.type === 'message' && event.message.role === 'assistant')) {
+            const changesList = (event: ServerEvent) =>
+                event.type === 'title' || (event.type === 'message' && event.message.role === 'assistant');
+            if (events.some(changesList)) {
                 router.reload({ only: ['sidebar'] });
             }
         };
@@ -134,14 +136,28 @@ export function useChat(uid: string, page: MessagePage) {
         }
     }
 
-    async function ask(content: string, modelId: number | null, replaces?: number) {
+    async function ask(
+        { text: content, files, skill }: Outgoing,
+        web: boolean,
+        modelId: number | null,
+        replaces?: number,
+    ) {
         const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
-        const question = { client_id: questionId(content), content, parent_id: parentId };
+        const uids = files.map((file) => file.uid);
+        const question = { client_id: questionId([content, ...uids].join()), content, files, parent_id: parentId };
         dispatch({ type: 'asked', question });
 
         const { client_id } = question;
         const accepted = await attempt(
-            send('POST', `${base}/messages`, { client_id, content, model_id: modelId, replaces }),
+            send('POST', `${base}/messages`, {
+                client_id,
+                content,
+                files: uids,
+                skill: skill?.uid,
+                web,
+                model_id: modelId,
+                replaces,
+            }),
         );
         if (accepted) {
             questionArrived();

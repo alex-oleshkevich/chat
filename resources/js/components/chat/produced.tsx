@@ -1,0 +1,98 @@
+import { DownloadIcon, MessageSquarePlusIcon, PencilIcon } from 'lucide-react';
+import { Link } from '@inertiajs/react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { ARTIFACT_ICONS, artifactName } from '@/lib/files';
+import { t } from '@/lib/i18n';
+import type { ArtifactLink, FileCard } from '@/types';
+import { cn } from 'cn';
+
+export function Pictures({ files }: { files: FileCard[] }) {
+    const [shown, setShown] = useState<FileCard>();
+    if (files.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className={cn('grid gap-2', files.length > 1 && 'grid-cols-2')}>
+            {files.map((file) =>
+                file.kind === 'image' ? (
+                    <button key={file.uid} type="button" className="justify-self-start" onClick={() => setShown(file)}>
+                        <img
+                            src={`/files/${file.uid}?small=true`}
+                            alt={file.name}
+                            width={file.width ?? undefined}
+                            height={file.height ?? undefined}
+                            className="h-auto max-h-[60dvh] w-auto max-w-full rounded-2xl bg-muted"
+                        />
+                    </button>
+                ) : file.kind === 'video' ? (
+                    <video key={file.uid} src={`/files/${file.uid}`} controls className="max-h-[60dvh] rounded-2xl" />
+                ) : (
+                    <audio key={file.uid} src={`/files/${file.uid}`} controls className="w-full" />
+                ),
+            )}
+            {shown && <PictureDialog file={shown} onClose={() => setShown(undefined)} />}
+        </div>
+    );
+}
+
+export function PictureDialog({ file, onClose }: { file: FileCard; onClose: () => void }) {
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent className="flex max-h-[94dvh] w-auto max-w-[min(94vw,1200px)] flex-col gap-3 p-3 sm:max-w-[min(94vw,1200px)]">
+                <DialogTitle className="truncate pe-10 text-sm">{file.name}</DialogTitle>
+                <img
+                    src={`/files/${file.uid}`}
+                    alt={file.name}
+                    className="min-h-0 flex-1 rounded-xl bg-muted object-contain"
+                />
+                <div className="flex flex-wrap justify-end gap-2">
+                    <Button variant="outline" nativeButton={false} render={<Link href={`/?file=${file.uid}`} />}>
+                        <MessageSquarePlusIcon />
+                        {t('Ask about it')}
+                    </Button>
+                    <Button variant="outline" nativeButton={false} render={<Link href={`/photo/${file.uid}`} />}>
+                        <PencilIcon />
+                        {t('Edit')}
+                    </Button>
+                    <Button nativeButton={false} render={<a href={`/files/${file.uid}?download=true`} download />}>
+                        <DownloadIcon />
+                        {t('Download')}
+                    </Button>
+                </div>
+            </DialogContent>
+        </Dialog>
+    );
+}
+
+export function ArtifactCards({ links, onOpen }: { links: ArtifactLink[]; onOpen: (link: ArtifactLink) => void }) {
+    const newest = new Map(links.map((link) => [link.uid, link]));
+
+    return [...newest.values()].map((link) => {
+        const Icon = ARTIFACT_ICONS[link.kind];
+
+        return (
+            <button
+                key={link.uid}
+                type="button"
+                className="flex w-full max-w-md items-center gap-3 rounded-2xl border bg-card p-3 text-start hover:bg-muted"
+                onClick={() => onOpen(link)}
+            >
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                    <Icon className="size-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{link.title}</span>
+                    <span className="block text-[13px] text-muted-foreground">
+                        {artifactName(link.kind)}
+                        {link.number > 1 && ` · ${t('version :number', { number: link.number })}`}
+                    </span>
+                </span>
+                <span className="pe-1 text-[13px] font-medium text-brand">{t('Open')}</span>
+            </button>
+        );
+    });
+}

@@ -1,0 +1,327 @@
+use laravel::ai::{self, Tools};
+use laravel::db;
+use serde_json::{Value, json};
+
+use crate::actions::answers::ChatAgent;
+use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
+use crate::actions::cadence::Cadence;
+use crate::actions::charges::Work;
+use crate::actions::loops::{self, Plan};
+use crate::actions::media::{self, Picture};
+use crate::actions::{facts, files, web};
+use crate::models::{AiModel, Job, Seat, User};
+use crate::support::clock::now_ms;
+
+const PAGE_CHARS: usize = 24_000;
+
+/// What one answer may touch.
+#[derive(Clone)]
+pub struct Desk {
+    pub user: User,
+    pub seat: Seat,
+    pub chat_id: i64,
+    pub answer_id: i64,
+    pub web: bool,
+    pub rehearsal: bool,
+}
+
+impl Desk {
+    pub fn work(&self, kind: &'static str) -> Work<'_> {
+        Work {
+            user: &self.user,
+            seat: &self.seat,
+            chat_id: Some(self.chat_id),
+            message_id: Some(self.answer_id),
+            origin: "tool",
+            kind,
+        }
+    }
+
+    pub async fn tools(&self) -> laravel::Result<Tools<ChatAgent>> {
+        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact, plan_loop];
+        if !self.rehearsal {
+            tools = tools.with(remember::tool()).with(forget::tool());
+        }
+        if self.web {
+            tools = tools.with(read_page::tool());
+            if AiModel::for_job(Job::Search).await.is_ok() {
+                tools = tools.with(web_search::tool());
+            }
+        }
+        if AiModel::for_job(Job::Image).await.is_ok() {
+            tools = tools.with(make_image::tool());
+        }
+
+        Ok(tools)
+    }
+}
+
+fn piece(text: &str, from: usize) -> (String, Option<usize>) {
+    let part: String = text.chars().skip(from).take(PAGE_CHARS).collect();
+    let next = from + part.chars().count();
+
+    (part, (text.chars().count() > next).then_some(next))
+}
+
+async fn note_source(message_id: i64, url: &str, title: &str, text: &str) -> laravel::Result<i64> {
+    let now = now_ms();
+
+    db::transaction(async |_| {
+        let known = db::query!("SELECT number FROM sources WHERE message_id = {message_id} AND url = {url}")
+            .scalar::<i64>()
+            .await?;
+        if let Some(number) = known {
+            db::query!(
+                "UPDATE sources SET text = {text}, title = {title}, read_at = {now}
+                 WHERE message_id = {message_id} AND number = {number} AND length(text) < length({text})"
+            )
+            .update()
+            .await?;
+
+            return Ok(number);
+        }
+
+        let number = db::query!("SELECT coalesce(max(number), 0) + 1 FROM sources WHERE message_id = {message_id}")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(1);
+        db::query!(
+            "INSERT INTO sources (message_id, number, url, title, text, read_at)
+             VALUES ({message_id}, {number}, {url}, {title}, {text}, {now})"
+        )
+        .insert()
+        .await?;
+
+        Ok(number)
+    })
+    .await
+}
+
+/// Search the internet. Returns pages with their text and a number for each. Use it for anything recent, local or
+/// that you are not sure about. Several short queries work better than one long.
+#[ai::tool]
+async fn web_search(
+    agent: &ChatAgent,
+    /// What to look for, as a person would type it into a search engine.
+    #[validate(max_length(400))]
+    query: String,
+) -> laravel::Result<Value> {
+    let found = media::search(&agent.desk.work("search"), &query).await?;
+    let mut pages = Vec::new();
+    for page in found.iter().filter(|page| !page.text.trim().is_empty()) {
+        let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text).await?;
+        let text: String = page.text.chars().take(4_000).collect();
+        pages.push(json!({ "source": number, "title": page.title, "url": page.url, "text": text }));
+    }
+
+    Ok(json!({
+        "pages": pages,
+        "how_to_cite": "Put the number in square brackets right after the statement, like [1]. Cite only these pages.",
+    }))
+}
+
+/// Open a web page or an online PDF and read its text.
+#[ai::tool]
+async fn read_page(
+    agent: &ChatAgent,
+    /// The full address, starting with http:// or https://.
+    #[validate(max_length(2000))]
+    url: String,
+    /// Where to continue a long page, from the previous result.
+    from: Option<u32>,
+) -> laravel::Result<Value> {
+    let page = web::read_page(&url).await?;
+    let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text).await?;
+    let (text, next) = piece(&page.text, from.unwrap_or(0) as usize);
+
+    Ok(json!({ "source": number, "title": page.title, "url": page.url, "text": text, "continue_from": next }))
+}
+
+/// Read more of a file attached to this chat.
+#[ai::tool]
+async fn read_file(
+    agent: &ChatAgent,
+    /// The file id from the list of files in this chat.
+    file: String,
+    /// The character to start from.
+    from: Option<u32>,
+) -> laravel::Result<Value> {
+    let file = files::find(&agent.desk.user, &file).await?;
+    let Some(text) = &file.text else {
+        laravel::abort!(422, "This file has no text.");
+    };
+    let (text, next) = piece(text, from.unwrap_or(0) as usize);
+
+    Ok(json!({ "name": file.name, "text": text, "continue_from": next }))
+}
+
+/// Draw a new picture, or change a picture from this chat. The person sees the result at once, so do not describe it
+/// or repeat a link to it.
+#[ai::tool(sequential)]
+async fn make_image(
+    agent: &ChatAgent,
+    /// What the picture shows: subject, setting, light, style. For a change, say what must become different and what must stay.
+    #[validate(max_length(6000))]
+    prompt: String,
+    /// Width to height: 1:1, 4:5, 3:4, 2:3, 3:2, 16:9 or 9:16.
+    shape: Option<String>,
+    /// Ids of pictures from this chat to change or to take the look from.
+    from: Option<Vec<String>>,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let mut sources = Vec::new();
+    for uid in from.unwrap_or_default() {
+        sources.push(files::find(&desk.user, &uid).await?);
+    }
+    let job = if sources.is_empty() { Job::Image } else { Job::ImageEdit };
+    let model = AiModel::for_job(job).await?;
+    let picture = Picture {
+        prompt: &prompt,
+        shape: shape.as_deref(),
+        from: sources,
+    };
+    let file = media::draw(&desk.work("image"), &model, picture).await?;
+    files::attach(desk.answer_id, file.id).await?;
+
+    Ok(json!({ "file": file.uid, "made_by": model.name, "shown_to_person": true }))
+}
+
+/// Create a file that opens beside the chat, where the person can use, edit, download and share it. Use it for anything
+/// meant to be kept or used on its own: a web page, a small app, a calculator, a letter, a plan, a table, a diagram.
+/// Do not use it for short answers.
+#[ai::tool(sequential)]
+async fn create_artifact(
+    agent: &ChatAgent,
+    kind: ArtifactKind,
+    #[validate(max_length(120))] title: String,
+    /// The whole file. Page: one HTML file with its styles and scripts inside, no outside addresses, it cannot reach the
+    /// network. Document: Markdown. Drawing: SVG. Diagram: Mermaid. Code: the source. Sheet: JSON like
+    /// {"sheets":[{"name":"Prices","rows":[["Item","Price","Total"],["Mug",12.5,"=B2*10"]]}]}, where numbers are
+    /// numbers and formulas start with =.
+    content: String,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    if kind == ArtifactKind::Sheet {
+        crate::actions::exports::read_sheets(&content)?;
+    }
+    let author = Author {
+        name: &agent.model_name,
+        message_id: Some(desk.answer_id),
+    };
+    let made = artifacts::create(
+        &desk.user,
+        &desk.seat,
+        Some(desk.chat_id),
+        kind,
+        &title,
+        &content,
+        author,
+    )
+    .await?;
+
+    Ok(json!({ "artifact": made.uid, "version": 1, "shown_to_person": true }))
+}
+
+/// Read the current text of an artifact from this chat. The person may have changed it.
+#[ai::tool]
+async fn read_artifact(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
+    let found = artifacts::find(&agent.desk.user, &agent.desk.seat, &artifact, None).await?;
+
+    Ok(json!({ "title": found.title, "version": found.number, "content": found.content }))
+}
+
+/// Change an artifact. Give either small replacements or the whole new text. A new version is made, the old one stays.
+#[ai::tool(sequential)]
+async fn edit_artifact(
+    agent: &ChatAgent,
+    artifact: String,
+    /// What changed, in a few words, in the person's language.
+    #[validate(max_length(200))]
+    note: String,
+    /// Replacements, applied in order. Prefer them for small changes.
+    edits: Option<Vec<Edit>>,
+    /// The whole new text, when most of it changes.
+    content: Option<String>,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
+    let text = match (content, edits) {
+        (Some(content), _) => content,
+        (None, Some(edits)) if !edits.is_empty() => artifacts::apply(&found.content, &edits)?,
+        _ => laravel::abort!(422, "Give edits or content."),
+    };
+    if found.kind == ArtifactKind::Sheet {
+        crate::actions::exports::read_sheets(&text)?;
+    }
+    let author = Author {
+        name: &agent.model_name,
+        message_id: Some(desk.answer_id),
+    };
+    let number = artifacts::save(&found, &text, &note, author).await?;
+
+    Ok(json!({ "artifact": found.uid, "version": number, "shown_to_person": true }))
+}
+
+/// Keep one fact for all future chats. Use it only when the person asks to remember something or agrees to it.
+#[ai::tool(sequential)]
+async fn remember(
+    agent: &ChatAgent,
+    /// One short sentence in the person's language, clear without this chat.
+    #[validate(max_length(300))]
+    text: String,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let id = facts::add(&desk.user, &desk.seat, &text, Some(desk.chat_id)).await?;
+
+    Ok(json!({ "remembered": id }))
+}
+
+/// Remove a fact from the memory when the person asks to forget it or says it is no longer true.
+#[ai::tool(sequential)]
+async fn forget(
+    agent: &ChatAgent,
+    /// The number after # in the memory.
+    fact: i64,
+) -> laravel::Result<Value> {
+    facts::forget(&agent.desk.user, fact).await?;
+
+    Ok(json!({ "forgotten": fact }))
+}
+
+/// Prepare a task that repeats by itself. It stays off until the person looks at it and turns it on, so give them the
+/// link and say what it will do and when.
+#[ai::tool(sequential)]
+async fn plan_loop(
+    agent: &ChatAgent,
+    /// Two to four words.
+    #[validate(max_length(120))]
+    title: String,
+    /// The task for one run, complete without this chat and without the schedule.
+    #[validate(max_length(20000))]
+    prompt: String,
+    cadence: Cadence,
+    /// The person's time zone like Europe/Warsaw, if you know it.
+    timezone: Option<String>,
+    /// True when the person wants to hear only about something new or changed.
+    only_changes: bool,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    if !cadence.is_valid() {
+        laravel::abort!(422, "The schedule is not valid.");
+    }
+    let plan = Plan {
+        title,
+        prompt,
+        model_id: None,
+        web: desk.web,
+        cadence,
+        timezone: timezone.unwrap_or_else(|| "UTC".to_owned()),
+        only_changes,
+        run_limit_nano: 300_000_000,
+        month_limit_nano: 5_000_000_000,
+        on: false,
+    };
+    let uid = loops::create(&desk.user, &desk.seat, plan).await?;
+
+    Ok(json!({ "link": format!("/loops/{uid}/edit"), "state": "off until the person turns it on" }))
+}

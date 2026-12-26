@@ -39,6 +39,20 @@ impl Seat {
         .or_abort(403)
     }
 
+    pub async fn in_workspace(user: &User, workspace_id: i64) -> laravel::Result<Self> {
+        let user_id = user.id;
+
+        db::query!(
+            "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role, m.month_limit_nano,
+               w.month_limit_nano AS workspace_limit_nano
+             FROM members m JOIN workspaces w ON w.id = m.workspace_id
+             WHERE m.user_id = {user_id} AND w.id = {workspace_id} AND m.disabled_at IS NULL"
+        )
+        .select_one_as()
+        .await?
+        .or_abort(403)
+    }
+
     pub async fn manager(user: &User) -> laravel::Result<Self> {
         let seat = Self::of(user).await?;
 

@@ -1,10 +1,11 @@
 use laravel::auth::{Authenticate, RedirectIfAuthenticated};
-use laravel::http::middleware::{Throttle, ValidateSignature};
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle, ValidateSignature};
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    answers, chats, folders, invitations, locales, members, messages, operator, passwords, registration, search,
-    sessions, settings, usage, verification, workspaces,
+    answers, artifacts, chats, exports, files, folders, inbox, invitations, library, limits, locales, loops, members,
+    memory, messages, operator, passwords, registration, search, sessions, settings, shared, skills, usage,
+    verification, workspaces,
 };
 use crate::http::middleware::{operator_only, refuse_blocked};
 
@@ -29,6 +30,14 @@ pub fn routes(route: &mut Router) {
             .post("/reset-password", passwords::update)
             .middleware(Throttle::per_minute(5).bucket("reset"));
     });
+
+    route
+        .middleware(Throttle::per_minute(120).bucket("shared"))
+        .group(|route| {
+            route.get("/s/{token}", shared::show);
+            route.get("/s/{token}/raw", shared::raw);
+            route.get("/s/{token}/download", shared::download);
+        });
 
     route
         .middleware(Authenticate)
@@ -62,11 +71,71 @@ pub fn routes(route: &mut Router) {
             route.get("/c/{uid}/events", chats::events);
             route.get("/c/{uid}/messages", messages::index);
             route.put("/c/{uid}/messages/{id}/open", messages::open);
+            route.get("/c/{uid}/messages/{id}/sources/{number}", messages::source);
             route.delete("/c/{uid}/answer", answers::destroy);
 
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
             route.delete("/folders/{id}", folders::destroy);
+
+            route
+                .post("/files", files::store)
+                .middleware(LimitUploads::megabytes(55))
+                .middleware(Throttle::per_minute(120).bucket("uploads"));
+            route.get("/files/{uid}", files::show);
+            route.patch("/files/{uid}", files::update);
+            route.delete("/files/{uid}", files::destroy);
+
+            route.get("/library", library::index);
+            route.get("/a/{uid}", artifacts::open);
+            route.get("/artifacts/{uid}", artifacts::show);
+            route.get("/artifacts/{uid}/raw", artifacts::raw);
+            route.get("/artifacts/{uid}/download", artifacts::download);
+            route.patch("/artifacts/{uid}", artifacts::update);
+            route
+                .post("/artifacts/{uid}/versions", artifacts::store)
+                .middleware(LimitBody::megabytes(5));
+            route.delete("/artifacts/{uid}", artifacts::destroy);
+            route.get("/c/{uid}/download", exports::chat);
+            route.get("/c/{uid}/messages/{id}/download", exports::message);
+
+            route.get("/loops", loops::index);
+            route.get("/loops/new", loops::create);
+            route.post("/loops", loops::store);
+            route.get("/loops/{uid}", loops::show);
+            route.get("/loops/{uid}/edit", loops::edit);
+            route.put("/loops/{uid}", loops::update);
+            route.put("/loops/{uid}/state", loops::turn);
+            route.delete("/loops/{uid}", loops::destroy);
+            route
+                .middleware(Throttle::per_minute(20).bucket("runs"))
+                .group(|route| {
+                    route.post("/loops/draft", loops::understand);
+                    route.post("/loops/{uid}/runs", loops::run);
+                    route.post("/c/{uid}/skill", skills::draft);
+                });
+
+            route.get("/skills", skills::index);
+            route.get("/skills/list", skills::list);
+            route.get("/skills/new", skills::create);
+            route.post("/skills", skills::store);
+            route.get("/skills/{uid}", skills::show);
+            route.put("/skills/{uid}", skills::update);
+            route.put("/skills/{uid}/access", skills::share);
+            route.delete("/skills/{uid}", skills::destroy);
+
+            route.get("/inbox", inbox::index);
+            route.put("/inbox", inbox::read);
+            route.put("/inbox/{id}", inbox::close);
+            route.post("/devices", inbox::store_device);
+            route.delete("/devices", inbox::destroy_device);
+            route
+                .post("/devices/test", inbox::try_out)
+                .middleware(Throttle::per_minute(5).bucket("push-test"));
+            route
+                .post("/limit-requests", limits::store)
+                .middleware(Throttle::per_hour(10).bucket("limit-requests"));
+            route.put("/limit-requests/{id}", limits::update);
 
             route.get("/usage", usage::index);
             route.get("/settings", settings::edit);
@@ -78,9 +147,19 @@ pub fn routes(route: &mut Router) {
                 .put("/settings/password", settings::update_password)
                 .middleware(Throttle::per_minute(5).bucket("password"));
 
+            route.get("/settings/memory", memory::index);
+            route.post("/settings/memory", memory::store);
+            route.put("/settings/memory", memory::turn);
+            route.put("/settings/memory/{id}", memory::update);
+            route.delete("/settings/memory/{id}", memory::destroy);
+            route.get("/settings/notifications", inbox::edit_wishes);
+            route.put("/settings/notifications", inbox::update_wishes);
+
             route.put("/workspace", workspaces::update);
             route.post("/workspaces/{id}/open", workspaces::open);
             route.get("/team", members::index);
+            route.get("/team/spending", usage::workspace);
+            route.get("/team/spending/download", usage::download);
             route.put("/members/{id}", members::update);
             route.delete("/members/{id}", members::destroy);
             route
@@ -95,6 +174,9 @@ pub fn routes(route: &mut Router) {
 
     route.prefix("/operator").middleware(operator_only).group(|route| {
         route.get("/", operator::index);
+        route.get("/accounts", operator::accounts);
+        route.get("/spending", operator::spending);
+        route.get("/spending/download", operator::download_spending);
         route.put("/platform", operator::update_platform);
         route.post("/providers", operator::store_provider);
         route.get("/providers/{id}/catalog", operator::show_catalog);
@@ -102,6 +184,10 @@ pub fn routes(route: &mut Router) {
         route.post("/models", operator::store_model);
         route.put("/models/{id}/default", operator::make_default);
         route.delete("/models/{id}", operator::destroy_model);
+        route.put("/roles/{role}", operator::update_role);
+        route
+            .post("/check", operator::check)
+            .middleware(Throttle::per_minute(6).bucket("check"));
         route.put("/accounts/{id}", operator::update_account);
         route.post("/accounts/{id}/reset-link", operator::store_reset_link);
     });

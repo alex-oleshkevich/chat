@@ -2,12 +2,13 @@ import { Form, Head, router, usePage } from '@inertiajs/react';
 import { EllipsisIcon } from 'lucide-react';
 import { useState } from 'react';
 
-import { Bar, Title } from '@/components/app-layout';
 import { Confirm } from '@/components/confirm';
 import { CopyLink } from '@/components/copy-link';
 import { FormField } from '@/components/form-field';
 import { IconButton } from '@/components/icon-button';
 import { LimitDialog } from '@/components/limit-dialog';
+import { Sectioned } from '@/components/section-nav';
+import { workspaceSections } from '@/components/sections';
 import { Monogram } from '@/components/sidebar';
 import { Button } from '@/components/ui/button';
 import {
@@ -52,10 +53,7 @@ export default function Team({ members, invitations, seat }: TeamProps) {
     return (
         <>
             <Head title={t('People and limits')} />
-            <Bar>
-                <Title>{t('People and limits')}</Title>
-            </Bar>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
+            <Sectioned title={t('Workspace settings')} sections={workspaceSections()}>
                 <div className="flex max-w-3xl flex-col gap-10">
                     <section className="flex flex-col gap-4">
                         <Form method="post" action="/invitations" resetOnSuccess options={{ preserveScroll: true }}>
@@ -174,7 +172,7 @@ export default function Team({ members, invitations, seat }: TeamProps) {
                         </section>
                     )}
                 </div>
-            </div>
+            </Sectioned>
             {limiting && (
                 <LimitDialog
                     title={t('Limit for :name', { name: limiting.name })}

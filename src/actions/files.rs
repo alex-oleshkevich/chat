@@ -1,0 +1,484 @@
+use std::io::{Cursor, Read};
+
+use calamine::Reader;
+use laravel::prelude::*;
+use laravel::{db, lang, storage, str};
+use serde::{Deserialize, Serialize};
+use tokio::task::spawn_blocking;
+
+use crate::models::{Seat, User};
+use crate::support::clock::now_ms;
+
+pub const MAX_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_TEXT: usize = 4_000_000;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum FileKind {
+    Image,
+    Video,
+    Audio,
+    Pdf,
+    Sheet,
+    Document,
+    Text,
+    Other,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct FileCard {
+    pub uid: String,
+    pub name: String,
+    pub kind: FileKind,
+    pub mime: String,
+    pub bytes: i64,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub note: Option<String>,
+    pub origin: String,
+}
+
+#[derive(Clone, Debug, db::FromRow)]
+pub struct StoredFile {
+    pub id: i64,
+    pub uid: String,
+    pub name: String,
+    pub mime: String,
+    pub kind: FileKind,
+    pub bytes: i64,
+    pub width: Option<i64>,
+    pub height: Option<i64>,
+    pub origin: String,
+    pub text: Option<String>,
+    pub note: Option<String>,
+}
+
+impl StoredFile {
+    pub fn path(&self) -> String {
+        path(&self.uid)
+    }
+
+    pub fn card(&self) -> FileCard {
+        FileCard {
+            uid: self.uid.clone(),
+            name: self.name.clone(),
+            kind: self.kind,
+            mime: self.mime.clone(),
+            bytes: self.bytes,
+            width: self.width,
+            height: self.height,
+            note: self.note.clone(),
+            origin: self.origin.clone(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct Origin {
+    pub chat_id: Option<i64>,
+    pub parent_id: Option<i64>,
+    pub prompt: Option<String>,
+    pub model_name: Option<String>,
+    pub edited: bool,
+}
+
+fn path(uid: &str) -> String {
+    format!("files/{}/{uid}", &uid[uid.len() - 2..])
+}
+
+/// The type comes from the content. Only text formats, which have no signature, are judged by their name.
+fn recognize(name: &str, detected: Option<&str>) -> (FileKind, String) {
+    let extension = name
+        .rsplit_once('.')
+        .map(|(_, end)| end.to_lowercase())
+        .unwrap_or_default();
+    let office = |kind, mime: &str| (kind, mime.to_owned());
+
+    match detected {
+        Some(mime @ ("image/png" | "image/jpeg" | "image/webp" | "image/gif")) => (FileKind::Image, mime.to_owned()),
+        Some("application/pdf") => office(FileKind::Pdf, "application/pdf"),
+        Some(mime) if mime.starts_with("video/") => (FileKind::Video, mime.to_owned()),
+        Some(mime) if mime.starts_with("audio/") => (FileKind::Audio, mime.to_owned()),
+        Some(_) => match extension.as_str() {
+            "xlsx" | "xlsm" | "xlsb" | "xls" | "ods" => office(FileKind::Sheet, "application/vnd.ms-excel"),
+            "docx" | "pptx" | "odt" => office(FileKind::Document, "application/msword"),
+            _ => office(FileKind::Other, "application/octet-stream"),
+        },
+        None => match extension.as_str() {
+            "csv" | "tsv" => office(FileKind::Sheet, "text/csv"),
+            _ => office(FileKind::Text, "text/plain; charset=utf-8"),
+        },
+    }
+}
+
+pub async fn store(
+    user: &User,
+    seat: &Seat,
+    name: &str,
+    detected: Option<&str>,
+    bytes: Vec<u8>,
+    from: Origin,
+) -> laravel::Result<StoredFile> {
+    let (mut kind, mut mime) = recognize(name, detected);
+    if kind == FileKind::Text && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err()) {
+        (kind, mime) = (FileKind::Other, "application/octet-stream".to_owned());
+    }
+    let uid = str::ulid().to_string().to_lowercase();
+    storage::put(&path(&uid), bytes.clone()).await?;
+
+    let size = i64::try_from(bytes.len())?;
+    let label = name.to_owned();
+    let read = spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
+        .await?
+        .unwrap_or_default();
+    let (width, height) = read.size.unzip();
+    let (text, note, now) = (read.text, read.note, now_ms());
+    let origin = match (&from.prompt, from.edited) {
+        (_, true) => "edited",
+        (Some(_), _) => "generated",
+        _ => "upload",
+    };
+    let (workspace_id, user_id) = (seat.workspace_id, user.id);
+    let name: String = name.chars().take(200).collect();
+
+    let id = db::query!(
+        "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
+           prompt, model_name, text, note, created_at)
+         VALUES ({uid}, {workspace_id}, {user_id}, {from.chat_id}, {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
+           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {now}) RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .or_abort(500)?;
+
+    Ok(StoredFile {
+        id,
+        uid,
+        name,
+        mime,
+        kind,
+        bytes: size,
+        width,
+        height,
+        origin: origin.to_owned(),
+        text,
+        note,
+    })
+}
+
+/// A file is open to its owner and to everyone in a chat it was used in.
+pub async fn find(user: &User, uid: &str) -> laravel::Result<StoredFile> {
+    let user_id = user.id;
+
+    db::query!(
+        "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note FROM files f
+         WHERE f.uid = {uid} AND f.deleted_at IS NULL AND (f.user_id = {user_id} OR EXISTS (
+           SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id JOIN chat_access a ON a.chat_id = m.chat_id
+           WHERE mf.file_id = f.id AND a.user_id = {user_id}))"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
+}
+
+pub async fn attach(message_id: i64, file_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "INSERT INTO message_files (message_id, file_id) VALUES ({message_id}, {file_id}) ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
+pub async fn of_message(message_id: i64) -> laravel::Result<Vec<StoredFile>> {
+    db::query!(
+        "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note
+         FROM message_files mf JOIN files f ON f.id = mf.file_id
+         WHERE mf.message_id = {message_id} AND f.deleted_at IS NULL ORDER BY f.id"
+    )
+    .select_as()
+    .await
+}
+
+pub async fn bytes(file: &StoredFile) -> laravel::Result<Vec<u8>> {
+    let limit = MAX_BYTES.max(u64::try_from(file.bytes).unwrap_or(0));
+
+    Ok(storage::get_with_limit(&file.path(), limit).await?.to_vec())
+}
+
+pub async fn erase(uid: &str) -> laravel::Result<()> {
+    storage::delete(&path(uid)).await?;
+    storage::delete(&format!("{}.preview", path(uid))).await?;
+    db::query!("DELETE FROM files WHERE uid = {uid}").delete().await?;
+
+    Ok(())
+}
+
+const PREVIEW_SIDE: u32 = 720;
+const MOST_SIDE: u32 = 16_000;
+
+/// The path of a small copy, made at the first request.
+pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
+    // Unpacked pictures are large, so only a few are held in memory at once.
+    static ROOM: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+    let small = [file.width, file.height]
+        .into_iter()
+        .flatten()
+        .all(|side| side <= i64::from(PREVIEW_SIDE) * 3 / 2);
+    if file.kind != FileKind::Image || file.mime == "image/gif" || (small && file.bytes < 400_000) {
+        return Ok(file.path());
+    }
+    let path = format!("{}.preview", file.path());
+    if storage::exists(&path).await? {
+        return Ok(path);
+    }
+
+    let _room = ROOM.acquire().await?;
+    let bytes = bytes(file).await?;
+    let Some(made) = spawn_blocking(move || shrink(&bytes)).await? else {
+        return Ok(file.path());
+    };
+    storage::put(&path, made).await?;
+
+    Ok(path)
+}
+
+fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MOST_SIDE);
+    limits.max_image_height = Some(MOST_SIDE);
+    limits.max_alloc = Some(300 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().ok()?;
+    let turn = image::ImageDecoder::orientation(&mut decoder).ok()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(turn);
+    let picture = picture.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE * 2);
+
+    let mut made = Cursor::new(Vec::new());
+    if picture.color().has_alpha() {
+        picture.write_to(&mut made, image::ImageFormat::Png).ok()?;
+    } else {
+        picture
+            .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut made, 82))
+            .ok()?;
+    }
+
+    Some(made.into_inner())
+}
+
+#[derive(Default)]
+struct Contents {
+    text: Option<String>,
+    note: Option<String>,
+    size: Option<(i64, i64)>,
+}
+
+fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
+    let (text, note) = match kind {
+        FileKind::Image => {
+            let size = image::ImageReader::new(Cursor::new(bytes))
+                .with_guessed_format()
+                .ok()
+                .and_then(|reader| reader.into_dimensions().ok());
+
+            return Contents {
+                size: size.map(|(width, height)| (width.into(), height.into())),
+                ..Contents::default()
+            };
+        }
+        FileKind::Pdf => read_pdf(bytes),
+        FileKind::Sheet => read_sheet(name, bytes),
+        FileKind::Document => (read_office(bytes), None),
+        FileKind::Text => (String::from_utf8(bytes.to_vec()).ok(), None),
+        _ => (None, None),
+    };
+    let unreadable = kind != FileKind::Other
+        && !matches!(kind, FileKind::Audio | FileKind::Video)
+        && text.as_deref().is_none_or(|text| text.trim().is_empty());
+
+    Contents {
+        note: note.or_else(|| unreadable.then(|| "no_text".to_owned())),
+        text: text
+            .map(|text| cut(text, MAX_TEXT))
+            .filter(|text| !text.trim().is_empty()),
+        size: None,
+    }
+}
+
+fn cut(mut text: String, most: usize) -> String {
+    if text.len() > most {
+        let end = (0..=most).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+        text.truncate(end);
+    }
+
+    text
+}
+
+fn read_pdf(bytes: &[u8]) -> (Option<String>, Option<String>) {
+    let Ok(pages) = pdf_extract::extract_text_from_mem_by_pages(bytes) else {
+        return (None, None);
+    };
+    let blank: Vec<String> = pages
+        .iter()
+        .enumerate()
+        .filter(|(_, text)| text.trim().is_empty())
+        .map(|(index, _)| (index + 1).to_string())
+        .collect();
+    if blank.len() == pages.len() {
+        return (None, None);
+    }
+    let text = pages
+        .iter()
+        .enumerate()
+        .map(|(index, text)| format!("[page {}]\n{}\n", index + 1, text.trim()))
+        .collect();
+
+    (
+        Some(text),
+        (!blank.is_empty()).then(|| format!("pages_without_text:{}", blank.join(","))),
+    )
+}
+
+fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
+    if let Ok(text) = std::str::from_utf8(bytes)
+        && !bytes.starts_with(b"PK")
+    {
+        let rows: Vec<String> = text
+            .lines()
+            .enumerate()
+            .map(|(row, line)| format!("{}\t{line}", row + 1))
+            .collect();
+
+        return (Some(format!("[sheet {name}]\n{}", rows.join("\n"))), None);
+    }
+
+    let Ok(mut book) = calamine::open_workbook_auto_from_rs(Cursor::new(bytes)) else {
+        return (None, None);
+    };
+    let mut text = String::new();
+    for sheet in book.sheet_names() {
+        let Ok(range) = book.worksheet_range(&sheet) else {
+            continue;
+        };
+        let first = range.start().map_or(0, |(row, _)| row as usize);
+        text.push_str(&format!("[sheet {sheet}]\n"));
+        for (index, row) in range.rows().enumerate() {
+            let cells: Vec<String> = row.iter().map(ToString::to_string).collect();
+            if cells.iter().any(|cell| !cell.is_empty()) {
+                text.push_str(&format!("{}\t{}\n", first + index + 1, cells.join("\t")));
+            }
+            if text.len() > MAX_TEXT {
+                break;
+            }
+        }
+    }
+
+    (Some(text), None)
+}
+
+// Word, PowerPoint and OpenDocument files are zip archives with the text in XML.
+fn read_office(bytes: &[u8]) -> Option<String> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
+    let mut parts: Vec<String> = archive
+        .file_names()
+        .filter_map(Result::ok)
+        .filter(|name| {
+            *name == "word/document.xml"
+                || *name == "content.xml"
+                || (name.starts_with("ppt/slides/slide") && name.ends_with(".xml"))
+        })
+        .map(std::borrow::Cow::into_owned)
+        .collect();
+    parts.sort_by_key(|name| (name.len(), name.clone()));
+
+    let mut text = String::new();
+    for (index, part) in parts.iter().enumerate() {
+        let mut xml = String::new();
+        // A small archive can unpack into gigabytes.
+        archive
+            .by_name(part)
+            .ok()?
+            .take(64 * 1024 * 1024)
+            .read_to_string(&mut xml)
+            .ok()?;
+        if part.starts_with("ppt/") {
+            text.push_str(&format!("[slide {}]\n", index + 1));
+        }
+        push_xml_text(&xml, &mut text);
+    }
+
+    Some(text)
+}
+
+fn push_xml_text(xml: &str, text: &mut String) {
+    use quick_xml::events::Event;
+
+    let mut reader = quick_xml::Reader::from_str(xml);
+    loop {
+        match reader.read_event() {
+            Ok(Event::Text(part)) => {
+                text.push_str(&part);
+            }
+            Ok(Event::GeneralRef(name)) => match name.as_ref() {
+                "amp" => text.push('&'),
+                "lt" => text.push('<'),
+                "gt" => text.push('>'),
+                "quot" => text.push('"'),
+                "apos" => text.push('\''),
+                _ => {}
+            },
+            Ok(Event::End(tag)) => match tag.local_name().as_ref() {
+                "p" | "h" | "tr" => text.push('\n'),
+                "tc" | "table-cell" => text.push('\t'),
+                _ => {}
+            },
+            Ok(Event::Empty(tag)) if matches!(tag.local_name().as_ref(), "br" | "tab" | "line-break") => text.push(' '),
+            Ok(Event::Eof) | Err(_) => return,
+            _ => {}
+        }
+    }
+}
+
+pub fn too_large() -> laravel::Error {
+    laravel::abort_with(413, lang::get!("The file is larger than 50 MB."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_does_not_decide_what_a_file_is() {
+        assert_eq!(recognize("photo.png", Some("text/html")).0, FileKind::Other);
+        assert_eq!(recognize("page.html", None).1, "text/plain; charset=utf-8");
+        assert_eq!(recognize("report.xlsx", Some("application/zip")).0, FileKind::Sheet);
+        assert_eq!(recognize("photo", Some("image/png")).0, FileKind::Image);
+    }
+
+    #[test]
+    fn rows_of_a_table_keep_their_numbers() {
+        let mut book = rust_xlsxwriter::Workbook::new();
+        let sheet = book.add_worksheet().set_name("Stock").unwrap();
+        sheet.write(1, 0, "Mugs").unwrap();
+        sheet.write(1, 1, 64).unwrap();
+        let read = read(FileKind::Sheet, "stock.xlsx", &book.save_to_buffer().unwrap());
+
+        assert_eq!(read.text.as_deref(), Some("[sheet Stock]\n2\tMugs\t64\n"));
+    }
+
+    #[test]
+    fn a_word_file_gives_its_text() {
+        let mut bytes = Cursor::new(Vec::new());
+        docx_rs::Docx::new()
+            .add_paragraph(docx_rs::Paragraph::new().add_run(docx_rs::Run::new().add_text("Ткань & нитки")))
+            .build()
+            .pack(&mut bytes)
+            .unwrap();
+
+        assert_eq!(read_office(bytes.get_ref()).unwrap().trim(), "Ткань & нитки");
+    }
+}

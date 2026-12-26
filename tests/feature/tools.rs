@@ -1,0 +1,64 @@
+use crate::support::{connect_model, person, settled, start_chat};
+use app::actions::web;
+use app::models::User;
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+#[laravel::test]
+async fn odd_addresses_are_refused(app: Application) {
+    let _ = &app;
+    for address in [
+        "file:///etc/passwd",
+        "http://localhost/",
+        "http://127.1/",
+        "http://a:b@example.com/",
+        "http://[::1]:80/",
+    ] {
+        assert!(web::fetch(address, 10).await.is_err(), "{address}");
+    }
+}
+
+#[laravel::test]
+async fn the_model_makes_an_artifact_and_then_answers(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    let uid = start_chat(&app, &user, "make a page").await;
+    let messages = settled(&app, &user, &uid).await;
+    let answer = &messages[1];
+
+    assert_eq!(answer["status"], "done", "{answer}");
+    assert_eq!(answer["content"], "Hello world after 3 turns");
+    assert_eq!(answer["steps"][0]["tool"], "create_artifact");
+    assert_eq!(answer["steps"][0]["status"], "done");
+    assert_eq!(answer["steps"][0]["title"], "Cups");
+    assert_eq!(answer["cost_nano"], 2 * (60 * 1000 + 40 * 100 + 10 * 5000));
+    let artifact = answer["artifacts"][0]["uid"].as_str().unwrap().to_owned();
+
+    let raw = app.get(format!("/artifacts/{artifact}/raw")).acting_as(&user).await;
+    raw.assert_ok();
+    assert!(raw.header("content-security-policy").unwrap().starts_with("sandbox "));
+    assert!(raw.text().contains("<h1>Cups</h1>"));
+
+    let stranger = person("bob@example.com").await;
+    app.get(format!("/artifacts/{artifact}/raw"))
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+    let link = share(&app, &user, &artifact, "link").await;
+    app.get(format!("/s/{link}")).await.assert_ok();
+    share(&app, &user, &artifact, "private").await;
+    app.get(format!("/s/{link}")).await.assert_not_found();
+}
+
+async fn share(app: &Application, user: &User, artifact: &str, access: &str) -> String {
+    let changed: Value = app
+        .patch(format!("/artifacts/{artifact}"))
+        .acting_as(user)
+        .json(json!({ "access": access }))
+        .await
+        .assert_ok()
+        .json();
+
+    changed["artifact"]["token"].as_str().unwrap_or_default().to_owned()
+}

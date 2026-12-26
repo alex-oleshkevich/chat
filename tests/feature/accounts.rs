@@ -1,9 +1,7 @@
-mod support;
-
+use crate::support::person;
 use app::models::User;
 use laravel::testing::prelude::*;
 use laravel::{db, mail};
-use support::person;
 
 const SIGN_UP: [(&str, &str); 3] = [
     ("name", "Ann"),

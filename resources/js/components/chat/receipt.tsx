@@ -46,11 +46,28 @@ function words(tokens: number | null) {
     return tn(count, 'about :about word', 'about :about words', { about: approx(count) });
 }
 
+function extraName(kind: string) {
+    switch (kind) {
+        case 'search':
+            return t('Internet search');
+        case 'image':
+            return t('Pictures');
+        case 'video':
+            return t('Video');
+        default:
+            return t('Extra work');
+    }
+}
+
 function Slip({ message, cost }: { message: Message; cost: string | null }) {
     const lines: [string, string][] = [
         [t('Read: the chat and your question'), words(message.input_tokens)],
         [t('Written'), words(message.output_tokens)],
     ];
+    for (const [kind, extras] of Map.groupBy(message.extras, (extra) => extra.kind)) {
+        const total = extras.reduce((sum, extra) => sum + extra.cost_nano, 0);
+        lines.push([`${extraName(kind)}, ${extras[0].model}`, money(total)]);
+    }
     if (message.duration_ms !== null) {
         lines.push([t('Time'), t(':count s', { count: Math.max(1, Math.round(message.duration_ms / 1000)) })]);
     }

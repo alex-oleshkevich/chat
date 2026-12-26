@@ -1,0 +1,87 @@
+<style data-inspector>
+    [data-picked] {
+        outline: 2px solid #2b59f5 !important;
+        outline-offset: 2px !important;
+    }
+    [data-pointed] {
+        outline: 1px dashed #2b59f5 !important;
+        outline-offset: 2px !important;
+        cursor: pointer !important;
+    }
+</style>
+<script data-inspector nonce="NONCE">
+    (() => {
+        const own = ['data-picked', 'data-pointed', 'contenteditable'];
+        const clear = (name) => document.querySelectorAll(`[${name}]`).forEach((node) => node.removeAttribute(name));
+        let picked;
+        const outer = () => {
+            const copy = picked.cloneNode(true);
+            for (const node of [copy, ...copy.querySelectorAll('*')]) own.forEach((name) => node.removeAttribute(name));
+            return copy.outerHTML;
+        };
+        const whole = () => {
+            const copy = document.documentElement.cloneNode(true);
+            for (const node of copy.querySelectorAll('*')) own.forEach((name) => node.removeAttribute(name));
+            copy.querySelectorAll('[data-inspector]').forEach((node) => node.remove());
+            return '<!doctype html>\n' + copy.outerHTML;
+        };
+        const tell = () => {
+            const style = getComputedStyle(picked);
+            parent.postMessage(
+                {
+                    type: 'picked',
+                    tag: picked.tagName.toLowerCase(),
+                    html: outer().slice(0, 4000),
+                    text: picked.children.length === 0 ? picked.textContent : null,
+                    color: style.color,
+                    background: style.backgroundColor,
+                    size: parseFloat(style.fontSize),
+                    weight: style.fontWeight,
+                    align: style.textAlign,
+                    radius: parseFloat(style.borderRadius) || 0,
+                    padding: parseFloat(style.padding) || 0,
+                },
+                '*',
+            );
+        };
+        addEventListener('mouseover', (event) => {
+            clear('data-pointed');
+            event.target.setAttribute('data-pointed', '');
+        });
+        addEventListener('mouseout', () => clear('data-pointed'));
+        addEventListener(
+            'click',
+            (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                clear('data-picked');
+                picked = event.target;
+                picked.setAttribute('data-picked', '');
+                tell();
+            },
+            true,
+        );
+        addEventListener('message', ({ data }) => {
+            if (data.type === 'save') parent.postMessage({ type: 'whole', html: whole() }, '*');
+            if (!picked) return;
+            if (data.type === 'style') {
+                picked.style.setProperty(data.name, data.value);
+                tell();
+            }
+            if (data.type === 'text') {
+                picked.textContent = data.value;
+                tell();
+            }
+            if (data.type === 'remove') {
+                picked.remove();
+                picked = undefined;
+            }
+            if (data.type === 'up' && picked.parentElement && picked.parentElement !== document.documentElement) {
+                clear('data-picked');
+                picked = picked.parentElement;
+                picked.setAttribute('data-picked', '');
+                tell();
+            }
+        });
+    })();
+</script>

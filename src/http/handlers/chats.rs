@@ -9,8 +9,9 @@ use laravel::str;
 use serde_json::json;
 use tokio::time::{Instant, timeout_at};
 
+use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Shelf};
-use crate::actions::{answers, budgets};
+use crate::actions::{budgets, files, notices, skills};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -18,6 +19,10 @@ use crate::support::live::Live;
 #[laravel::query]
 pub struct NewChatPage {
     folder: Option<i64>,
+    /// A file from the library to ask about.
+    file: Option<String>,
+    /// A skill to start with.
+    skill: Option<String>,
 }
 
 #[laravel::input]
@@ -25,8 +30,14 @@ pub struct NewChatPage {
 pub struct NewChat {
     #[validate(required, min_length(8), max_length(64))]
     client_id: String,
-    #[validate(required, max_length(400_000))]
+    #[validate(max_length(400_000))]
+    #[serde(default)]
     content: String,
+    #[validate(max_items(20))]
+    #[serde(default)]
+    files: Vec<String>,
+    skill: Option<String>,
+    web: Option<bool>,
     folder_id: Option<i64>,
     model_id: Option<i64>,
 }
@@ -51,7 +62,7 @@ pub struct ShowPage {
 
 #[laravel::query]
 pub struct After {
-    #[default]
+    #[serde(default)]
     after: i64,
 }
 
@@ -62,9 +73,18 @@ pub async fn create(user: Authenticated<User>, Query(query): Query<NewChatPage>)
         chats::check_folder(&user, &seat, folder_id).await?;
     }
 
+    let files = match &query.file {
+        Some(uid) => vec![files::find(&user, uid).await?.card()],
+        None => Vec::new(),
+    };
+    let skill = match &query.skill {
+        Some(uid) => Some(skills::find(&user, &seat, uid).await?),
+        None => None,
+    };
+
     Ok(inertia::render(
         "Chat/New",
-        props! { models => AiModel::all().await?, folder_id => query.folder },
+        props! { models => AiModel::for_chat().await?, folder_id => query.folder, files, skill },
     ))
 }
 
@@ -76,7 +96,8 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { client_id, content, folder_id, model_id } = &form;
+            let NewChat { client_id, content, files, skill, web, folder_id, model_id } = &form;
+            laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
 
             let known = db::query!("SELECT uid FROM chats WHERE user_id = {user_id} AND client_id = {client_id}")
@@ -91,16 +112,21 @@ pub async fn store(
 
             let model = AiModel::pick(*model_id).await?;
             let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
+            let web = web.unwrap_or(true);
             let chat_id = db::query!(
-                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, created_at, updated_at)
-                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {now}, {now})
+                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, named, created_at, updated_at)
+                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {web}, 0, {now}, {now})
                  RETURNING id"
             )
             .insert_returning_id()
             .await?
             .or_abort(500)?;
             let question_id = chats::ask(chat_id, None, client_id, content).await?;
-            let run = answers::begin(&user, &seat, chat_id, question_id, model).await?;
+            chats::attach(&user, chat_id, question_id, files).await?;
+            if let Some(skill) = skill {
+                skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
+            }
+            let run = answers::begin(&user, &seat, chat_id, question_id, model, Terms::chat(web)).await?;
 
             Ok((uid, Some(run)))
         })
@@ -135,11 +161,11 @@ pub async fn show(
         "Chat/Show",
         props! {
             chat => json!({
-                "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id,
+                "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
             }),
             page,
             at => query.at,
-            models => AiModel::all().await?,
+            models => AiModel::for_chat().await?,
         },
     ))
 }
@@ -155,7 +181,7 @@ pub async fn update(
 
     db::transaction(async |_| {
         if let Some(title) = patch.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
-            db::query!("UPDATE chats SET title = {title} WHERE id = {chat_id}")
+            db::query!("UPDATE chats SET title = {title}, named = 1 WHERE id = {chat_id}")
                 .update()
                 .await?;
         }
@@ -295,6 +321,7 @@ pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Va
     Ok(json!({
         "chats": chats::list(user, seat, Shelf::Open).await?,
         "folders": chats::folders(user, seat).await?,
+        "unread": notices::unread(user.id).await?,
         "month_cost_nano": budgets::month_cost(seat.workspace_id, Some(user.id)).await?,
         "month_limit_nano": seat.month_limit_nano.or(seat.workspace_limit_nano),
     }))

@@ -1,0 +1,111 @@
+use laravel::db;
+use serde::Serialize;
+
+use crate::actions::budgets::month_start_ms;
+
+#[derive(Serialize, db::FromRow)]
+pub struct Line {
+    pub who: String,
+    pub model_name: String,
+    pub kind: String,
+    pub calls: i64,
+    pub cost_nano: i64,
+    pub estimated_nano: i64,
+}
+
+#[derive(Serialize, db::FromRow)]
+pub struct Day {
+    pub day: String,
+    pub cost_nano: i64,
+}
+
+#[derive(Serialize)]
+pub struct Report {
+    pub month_start: i64,
+    pub lines: Vec<Line>,
+    pub days: Vec<Day>,
+}
+
+/// The first moments of the asked month and of the next one. An unknown month means the current one.
+fn bounds(month: &str) -> (i64, i64) {
+    let start = format!("{month}-01")
+        .parse::<laravel::time::civil::Date>()
+        .ok()
+        .and_then(|day| day.in_tz("UTC").ok())
+        .map_or_else(month_start_ms, |day| day.timestamp().as_millisecond());
+    let next = laravel::time::Timestamp::from_millisecond(start)
+        .ok()
+        .and_then(|at| at.in_tz("UTC").ok())
+        .and_then(|day| day.checked_add(laravel::time::Span::new().months(1)).ok())
+        .map_or(i64::MAX, |day| day.timestamp().as_millisecond());
+
+    (start, next)
+}
+
+/// Spending of one month. Without a workspace it covers the whole service, and `who` is then the workspace.
+pub async fn month(workspace_id: Option<i64>, user_id: Option<i64>, month: &str) -> laravel::Result<Report> {
+    let (start, end) = bounds(month);
+
+    let lines = db::query!(
+        "SELECT CASE WHEN {workspace_id} IS NULL THEN w.name ELSE u.name END AS who, c.model_name, c.kind, count(*) AS calls,
+           sum(c.cost_nano) AS cost_nano,
+           coalesce(sum(c.cost_nano) FILTER (WHERE c.cost_source = 'estimated'), 0) AS estimated_nano
+         FROM usage_calls c JOIN users u ON u.id = c.user_id JOIN workspaces w ON w.id = c.workspace_id
+         WHERE ({workspace_id} IS NULL OR c.workspace_id = {workspace_id}) AND ({user_id} IS NULL OR c.user_id = {user_id})
+           AND c.created_at >= {start} AND c.created_at < {end} AND c.status = 'settled'
+         GROUP BY CASE WHEN {workspace_id} IS NULL THEN c.workspace_id ELSE c.user_id END, c.model_name, c.kind
+         ORDER BY cost_nano DESC"
+    )
+    .select_as()
+    .await?;
+    let days = db::query!(
+        "SELECT date(created_at / 1000, 'unixepoch') AS day, sum(cost_nano) AS cost_nano FROM usage_calls
+         WHERE ({workspace_id} IS NULL OR workspace_id = {workspace_id}) AND ({user_id} IS NULL OR user_id = {user_id})
+           AND created_at >= {start} AND created_at < {end} AND status = 'settled'
+         GROUP BY day ORDER BY day"
+    )
+    .select_as()
+    .await?;
+
+    Ok(Report {
+        month_start: start,
+        lines,
+        days,
+    })
+}
+
+/// Every paid call of the month, one per line.
+pub async fn csv(workspace_id: Option<i64>, month: &str) -> laravel::Result<String> {
+    let (start, end) = bounds(month);
+    // A name that starts like a formula would run when the file is opened in a spreadsheet.
+    let cell = |text: String| {
+        let text = if text.starts_with(['=', '+', '-', '@']) {
+            format!("'{text}")
+        } else {
+            text
+        };
+        format!("\"{}\"", text.replace('"', "\"\""))
+    };
+
+    let mut csv = String::from("\u{feff}time,workspace,person,kind,provider,model,dollars,source\n");
+    for row in db::query!(
+        "SELECT strftime('%Y-%m-%d %H:%M:%S', c.created_at / 1000, 'unixepoch') AS at, w.name AS workspace, u.name AS person,
+           c.kind, c.provider_name, c.model_name, printf('%.9f', c.cost_nano / 1e9) AS dollars, coalesce(c.cost_source, '') AS source
+         FROM usage_calls c JOIN users u ON u.id = c.user_id JOIN workspaces w ON w.id = c.workspace_id
+         WHERE ({workspace_id} IS NULL OR c.workspace_id = {workspace_id})
+           AND c.created_at >= {start} AND c.created_at < {end} AND c.status = 'settled' ORDER BY c.id"
+    )
+    .select()
+    .await?
+    .iter()
+    {
+        let mut cells = Vec::new();
+        for name in ["at", "workspace", "person", "kind", "provider_name", "model_name", "dollars", "source"] {
+            cells.push(cell(row.try_get(name)?));
+        }
+        csv.push_str(&cells.join(","));
+        csv.push('\n');
+    }
+
+    Ok(csv)
+}

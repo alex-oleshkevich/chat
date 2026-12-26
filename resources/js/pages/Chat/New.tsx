@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
-import { Bubble, Thinking } from '@/components/chat/message-view';
+import { Bubble, QuestionFiles, Thinking } from '@/components/chat/message-view';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -18,30 +18,40 @@ import {
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { usePreference } from '@/lib/storage';
+import { useWide } from '@/lib/use-wide';
 import { questionArrived, questionId } from '@/lib/use-chat';
-import type { Model } from '@/types';
+import type { FileCard, Model, Outgoing, Skill } from '@/types';
 
 interface NewProps {
     models: Model[];
     folder_id: number | null;
+    files: FileCard[];
+    skill: Skill | null;
 }
 
-export default function New({ models, folder_id }: NewProps) {
+export default function New({ models, folder_id, files, skill }: NewProps) {
     const { user, sidebar } = usePage().props;
     const [lastModel, setLastModel] = usePreference<string>('model', '');
-    const [asked, setAsked] = useState<string>();
+    const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
+    const [asked, setAsked] = useState<Outgoing>();
+    const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
 
     const folders = sidebar?.folders ?? [];
     const folder = folders.find((candidate) => candidate.id === folder_id);
     const model = models.find((candidate) => String(candidate.id) === lastModel) ?? models[0];
 
-    async function start(content: string) {
-        setAsked(content);
+    async function start(question: Outgoing) {
+        const { text: content } = question;
+        const uids = question.files.map((file) => file.uid);
+        setAsked(question);
         try {
             const { uid } = await send<{ uid: string }>('POST', '/chats', {
-                client_id: questionId(content),
+                client_id: questionId([content, ...uids].join()),
                 content,
+                files: uids,
+                skill: question.skill?.uid,
+                web: web === 'on',
                 folder_id,
                 model_id: model?.id,
             });
@@ -49,7 +59,7 @@ export default function New({ models, folder_id }: NewProps) {
             router.visit(`/c/${uid}`);
         } catch (error) {
             setAsked(undefined);
-            composer.current?.put(content);
+            composer.current?.put(question);
             toast.error(reason(error));
         }
     }
@@ -86,8 +96,9 @@ export default function New({ models, folder_id }: NewProps) {
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 md:px-6">
                 {asked !== undefined && (
                     <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-2 pt-2">
-                        <div className="flex justify-end">
-                            <Bubble text={asked} />
+                        <div className="flex flex-col items-end gap-1">
+                            <QuestionFiles files={asked.files} />
+                            {asked.text && <Bubble text={asked.text} />}
                         </div>
                         <Thinking />
                     </div>
@@ -111,6 +122,11 @@ export default function New({ models, folder_id }: NewProps) {
                             modelId={model?.id ?? null}
                             onModelChange={(id) => setLastModel(String(id))}
                             tokensBefore={400 + (folder?.instructions.length ?? 0) * 0.4}
+                            web={web === 'on'}
+                            onWebChange={(on) => setWeb(on ? 'on' : 'off')}
+                            files={files}
+                            skill={skill}
+                            listSide={wide ? 'below' : 'above'}
                             onSend={start}
                         />
                     )}
