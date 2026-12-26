@@ -1,7 +1,7 @@
 use laravel::db;
 use serde::Serialize;
 
-use crate::actions::plans::{self, percent};
+use crate::actions::plans;
 use crate::actions::reports::bounds;
 
 const CENT: i64 = 10_000_000;
@@ -47,7 +47,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
     let lines = db::query!(
         "WITH spent AS (
            SELECT user_id, sum(nano) * (1000 + (SELECT model_fee_permille FROM platform)) / 1000 AS nano FROM spending
-           WHERE funding = 'platform_key' AND created_at >= {start} AND created_at < {end} GROUP BY user_id
+           WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end} GROUP BY user_id
          ), now AS (SELECT user_id, plan_id FROM subscriptions WHERE state <> 'ended')
          SELECT p.id AS plan_id, p.name, (SELECT count(*) FROM now WHERE plan_id = p.id) AS people,
            (SELECT coalesce(sum(total_cents - tax_cents), 0) * {CENT} FROM payments
@@ -67,7 +67,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
            WHERE created_at >= {start} AND created_at < {end}
            UNION ALL
            SELECT date(created_at / 1000, 'unixepoch'), 0, nano * (1000 + (SELECT model_fee_permille FROM platform)) / 1000 FROM spending
-           WHERE funding = 'platform_key' AND created_at >= {start} AND created_at < {end}
+           WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end}
          ) GROUP BY day ORDER BY day"
     )
     .select_as()
@@ -92,7 +92,7 @@ async fn close() -> laravel::Result<Vec<Close>> {
     {
         let id = row.try_get("id")?;
         let standing = plans::standing(id).await?;
-        let used = percent(standing.spent_nano, standing.inside_nano);
+        let used = standing.percent();
         if let Some(plan) = standing.plan
             && used >= 80
         {

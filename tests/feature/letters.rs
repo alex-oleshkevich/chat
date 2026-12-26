@@ -24,8 +24,12 @@ async fn arrive(app: &Application) -> TestResponse {
         .await
 }
 
-fn letter(from: &str, dkim: &str) -> client::HttpFake {
-    client::fake()
+fn letter(from: &str, dmarc: &str) -> client::HttpFake {
+    post(client::fake(), from, dmarc)
+}
+
+fn post(service: client::HttpFake, from: &str, dmarc: &str) -> client::HttpFake {
+    service
         .with(
             "https://api.resend.com/emails/receiving/mail-1/attachments",
             json!({ "data": [{ "filename": "bill.txt", "content_type": "text/plain", "size": 9, "download_url": "https://files.test/bill" }] }),
@@ -34,7 +38,7 @@ fn letter(from: &str, dkim: &str) -> client::HttpFake {
             "https://api.resend.com/emails/receiving/mail-1",
             json!({
                 "from": from, "to": ["abc123@in.test"], "subject": "Fwd: the bill", "text": "Please pay 40 euro.",
-                "authentication": { "spf": "pass", "dkim": dkim, "dmarc": "gray" },
+                "authentication": { "spf": "pass", "dkim": "pass", "dmarc": dmarc },
             }),
         )
         .with("https://files.test/bill", "Total: 40")
@@ -81,12 +85,34 @@ async fn letters_of_strangers_and_fakes_are_dropped(app: Application) {
         .await
         .unwrap();
 
-    for (from, dkim) in [("eve@example.com", "pass"), ("ann@example.com", "gray")] {
-        let _mail = letter(from, dkim);
+    for (from, dmarc) in [("eve@example.com", "pass"), ("ann@example.com", "gray")] {
+        let _mail = letter(from, dmarc);
         arrive(&app).await.assert_no_content();
     }
 
     assert!(chats(&app, &user).await.is_empty());
+}
+
+#[laravel::test]
+async fn a_letter_that_broke_on_the_way_leaves_no_files(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let user_id = user.id;
+    db::query!("UPDATE users SET mail_key = 'abc123' WHERE id = {user_id}")
+        .update()
+        .await?;
+    let _mail = post(
+        client::fake().with("https://files.test/bill", 500),
+        "ann@example.com",
+        "pass",
+    );
+
+    arrive(&app).await.assert_status(500);
+
+    let left = db::query!("SELECT (SELECT count(*) FROM files) + (SELECT count(*) FROM chats)")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(left, Some(0));
+    Ok(())
 }
 
 #[laravel::test]

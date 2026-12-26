@@ -33,7 +33,7 @@ export default function ChatInvitation({ title, inviter, role }: ChatInvitationP
             <p>
                 {role === 'reader'
                     ? t(':name invites you to read it.', { name: inviter ?? '' })
-                    : t(':name invites you to write in it. When you ask a model, you pay for the answer.', {
+                    : t(':name invites you to write in it. When you ask a model, the answer counts in your plan.', {
                           name: inviter ?? '',
                       })}{' '}
                 {t('Your own chats, files and memory stay private.')}

@@ -115,12 +115,13 @@ async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters
     {
         for wait in [1, 3, 9] {
             tokio::time::sleep(Duration::from_secs(wait)).await;
-            let answer: Value = client::get(format!("{}/generation", model.base_url))
+            let answer = client::get(format!("{}/generation", model.base_url))
                 .query([("id", &id)])
                 .token(model.key()?.unwrap_or_default())
-                .await?
-                .json()
-                .unwrap_or_default();
+                .total_timeout(15.seconds())
+                .await;
+            // Without the real price the money set aside is the price.
+            let answer: Value = answer.ok().and_then(|answer| answer.json().ok()).unwrap_or_default();
             cost = media::nano(&json!({ "cost": answer["data"]["total_cost"] }));
             if cost.is_some() {
                 break;

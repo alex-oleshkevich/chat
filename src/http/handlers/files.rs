@@ -103,7 +103,8 @@ pub async fn update(
 
     let changed = db::query!(
         "UPDATE files SET name = coalesce({name}, name), starred = coalesce({patch.starred}, starred)
-         WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL"
+         WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL
+           AND workspace_id IN (SELECT workspace_id FROM members WHERE user_id = {user_id} AND disabled_at IS NULL)"
     )
     .update()
     .await?;
@@ -116,7 +117,8 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
     let (user_id, now) = (user.id, now_ms());
 
     let changed = db::query!(
-        "UPDATE files SET deleted_at = {now} WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL"
+        "UPDATE files SET deleted_at = {now} WHERE uid = {uid} AND user_id = {user_id} AND deleted_at IS NULL
+           AND workspace_id IN (SELECT workspace_id FROM members WHERE user_id = {user_id} AND disabled_at IS NULL)"
     )
     .update()
     .await?;

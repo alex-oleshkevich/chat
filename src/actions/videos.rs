@@ -135,7 +135,15 @@ pub async fn collect() -> laravel::Result<()> {
         match fate {
             Fate::Waiting => {}
             Fate::Failed => close(&video, "failed").await?,
-            Fate::Ready { bytes, cost, model } => keep(&video, bytes, cost, model).await?,
+            Fate::Ready { bytes, cost, model } => {
+                // One video that cannot be kept must not hold up the others.
+                if let Err(error) = keep(&video, bytes, cost, model).await {
+                    tracing::warn!(%error, video = video.id, "a ready video was not kept");
+                    if late || error.status().is_client_error() {
+                        close(&video, "failed").await?;
+                    }
+                }
+            }
         }
     }
 
@@ -150,7 +158,17 @@ async fn look(video: &Ordered) -> laravel::Result<Fate> {
     let Some(model) = model else {
         return Ok(Fate::Failed);
     };
-    let model = own_keys::prefer(video.user_id, model).await?;
+    let call_id = video.call_id;
+    let own = db::query!("SELECT funding = 'own_key' FROM usage_calls WHERE id = {call_id}")
+        .scalar::<bool>()
+        .await?
+        .unwrap_or(false);
+    // The person may have added a key since, and only the one that ordered the video can see it.
+    let model = if own {
+        own_keys::prefer(video.user_id, model).await?
+    } else {
+        model
+    };
     let key = model.key()?.unwrap_or_default();
     let address = format!("{}/videos/{}", model.base_url, video.remote_id);
 

@@ -18,6 +18,8 @@ const LEAST_HEIGHT = 80;
 const MOST_HEIGHT = 720;
 const FIRST_HEIGHT = 320;
 const OPENS_IN = 15_000;
+// Screens built with React say they are ready one render before they listen, and what comes earlier is lost.
+const LISTENS_IN = 300;
 
 interface Opened {
     tool: string;
@@ -140,8 +142,10 @@ export default function ServiceScreen({ link, base }: { link: ScreenLink; base: 
             bridge.oninitialized = () => {
                 clearTimeout(late);
                 setState('open');
-                void bridge?.sendToolInput({ arguments: about.input });
-                void bridge?.sendToolResult(about.result);
+                late = globalThis.window.setTimeout(() => {
+                    void bridge?.sendToolInput({ arguments: about.input });
+                    void bridge?.sendToolResult(about.result);
+                }, LISTENS_IN);
             };
             await bridge.connect(new PostMessageTransport(window, window));
             frame.current.src = `${url}/raw`;

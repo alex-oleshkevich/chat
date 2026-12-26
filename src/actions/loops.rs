@@ -83,15 +83,15 @@ fn next_after(cadence: &Cadence, timezone: &str, now: i64) -> laravel::Result<i6
 pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<String> {
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
     let next = next_after(&plan.cadence, &plan.timezone, now)?;
-    if plan.on {
-        plans::check_loops(user.id, None).await?;
-    }
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
     let cadence = serde_json::to_string(&plan.cadence)?;
     let state = if plan.on { "on" } else { "paused" };
     let next = plan.on.then_some(next);
 
     db::transaction(async |_| {
+        if plan.on {
+            plans::check_loops(user_id, None).await?;
+        }
         let client_id = format!("loop-{uid}");
         let chat_id = db::query!(
             "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, created_at, updated_at)
@@ -121,13 +121,13 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
 pub async fn change(item: &Loop, plan: Plan) -> laravel::Result<()> {
     let (id, chat_id, now) = (item.id, item.chat_id, now_ms());
     let next = next_after(&plan.cadence, &plan.timezone, now)?;
-    if plan.on {
-        plans::check_loops(item.user_id, Some(id)).await?;
-    }
     let cadence = serde_json::to_string(&plan.cadence)?;
     let (state, next) = if plan.on { ("on", Some(next)) } else { ("paused", None) };
 
     db::transaction(async |_| {
+        if plan.on {
+            plans::check_loops(item.user_id, Some(id)).await?;
+        }
         db::query!(
             "UPDATE loops SET title = {plan.title}, prompt = {plan.prompt}, model_id = {plan.model_id}, web = {plan.web},
                cadence = {cadence}, timezone = {plan.timezone}, only_changes = {plan.only_changes},
@@ -152,16 +152,25 @@ fn reference(loop_id: i64) -> String {
 pub async fn turn(item: &Loop, on: bool) -> laravel::Result<()> {
     let (id, now) = (item.id, now_ms());
     let next = if on {
-        plans::check_loops(item.user_id, Some(id)).await?;
         Some(next_after(&item.cadence, &item.timezone, now)?)
     } else {
         None
     };
     let state = if on { "on" } else { "paused" };
 
-    db::query!("UPDATE loops SET state = {state}, next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}")
+    db::transaction(async |_| {
+        if on {
+            plans::check_loops(item.user_id, Some(id)).await?;
+        }
+        db::query!(
+            "UPDATE loops SET state = {state}, next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}"
+        )
         .update()
         .await?;
+
+        Ok(())
+    })
+    .await?;
     notices::done(&reference(id)).await
 }
 
@@ -175,6 +184,36 @@ async fn month_cost(chat_id: i64) -> laravel::Result<i64> {
     .await?;
 
     Ok(cost.unwrap_or(0))
+}
+
+/// What the run of a loop that writes this answer may still spend. None for the answers a person asked for.
+pub async fn left_in_run(answer_id: i64) -> laravel::Result<Option<i64>> {
+    let limits: Option<(i64, i64, i64)> = db::query!(
+        "SELECT l.run_limit_nano, l.month_limit_nano, l.chat_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
+         WHERE r.message_id = {answer_id}"
+    )
+    .select_one()
+    .await?
+    .map(|row| {
+        Ok::<_, laravel::Error>((
+            row.try_get("run_limit_nano")?,
+            row.try_get("month_limit_nano")?,
+            row.try_get("chat_id")?,
+        ))
+    })
+    .transpose()?;
+    let Some((run, month, chat_id)) = limits else {
+        return Ok(None);
+    };
+    let spent = db::query!(
+        "SELECT coalesce(sum(CASE status WHEN 'settled' THEN cost_nano WHEN 'void' THEN 0 ELSE hold_nano END), 0)
+         FROM usage_calls WHERE message_id = {answer_id}"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+
+    Ok(Some((run - spent).min(month - month_cost(chat_id).await?)))
 }
 
 /// Everything the clock does for loops. Called every few seconds by one process.
@@ -288,9 +327,11 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
             let question_id =
                 chats::ask(user.id, chat_id, None, &format!("run-{run_id}-{}", now_ms()), &question).await?;
             let model = AiModel::pick(item.model_id).await?;
+            // The other half of the run is for pictures, searches and further requests.
+            let share = if model.uses_tools { 2 } else { 1 };
             let terms = Terms {
                 web: item.web,
-                most_nano: Some(item.run_limit_nano.min(left)),
+                most_nano: Some(item.run_limit_nano.min(left) / share),
                 kind: "loop",
                 rehearsal,
             };

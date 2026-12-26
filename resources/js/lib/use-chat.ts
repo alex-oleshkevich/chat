@@ -222,7 +222,7 @@ export function useChat(uid: string, page: MessagePage) {
         company,
         asking: state.asking,
         thinking: state.thinking,
-        answering: state.asking?.calls_ai === true || path.at(-1)?.status === 'streaming',
+        answering: state.asking?.calls_ai === true || path.some((message) => message.status === 'streaming'),
         hasMore: path[0] !== undefined && path[0].parent_id !== null,
         ask,
         loadOlder,

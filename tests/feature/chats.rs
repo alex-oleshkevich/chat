@@ -98,7 +98,7 @@ async fn the_provider_is_told_how_long_the_answer_may_be(app: Application) -> la
         "limit null Hello world after 1 turns"
     );
 
-    db::query!("UPDATE ai_models SET max_output_tokens = 1000 WHERE id = {model_id}")
+    db::query!("UPDATE ai_models SET max_output_tokens = 1000, uses_tools = 0 WHERE id = {model_id}")
         .update()
         .await?;
     let uid = start_chat(&app, &user, "limit of a small model").await;

@@ -1,5 +1,5 @@
 use crate::support::{connect_model, person, settled, start_chat};
-use app::actions::{paddle, plans};
+use app::actions::{accounts, charges, paddle, plans};
 use app::models::User;
 use laravel::db;
 use laravel::http::client;
@@ -97,7 +97,36 @@ async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
 
     paddle_says(&app, &subscription(&user, "sub_2", "pri_max", "active", 10)).await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 11)).await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "active", 8)).await;
     assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+}
+
+#[laravel::test]
+async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_plus", "active", 1)).await;
+    let ends = async || {
+        db::query!("SELECT ends FROM subscriptions WHERE paddle_id = 'sub_1'")
+            .scalar::<bool>()
+            .await
+    };
+
+    let mut ended = subscription(&user, "sub_1", "pri_plus", "active", 2)["data"].clone();
+    {
+        let _paddle = client::fake().with("sandbox-api.paddle.com/*", 503);
+        accounts::close(user).await?;
+    }
+    assert_eq!(ends().await?, Some(false));
+
+    ended["scheduled_change"] = json!({ "action": "cancel" });
+    let _paddle = client::fake().with(
+        "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
+        json!({ "data": ended }),
+    );
+    paddle::end_abandoned().await?;
+    assert_eq!(ends().await?, Some(true));
+    Ok(())
 }
 
 #[laravel::test]
@@ -167,6 +196,30 @@ async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel
     )
     .insert()
     .await?;
+    assert_eq!(plans::standing(id).await?.spent_nano, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn money_set_aside_limits_but_does_not_show(_app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let id = user.id;
+    db::query!(
+        "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+           model_name, status, hold_nano, created_at)
+         SELECT workspace_id, id, 'chat', 'platform_key', 'text', 'openai', 'OpenAI', 'gpt-5.5', 'GPT-5.5', 'sent',
+           200000000, unixepoch() * 1000 FROM users WHERE id = {id}"
+    )
+    .insert()
+    .await?;
+
+    let standing = plans::standing(id).await?;
+    assert_eq!((standing.percent(), standing.spent_nano), (0, 200_000_000));
+
+    db::query!("UPDATE usage_calls SET created_at = 1, origin = 'voice'")
+        .update()
+        .await?;
+    charges::release_abandoned().await?;
     assert_eq!(plans::standing(id).await?.spent_nano, 0);
     Ok(())
 }

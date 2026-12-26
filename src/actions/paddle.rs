@@ -111,9 +111,9 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
          VALUES ({user_id}, {plan.id}, 'paddle', {state}, {start}, {end}, {ends}, {paddle_id}, {customer}, {occurred_at}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'paddle', state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
+           cancel_asked = cancel_asked AND paddle_id IS excluded.paddle_id,
            paddle_id = excluded.paddle_id, paddle_customer = excluded.paddle_customer, occurred_at = excluded.occurred_at
-         WHERE CASE WHEN paddle_id IS excluded.paddle_id THEN occurred_at <= excluded.occurred_at
-           ELSE excluded.state <> 'ended' END"
+         WHERE occurred_at <= excluded.occurred_at AND (paddle_id IS excluded.paddle_id OR excluded.state <> 'ended')"
     )
     .insert()
     .await?;
@@ -191,6 +191,11 @@ fn address(subscription: &Subscription) -> laravel::Result<&str> {
     subscription.paddle_id.as_deref().or_abort(404)
 }
 
+/// The answer of Paddle carries its own time, because its later letters are compared with it.
+async fn told(data: &Value) -> laravel::Result<()> {
+    subscribed(data, moment(&data["updated_at"]).unwrap_or_else(now_ms)).await
+}
+
 pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result<()> {
     let price = plan.paddle_price.as_deref().or_abort(409)?;
     let body =
@@ -202,21 +207,37 @@ pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result
     )
     .await?;
 
-    subscribed(&answer["data"], now_ms()).await
+    told(&answer["data"]).await
 }
 
 pub async fn end(subscription: &Subscription) -> laravel::Result<()> {
     let path = format!("/subscriptions/{}/cancel", address(subscription)?);
     let answer = ask(Method::POST, &path, &json!({ "effective_from": "next_billing_period" })).await?;
 
-    subscribed(&answer["data"], now_ms()).await
+    told(&answer["data"]).await
 }
 
 pub async fn go_on(subscription: &Subscription) -> laravel::Result<()> {
     let path = format!("/subscriptions/{}", address(subscription)?);
     let answer = ask(Method::PATCH, &path, &json!({ "scheduled_change": null })).await?;
 
-    subscribed(&answer["data"], now_ms()).await
+    told(&answer["data"]).await
+}
+
+/// Ends the subscriptions of people who left, until Paddle confirms.
+pub async fn end_abandoned() -> laravel::Result<()> {
+    let left: Vec<Subscription> = db::query!(
+        "SELECT * FROM subscriptions WHERE cancel_asked = 1 AND source = 'paddle' AND state <> 'ended' AND ends = 0"
+    )
+    .select_as()
+    .await?;
+    for subscription in left {
+        if let Err(error) = end(&subscription).await {
+            tracing::error!(%error, "a subscription of a deleted account is still not cancelled");
+        }
+    }
+
+    Ok(())
 }
 
 /// The page of Paddle with receipts and the card.

@@ -233,6 +233,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(3).bucket("export"));
             route
                 .post("/import", imports::store)
+                .middleware(Throttle::per_minute(20).bucket("import"))
                 .middleware(LimitBody::megabytes(20))
                 .middleware(Timeout::after(2.minutes()));
             route.get("/settings/memory", memory::index);

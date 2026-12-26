@@ -1,7 +1,7 @@
-use laravel::db;
 use laravel::prelude::*;
+use laravel::{db, lang};
 
-use crate::actions::budgets;
+use crate::actions::{budgets, loops};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -36,6 +36,15 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
         let room = budgets::room(user, model).await?;
         if room.nano < nano {
             laravel::abort!(room.status, "{}", room.refusal);
+        }
+        if let Some(answer_id) = message_id
+            && loops::left_in_run(answer_id).await?.is_some_and(|left| left < nano)
+        {
+            laravel::abort!(
+                409,
+                "{}",
+                lang::get!("This would cost more than one run of a loop may spend.")
+            );
         }
 
         db::query!(
@@ -102,4 +111,20 @@ impl Hold {
 
         Ok(())
     }
+}
+
+const ABANDONED_MS: i64 = 30 * 60 * 1000;
+
+/// Gives back the money of calls that a restart cut off. Videos in the making are watched by their own clock.
+pub async fn release_abandoned() -> laravel::Result<()> {
+    let (now, before) = (now_ms(), now_ms() - ABANDONED_MS);
+    db::query!(
+        "UPDATE usage_calls SET status = 'void', outcome = 'interrupted', finished_at = {now}
+         WHERE status = 'sent' AND origin <> 'chat' AND created_at < {before}
+           AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.call_id = usage_calls.id AND v.status = 'making')"
+    )
+    .update()
+    .await?;
+
+    Ok(())
 }

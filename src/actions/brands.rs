@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 /// Stands in a page for the logo, so versions stay small and a new logo reaches old pages.
 const LOGO: &str = "brand:logo";
+const MOST_LOGOS: usize = 20;
 const NO_LOGO: &str = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 /// How a workspace looks and talks. An empty field is not decided.
@@ -105,7 +106,10 @@ pub async fn put_logo(html: String, workspace_id: i64) -> laravel::Result<String
     }
     let logo = Brand::of(workspace_id).await?.logo;
 
-    Ok(html.replace(LOGO, if logo.is_empty() { NO_LOGO } else { &logo }))
+    // A page may repeat the short mark many thousand times, and every logo is large.
+    let logo = if logo.is_empty() { NO_LOGO } else { &logo };
+
+    Ok(html.replacen(LOGO, logo, MOST_LOGOS).replace(LOGO, NO_LOGO))
 }
 
 pub async fn take_logo(html: String, workspace_id: i64) -> laravel::Result<String> {

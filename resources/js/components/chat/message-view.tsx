@@ -320,6 +320,8 @@ function problem(message: Message) {
             return t('The model returned nothing.');
         case 'request_rejected':
             return t('This model could not take the request. The chat may be too long for it.');
+        case 'used_up':
+            return t('This answer took all it may spend, so it stopped here.');
         case 'provider_down':
             return t('The model does not respond. Try again or choose another one.');
         default:

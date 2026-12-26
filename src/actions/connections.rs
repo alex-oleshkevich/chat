@@ -359,6 +359,20 @@ fn plain(text: &str) -> String {
         .to_lowercase()
 }
 
+/// How many letters the descriptions of the tools take in a request to the model.
+pub async fn weight(desk: &Desk) -> laravel::Result<usize> {
+    let mut letters = 0;
+    for connection in at_hand(desk).await? {
+        for action in actions(connection.id).await? {
+            if action.for_model && action.permission != "never" {
+                letters += action.name.len() + action.about.len() + action.input_schema.to_string().len();
+            }
+        }
+    }
+
+    Ok(letters)
+}
+
 pub async fn tools(desk: &Desk) -> laravel::Result<(Vec<Tool<ChatAgent>>, HashMap<String, String>)> {
     let (mut tools, mut labels) = (Vec::new(), HashMap::new());
     for connection in at_hand(desk).await? {

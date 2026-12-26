@@ -20,6 +20,9 @@ function collect(files, patterns) {
 }
 collect('resources/js/**/*.{ts,tsx}', inScripts);
 collect('src/**/*.rs', inServer);
+for (const { about } of JSON.parse(readFileSync('resources/connectors.json', 'utf8'))) {
+    wanted.add(about);
+}
 
 for (const language of ['ru', 'uk', 'pl']) {
     const known = JSON.parse(readFileSync(`lang/${language}.json`, 'utf8'));

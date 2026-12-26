@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::media;
+use crate::actions::{budgets, media};
 use crate::models::{AiModel, Job, Purpose};
 use crate::support::clock::now_ms;
 
@@ -54,6 +54,10 @@ pub async fn understand() -> laravel::Result<()> {
         // Only the owner's work is measured together, so that every sum belongs to one person.
         let user_id = waiting[0].user_id;
         for batch in batches(waiting.into_iter().filter(|text| text.user_id == user_id)) {
+            // A batch costs a small part of a cent, so it is enough to stop before the next one.
+            if budgets::left_for_house().await? <= 0 {
+                return Ok(());
+            }
             learn(&model, batch).await?;
         }
     }
@@ -82,10 +86,11 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
 async fn waiting() -> laravel::Result<Vec<Waiting>> {
     db::query!(
         "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
-           FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0 AND m.status <> 'streaming' ORDER BY m.id LIMIT 32)
+           FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
+           WHERE m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY m.id LIMIT 32)
          UNION ALL
          SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
-           WHERE f.understood = 0 ORDER BY f.id LIMIT 4)"
+           JOIN users u ON u.id = f.user_id WHERE f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY f.id LIMIT 4)"
     )
     .select_as()
     .await

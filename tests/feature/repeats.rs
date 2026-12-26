@@ -4,7 +4,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::support::{connect_model, person, settled, start_chat};
+use crate::support::{add_model, connect_model, person, settled, start_chat};
 
 async fn plan(app: &Application, user: &User, prompt: &str, only_changes: bool) -> String {
     let made: Value = app
@@ -165,4 +165,30 @@ async fn memory_reaches_new_chats_until_it_is_turned_off(app: Application) {
     let uid = start_chat(&app, &user, "what do you know now").await;
     let messages = settled(&app, &user, &uid).await;
     assert_eq!(messages[1]["content"], "Hello world after 1 turns");
+}
+
+#[laravel::test]
+async fn a_run_of_a_loop_cannot_order_more_than_it_may_spend(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("film-model", "video").await;
+    let uid = plan(&app, &user, "make a video", false).await;
+    db::query!("UPDATE ai_models SET unit_nano = 40000000 WHERE slug = 'film-model'")
+        .update()
+        .await?;
+
+    run_due(&app, &user, &uid).await;
+
+    let ordered = db::query!("SELECT count(*) FROM videos").scalar::<i64>().await?;
+    assert_eq!(ordered, Some(0));
+    db::query!("UPDATE loops SET run_limit_nano = 1000000000")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 5000000000")
+        .update()
+        .await?;
+    run_due(&app, &user, &uid).await;
+    let ordered = db::query!("SELECT count(*) FROM videos").scalar::<i64>().await?;
+    assert_eq!(ordered, Some(1));
+    Ok(())
 }

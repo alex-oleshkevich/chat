@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
@@ -15,9 +16,10 @@ use crate::actions::brands::Brand;
 use crate::actions::budgets;
 use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::files::{self, FileKind, StoredFile};
+use crate::actions::loops;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels};
-use crate::actions::{asks, facts, forms, own_keys, skills};
+use crate::actions::{asks, connections, facts, forms, own_keys, skills};
 use crate::models::{AiModel, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -55,6 +57,19 @@ const ATTEMPTS: u32 = 3;
 const MAX_STEPS: usize = 16;
 const FILE_CHARS: usize = 60_000;
 const PICTURE_CHARS: usize = 4_000;
+/// The descriptions of our own tools, which go with every request.
+const TOOL_CHARS: usize = 7_000;
+
+#[derive(Debug)]
+struct UsedUp;
+
+impl std::error::Error for UsedUp {}
+
+impl std::fmt::Display for UsedUp {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the money for this answer is used up")
+    }
+}
 
 pub struct ChatAgent {
     pub instructions: String,
@@ -79,7 +94,7 @@ pub struct Run {
     call_id: i64,
     model: AiModel,
     max_tokens: u32,
-    hold_nano: i64,
+    hold_nano: Arc<AtomicI64>,
     desk: Desk,
 }
 
@@ -95,10 +110,11 @@ impl Run {
 }
 
 impl Run {
-    /// Keeps a long run inside the money held for it: the last request goes without tools and must answer.
-    fn fit(&self, step: PendingStep) -> PendingStep {
+    /// Keeps a long run inside the money held for it. When little is left it asks for more, then goes on without tools,
+    /// and stops before a request that cannot be paid.
+    async fn fit(&self, step: PendingStep) -> laravel::Result<PendingStep> {
         if step.is_first() {
-            return step;
+            return Ok(step);
         }
         let price = self.model.price();
         let spent: i64 = step.steps.iter().map(|done| price.cost_nano(&done.usage)).sum();
@@ -106,24 +122,64 @@ impl Run {
             .steps
             .last()
             .map_or(0, |done| done.usage.input_tokens + done.usage.output_tokens);
-        let fresh = step.messages.last().map_or(0, |message| {
-            message
-                .tool_results_iter()
-                .map(|result| result.output.as_text().chars().count())
-                .sum()
+        let fresh = step
+            .messages
+            .iter()
+            .rev()
+            .take_while(|message| message.tool_results_iter().next().is_some())
+            .flat_map(|message| message.tool_results_iter())
+            .map(|result| result.output.as_text().chars().count())
+            .sum();
+        let input_tokens = last + estimate_tokens(fresh) * 3 / 2;
+        let next = price.cost_nano(&Usage {
+            input_tokens,
+            output_tokens: FAIR_ANSWER_TOKENS,
+            ..Usage::default()
         });
-        let left = price.affordable_output(last + estimate_tokens(fresh), self.hold_nano - spent);
+        let hold = self.hold_at_least(spent.saturating_add(next)).await?;
+        let left = price.affordable_output(input_tokens, hold - spent);
+        if left < LEAST_ANSWER_TOKENS {
+            return Err(UsedUp.into());
+        }
         let enough = left >= FAIR_ANSWER_TOKENS && !step.is_final();
-        let most = u32::try_from(left.max(LEAST_ANSWER_TOKENS))
-            .unwrap_or(u32::MAX)
-            .min(self.max_tokens);
+        let most = u32::try_from(left).unwrap_or(u32::MAX).min(self.max_tokens);
 
         let step = if self.counts_itself() {
             step
         } else {
             step.with_max_tokens(Some(most))
         };
-        if enough { step } else { step.without_any_tools() }
+        Ok(if enough { step } else { step.without_any_tools() })
+    }
+
+    async fn hold_at_least(&self, nano: i64) -> laravel::Result<i64> {
+        let held = self.hold_nano.load(Ordering::Relaxed);
+        if held >= nano {
+            return Ok(held);
+        }
+        let (call_id, more) = (self.call_id, nano - held);
+
+        let grown = db::transaction(async |_| {
+            let mut room = budgets::room(&self.desk.user, &self.model).await?.nano;
+            if let Some(left) = loops::left_in_run(self.answer_id).await? {
+                room = room.min(left);
+            }
+            if room < more {
+                return Ok(false);
+            }
+            db::query!("UPDATE usage_calls SET hold_nano = {nano} WHERE id = {call_id}")
+                .update()
+                .await?;
+
+            Ok(true)
+        })
+        .await?;
+        if !grown {
+            return Ok(held);
+        }
+        self.hold_nano.store(nano, Ordering::Relaxed);
+
+        Ok(nano)
     }
 }
 
@@ -146,7 +202,22 @@ pub async fn begin(
     let model = own_keys::prefer(user.id, model).await?;
 
     // The real count is only known at the end, and some languages take more tokens than the estimate.
-    let input_tokens = estimate_tokens(prompt_chars(chat_id, question_id, model.sees_images).await?) * 3 / 2;
+    let mut chars = prompt_chars(chat_id, question_id, model.sees_images, model.uses_tools).await?;
+    let desk = Desk {
+        user: user.clone(),
+        seat: seat.clone(),
+        chat_id,
+        answer_id: 0,
+        web: terms.web,
+        rehearsal: terms.rehearsal,
+        unattended: terms.kind == "loop",
+        room: chats::is_room(chat_id).await?,
+        sessions: Arc::default(),
+    };
+    if model.uses_tools {
+        chars += TOOL_CHARS + connections::weight(&desk).await?;
+    }
+    let input_tokens = estimate_tokens(chars) * 3 / 2;
     let room = budgets::room(user, &model).await?;
     let affordable = match terms.most_nano {
         Some(most) => model
@@ -221,25 +292,15 @@ pub async fn begin(
         call_id,
         model,
         max_tokens: u32::try_from(output_tokens).unwrap_or(MAX_ANSWER_TOKENS),
-        hold_nano: hold,
-        desk: Desk {
-            user: user.clone(),
-            seat: seat.clone(),
-            chat_id,
-            answer_id,
-            web: terms.web,
-            rehearsal: terms.rehearsal,
-            unattended: terms.kind == "loop",
-            room: chats::is_room(chat_id).await?,
-            sessions: Arc::default(),
-        },
+        hold_nano: Arc::new(AtomicI64::new(hold)),
+        desk: Desk { answer_id, ..desk },
     })
 }
 
-async fn prompt_chars(chat_id: i64, question_id: i64, sees_images: bool) -> laravel::Result<usize> {
+async fn prompt_chars(chat_id: i64, question_id: i64, sees_images: bool, uses_tools: bool) -> laravel::Result<usize> {
     let words = count_chars(&history(chat_id, question_id, sees_images).await?);
 
-    Ok(words + instructions(chat_id, false).await?.chars().count())
+    Ok(words + instructions(chat_id, uses_tools).await?.chars().count())
 }
 
 fn count_chars(messages: &[Message]) -> usize {
@@ -300,9 +361,10 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     let does_the_same = spare.funding() == run.model.funding()
         && spare.sees_images >= run.model.sees_images
         && spare.uses_tools >= run.model.uses_tools;
-    let affordable = spare
-        .price()
-        .affordable_output(estimate_tokens(outcome.prompt_chars) * 3 / 2, run.hold_nano);
+    let affordable = spare.price().affordable_output(
+        estimate_tokens(outcome.prompt_chars) * 3 / 2,
+        run.hold_nano.load(Ordering::Relaxed),
+    );
     if !does_the_same || affordable < LEAST_ANSWER_TOKENS {
         return Ok(None);
     }
@@ -519,18 +581,20 @@ async fn instructions(chat_id: i64, with_tools: bool) -> laravel::Result<String>
         text.push_str(&belongings(chat_id).await?);
     }
 
+    let room = chats::is_room(chat_id).await?;
     let rules = db::query!(
         "SELECT f.instructions FROM chats c JOIN folders f ON f.id = c.folder_id WHERE c.id = {chat_id} AND f.instructions <> ''"
     )
     .scalar::<String>()
     .await?;
 
-    if let Some(rules) = rules {
+    // The folder is private to its owner, and other people could ask the model to repeat its rules.
+    if let Some(rules) = rules.filter(|_| !room) {
         text.push_str("\n\nThe user set these rules for the folder this chat is in:\n");
         text.push_str(&rules);
     }
 
-    if chats::is_room(chat_id).await? {
+    if room {
         text.push_str(
             "\n\nSeveral people talk in this chat. Each of their messages starts with the name of its author. Answer the last \
              one who called you and do not start your answer with a name.",
@@ -587,6 +651,9 @@ struct Outcome {
     answer_chars: usize,
     /// Letters written since the last finished request.
     open_chars: usize,
+    thought_chars: usize,
+    /// We stopped the last request ourselves, so nobody told what it cost.
+    cut: bool,
     steps: i64,
     responded: bool,
     thinking_since: Option<Instant>,
@@ -594,6 +661,10 @@ struct Outcome {
 }
 
 impl Outcome {
+    fn written(&self) -> usize {
+        self.answer_chars + self.thought_chars
+    }
+
     fn stop_thinking(&mut self) {
         if let Some(since) = self.thinking_since.take() {
             self.thought_for += since.elapsed();
@@ -655,7 +726,7 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
             .tools(tools)
             .prepare_step(move |step| {
                 let guard = guard.clone();
-                async move { Ok(guard.fit(step)) }
+                async move { guard.fit(step).await }
             });
         for picture in &pictures {
             prompt = prompt.attach(picture.clone());
@@ -826,8 +897,9 @@ async fn write(
                     writer.buffer.push_str(&delta);
 
                     let too_long =
-                        run.counts_itself() && estimate_tokens(outcome.answer_chars) > u64::from(run.max_tokens);
+                        run.counts_itself() && estimate_tokens(outcome.written()) > u64::from(run.max_tokens);
                     if too_long || writer.written + writer.buffer.len() > MAX_ANSWER_BYTES {
+                        outcome.cut = true;
                         ending = Ending::Finished(FinishReason::Length);
                         break;
                     }
@@ -836,6 +908,14 @@ async fn write(
                     outcome.responded = true;
                     outcome.thinking_since.get_or_insert_with(Instant::now);
                     chats::publish(run.chat_id, &ChatEvent::Thinking { id: run.answer_id }).await?;
+                }
+                Some(Ok(Event::ReasoningDelta { delta, .. })) => {
+                    outcome.thought_chars += delta.chars().count();
+                    if run.counts_itself() && estimate_tokens(outcome.written()) > u64::from(run.max_tokens) {
+                        outcome.cut = true;
+                        ending = Ending::Finished(FinishReason::Length);
+                        break;
+                    }
                 }
                 Some(Ok(Event::StepFinish(step))) => {
                     outcome.responded = true;
@@ -885,6 +965,9 @@ fn can_retry(error: &laravel::Error) -> bool {
 }
 
 fn failure_code(error: &laravel::Error) -> &'static str {
+    if error.is::<UsedUp>() {
+        return "used_up";
+    }
     if error.is::<ai::RateLimited>() {
         return "rate_limited";
     }
@@ -908,8 +991,13 @@ fn bill(run: &Run, outcome: &Outcome) -> Option<(&'static str, Vec<Entry>)> {
 
     let price = run.model.price();
     let mut entries: Vec<Entry> = outcome.usage.iter().flat_map(|usage| price.entries(usage)).collect();
-    let complete =
-        matches!(outcome.ending, Ending::Finished(_)) && outcome.usage.iter().any(|usage| usage.input_tokens > 0);
+    // A run that stopped by itself had no request on its way.
+    let ended = match &outcome.ending {
+        Ending::Finished(_) => true,
+        Ending::Failed(error) => error.is::<UsedUp>(),
+        Ending::Cancelled => false,
+    };
+    let complete = ended && !outcome.cut && outcome.usage.iter().any(|usage| usage.input_tokens > 0);
     if !complete {
         let sent = outcome
             .usage
@@ -1072,7 +1160,7 @@ async fn bill_cut(cut: &CutAnswer) -> laravel::Result<Option<(&'static str, Vec<
     .select_one_as()
     .await?;
     let usage = Usage {
-        input_tokens: estimate_tokens(prompt_chars(cut.chat_id, cut.question_id, false).await?),
+        input_tokens: estimate_tokens(prompt_chars(cut.chat_id, cut.question_id, false, false).await?),
         output_tokens: estimate_tokens(usize::try_from(cut.written).unwrap_or(0)),
         ..Usage::default()
     };

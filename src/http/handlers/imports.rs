@@ -36,15 +36,12 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Import>) -> lar
     let seat = Seat::of(&user).await?;
     let mut added = 0;
 
-    db::transaction(async |_| {
-        let folder_id = folder(&user, &seat, &form.from).await?;
-        for chat in &form.chats {
-            added += i64::from(bring(&user, &seat, folder_id, &form.from, chat).await?);
-        }
-
-        Ok(())
-    })
-    .await?;
+    let folder_id = folder(&user, &seat, &form.from).await?;
+    // Chat by chat, so other people can write between them.
+    for chat in &form.chats {
+        let new = db::transaction(async |_| bring(&user, &seat, folder_id, &form.from, chat).await).await?;
+        added += i64::from(new);
+    }
 
     Ok(Json(serde_json::json!({ "added": added })))
 }

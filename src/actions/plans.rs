@@ -67,7 +67,9 @@ pub struct Standing {
     pub subscription: Option<Subscription>,
     pub own_keys: bool,
     pub inside_nano: i64,
+    /// Together with the money set aside for work that is still running.
     pub spent_nano: i64,
+    pub settled_nano: i64,
     pub since: i64,
     pub until: Option<i64>,
     pub files_bytes: i64,
@@ -76,11 +78,11 @@ pub struct Standing {
 
 impl Standing {
     pub fn left_nano(&self) -> i64 {
-        (self.inside_nano - self.spent_nano).max(0)
+        (self.inside_nano - self.settled_nano).max(0)
     }
 
     pub fn percent(&self) -> i64 {
-        percent(self.spent_nano, self.inside_nano)
+        percent(self.settled_nano, self.inside_nano)
     }
 }
 
@@ -153,6 +155,13 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
+    let settled = db::query!(
+        "SELECT coalesce(sum(cost_nano), 0) FROM usage_calls
+         WHERE user_id = {user_id} AND funding = 'platform_key' AND status = 'settled' AND created_at >= {since}"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
     let extra =
         db::query!("SELECT coalesce(sum(nano), 0) FROM extras WHERE user_id = {user_id} AND created_at >= {since}")
             .scalar::<i64>()
@@ -177,6 +186,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         own_keys,
         inside_nano: inside + extra,
         spent_nano: spent,
+        settled_nano: settled,
         since,
         files_bytes,
         loops,
@@ -247,11 +257,11 @@ pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
 
     let end = gift_period(now, now).1;
     db::query!(
-        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, created_at)
-         VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now})
+        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
+         VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
            period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
-           paddle_id = NULL, occurred_at = 0"
+           paddle_id = NULL, occurred_at = excluded.occurred_at"
     )
     .insert()
     .await?;

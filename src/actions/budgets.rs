@@ -17,6 +17,33 @@ pub struct Room {
     pub refusal: String,
 }
 
+/// What the service may still spend today on everything that goes to its own keys.
+pub async fn left_today() -> laravel::Result<i64> {
+    let since = now_ms() - DAY_MS;
+
+    Ok(db::query!(
+        "SELECT day_limit_nano - (SELECT coalesce(sum(nano), 0) FROM spending
+           WHERE funding <> 'own_key' AND created_at >= {since}) FROM platform"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0))
+}
+
+/// What the service may still spend today on understanding texts, which nobody asked for: a tenth of the day.
+pub async fn left_for_house() -> laravel::Result<i64> {
+    let since = now_ms() - DAY_MS;
+    let left = db::query!(
+        "SELECT day_limit_nano / 10 - (SELECT coalesce(sum(nano), 0) FROM spending
+           WHERE funding = 'house' AND created_at >= {since}) FROM platform"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
+
+    Ok(left.min(left_today().await?))
+}
+
 /// What this person may still spend on this model: what their plan has left, but never more than the service has left for the day.
 pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
     if model.on_own_key {
@@ -32,14 +59,7 @@ pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
         });
     }
 
-    let since = now_ms() - DAY_MS;
-    let day = db::query!(
-        "SELECT day_limit_nano - (SELECT coalesce(sum(nano), 0) FROM spending
-           WHERE funding = 'platform_key' AND created_at >= {since}) FROM platform"
-    )
-    .scalar::<i64>()
-    .await?
-    .unwrap_or(0);
+    let day = left_today().await?;
     let standing = plans::standing(user.id).await?;
     let left = standing.inside_nano - standing.spent_nano;
     if left > day {

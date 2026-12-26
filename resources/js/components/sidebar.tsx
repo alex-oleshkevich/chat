@@ -380,7 +380,7 @@ function AccountMenu() {
                 {plan && !plan.own_keys && (
                     <span
                         className={cn(
-                            'shrink-0 text-xs tabular-nums',
+                            'shrink-0 text-xs whitespace-nowrap tabular-nums',
                             plan.percent >= 80 ? 'font-medium text-attn' : 'text-muted-foreground',
                         )}
                         title={t(':percent % of the plan is used', { percent: plan.percent })}

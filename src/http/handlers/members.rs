@@ -97,9 +97,20 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     check_authority(&seat, current)?;
     laravel::abort_if(current == Role::Owner, 422)?;
 
-    db::query!("UPDATE members SET disabled_at = {now} WHERE workspace_id = {workspace_id} AND user_id = {id}")
-        .update()
+    db::transaction(async |_| {
+        db::query!("UPDATE members SET disabled_at = {now} WHERE workspace_id = {workspace_id} AND user_id = {id}")
+            .update()
+            .await?;
+        db::query!(
+            "DELETE FROM chat_members WHERE user_id = {id}
+               AND chat_id IN (SELECT id FROM chats WHERE workspace_id = {workspace_id})"
+        )
+        .delete()
         .await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(Redirect::back())
 }

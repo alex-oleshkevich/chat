@@ -174,6 +174,11 @@ async fn an_account_deleted_in_clerk_is_let_go(app: Application) -> laravel::Res
     .scalar::<i64>()
     .await?;
     assert_eq!(left, Some(0), "{uid}");
+    assert_ne!(
+        person("ann@example.com").await.id,
+        user_id,
+        "the address opens a new account"
+    );
     Ok(())
 }
 

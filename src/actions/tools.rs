@@ -53,9 +53,12 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
-        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact, plan_loop];
+        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact];
         if !self.rehearsal {
-            tools = tools.with(remember::tool()).with(forget::tool());
+            tools = tools
+                .with(remember::tool())
+                .with(forget::tool())
+                .with(plan_loop::tool());
         }
         if self.web {
             tools = tools.with(read_page::tool());
@@ -66,16 +69,14 @@ impl Desk {
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
         }
-        if videos::model().await?.is_some() {
+        if !self.rehearsal && videos::model().await?.is_some() {
             tools = tools.with(make_video::tool());
         }
-        if meanings::model().await?.is_some() {
+        // In a chat with several people the finds would be shown to all of them.
+        if !self.room && meanings::model().await?.is_some() {
+            tools = tools.with(search_past::tool());
             if self.knowledge().await?.is_some() {
                 tools = tools.with(search_folder::tool());
-            }
-            // In a chat with several people the finds would be shown to all of them.
-            if !self.room {
-                tools = tools.with(search_past::tool());
             }
         }
         if !self.unattended {
@@ -129,6 +130,33 @@ impl Desk {
         .await?;
 
         Ok(found.unwrap_or(false))
+    }
+
+    /// Words of strangers must not be able to change the memory or spend much, so then the person is asked first.
+    async fn confirm(
+        &self,
+        ctx: &ToolContext,
+        tool: &str,
+        title: &str,
+        what: Row,
+        to: &str,
+        destroys: bool,
+    ) -> laravel::Result<()> {
+        if !self.has_strange_words().await? {
+            return Ok(());
+        }
+        let ask = Ask {
+            title: title.to_owned(),
+            rows: vec![what],
+            to: to.to_owned(),
+            destroys,
+            seen_by_all: false,
+        };
+        if let Some(words) = asks::ask(self, &ctx.tool_call_id, tool, ask).await?.refusal() {
+            laravel::abort!(422, "{}", words);
+        }
+
+        Ok(())
     }
 
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
@@ -318,6 +346,7 @@ async fn make_image(
 #[ai::tool(sequential)]
 async fn make_video(
     agent: &ChatAgent,
+    ctx: ToolContext,
     /// The scene: who and what, movement, camera, light, sounds and words spoken.
     #[validate(max_length(4000))]
     prompt: String,
@@ -336,6 +365,19 @@ async fn make_video(
         Some(uid) => Some(files::find(&desk.user, &uid).await?),
         None => None,
     };
+    let what = Row {
+        label: lang::get!("What").to_string(),
+        value: prompt.clone(),
+    };
+    desk.confirm(
+        &ctx,
+        "make_video",
+        &lang::get!("Make a video"),
+        what,
+        &lang::get!("Your plan"),
+        false,
+    )
+    .await?;
     let scene = Scene {
         prompt: &prompt,
         seconds: seconds.clamp(4, 10),
@@ -433,22 +475,19 @@ async fn remember(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    // A page must not be able to plant a fact that every later chat believes.
-    if desk.has_strange_words().await? {
-        let ask = Ask {
-            title: lang::get!("Remember this for all chats").to_string(),
-            rows: vec![Row {
-                label: lang::get!("What").to_string(),
-                value: text.clone(),
-            }],
-            to: lang::get!("Your memory").to_string(),
-            destroys: false,
-            seen_by_all: false,
-        };
-        if let Some(words) = asks::ask(desk, &ctx.tool_call_id, "remember", ask).await?.refusal() {
-            laravel::abort!(422, "{}", words);
-        }
-    }
+    let what = Row {
+        label: lang::get!("What").to_string(),
+        value: text.clone(),
+    };
+    desk.confirm(
+        &ctx,
+        "remember",
+        &lang::get!("Remember this for all chats"),
+        what,
+        &lang::get!("Your memory"),
+        false,
+    )
+    .await?;
     let id = facts::add(&desk.user, &desk.seat, &text, Some(desk.chat_id)).await?;
 
     Ok(json!({ "remembered": id }))
@@ -458,10 +497,25 @@ async fn remember(
 #[ai::tool(sequential)]
 async fn forget(
     agent: &ChatAgent,
+    ctx: ToolContext,
     /// The number after # in the memory.
     fact: i64,
 ) -> laravel::Result<Value> {
-    facts::forget(&agent.desk.user, fact).await?;
+    let desk = &agent.desk;
+    let what = Row {
+        label: lang::get!("What").to_string(),
+        value: facts::text(&desk.user, fact).await?,
+    };
+    desk.confirm(
+        &ctx,
+        "forget",
+        &lang::get!("Forget this"),
+        what,
+        &lang::get!("Your memory"),
+        true,
+    )
+    .await?;
+    facts::forget(&desk.user, fact).await?;
 
     Ok(json!({ "forgotten": fact }))
 }

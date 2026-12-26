@@ -36,15 +36,16 @@ async fn owner(mailbox: &Mailbox, letter: &Value) -> laravel::Result<Option<User
         .flat_map(|field| letter[field].as_array().into_iter().flatten())
         .filter_map(Value::as_str);
     for address in addresses {
-        let Some(key) = address.to_lowercase().strip_suffix(&ending).map(str::to_owned) else {
+        let Some(key) = sender(address).to_lowercase().strip_suffix(&ending).map(str::to_owned) else {
             continue;
         };
         let user: Option<User> = db::query!("SELECT * FROM users WHERE mail_key = {key} AND blocked_at IS NULL")
             .select_one_as()
             .await?;
         let from = letter["from"].as_str().unwrap_or_default();
-
-        return Ok(user.filter(|user| user.email.eq_ignore_ascii_case(sender(from))));
+        if let Some(user) = user.filter(|user| user.email.eq_ignore_ascii_case(sender(from))) {
+            return Ok(Some(user));
+        }
     }
 
     Ok(None)
@@ -57,12 +58,9 @@ fn sender(from: &str) -> &str {
         .trim()
 }
 
-// Anybody can write any sender into a letter, so the mail server must have confirmed the domain.
+// Anybody can write any sender into a letter. Only DMARC ties the signature to the sender, DKIM alone may be of any domain.
 fn is_confirmed(letter: &Value) -> bool {
-    let checks = &letter["authentication"];
-    let passed = |check: &str| checks[check] == "pass";
-
-    passed("dmarc") || (passed("dkim") && checks["dmarc"] != "fail")
+    letter["authentication"]["dmarc"] == "pass"
 }
 
 /// Makes a chat out of a forwarded letter. The person asks the first question, so nothing is spent before it.
@@ -102,6 +100,12 @@ pub async fn take(id: &str) -> laravel::Result<()> {
     let filled = fill(&mailbox, (&user, &seat), (id, chat_id), &subject, text).await;
     if filled.is_err() {
         // The service calls again after a failure, so the half-made chat must not look taken.
+        for uid in db::query!("SELECT uid FROM files WHERE chat_id = {chat_id}")
+            .select_as::<String>()
+            .await?
+        {
+            files::erase(&uid).await?;
+        }
         db::query!("DELETE FROM chats WHERE id = {chat_id}").delete().await?;
         return filled;
     }
@@ -177,7 +181,7 @@ mod tests {
             |dkim: &str, dmarc: &str| is_confirmed(&json!({ "authentication": { "dkim": dkim, "dmarc": dmarc } }));
 
         assert!(with("pass", "pass"));
-        assert!(with("pass", "gray"));
+        assert!(!with("pass", "gray"));
         assert!(!with("pass", "fail"));
         assert!(!with("gray", "gray"));
         assert!(!is_confirmed(&json!({ "authentication": null })));

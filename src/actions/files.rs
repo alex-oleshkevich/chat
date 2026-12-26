@@ -147,15 +147,27 @@ pub async fn store(
     let (workspace_id, user_id) = (seat.workspace_id, user.id);
     let name: String = name.chars().take(200).collect();
 
-    let id = db::query!(
+    let kept = db::transaction(async |_| {
+        plans::check_space(user_id, size).await?;
+
+        db::query!(
         "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
            prompt, model_name, text, note, created_at)
          VALUES ({uid}, {workspace_id}, {user_id}, {from.chat_id}, {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
            {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {now}) RETURNING id"
-    )
-    .insert_returning_id()
-    .await?
-    .or_abort(500)?;
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)
+    })
+    .await;
+    let id = match kept {
+        Ok(id) => id,
+        Err(error) => {
+            storage::delete(&path(&uid)).await?;
+            return Err(error);
+        }
+    };
 
     Ok(StoredFile {
         id,
@@ -374,12 +386,17 @@ fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
         if archive.by_name("content.xml").is_ok() {
             return (read_office(bytes), None);
         }
-        // The declared sizes are only a hint, but the reader stops at them too.
-        let size: u128 = (0..archive.len())
-            .filter_map(|index| Some(u128::from(archive.by_index_raw(index).ok()?.size())))
-            .sum();
-        if size > u128::from(MAX_UNPACKED) {
-            return (None, None);
+        // The sizes written in the archive may lie, so it is unpacked once into nowhere.
+        let mut left = MAX_UNPACKED;
+        for index in 0..archive.len() {
+            let unpacked = archive
+                .by_index(index)
+                .ok()
+                .and_then(|part| std::io::copy(&mut part.take(left + 1), &mut std::io::sink()).ok());
+            match unpacked.and_then(|size| left.checked_sub(size)) {
+                Some(rest) => left = rest,
+                None => return (None, None),
+            }
         }
     }
 
@@ -535,6 +552,25 @@ mod tests {
         let read = read(FileKind::Sheet, "stock.xlsx", &book.save_to_buffer().unwrap());
 
         assert_eq!(read.text.as_deref(), Some("[sheet Stock]\n2\tMugs\t64\n"));
+    }
+
+    #[test]
+    fn a_book_that_lies_about_its_size_is_not_opened() {
+        use std::io::Write;
+
+        let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file("xl/sharedStrings.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let blank = vec![0; 1024 * 1024];
+        for _ in 0..=MAX_UNPACKED / blank.len() as u64 {
+            archive.write_all(&blank).unwrap();
+        }
+        let mut bytes = archive.finish().unwrap().into_inner();
+        let list = bytes.windows(4).rposition(|sign| sign == b"PK\x01\x02").unwrap();
+        bytes[list + 24..list + 28].copy_from_slice(&100_u32.to_le_bytes());
+
+        assert_eq!(read_sheet("book.xlsx", &bytes), (None, None));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 use laravel::prelude::*;
+use laravel::task;
 use serde_json::{Value, json};
 
 use crate::actions::artifacts;
@@ -16,22 +17,26 @@ pub struct Wish {
 }
 
 pub async fn store(
-    user: Authenticated<User>,
+    Authenticated(user): Authenticated<User>,
     Params(uid): Params<String>,
     Valid(form): Valid<Wish>,
 ) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
     laravel::abort_unless(artifacts::find(&user, &seat, &uid, None).await?.mine, 403)?;
-    let work = Work {
-        user: &user,
-        seat: &seat,
-        chat_id: None,
-        message_id: None,
-        origin: "page",
-        kind: "text",
-    };
+    // Paid work runs to its end even when the browser leaves.
+    let html = task::spawn(async move {
+        let work = Work {
+            user: &user,
+            seat: &seat,
+            chat_id: None,
+            message_id: None,
+            origin: "page",
+            kind: "text",
+        };
 
-    Ok(Json(
-        json!({ "html": pages::change_element(&work, &form.html, &form.wish).await? }),
-    ))
+        pages::change_element(&work, &form.html, &form.wish).await
+    })
+    .await??;
+
+    Ok(Json(json!({ "html": html })))
 }

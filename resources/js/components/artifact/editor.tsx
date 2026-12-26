@@ -99,7 +99,9 @@ export function PageEditor({
         return () => removeEventListener('message', listener);
     }, []);
 
-    const tell = (message: object) => frame.current?.contentWindow?.postMessage(message, '*');
+    const post = (message: object) => frame.current?.contentWindow?.postMessage(message, '*');
+    // While the model rewrites the chosen element, nothing else may be chosen or changed.
+    const tell = (message: object) => working || post(message);
     const style = (name: string, value: string) => tell({ type: 'style', name, value });
 
     async function attempt(work: () => Promise<void>) {
@@ -120,7 +122,7 @@ export function PageEditor({
     const change = (wish: string) =>
         attempt(async () => {
             const { html } = await send<{ html: string }>('POST', `${base}/element`, { html: picked?.html, wish });
-            tell({ type: 'replace', html });
+            post({ type: 'replace', html });
         });
     const comment = (text: string) =>
         attempt(async () => {
@@ -141,7 +143,8 @@ export function PageEditor({
                     src={`${raw}&edit=true`}
                     title={artifact.title}
                     sandbox="allow-scripts"
-                    className={cn('size-full rounded-xl bg-white', frameClass, working && 'pointer-events-none')}
+                    inert={working}
+                    className={cn('size-full rounded-xl bg-white', frameClass, working && 'opacity-70')}
                 />
             </div>
             <aside
@@ -152,14 +155,14 @@ export function PageEditor({
                     <div className="flex items-center gap-1">
                         <IconButton
                             label={t('Undo')}
-                            disabled={steps.past === 0}
+                            disabled={steps.past === 0 || working}
                             onClick={() => tell({ type: 'undo' })}
                         >
                             <Undo2Icon />
                         </IconButton>
                         <IconButton
                             label={t('Redo')}
-                            disabled={steps.future === 0}
+                            disabled={steps.future === 0 || working}
                             onClick={() => tell({ type: 'redo' })}
                         >
                             <Redo2Icon />
@@ -175,11 +178,19 @@ export function PageEditor({
                 {picked ? (
                     <header className="flex items-center gap-1">
                         <h2 className="flex-1 truncate font-medium">{picked.text?.trim() || part(picked.tag)}</h2>
-                        <IconButton label={t('Take the outer element')} onClick={() => tell({ type: 'up' })}>
+                        <IconButton
+                            label={t('Take the outer element')}
+                            disabled={working}
+                            onClick={() => tell({ type: 'up' })}
+                        >
                             <CornerLeftUpIcon />
                         </IconButton>
                         {mine && (
-                            <IconButton label={t('Remove the element')} onClick={() => tell({ type: 'remove' })}>
+                            <IconButton
+                                label={t('Remove the element')}
+                                disabled={working}
+                                onClick={() => tell({ type: 'remove' })}
+                            >
                                 <Trash2Icon />
                             </IconButton>
                         )}

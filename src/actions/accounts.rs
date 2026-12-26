@@ -2,7 +2,7 @@ use laravel::model::{create, update};
 use laravel::{db, lang};
 
 use crate::actions::identity::Profile;
-use crate::actions::{paddle, plans};
+use crate::actions::paddle;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -76,14 +76,7 @@ pub async fn of(profile: &Profile) -> laravel::Result<Option<User>> {
 /// Lets a person go. Their work goes the way of the trash bin, and secrets are erased at once.
 pub async fn close(mut user: User) -> laravel::Result<()> {
     let user_id = user.id;
-    let paid = plans::standing(user_id).await?.subscription;
-    if let Some(subscription) = paid.filter(|subscription| subscription.source == "paddle" && !subscription.ends)
-        && let Err(error) = paddle::end(&subscription).await
-    {
-        tracing::error!(%error, user_id, "the plan of a deleted account was not cancelled");
-    }
-
-    let now = now_ms();
+    let (now, gone) = (now_ms(), format!("closed-{user_id}@example.invalid"));
     db::transaction(async |_| {
         for query in [
             db::query!("UPDATE chats SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
@@ -95,7 +88,11 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
                 "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = 0, status = 'login'
                  WHERE user_id = {user_id}"
             ),
-            db::query!("UPDATE users SET mail_key = NULL WHERE id = {user_id}"),
+            // The address may later belong to somebody else, who must not get this account with it.
+            db::query!("UPDATE users SET mail_key = NULL, email = {gone} WHERE id = {user_id}"),
+            db::query!("UPDATE members SET disabled_at = {now} WHERE user_id = {user_id} AND disabled_at IS NULL"),
+            db::query!("DELETE FROM chat_members WHERE user_id = {user_id}"),
+            db::query!("UPDATE subscriptions SET cancel_asked = 1 WHERE user_id = {user_id}"),
             db::query!("DELETE FROM own_keys WHERE user_id = {user_id}"),
             db::query!("DELETE FROM facts WHERE user_id = {user_id}"),
             db::query!("DELETE FROM push_subscriptions WHERE user_id = {user_id}"),
@@ -106,7 +103,9 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
 
         Ok(())
     })
-    .await
+    .await?;
+
+    paddle::end_abandoned().await
 }
 
 pub async fn keep(user: &mut User, profile: &Profile) -> laravel::Result<()> {

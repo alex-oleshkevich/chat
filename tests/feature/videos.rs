@@ -28,3 +28,26 @@ async fn an_ordered_video_comes_into_the_answer_by_itself(app: Application) {
         .unwrap();
     assert_eq!(paid, Some(250_000_000));
 }
+
+#[laravel::test]
+async fn a_video_of_someone_who_left_does_not_hold_up_the_others(app: Application) -> laravel::Result<()> {
+    let (gone, stays) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    add_model("film-model", "video").await;
+    for user in [&gone, &stays] {
+        let uid = start_chat(&app, user, "make a video").await;
+        settled(&app, user, &uid).await;
+    }
+    let id = gone.id;
+    db::query!("UPDATE members SET disabled_at = 1 WHERE user_id = {id}")
+        .update()
+        .await?;
+
+    videos::collect().await?;
+
+    let states = db::query!("SELECT status FROM videos ORDER BY id")
+        .select_as::<String>()
+        .await?;
+    assert_eq!(states, ["failed", "done"]);
+    Ok(())
+}

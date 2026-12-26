@@ -67,6 +67,15 @@ pub async fn change(user: &User, id: i64, text: &str) -> laravel::Result<()> {
     laravel::abort_if(changed == 0, 404)
 }
 
+pub async fn text(user: &User, id: i64) -> laravel::Result<String> {
+    let user_id = user.id;
+
+    db::query!("SELECT text FROM facts WHERE id = {id} AND user_id = {user_id}")
+        .scalar::<String>()
+        .await?
+        .or_abort(404)
+}
+
 pub async fn forget(user: &User, id: i64) -> laravel::Result<()> {
     let user_id = user.id;
 

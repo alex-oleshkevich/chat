@@ -175,6 +175,14 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
     )
     .insert()
     .await?;
+    // The first model for a job takes it at once, as it would be used for it anyway.
+    db::query!(
+        "INSERT INTO model_roles (role, model_id)
+         SELECT purpose, id FROM available_models WHERE provider_id = {provider_id} AND slug = {slug} AND purpose <> 'chat'
+         ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id WHERE model_roles.model_id IS NULL"
+    )
+    .insert()
+    .await?;
 
     Ok(Redirect::back())
 }

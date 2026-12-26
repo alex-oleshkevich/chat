@@ -61,7 +61,6 @@ export default function Inbox({ items, takes_mail: takesMail, address }: InboxPr
                 </Button>
             </Bar>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
-                {takesMail && <MailAddress address={address} />}
                 {items.length === 0 ? (
                     <div className="mx-auto mt-[12dvh] flex max-w-sm flex-col items-center gap-3 text-center">
                         <InboxIcon className="size-8 text-muted-foreground" />
@@ -128,6 +127,7 @@ export default function Inbox({ items, takes_mail: takesMail, address }: InboxPr
                         </section>
                     </div>
                 )}
+                {takesMail && <MailAddress address={address} />}
             </div>
         </>
     );
@@ -174,7 +174,7 @@ function MailAddress({ address }: { address: string | null }) {
     }
 
     return (
-        <section aria-label={t('Your address for letters')} className="mb-9 flex max-w-xl flex-col gap-3">
+        <section aria-label={t('Your address for letters')} className="mt-10 flex max-w-xl flex-col gap-3">
             <h2 className="text-base font-semibold tracking-tight">{t('Your address for letters')}</h2>
             {address ? (
                 <>

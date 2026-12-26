@@ -1,6 +1,6 @@
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::{db, task};
 use serde_json::{Value, json};
 
 use crate::actions::charges::Work;
@@ -69,19 +69,28 @@ pub async fn create(user: Authenticated<User>, Query(source): Query<Source>) -> 
     ))
 }
 
-pub async fn draft(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<Json<Draft>> {
+pub async fn draft(
+    Authenticated(user): Authenticated<User>,
+    Params(uid): Params<String>,
+) -> laravel::Result<Json<Draft>> {
     let seat = Seat::of(&user).await?;
     let chat_id = chats::find(&user, &seat, &uid).await?.id;
-    let work = Work {
-        user: &user,
-        seat: &seat,
-        chat_id: Some(chat_id),
-        message_id: None,
-        origin: "skill",
-        kind: "text",
-    };
+    // Paid work runs to its end even when the browser leaves.
+    let draft = task::spawn(async move {
+        let work = Work {
+            user: &user,
+            seat: &seat,
+            chat_id: Some(chat_id),
+            message_id: None,
+            origin: "skill",
+            kind: "text",
+        };
 
-    Ok(Json(skills::from_chat(&work, chat_id).await?))
+        skills::from_chat(&work, chat_id).await
+    })
+    .await??;
+
+    Ok(Json(draft))
 }
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<SkillForm>) -> laravel::Result<Json<Value>> {

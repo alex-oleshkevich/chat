@@ -29,7 +29,7 @@ export default function PlanPage(props: PlanProps) {
     const [ending, setEnding] = useState(false);
     const kinds: Record<Kind, string> = {
         chats: t('Chats'),
-        pictures: t('Pictures'),
+        pictures: t('Pictures and videos'),
         loops: t('Loops'),
         other: t('Search and the rest'),
     };
@@ -105,7 +105,7 @@ export default function PlanPage(props: PlanProps) {
                                 <p className="text-muted-foreground">
                                     {lasts_until === null
                                         ? t('At this pace it is enough until the renewal.')
-                                        : t('At this pace it lasts until :date.', { date: shortDate(lasts_until) })}
+                                        : t('At this pace it lasts until :date', { date: shortDate(lasts_until) })}
                                 </p>
                             )}
                         </div>

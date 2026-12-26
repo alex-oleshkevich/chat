@@ -1,7 +1,7 @@
 use laravel::ai::Schema;
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::{db, task};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -154,17 +154,25 @@ const UNDERSTAND: &str = "The person describes a task that must repeat by itself
      schedule. Keep every condition and limit they gave. Do not add steps they did not ask for. If they gave no time, take \
      09:00. If they gave no rhythm, take every day. Write the title and the task in the person's language.";
 
-pub async fn understand(user: Authenticated<User>, Valid(wish): Valid<Wish>) -> laravel::Result<Json<Value>> {
+pub async fn understand(
+    Authenticated(user): Authenticated<User>,
+    Valid(wish): Valid<Wish>,
+) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
-    let work = Work {
-        user: &user,
-        seat: &seat,
-        chat_id: None,
-        message_id: None,
-        origin: "loop",
-        kind: "text",
-    };
-    let understood: Understood = small::ask(&work, UNDERSTAND, &wish.text).await?;
+    // Paid work runs to its end even when the browser leaves.
+    let understood = task::spawn(async move {
+        let work = Work {
+            user: &user,
+            seat: &seat,
+            chat_id: None,
+            message_id: None,
+            origin: "loop",
+            kind: "text",
+        };
+
+        small::ask::<Understood>(&work, UNDERSTAND, &wish.text).await
+    })
+    .await??;
 
     Ok(Json(serde_json::to_value(understood)?))
 }

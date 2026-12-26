@@ -1,6 +1,6 @@
 import { Head, router } from '@inertiajs/react';
 import { DownloadIcon, UploadIcon } from 'lucide-react';
-import { useState, type ChangeEvent, type ReactNode } from 'react';
+import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { SectionHead, Sectioned } from '@/components/section-nav';
@@ -11,6 +11,7 @@ import { t } from '@/lib/i18n';
 import { bring, read, type Found } from '@/lib/import';
 
 export default function Data() {
+    const picker = useRef<HTMLInputElement>(null);
     const [reading, setReading] = useState(false);
     const [found, setFound] = useState<Found>();
     const [done, setDone] = useState<number>();
@@ -76,19 +77,18 @@ export default function Data() {
                         <>
                             <Button
                                 variant="outline"
-                                nativeButton={false}
                                 className="self-start"
                                 disabled={reading}
-                                render={<label htmlFor="old-chats" />}
+                                onClick={() => picker.current?.click()}
                             >
                                 <UploadIcon />
                                 {reading ? t('Reading the archive') : t('Choose the archive')}
                             </Button>
                             <input
-                                id="old-chats"
+                                ref={picker}
                                 type="file"
                                 accept=".zip,.json"
-                                className="sr-only"
+                                className="hidden"
                                 aria-label={t('Archive with chats')}
                                 onChange={choose}
                             />

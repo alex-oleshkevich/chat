@@ -10,6 +10,7 @@ use crate::support::price::estimate_tokens;
 
 const MOST_LETTERS: usize = 60_000;
 const SHORT_ADDRESS: usize = 200;
+const MOST_REPEATS: usize = 4;
 
 const CHANGE: &str = "You change one element of a web page. You get the element and a wish. Give back the whole new HTML of \
      this element: one root element, with the same tag unless the wish needs another. Change only what the wish asks for and \
@@ -47,7 +48,7 @@ fn hide_pictures(html: &str) -> (String, Vec<String>) {
 fn show_pictures(mut html: String, kept: &[String]) -> String {
     // From the last one, so kept:1 does not match the start of kept:12.
     for (index, address) in kept.iter().enumerate().rev() {
-        html = html.replace(&format!("kept:{}", index + 1), address);
+        html = html.replacen(&format!("kept:{}", index + 1), address, MOST_REPEATS);
     }
 
     html

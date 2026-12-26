@@ -40,7 +40,7 @@ pub struct StopForm {
 fn lasts_until(standing: &Standing, now: i64) -> Option<i64> {
     let until = standing.until?;
     let passed = i128::from((now - standing.since).max(1));
-    let left = i128::from(standing.left_nano()) * passed / i128::from(standing.spent_nano.max(1));
+    let left = i128::from(standing.left_nano()) * passed / i128::from(standing.settled_nano.max(1));
     let end = i128::from(now) + left;
 
     (end < i128::from(until)).then(|| i64::try_from(end).unwrap_or(until))

@@ -53,7 +53,8 @@ export function open(page: MessagePage): ChatState {
 export function reduce(state: ChatState, action: Action): ChatState {
     switch (action.type) {
         case 'asked':
-            return { ...state, asking: action.question };
+            // The reply to the first try can be lost after the answer has come.
+            return arrived(state, action.question) ? state : { ...state, asking: action.question };
         case 'refused':
             return { ...state, asking: null };
         case 'lost':
@@ -145,6 +146,10 @@ function answers(messages: ReadonlyMap<number, Message>, head: number | null, as
     const question = newest?.role === 'assistant' ? messages.get(newest.parent_id ?? 0) : newest;
 
     return asking !== null && question?.client_id === asking.client_id;
+}
+
+function arrived(state: ChatState, question: Question) {
+    return state.known.values().some((message) => message.client_id === question.client_id);
 }
 
 /** The visible branch: from the newest message up through its parents. */
