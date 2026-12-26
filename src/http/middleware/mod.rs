@@ -43,7 +43,7 @@ fn site_policy() -> String {
     let clerk = Clerk::current().frontend().unwrap_or_default();
 
     format!(
-        "default-src 'self'; img-src 'self' data: blob: https://img.clerk.com; \
+        "default-src 'self'; img-src 'self' data: blob: https://img.clerk.com; media-src 'self' data: blob:; \
          style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; \
          script-src 'self' {clerk} https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com; \
          connect-src 'self' {clerk} https://*.protect.clerk.com:*; \

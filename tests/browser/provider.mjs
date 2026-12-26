@@ -57,6 +57,20 @@ const forms = {
     title: { title: 'What to take to the fair' },
 };
 
+const tone = Buffer.alloc(44 + 24_000);
+tone.write('RIFF', 0);
+tone.writeUInt32LE(tone.length - 8, 4);
+tone.write('WAVEfmt ', 8);
+tone.writeUInt32LE(16, 16);
+tone.writeUInt16LE(1, 20);
+tone.writeUInt16LE(1, 22);
+tone.writeUInt32LE(8_000, 24);
+tone.writeUInt32LE(16_000, 28);
+tone.writeUInt16LE(2, 32);
+tone.writeUInt16LE(16, 34);
+tone.write('data', 36);
+tone.writeUInt32LE(24_000, 40);
+
 createServer(async (request, response) => {
     if (request.url.endsWith('/models')) {
         response.setHeader('content-type', 'application/json');
@@ -65,6 +79,8 @@ createServer(async (request, response) => {
                 data: [
                     { id: 'fake-large', name: 'Fake Large' },
                     { id: 'fake-small', name: 'Fake Small' },
+                    { id: 'fake-tts', name: 'Fake Voice' },
+                    { id: 'fake-transcribe', name: 'Fake Ear' },
                 ],
             }),
         );
@@ -75,6 +91,18 @@ createServer(async (request, response) => {
     let body = '';
     for await (const piece of request) {
         body += piece;
+    }
+    if (request.url.endsWith('/audio/speech')) {
+        response.setHeader('content-type', 'audio/wav');
+        response.end(tone);
+
+        return;
+    }
+    if (request.url.endsWith('/audio/transcriptions')) {
+        response.setHeader('content-type', 'application/json');
+        response.end('{"text":"What do we take to the fair?"}');
+
+        return;
     }
     const { messages, stream, response_format, tools } = JSON.parse(body);
     const last = messages.at(-1).content;

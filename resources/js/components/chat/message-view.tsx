@@ -21,6 +21,7 @@ import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
+import { ReadAloudButton } from '@/components/chat/voice';
 import { Monogram } from '@/components/sidebar';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
@@ -216,7 +217,14 @@ export function Answer(props: MessageViewProps) {
                 <div className="flex flex-wrap items-center gap-x-4">
                     <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                         <SparklesIcon className="size-3.5 shrink-0" />
-                        <span className="truncate">{message.model_name}</span>
+                        <span className="truncate">
+                            {message.stands_in_for
+                                ? t(':model answered, :other was silent', {
+                                      model: message.model_name ?? '',
+                                      other: message.stands_in_for,
+                                  })
+                                : message.model_name}
+                        </span>
                     </span>
                     {message.sources.length > 0 && (
                         <button
@@ -231,6 +239,7 @@ export function Answer(props: MessageViewProps) {
                     <div className="ms-auto flex items-center text-muted-foreground">
                         <Versions message={message} busy={busy} onOpen={onOpenVersion} />
                         {message.content !== '' && <CopyButton text={message.content} />}
+                        {message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {message.content !== '' && <SaveMenu base={`${base}/download`} />}
                         {!reader && (
                             <Menu.Trigger

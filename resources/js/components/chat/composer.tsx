@@ -29,6 +29,7 @@ import {
     type Filled,
     type SkillListHandle,
 } from '@/components/chat/skill-picker';
+import { DictateButton } from '@/components/chat/voice';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
@@ -179,6 +180,20 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 noteChange();
             }
         },
+        dictate: (words: string) => {
+            const field = input.current;
+            if (field) {
+                const before = field.value.slice(0, field.selectionStart);
+                field.setRangeText(
+                    before && !/\s$/.test(before) ? ` ${words}` : words,
+                    field.selectionStart,
+                    field.selectionEnd,
+                    'end',
+                );
+                field.focus();
+                noteChange();
+            }
+        },
         paste: (event: ClipboardEvent) => {
             if (event.clipboardData.files.length > 0) {
                 event.preventDefault();
@@ -305,6 +320,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 )}
                 {props.children}
                 <span className="flex-1" />
+                <DictateButton onWords={handle.dictate} />
                 <ModelPicker models={models} value={modelId} onChange={props.onModelChange} />
                 {answering && (
                     <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={props.onStop}>

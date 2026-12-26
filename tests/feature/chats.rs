@@ -389,3 +389,23 @@ async fn wait_for_text(uid: &str) {
 
     panic!("the answer never started");
 }
+
+#[laravel::test]
+async fn the_last_seven_copies_of_the_database_stay(_app: Application) -> laravel::Result<()> {
+    let folder = std::env::temp_dir().join(format!("copies-{}", laravel::str::random(8)));
+    std::fs::create_dir(&folder)?;
+    for day in 1..=9 {
+        std::fs::write(folder.join(format!("2026-12-0{day}.sqlite")), "")?;
+    }
+
+    upkeep::keep_last(&folder).await?;
+    let mut kept: Vec<_> = std::fs::read_dir(&folder)?
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    std::fs::remove_dir_all(&folder)?;
+    kept.sort();
+
+    assert_eq!(kept.len(), 7);
+    assert_eq!(kept[0], "2026-12-03.sqlite");
+    Ok(())
+}

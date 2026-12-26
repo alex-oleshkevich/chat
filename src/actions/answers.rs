@@ -257,12 +257,20 @@ where
     task::spawn(async move {
         let (value, run) = work.await?;
 
-        if let Some(run) = run {
+        if let Some(mut run) = run {
             let live: Inject<Live> = laravel::resolve().await?;
             let cancel = live.started(run.answer_id);
 
             task::background(async move {
-                let outcome = drive(&run, &cancel).await;
+                let mut outcome = drive(&run, &cancel).await;
+                match stand_in(&run, &outcome).await {
+                    Ok(Some(spare)) => {
+                        run = spare;
+                        outcome = drive(&run, &cancel).await;
+                    }
+                    Ok(None) => {}
+                    Err(error) => tracing::warn!(%error, "no model could stand in"),
+                }
                 let settled = settle(&run, outcome).await;
                 live.finished(run.answer_id);
                 name_chat(&run).await?;
@@ -274,6 +282,59 @@ where
         Ok(value)
     })
     .await?
+}
+
+/// The same answer given to another model, when the chosen one fell silent before its first word.
+async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> {
+    let Ending::Failed(error) = &outcome.ending else {
+        return Ok(None);
+    };
+    if outcome.responded || failure_code(error) == "request_rejected" {
+        return Ok(None);
+    }
+    let Some(spare) = run.model.stand_in().await? else {
+        return Ok(None);
+    };
+    let spare = own_keys::prefer(run.desk.user.id, spare).await?;
+    let does_the_same = spare.funding() == run.model.funding()
+        && spare.sees_images >= run.model.sees_images
+        && spare.uses_tools >= run.model.uses_tools;
+    let affordable = spare
+        .price()
+        .affordable_output(estimate_tokens(outcome.prompt_chars) * 3 / 2, run.hold_nano);
+    if !does_the_same || affordable < LEAST_ANSWER_TOKENS {
+        return Ok(None);
+    }
+    let own_limit = spare.max_output_tokens.and_then(|most| u32::try_from(most).ok());
+    let max_tokens = u32::try_from(affordable)
+        .unwrap_or(u32::MAX)
+        .min(own_limit.unwrap_or(u32::MAX))
+        .min(run.max_tokens);
+    tracing::warn!(%error, failed = run.model.slug, spare = spare.slug, "another model stands in");
+
+    let (chat_id, answer_id, call_id, absent) = (run.chat_id, run.answer_id, run.call_id, &run.model.name);
+    db::transaction(async |_| {
+        db::query!(
+            "UPDATE messages SET model_id = {spare.id}, model_name = {spare.name}, stands_in_for = {absent} WHERE id = {answer_id}"
+        )
+        .update()
+        .await?;
+        db::query!(
+            "UPDATE usage_calls SET provider_kind = {spare.kind}, provider_name = {spare.provider_name},
+               model_slug = {spare.slug}, model_name = {spare.name} WHERE id = {call_id}"
+        )
+        .update()
+        .await?;
+
+        chats::publish_message(chat_id, answer_id).await
+    })
+    .await?;
+
+    Ok(Some(Run {
+        model: spare,
+        max_tokens,
+        ..run.clone()
+    }))
 }
 
 /// Gives a new chat a title by its first answer. Until then it carries the first words of the question.

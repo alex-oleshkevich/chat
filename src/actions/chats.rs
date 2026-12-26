@@ -59,6 +59,8 @@ pub struct MessageCard {
     pub error_code: Option<String>,
     pub model_id: Option<i64>,
     pub model_name: Option<String>,
+    /// The model that was asked first and did not answer.
+    pub stands_in_for: Option<String>,
     pub created_at: i64,
     pub duration_ms: Option<i64>,
     #[db(json)]

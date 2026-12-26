@@ -7,3 +7,4 @@ mod repeats;
 mod sharing;
 mod support;
 mod tools;
+mod voice;

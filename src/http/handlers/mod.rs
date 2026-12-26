@@ -23,5 +23,6 @@ pub mod sessions;
 pub mod settings;
 pub mod shared;
 pub mod skills;
+pub mod voice;
 pub mod webhooks;
 pub mod workspaces;

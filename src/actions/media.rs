@@ -42,7 +42,7 @@ pub fn nano(usage: &Value) -> Option<i64> {
     Some((dollars * 1e9).ceil() as i64)
 }
 
-async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<Value> {
+pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<Value> {
     let response = client::post(format!("{}{path}", model.base_url))
         .token(model.key()?.unwrap_or_default())
         .total_timeout(wait)

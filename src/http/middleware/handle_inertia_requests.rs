@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::actions::{admins, plans};
 use crate::http::handlers::chats;
-use crate::models::{Role, Seat, User};
+use crate::models::{Purpose, Role, Seat, User};
 
 #[derive(Serialize, db::FromRow)]
 struct WorkspaceItem {
@@ -72,6 +72,17 @@ impl inertia::Middleware for HandleInertiaRequests {
                         "own_keys": standing.own_keys,
                     }))
                 }
+            }),
+            voice => inertia::lazy(async || {
+                let made_for: Vec<Purpose> =
+                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
+                        .select_as()
+                        .await?;
+
+                Ok::<_, laravel::Error>(json!({
+                    "hears": made_for.contains(&Purpose::Transcription),
+                    "speaks": made_for.contains(&Purpose::Speech),
+                }))
             }),
             sidebar => inertia::lazy(async move || chats::sidebar(&user, &Seat::of(&user).await?).await),
         })

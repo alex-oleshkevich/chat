@@ -29,4 +29,5 @@ pub mod small;
 pub mod stats;
 pub mod tools;
 pub mod upkeep;
+pub mod voice;
 pub mod web;

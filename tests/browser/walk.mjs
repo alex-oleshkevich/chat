@@ -16,7 +16,9 @@ const email = `walk-${Date.now()}+clerk_test@example.com`;
 const password = `walk-${crypto.randomUUID()}`;
 
 mkdirSync(shots, { recursive: true });
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+    args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+});
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: base });
 const page = await context.newPage();
@@ -147,6 +149,17 @@ await step('admin', async () => {
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
+    for (const [purpose, name] of [
+        ['Voice', 'Fake Voice'],
+        ['Hearing', 'Fake Ear'],
+    ]) {
+        await office.getByRole('button', { name: 'Add a model' }).click();
+        await office.getByRole('button', { name: purpose, exact: true }).click();
+        await office.getByRole('option', { name }).click();
+        await office.getByLabel(purpose === 'Voice' ? '1000 letters, $' : 'One minute, $').fill('0.01');
+        await office.getByRole('button', { name: 'Add', exact: true }).click();
+        await office.getByRole('dialog').waitFor({ state: 'hidden' });
+    }
     await check('admin-models', office);
 });
 
@@ -164,6 +177,23 @@ await step('first-chat', async () => {
     assert.ok(!(await page.locator('body').innerText()).includes('$'));
     await page.reload();
     await page.getByText('That is all for').waitFor();
+});
+
+await step('voice', async () => {
+    await page.getByRole('button', { name: 'Say it by voice' }).click();
+    const finish = page.getByRole('button', { name: 'Finish and write it down' });
+    await finish.waitFor();
+    await page.waitForTimeout(600);
+    await check('dictation');
+    await finish.click();
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === 'What do we take to the fair?');
+    await composer.fill('');
+    await page.getByRole('button', { name: 'Read aloud' }).last().click();
+    const stop = page.getByRole('button', { name: 'Stop', exact: true });
+    await stop.waitFor();
+    await shot('reading');
+    await stop.click();
+    await page.getByRole('button', { name: 'Read aloud' }).last().waitFor();
 });
 
 await step('stream', async () => {

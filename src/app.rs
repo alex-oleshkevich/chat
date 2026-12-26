@@ -54,6 +54,10 @@ pub fn configure() -> ApplicationBuilder {
                 .name("check-models")
                 .when(|host| host.is_server());
             ticks
+                .every(1.hours(), upkeep::copy_database)
+                .name("copy-database")
+                .when(|host| host.is_server());
+            ticks
                 .every(1.hours(), upkeep::empty_trash)
                 .name("empty-trash")
                 .when(|host| host.is_server());

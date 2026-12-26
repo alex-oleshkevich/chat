@@ -211,6 +211,18 @@ impl AiModel {
         stand_in.ok_or_else(|| laravel::abort_with(409, lang::get!("This is not set up yet.")))
     }
 
+    /// Another model of the operator's choice for the time when this one does not answer.
+    pub async fn stand_in(&self) -> laravel::Result<Option<Self>> {
+        let id = self.id;
+
+        db::query!(
+            "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
+             WHERE r.role = 'chat' AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
+        )
+        .select_one_as()
+        .await
+    }
+
     pub fn price(&self) -> Price {
         Price {
             input_pico: self.input_pico,

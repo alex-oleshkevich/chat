@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     admin, answers, artifacts, chats, connections, exports, files, folders, guests, inbox, invitations, library,
     locales, loops, members, memory, messages, people, plans, screens, search, sessions, settings, shared, skills,
-    webhooks, workspaces,
+    voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -65,6 +65,14 @@ pub fn routes(route: &mut Router) {
                     route.post("/chats", chats::store);
                     route.post("/c/{uid}/messages", messages::store);
                     route.post("/c/{uid}/messages/{id}/answers", answers::store);
+                });
+            route
+                .middleware(Throttle::per_minute(60).bucket("voice"))
+                .group(|route| {
+                    route
+                        .post("/voice", voice::store)
+                        .middleware(LimitUploads::megabytes(6));
+                    route.post("/c/{uid}/messages/{id}/voice", voice::show);
                 });
             route.get("/c/{uid}", chats::show);
             route.patch("/c/{uid}", chats::update);

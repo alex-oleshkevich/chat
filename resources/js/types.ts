@@ -165,6 +165,8 @@ export interface Message {
     error_code: string | null;
     model_id: number | null;
     model_name: string | null;
+    /** The model that was asked first and did not answer. */
+    stands_in_for: string | null;
     created_at: number;
     duration_ms: number | null;
     versions: number[];
@@ -202,6 +204,7 @@ export interface SharedProps {
     user: { name: string; email: string } | null;
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
+    voice?: { hears: boolean; speaks: boolean };
     plan?: { name: string | null; percent: number; until: number | null; own_keys: boolean };
     sidebar?: {
         chats: ChatItem[];
