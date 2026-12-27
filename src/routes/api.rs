@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
     answers, api, artifacts, chats, connections, files, folders, loops, messages, notices, screens, search, skills,
-    voice,
+    timezones, voice,
 };
 
 pub fn routes(route: &mut Router) {
@@ -14,6 +14,7 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate::via::<ClerkTokens>())
         .group(|route| {
             route.get("/me", api::me);
+            route.put("/timezone", timezones::update);
 
             route.get("/chats", api::chats);
             route.get("/chats/older", chats::older);

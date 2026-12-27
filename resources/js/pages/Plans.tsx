@@ -84,7 +84,9 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                                         <Item>{t('or :count pictures', { count: count(plan.pictures) })}</Item>
                                     )}
                                     <Item>{t(':count GB for files', { count: plan.files_gb })}</Item>
-                                    <Item>{tn(plan.loops, ':count loop at once', ':count loops at once')}</Item>
+                                    <Item>
+                                        {tn(plan.loops, ':count task on a schedule', ':count tasks on a schedule')}
+                                    </Item>
                                 </ul>
                                 {mine ? (
                                     <p className="flex h-9 items-center text-muted-foreground">{t('Your plan')}</p>

@@ -244,7 +244,7 @@ export interface SharedProps {
     own_keys_open: boolean;
     /** The worker of the browser gave a saved copy of the page. */
     saved_at?: number;
-    user: { name: string; email: string } | null;
+    user: { name: string; email: string; timezone: string | null } | null;
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
     voice?: { hears: boolean; speaks: boolean };

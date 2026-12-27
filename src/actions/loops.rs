@@ -256,7 +256,8 @@ async fn claim_due() -> laravel::Result<()> {
             }
 
             db::query!(
-                "INSERT INTO loop_runs (loop_id, due_at, status, created_at) VALUES ({id}, {due_at}, 'running', {now})
+                "INSERT INTO loop_runs (loop_id, due_at, status, created_at) SELECT {id}, {due_at}, 'running', {now}
+                 WHERE NOT EXISTS (SELECT 1 FROM loop_runs WHERE loop_id = {id} AND status = 'running')
                  ON CONFLICT DO NOTHING RETURNING id"
             )
             .insert_returning_id()
@@ -273,16 +274,27 @@ async fn claim_due() -> laravel::Result<()> {
 
 pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<i64> {
     let (id, now) = (item.id, now_ms());
-    let run_id = db::query!(
-        "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at)
-         VALUES ({id}, {now}, {rehearsal}, 'running', {now}) RETURNING id"
+    let started = db::query!(
+        "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at) SELECT {id}, {now}, {rehearsal}, 'running', {now}
+         WHERE NOT EXISTS (SELECT 1 FROM loop_runs WHERE loop_id = {id} AND status = 'running')
+         ON CONFLICT DO NOTHING RETURNING id"
     )
     .insert_returning_id()
-    .await?
-    .or_abort(500)?;
-    answer(run_id).await?;
+    .await?;
+    if let Some(run_id) = started {
+        answer(run_id).await?;
 
-    Ok(run_id)
+        return Ok(run_id);
+    }
+
+    // The page may not know about the run that goes on, so it is led to it.
+    let real = db::query!("SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'running' AND rehearsal = 0")
+        .scalar::<i64>()
+        .await?;
+    match real {
+        Some(run_id) if !rehearsal => Ok(run_id),
+        _ => laravel::abort!(409, "{}", lang::get!("It is already running.")),
+    }
 }
 
 async fn answer(run_id: i64) -> laravel::Result<()> {
@@ -317,7 +329,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
     let seat = Seat::in_workspace(&user, item.workspace_id).await?;
     let left = item.month_limit_nano - month_cost(item.chat_id).await?;
     if left <= 0 {
-        laravel::abort!(409, "{}", lang::get!("The monthly limit of this loop is used up."));
+        laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
     let question = question(&item).await?;
 
@@ -381,18 +393,21 @@ struct Ended {
     error_code: Option<String>,
     content: String,
     retried: bool,
+    locale: String,
 }
 
 async fn close_runs() -> laravel::Result<()> {
     let ended: Vec<Ended> = db::query!(
-        "SELECT r.id, m.status, m.error_code, m.content, coalesce(r.reason = 'retried', 0) AS retried
-         FROM loop_runs r JOIN messages m ON m.id = r.message_id WHERE r.status = 'running' AND m.status <> 'streaming'"
+        "SELECT r.id, m.status, m.error_code, m.content, coalesce(r.reason = 'retried', 0) AS retried, u.locale
+         FROM loop_runs r JOIN messages m ON m.id = r.message_id JOIN loops l ON l.id = r.loop_id JOIN users u ON u.id = l.user_id
+         WHERE r.status = 'running' AND m.status <> 'streaming'"
     )
     .select_as()
     .await?;
 
     for run in ended {
         let id = run.id;
+        lang::set_locale(&run.locale);
         match run.status.as_str() {
             "done" if run.content.trim().trim_matches(['*', '`', '.']) == NOTHING_NEW => finish(id, "same", "").await?,
             "done" | "truncated" => finish(id, "done", "").await?,
@@ -406,10 +421,10 @@ async fn close_runs() -> laravel::Result<()> {
             "stopped" => finish(id, "failed", &lang::get!("Stopped by hand.")).await?,
             _ => {
                 let code = run.error_code.unwrap_or_default();
-                let reason = if code == "refused" {
-                    lang::get!("The model declined to answer this.")
-                } else {
-                    lang::get!("The model does not respond. Try again or choose another one.")
+                let reason = match code.as_str() {
+                    "refused" => lang::get!("The model declined to answer this."),
+                    "empty" => lang::get!("The model returned nothing."),
+                    _ => lang::get!("The model does not respond. Try again or choose another one."),
                 };
                 finish(id, "failed", &reason).await?;
             }
@@ -484,6 +499,39 @@ async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> 
     .await
 }
 
+/// The first words of a result, for a list.
+pub fn gist(markdown: &str) -> String {
+    let sentences: Vec<&str> = markdown
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(['#', '|']))
+        .collect();
+    let text = match plain(&sentences.join("\n")) {
+        text if text.is_empty() => plain(markdown),
+        text => text,
+    };
+
+    without_sources(&text).chars().take(200).collect()
+}
+
+fn without_sources(text: &str) -> String {
+    let mut parts = text.split('[');
+    let mut clean = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once(']') {
+            Some((number, rest)) if !number.is_empty() && number.chars().all(|sign| sign.is_ascii_digit()) => {
+                clean.truncate(clean.trim_end().len());
+                clean.push_str(rest);
+            }
+            _ => {
+                clean.push('[');
+                clean.push_str(part);
+            }
+        }
+    }
+
+    clean
+}
+
 fn plain(markdown: &str) -> String {
     use pulldown_cmark::{Event, Parser, TagEnd};
 
@@ -504,4 +552,17 @@ fn plain(markdown: &str) -> String {
     }
 
     text.trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gist;
+
+    #[test]
+    fn a_gist_is_the_first_words_without_headings_tables_and_sources() {
+        let result = "## Rates\n\nThe euro is **4.21** [1][2]. See [notes].\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+
+        assert_eq!(gist(result), "The euro is 4.21. See [notes].");
+        assert_eq!(gist("# Only a title"), "Only a title");
+    }
 }

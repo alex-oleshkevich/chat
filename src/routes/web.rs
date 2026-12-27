@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports, files,
     folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory, messages,
-    notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice,
-    webhooks, workspaces,
+    notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, timezones, videos,
+    voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -58,6 +58,7 @@ pub fn routes(route: &mut Router) {
         .middleware(refuse_blocked)
         .group(|route| {
             route.post("/logout", sessions::destroy);
+            route.put("/timezone", timezones::update);
 
             route.get("/archive", chats::archive);
             route

@@ -50,7 +50,7 @@ const NANO = 1e9;
 const GIGABYTE = 1e9;
 
 const works = (): Record<Markup['kind'], string> => ({
-    text: t('Chats and loops'),
+    text: t('Chats and tasks'),
     image: t('Pictures'),
     video: t('Video'),
     transcription: t('Speech to text'),
@@ -149,7 +149,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                             <TableHead>{t('Price, $')}</TableHead>
                             <TableHead>{t('Quota, $')}</TableHead>
                             <TableHead>{t('Files, GB')}</TableHead>
-                            <TableHead>{t('Loops')}</TableHead>
+                            <TableHead>{t('Tasks')}</TableHead>
                             <TableHead>{t('Hidden')}</TableHead>
                             <TableHead>{t('Computer hours')}</TableHead>
                             <TableHead>{t('Price in Paddle')}</TableHead>
@@ -201,7 +201,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                     </TableCell>
                                     <TableCell>
                                         <Amount
-                                            label={t('Loops')}
+                                            label={t('Tasks')}
                                             value={plan.loops}
                                             onChange={(value) => change(plan.id, { loops: Math.round(value) })}
                                         />
@@ -247,7 +247,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                 </Table>
                 <p className="mt-4 max-w-3xl text-pretty text-muted-foreground">
                     {t(
-                        'What we keep is counted as if all went to chats, after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and loops work for everyone at once.',
+                        'What we keep is counted as if all went to chats, after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and tasks work for everyone at once.',
                     )}
                 </p>
                 <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-2">
@@ -294,9 +294,9 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                 onChange={(value) => setData('trial_files_bytes', Math.round(value * GIGABYTE))}
                             />
                         </Row>
-                        <Row label={t('Loops')}>
+                        <Row label={t('Tasks')}>
                             <Amount
-                                label={t('Loops')}
+                                label={t('Tasks')}
                                 value={data.trial_loops}
                                 onChange={(value) => setData('trial_loops', Math.round(value))}
                             />
@@ -326,9 +326,9 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                         onChange={(value) => setData('own_files_bytes', Math.round(value * GIGABYTE))}
                                     />
                                 </Row>
-                                <Row label={t('Loops')}>
+                                <Row label={t('Tasks')}>
                                     <Amount
-                                        label={t('Loops')}
+                                        label={t('Tasks')}
                                         value={data.own_loops}
                                         onChange={(value) => setData('own_loops', Math.round(value))}
                                     />

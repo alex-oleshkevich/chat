@@ -80,6 +80,8 @@ async function soundOf(clips: Clip[], inputs: Input[], fade = 0) {
     return heard ? mix.startRendering() : undefined;
 }
 
+const cannotSaveSound = () => t('This browser cannot save sound. Try a newer Chrome, Edge or Safari.');
+
 const FADE_SECONDS = 1.5;
 
 /** Cuts the clips and joins them into one recording. */
@@ -92,7 +94,7 @@ export async function joinSound(clips: Clip[], name: string, smooth: boolean) {
         const format = aac ? new Mp4OutputFormat() : new OggOutputFormat();
         const codec = aac ? 'aac' : await getFirstEncodableAudioCodec(format.getSupportedAudioCodecs());
         if (!sound || !codec) {
-            throw new Error(t('This browser cannot save sound. Try a newer Chrome, Edge or Safari.'));
+            throw new Error(cannotSaveSound());
         }
         const output = new Output({ format, target: new BufferTarget() });
         const speaker = new AudioBufferSource({ codec, quality: QUALITY_HIGH });
@@ -193,6 +195,9 @@ export async function join(clips: Clip[], name: string, onProgress: (part: numbe
 
         const sound = await soundOf(clips, inputs);
         const voice = sound && (await getFirstEncodableAudioCodec(format.getSupportedAudioCodecs()));
+        if (sound && !voice) {
+            throw new Error(cannotSaveSound());
+        }
         const speaker = voice && new AudioBufferSource({ codec: voice, quality: QUALITY_HIGH });
         if (speaker) {
             output.addAudioTrack(speaker);

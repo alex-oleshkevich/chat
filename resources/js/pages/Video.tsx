@@ -47,6 +47,8 @@ interface VideoProps {
     others: Source[];
 }
 
+const NEAR = 0.01;
+
 const clipOf = ({ uid, name }: Source): Clip => ({ key: crypto.randomUUID(), uid, name, from: 0, to: 0, length: 0 });
 
 export default function VideoPage(props: VideoProps) {
@@ -55,14 +57,15 @@ export default function VideoPage(props: VideoProps) {
 
 function Editor({ video, others }: VideoProps) {
     const isSound = video.kind === 'audio';
-    const history = useHistory(() => ({ clips: [clipOf(video)], smooth: false }));
+    const [done, setDone] = useState<number>();
+    const busy = done !== undefined;
+    const history = useHistory(() => ({ clips: [clipOf(video)], smooth: false }), busy);
     const { clips, smooth } = history.now;
     const [open, setOpen] = useState(0);
     const [at, setAt] = useState(0);
     const [playing, setPlaying] = useState(false);
     const [muted, setMuted] = useState(false);
     const [zoom, setZoom] = useState(1);
-    const [done, setDone] = useState<number>();
     const [cannot, setCannot] = useState<string>();
     const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
     const picker = useRef<HTMLInputElement>(null);
@@ -74,7 +77,6 @@ function Editor({ video, others }: VideoProps) {
     const whole = lengthOf(clips);
     const known = clips.every((clip) => clip.length > 0);
     const touched = smooth || clips.length > 1 || clips.some((clip) => clip.from > 0 || clip.to < clip.length);
-    const busy = done !== undefined;
     const before = (place: number) => lengthOf(clips.slice(0, place));
 
     useEffect(() => {
@@ -247,6 +249,15 @@ function Editor({ video, others }: VideoProps) {
         return () => cancelAnimationFrame(frame);
     }, [playing]);
 
+    // Undoing may leave less of the work than the place where it stood.
+    const settle = useEffectEvent(() => {
+        const moment = shown.from + at - before(index);
+        if (!playing && known && (at > whole + NEAR || moment < shown.from - NEAR || moment > shown.to + NEAR)) {
+            handle.seek(Math.min(at, whole));
+        }
+    });
+    useEffect(() => settle(), [clips]);
+
     // Added clips are measured at once, not when their turn to play comes.
     const measureAll = useEffectEvent((uids: string[]) => uids.forEach((uid) => void handle.measured(uid, NaN)));
     const unmeasured = [...new Set(clips.filter((clip) => clip.length === 0).map((clip) => clip.uid))].join();
@@ -257,9 +268,9 @@ function Editor({ video, others }: VideoProps) {
     }, [unmeasured]);
 
     const press = useEffectEvent((event: KeyboardEvent) => {
-        const onTool = (event.target as Element).closest('input, textarea, [role=menu]');
+        const onTool = (event.target as Element).closest('input, textarea, [role=menu], [role=alertdialog]');
         const onButton = (event.target as Element).closest('button, a');
-        if (onTool || event.ctrlKey || event.metaKey || busy) {
+        if (onTool || event.ctrlKey || event.metaKey || event.altKey || busy) {
             return;
         }
         if (event.code === 'Space' && !onButton) {
@@ -311,7 +322,7 @@ function Editor({ video, others }: VideoProps) {
     return (
         <Studio
             title={video.name}
-            lead={<Back unsaved={known && touched} />}
+            lead={<Back unsaved={known && touched && !busy} />}
             tools={<StepsBack {...history} />}
             actions={
                 <>
@@ -514,7 +525,7 @@ function Editor({ video, others }: VideoProps) {
                             label={t('On the whole screen')}
                             variant="outline"
                             className="absolute end-3 bottom-3"
-                            onClick={() => void player.current?.requestFullscreen()}
+                            onClick={() => openWhole(player.current!)}
                         >
                             <MaximizeIcon />
                         </IconButton>
@@ -531,6 +542,15 @@ function Editor({ video, others }: VideoProps) {
             )}
         </Studio>
     );
+}
+
+/** An iPhone shows only a video itself on the whole screen, and only by its own name for it. */
+function openWhole(node: HTMLVideoElement & { webkitEnterFullscreen?: () => void }) {
+    if ('requestFullscreen' in node) {
+        void node.requestFullscreen();
+    } else {
+        (node as { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
+    }
 }
 
 const BARS = 160;

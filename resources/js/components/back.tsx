@@ -1,9 +1,8 @@
-import { Link, router } from '@inertiajs/react';
+import { Link } from '@inertiajs/react';
 import { ArrowLeftIcon } from 'lucide-react';
-import { useState } from 'react';
 
-import { Confirm } from '@/components/confirm';
 import { Button } from '@/components/ui/button';
+import { Unsaved, unlessUnsaved } from '@/components/unsaved';
 import { cameFrom } from '@/lib/came-from';
 import { t } from '@/lib/i18n';
 
@@ -25,7 +24,6 @@ function origin() {
 }
 
 export function Back({ to, unsaved = false, onLeave }: BackProps) {
-    const [asking, setAsking] = useState(false);
     const { href, name } = to ?? origin();
 
     return (
@@ -39,13 +37,9 @@ export function Back({ to, unsaved = false, onLeave }: BackProps) {
                     <Link
                         href={href}
                         onClick={(event) => {
-                            if (unsaved || onLeave) {
+                            if (onLeave) {
                                 event.preventDefault();
-                            }
-                            if (unsaved) {
-                                setAsking(true);
-                            } else {
-                                onLeave?.();
+                                unlessUnsaved(onLeave);
                             }
                         }}
                     />
@@ -54,15 +48,7 @@ export function Back({ to, unsaved = false, onLeave }: BackProps) {
                 <ArrowLeftIcon />
                 <span className="max-sm:sr-only">{name}</span>
             </Button>
-            <Confirm
-                open={asking}
-                title={t('Leave without saving?')}
-                action={t('Leave')}
-                onClose={() => setAsking(false)}
-                onConfirm={onLeave ?? (() => router.visit(href))}
-            >
-                {t('What you changed here will be lost.')}
-            </Confirm>
+            <Unsaved unsaved={unsaved} />
         </>
     );
 }

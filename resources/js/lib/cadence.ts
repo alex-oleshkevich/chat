@@ -1,4 +1,5 @@
 import { locale, t } from '@/lib/i18n';
+import type { Loop } from '@/types';
 
 export interface Cadence {
     every: 'hour' | 'day' | 'week' | 'month';
@@ -32,12 +33,20 @@ export function describe({ every, time, weekdays, month_day }: Cadence) {
 
 export const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export function dateTime(ms: number, timezone?: string) {
-    return new Date(ms).toLocaleString(locale(), {
-        day: 'numeric',
-        month: 'long',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: timezone,
-    });
+/** Today, yesterday and tomorrow by their names, other days by the date. */
+function dayName(ms: number) {
+    const days = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+
+    return Math.abs(days) <= 1
+        ? new Intl.RelativeTimeFormat(locale(), { numeric: 'auto' }).format(days, 'day')
+        : new Date(ms).toLocaleDateString(locale(), { day: 'numeric', month: 'long' });
+}
+
+export function dayTime(ms: number) {
+    return `${dayName(ms)}, ${new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** The hour is already in the schedule, unless it runs every hour or lives in another time zone. */
+export function nextTime({ cadence, timezone }: Pick<Loop, 'cadence' | 'timezone'>, at: number) {
+    return cadence.every === 'hour' || timezone !== TIMEZONE ? dayTime(at) : dayName(at);
 }

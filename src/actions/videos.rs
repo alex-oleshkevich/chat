@@ -190,7 +190,7 @@ async fn look(video: &Ordered) -> laravel::Result<Fate> {
     let film = client::get(format!("{address}/content"))
         .token(&key)
         .query([("index", "0")])
-        .total_timeout(Duration::from_secs(300))
+        .timeout(Duration::from_secs(300))
         .await?
         .ensure_successful()?;
 

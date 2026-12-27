@@ -354,7 +354,7 @@ pub async fn check_loops(user_id: i64, except: Option<i64>) -> laravel::Result<(
             402,
             "{}",
             lang::get!(
-                "Your plan runs :count loops at once. Turn one off or choose a larger plan.",
+                "Your plan runs :count tasks on a schedule. Turn one off or choose a larger plan.",
                 count = allowed
             )
         );

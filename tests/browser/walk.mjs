@@ -437,8 +437,24 @@ await step('artifact', async () => {
     await region.getByRole('button', { name: 'Edit', exact: true }).click();
     await heading('Calm calculator').click();
     await page.getByRole('button', { name: 'Bold' }).click();
+    const warning = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+    const weight = () => heading('Calm calculator').evaluate((node) => node.style.fontWeight);
+    const bold = await weight();
+    assert.ok(bold);
+    // Neither the step back of the browser nor another view loses the work without a question.
+    const studio = page.url();
+    await page.evaluate(() => history.back());
+    await warning.waitFor();
+    assert.equal(page.url(), studio);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await warning.waitFor({ state: 'hidden' });
+    await region.getByRole('button', { name: 'Source text' }).click();
+    await warning.waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await warning.waitFor({ state: 'hidden' });
+    assert.equal(await weight(), bold);
     await page.getByRole('button', { name: 'Back to the chat' }).click();
-    await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
+    await warning.waitFor();
     await check('leave');
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
     await page.waitForURL(chat);
@@ -545,6 +561,7 @@ await step('video', async () => {
     await check('video-cut');
     await page.getByRole('button', { name: 'To the beginning' }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
     // Both clips play one after another, and it stops by itself.
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
@@ -560,10 +577,48 @@ await step('video', async () => {
     await page.waitForURL(/\/c\//);
 });
 
+await step('sound', async () => {
+    const rate = 8000;
+    const wav = Buffer.alloc(44 + rate * 4 * 2);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24);
+    wav.writeUInt32LE(rate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    for (let at = 0; at < rate * 4; at++) {
+        wav.writeInt16LE(Math.round(Math.sin(at / 6) * 12_000 * Math.abs(Math.sin(at / 5000))), 44 + at * 2);
+    }
+    await page.goto(`${base}/library`);
+    const uploaded = page.waitForResponse(
+        (answer) => answer.url().endsWith('/files') && answer.request().method() === 'POST',
+    );
+    await page.locator('input[type=file]').setInputFiles({ name: 'greeting.wav', mimeType: 'audio/wav', buffer: wav });
+    const { uid } = await (await uploaded).json();
+    await page.goto(`${base}/sound/${uid}`);
+    await page.waitForFunction(() => document.querySelectorAll('input[type=number]')[1]?.value === '4');
+    await page.getByRole('spinbutton', { name: 'End' }).fill('2');
+    await page.getByRole('switch', { name: 'Begin and end quietly' }).click();
+    await check('sound');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL((url) => url.pathname.startsWith('/sound/') && !url.pathname.endsWith(uid));
+    await page.waitForFunction(() => {
+        const length = document.querySelector('audio')?.duration;
+
+        return length > 1.8 && length < 2.3;
+    });
+});
+
 await step('loop', async () => {
     await page.goto(`${base}/loops`);
     await check('loops-empty');
-    await page.getByRole('button', { name: 'New loop' }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
     await page.getByLabel('What should repeat and when?').fill('Every Monday at nine collect the news about fairs');
     await page.getByRole('button', { name: 'Fill in the form' }).click();
     await page.getByLabel('Name', { exact: true }).waitFor();
@@ -571,21 +626,32 @@ await step('loop', async () => {
     await check('loop-new');
     await page.getByRole('button', { name: 'Try it once' }).click();
     await page.getByText('That is all for').waitFor();
-    await page.getByRole('switch', { name: 'The loop is on' }).click();
-    await page.getByText('Next run:').waitFor();
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await page.getByText('Next:').waitFor();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await page.getByRole('heading', { name: /Result of/ }).waitFor();
+    await page.getByText('Preparing a new result').waitFor();
+    await page.getByText('Preparing a new result').waitFor({ state: 'hidden' });
     await page.getByText('That is all for').waitFor();
     await check('loop');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'History' }).click();
+    await page.getByRole('dialog', { name: 'History' }).getByRole('link').last().click();
+    await page.getByRole('link', { name: 'Show the latest' }).waitFor();
     await page.goto(`${base}/loops`);
     await page.getByRole('link', { name: 'News about fairs' }).waitFor();
     await check('loops');
 });
 
 await step('bell', async () => {
+    // A result seen on its own page is no news, so the walk leaves before it is ready.
+    await page.goto(`${base}/loops`);
+    await page.getByRole('link', { name: 'News about fairs' }).click();
+    await page.getByRole('button', { name: 'Run now' }).click();
+    await page.getByText('Preparing a new result').waitFor();
+    await page.goto(base);
     await page.waitForTimeout(12_000);
     await page.goto(base);
-    await page.getByRole('link', { name: 'Loops Something new' }).waitFor();
+    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor();
     const bell = page.getByRole('button', { name: /^\d+ new$/ });
     await bell.click();
     const news = page.getByRole('dialog', { name: 'What is new' });
@@ -596,7 +662,7 @@ await step('bell', async () => {
         .first()
         .click();
     await page.waitForURL(/\/loops\//);
-    await page.getByRole('link', { name: 'Loops Something new' }).waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor({ state: 'hidden' });
 });
 
 await step('skill', async () => {

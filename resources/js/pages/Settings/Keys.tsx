@@ -135,7 +135,7 @@ export default function Keys({ keys, stop_nano, spent_nano }: KeysProps) {
                             <div>
                                 <h3 className="font-medium">{t('Stop when a month costs more than')}</h3>
                                 <p className="text-[13px] text-muted-foreground">
-                                    {t('So a forgotten loop does not spend too much. This month: :sum.', {
+                                    {t('So a forgotten task does not spend too much. This month: :sum.', {
                                         sum: money(spent_nano),
                                     })}
                                 </p>

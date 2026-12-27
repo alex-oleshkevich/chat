@@ -77,7 +77,7 @@ function words(step: Step): string {
         case 'forget':
             return running ? t('Forgetting') : t('Forgot');
         case 'plan_loop':
-            return running ? t('Preparing a loop') : t('Prepared a loop');
+            return running ? t('Preparing a task') : t('Prepared a task');
         default: {
             const [, service, action] = step.tool.split('/');
 

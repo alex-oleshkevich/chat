@@ -668,7 +668,7 @@ async fn plan_loop(
     #[validate(max_length(20000))]
     prompt: String,
     cadence: Cadence,
-    /// The person's time zone like Europe/Warsaw, if you know it.
+    /// Only when the person names a time zone other than their own, like Europe/Warsaw.
     timezone: Option<String>,
     /// True when the person wants to hear only about something new or changed.
     only_changes: bool,
@@ -683,7 +683,9 @@ async fn plan_loop(
         model_id: None,
         web: desk.web,
         cadence,
-        timezone: timezone.unwrap_or_else(|| "UTC".to_owned()),
+        timezone: timezone
+            .or_else(|| desk.user.timezone.clone())
+            .unwrap_or_else(|| "UTC".to_owned()),
         only_changes,
         on: false,
     };

@@ -34,6 +34,7 @@ pub mod settings;
 pub mod shared;
 pub mod skills;
 pub mod takeout;
+pub mod timezones;
 pub mod videos;
 pub mod voice;
 pub mod webhooks;

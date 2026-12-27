@@ -128,7 +128,9 @@ impl Pointed {
     }
 
     pub fn told(&self) -> String {
-        let part = json!({ "place": self.place, "html": self.html, "selected_words": self.words });
+        // A page may hold the closing tag of the block itself. In JSON an escaped slash means the same.
+        let quoted = |value: serde_json::Value| value.to_string().replace("</", "<\\/");
+        let part = quoted(json!({ "place": self.place, "html": self.html, "selected_words": self.words }));
         let what = if self.name.is_empty() {
             "The person works on this artifact right now and means it unless they say otherwise.".to_owned()
         } else {
@@ -140,7 +142,7 @@ impl Pointed {
         format!(
             "\n\n<open_artifact id=\"{}\" title={} version=\"{}\">\n{what}\nTo change it, read it with read_artifact and use edit_artifact with small edits. Leave the rest as it is.\n</open_artifact>",
             self.artifact,
-            json!(self.title),
+            quoted(json!(self.title)),
             self.number,
         )
     }

@@ -7,12 +7,15 @@ use serde_json::{Value, json};
 
 use crate::actions::cadence::Cadence;
 use crate::actions::charges::Work;
+use crate::actions::chats::MessageCard;
 use crate::actions::loops::{self, Loop, Plan};
 use crate::actions::{chats, notices, skills, small};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
 const RUNS: i64 = 14;
+const HISTORY: i64 = 60;
+const GIST_FROM: i64 = 2_000;
 
 #[derive(Serialize, db::FromRow)]
 pub struct Listed {
@@ -26,6 +29,10 @@ pub struct Listed {
     next_at: Option<i64>,
     #[db(json)]
     runs: Vec<String>,
+    /// How the last run ended, a trial too.
+    last: Option<String>,
+    /// The first words of the last result.
+    gist: Option<String>,
 }
 
 #[derive(Serialize, db::FromRow)]
@@ -36,6 +43,14 @@ struct Ran {
     rehearsal: bool,
     created_at: i64,
     message_id: Option<i64>,
+    gist: String,
+}
+
+/// The result on the page.
+#[derive(Serialize)]
+struct Shown {
+    run: i64,
+    message: Option<MessageCard>,
 }
 
 #[laravel::input]
@@ -121,15 +136,23 @@ pub async fn items(user: &User) -> laravel::Result<Vec<Listed>> {
     let seat = Seat::of(user).await?;
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
-    db::query!(
+    let mut items: Vec<Listed> = db::query!(
         "SELECT l.uid, l.title, l.prompt, l.cadence, l.timezone, l.state, l.next_at,
            (SELECT json_group_array(status) FROM (SELECT status FROM (SELECT id, status FROM loop_runs r
-              WHERE r.loop_id = l.id AND r.rehearsal = 0 ORDER BY id DESC LIMIT {RUNS}) ORDER BY id)) AS runs
+              WHERE r.loop_id = l.id AND r.rehearsal = 0 ORDER BY id DESC LIMIT {RUNS}) ORDER BY id)) AS runs,
+           (SELECT status FROM loop_runs r WHERE r.loop_id = l.id ORDER BY id DESC LIMIT 1) AS last,
+           (SELECT substr(m.content, 1, {GIST_FROM}) FROM loop_runs r JOIN messages m ON m.id = r.message_id
+              WHERE r.loop_id = l.id AND r.status = 'done' ORDER BY r.id DESC LIMIT 1) AS gist
          FROM loops l WHERE l.user_id = {user_id} AND l.workspace_id = {workspace_id} AND l.deleted_at IS NULL
          ORDER BY l.state = 'stopped' DESC, l.created_at DESC"
     )
     .select_as()
-    .await
+    .await?;
+    for item in &mut items {
+        item.gist = item.gist.as_deref().map(loops::gist);
+    }
+
+    Ok(items)
 }
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
@@ -192,27 +215,53 @@ pub async fn show(
     Query(opened): Query<Opened>,
 ) -> laravel::Result<Page> {
     let item = loops::find(&user, &uid).await?;
-    let (id, chat_id) = (item.id, item.chat_id);
+    let (id, chat_id, chosen) = (item.id, item.chat_id, opened.run);
 
-    let runs: Vec<Ran> = db::query!(
-        "SELECT id, status, reason, rehearsal, created_at, message_id FROM loop_runs WHERE loop_id = {id} ORDER BY id DESC LIMIT 60"
+    let mut runs: Vec<Ran> = db::query!(
+        "SELECT r.id, r.status, r.reason, r.rehearsal, r.created_at, r.message_id,
+           coalesce(substr(m.content, 1, {GIST_FROM}), '') AS gist
+         FROM loop_runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.loop_id = {id} AND (r.id = {chosen}
+           OR r.id IN (SELECT id FROM loop_runs WHERE loop_id = {id} ORDER BY id DESC LIMIT {HISTORY})
+           OR r.id = (SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'done' ORDER BY id DESC LIMIT 1))
+         ORDER BY r.id DESC"
     )
     .select_as()
     .await?;
-    let run_id = opened.run.or(runs.first().map(|run| run.id));
-    let message_id = runs
-        .iter()
-        .find(|run| Some(run.id) == run_id)
-        .and_then(|run| run.message_id);
-    let message = match message_id {
-        Some(id) => Some(chats::message(chat_id, id).await?),
+    for run in &mut runs {
+        run.gist = loops::gist(&run.gist);
+    }
+
+    let latest = runs.first();
+    let last_result = runs.iter().find(|run| run.status == "done");
+    // What happens now and the last result are the page itself; any other run is a look into the past.
+    let past = runs.iter().find(|run| {
+        Some(run.id) == chosen
+            && [latest, last_result]
+                .into_iter()
+                .flatten()
+                .all(|known| known.id != run.id)
+    });
+    let message = async |run: &Ran| match run.message_id {
+        Some(id) => chats::message(chat_id, id).await.map(Some),
+        None => Ok(None),
+    };
+    let shown = match past.or(last_result) {
+        Some(run) => Some(Shown {
+            run: run.id,
+            message: message(run).await?,
+        }),
         None => None,
     };
+    let work = match latest.filter(|run| run.status == "running") {
+        Some(run) => message(run).await?,
+        None => None,
+    };
+    let is_past = past.is_some();
 
     Ok(inertia::render(
         "Loops/Show",
         props! {
-            item, runs, run_id, message,
+            item, runs, shown, work, is_past,
         },
     ))
 }
@@ -253,13 +302,6 @@ pub async fn run(
     Valid(form): Valid<RunForm>,
 ) -> laravel::Result<Json<Value>> {
     let item = loops::find(&user, &uid).await?;
-    let loop_id = item.id;
-    let busy = db::query!("SELECT id FROM loop_runs WHERE loop_id = {loop_id} AND status = 'running'")
-        .scalar::<i64>()
-        .await?;
-    if busy.is_some() {
-        laravel::abort!(409, "{}", laravel::lang::get!("It is already running."));
-    }
 
     Ok(Json(json!({ "run": loops::run_now(&item, form.rehearsal).await? })))
 }

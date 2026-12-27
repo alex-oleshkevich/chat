@@ -4,6 +4,7 @@ mod chats;
 mod design;
 mod entry;
 mod meanings;
+mod photos;
 mod plans;
 mod repeats;
 mod sharing;

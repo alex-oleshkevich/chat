@@ -2,7 +2,7 @@
 
 # Chat
 
-One workspace for many AI models: chats with branches and versions, folders with their own rules, a queue of questions, artifacts, loops, skills, connections, shared chats and teams. Live at <https://chat.aresa.me>.
+One workspace for many AI models: chats with branches and versions, folders with their own rules, a queue of questions, artifacts, tasks, skills, connections, shared chats and teams. Live at <https://chat.aresa.me>.
 
 Backend: Rust on [Laravel for Rust](https://laravel.com) 0.5 and SQLite. Frontend: Inertia, React, Tailwind, shadcn. How the parts fit together: [docs/architecture.md](docs/architecture.md).
 
@@ -60,5 +60,5 @@ just admin you@example.com You
 - **`APP_DEBUG=false`.** It also turns on the content security policy.
 - **Clerk.** Production needs its own instance with the DNS records it asks for, the two keys, and a webhook to `/webhooks/clerk` (`session.revoked`, `session.removed`, `user.updated`, `user.deleted`) with its secret in `CLERK_WEBHOOK_SECRET`. Without the webhook a session ended in Clerk stays open here.
 - **Paddle.** Until the three `PADDLE_*` settings are filled in, people see the plans but cannot buy one. Create four monthly prices, put their ids into Plans in the admin area, and send `transaction.completed` and every `subscription.*` event to `/webhooks/paddle`. A client token that starts with `live_` switches from the sandbox to real money.
-- **A worker** (`chat queue:work`) sends email: invitations and finished loops. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there.
+- **A worker** (`chat queue:work`) sends email: invitations and finished tasks. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there.
 - **Back up** the `chat-data` volume; the database is one SQLite file in it.

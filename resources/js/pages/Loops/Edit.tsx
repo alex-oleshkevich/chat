@@ -46,11 +46,16 @@ function emptyDraft(skill: EditProps['skill']): Draft {
     };
 }
 
+/** A chat that did not know the time zone wrote UTC, and nobody can choose UTC by hand. */
+const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item, timezone: TIMEZONE } : item);
+
 export default function EditLoop({ item, models, text, skill }: EditProps) {
-    const [draft, setDraft] = useState<Draft | undefined>(item ?? (skill ? emptyDraft(skill) : undefined));
+    const [draft, setDraft] = useState<Draft | undefined>(
+        item ? byLocalClock(item) : skill ? emptyDraft(skill) : undefined,
+    );
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
-    const title = item ? item.title : t('New loop');
+    const title = item ? item.title : t('New task');
 
     async function attempt(name: string, work: () => Promise<void>) {
         setBusy(name);
@@ -97,15 +102,15 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
     const rehearse = () =>
         attempt('rehearse', async () => {
             const uid = await save(false);
-            const { run } = await send<{ run: number }>('POST', `/loops/${uid}/runs`, { rehearsal: true });
-            router.visit(`/loops/${uid}?run=${run}`);
+            await send('POST', `/loops/${uid}/runs`, { rehearsal: true });
+            router.visit(`/loops/${uid}`);
         });
 
     return (
         <>
             <Head title={title} />
             <Bar>
-                <Back to={{ href: '/loops', name: t('Loops') }} />
+                <Back to={{ href: '/loops', name: t('Tasks') }} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
                     <span className="truncate font-semibold">{title}</span>
                 </h1>
@@ -165,7 +170,7 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
                                     {t('Try it once')}
                                 </Button>
                                 <span className="text-[13px] text-muted-foreground">
-                                    {t('A trial changes nothing outside and leaves the loop paused.')}
+                                    {t('A trial changes nothing outside and leaves the task off.')}
                                 </span>
                             </div>
                         </form>

@@ -58,7 +58,7 @@ const row =
 
 function sections() {
     return [
-        { href: '/loops', icon: RepeatIcon, name: t('Loops') },
+        { href: '/loops', icon: RepeatIcon, name: t('Tasks') },
         { href: '/library', icon: LibraryIcon, name: t('Library') },
         { href: '/library?starred=true', icon: StarIcon, name: t('Favorites') },
     ];

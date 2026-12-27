@@ -399,7 +399,7 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
                         onChange={(in_rooms) => patch({ in_rooms })}
                     />
                     <Toggle
-                        name={t('In loops')}
+                        name={t('In tasks')}
                         on={connection.in_loops}
                         onChange={(in_loops) => patch({ in_loops })}
                     />

@@ -41,6 +41,8 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     const box = useRef<HTMLDivElement>(null);
     const [room, setRoom] = useState(0);
     const [grip, setGrip] = useState<Grip>();
+    /** The end of a drag is a click for the browser, and it must not move the line. */
+    const moved = useRef(false);
     const whole = lengthOf(clips);
     const unknown = clips.filter((clip) => clip.length === 0).length;
     const fits = whole > 0 ? Math.max(1, room - unknown * UNKNOWN_WIDTH) / whole : 1;
@@ -73,6 +75,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
         take: (event: PointerEvent, what: Grip['what'], index: number) => {
             event.stopPropagation();
             event.currentTarget.setPointerCapture(event.pointerId);
+            moved.current = false;
             setGrip({ what, index, x: event.clientX, clip: clips[index], scale });
         },
         drag: (event: PointerEvent) => {
@@ -89,6 +92,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                 const next = by > 0 ? 1 : -1;
                 const neighbor = clips[index + next];
                 if (neighbor && Math.abs(event.clientX - grip.x) > widthOf(neighbor) / 2 + 8) {
+                    moved.current = true;
                     onMove(index, next);
                     setGrip({ ...grip, index: index + next, x: grip.x + next * widthOf(neighbor) });
                 }
@@ -142,6 +146,9 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                                 className="absolute inset-0 size-full cursor-grab touch-pan-x"
                                 onPointerDown={(event) => handle.take(event, 'clip', index)}
                                 onClick={(event) => {
+                                    if (moved.current && event.detail !== 0) {
+                                        return;
+                                    }
                                     const place = event.currentTarget.getBoundingClientRect();
                                     const inside = event.detail === 0 ? 0 : (event.clientX - place.left) / scale;
                                     onOpen(index, inside);
@@ -183,6 +190,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     );
 }
 
+const MOST_KEPT = 12;
 const drawn = new Map<string, Promise<Still[] | number[]>>();
 
 function pictureOf(uid: string, isSound: boolean) {
@@ -191,8 +199,15 @@ function pictureOf(uid: string, isSound: boolean) {
         return known;
     }
     // Without the picture the ends can still be moved.
-    const made = (isSound ? peaksOf(uid, PEAKS) : stillsOf(uid)).catch(() => []);
+    const made = (isSound ? peaksOf(uid, PEAKS) : stillsOf(uid)).catch(() => {
+        drawn.delete(uid);
+
+        return [];
+    });
     drawn.set(uid, made);
+    if (drawn.size > MOST_KEPT) {
+        drawn.delete(drawn.keys().next().value!);
+    }
 
     return made;
 }

@@ -11,6 +11,9 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// A GIF of one dot.
+pub const PICTURE: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 pub async fn person(email: &str) -> User {
     accounts::register(&Profile {
         clerk_id: format!("user_{email}"),
@@ -68,7 +71,7 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
+/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video" and "every morning" call their tools, a "previous_result"
 /// has not changed, euros in the memory are told, and a talk by voice is answered "out loud". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
@@ -121,6 +124,15 @@ async fn serve(mut socket: TcpStream) {
     }
     if body["duration"].is_number() {
         answer_json(&mut socket, &json!({ "id": "film-1", "status": "pending" })).await;
+        return;
+    }
+    if let Some(wish) = body["prompt"].as_str().filter(|_| body["n"] == 1) {
+        // Longer than the client waits when nobody tells it how long.
+        if wish.contains("a detailed forest") {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+        }
+        let picture = json!({ "data": [{ "b64_json": PICTURE }], "usage": { "cost": 0.04 } });
+        answer_json(&mut socket, &picture).await;
         return;
     }
     if body["modalities"].is_array() {
@@ -188,6 +200,11 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
+    } else if question.contains("every morning") {
+        Some((
+            "plan_loop",
+            json!({ "title": "Prices", "prompt": "Tell the price", "only_changes": false, "cadence": { "every": "day", "time": "08:00" } }),
+        ))
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
     } else if question.contains("record a greeting") {
@@ -211,6 +228,20 @@ async fn serve(mut socket: TcpStream) {
         )
         .await;
         let _ = send(&mut socket, &json!({ "choices": [], "usage": usage })).await;
+        let _ = socket.write_all(b"data: [DONE]\n\n").await;
+        return;
+    }
+    let told_to_say_nothing = messages.iter().any(|message| {
+        message["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("say nothing"))
+    });
+    if after_tool && told_to_say_nothing {
+        let _ = send(
+            &mut socket,
+            &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }], "usage": usage }),
+        )
+        .await;
         let _ = socket.write_all(b"data: [DONE]\n\n").await;
         return;
     }
@@ -249,7 +280,7 @@ async fn serve(mut socket: TcpStream) {
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
     }
-    if question.contains("<open_artifact") && question.contains("<h1>Cups</h1>") {
+    if question.contains("<open_artifact") && question.contains(r"<h1>Cups<\/h1>") {
         let _ = send(&mut socket, &delta(" sees the heading")).await;
     }
     if question.contains("slow") {

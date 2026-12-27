@@ -47,7 +47,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             locale => lang::locale(),
             status,
             own_keys_open,
-            user => json!({ "name": user.name, "email": user.email }),
+            user => json!({ "name": user.name, "email": user.email, "timezone": user.timezone }),
             workspace => inertia::lazy({
                 let user = user.clone();
                 async move || {

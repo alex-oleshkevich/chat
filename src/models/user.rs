@@ -17,6 +17,8 @@ pub struct User {
     pub password: Option<PasswordHash>,
     #[default]
     pub locale: String,
+    /// As the browser or the app told it last.
+    pub timezone: Option<String>,
     pub workspace_id: Option<i64>,
     #[serde(skip)]
     pub blocked_at: Option<Timestamp>,

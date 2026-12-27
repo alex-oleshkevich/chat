@@ -1,3 +1,4 @@
+use std::fmt::Display;
 use std::path::Path;
 use std::time::Duration;
 
@@ -49,15 +50,29 @@ pub fn nano(usage: &Value) -> Option<i64> {
 }
 
 pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<Value> {
-    Ok(answer_of(model, path, body, wait).await?.json()?)
+    answer_of(model, path, body, wait)
+        .await?
+        .json()
+        .map_err(|error| silent(model, &error))
+}
+
+/// What people read when the connection broke or the answer makes no sense.
+pub fn silent(model: &AiModel, error: &dyn Display) -> laravel::Error {
+    tracing::warn!(%error, model = model.slug, "a media model gave no answer");
+
+    laravel::abort_with(
+        422,
+        lang::get!("The model does not respond. Try again or choose another one."),
+    )
 }
 
 async fn answer_of(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<client::Response> {
     let response = client::post(format!("{}{path}", model.base_url))
         .token(model.key()?.unwrap_or_default())
-        .total_timeout(wait)
+        .timeout(wait)
         .json(body)
-        .await?;
+        .await
+        .map_err(|error| silent(model, &error))?;
     if !response.successful() {
         let status = response.status().as_u16();
         let reason: Value = response.json().unwrap_or_default();
@@ -144,13 +159,7 @@ async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel::Res
     if let Some(shape) = shape {
         request = request.size(shape);
     }
-    let answer = request.await.map_err(|error| {
-        tracing::warn!(%error, model = model.slug, "a picture was not made");
-        laravel::abort_with(
-            422,
-            lang::get!("The model does not respond. Try again or choose another one."),
-        )
-    })?;
+    let answer = request.await.map_err(|error| silent(model, &error))?;
     let tokens = answer.usage.image_output_tokens.unwrap_or(0).cast_signed();
 
     Ok(Drawn {
@@ -172,10 +181,14 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
             return Err(error);
         }
     };
-    hold.paid("image", 1, cost).await?;
     if bytes.is_empty() {
+        match cost {
+            Some(_) => hold.paid("image", 0, cost).await.map(drop)?,
+            None => hold.free("refused").await?,
+        }
         laravel::abort!(422, "{}", lang::get!("The model returned nothing."));
     }
+    hold.paid("image", 1, cost).await?;
 
     let bytes = match picture.place {
         Some(place) => place.put_back(bytes).await?,
