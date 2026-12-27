@@ -326,10 +326,10 @@ pub async fn check_all() -> laravel::Result<()> {
         let key = sealed.as_deref().map(crypt::decrypt_string).transpose()?;
         let (found, now) = (offers(kind, &base_url, key.as_deref()).await, now_ms());
         let problem = found.is_err().then_some("silent");
-        let balance = if kind == ProviderKind::Openrouter {
-            balance(&base_url, key.as_deref()).await
+        let (used, balance) = if kind == ProviderKind::Openrouter {
+            purse(&base_url, key.as_deref()).await
         } else {
-            None
+            (None, None)
         };
         db::query!(
             "UPDATE providers SET checked_at = {now}, problem = {problem}, balance_nano = {balance} WHERE id = {id}"
@@ -339,9 +339,7 @@ pub async fn check_all() -> laravel::Result<()> {
         if let Ok(found) = found {
             refresh(id, kind, &found, now).await?;
         }
-        if kind == ProviderKind::Openrouter
-            && let Some(used) = used(&base_url, key.as_deref()).await
-        {
+        if let Some(used) = used {
             count(id, used).await?;
         }
     }
@@ -416,29 +414,35 @@ async fn count(provider_id: i64, used_nano: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn used(base_url: &str, key: Option<&str>) -> Option<i64> {
-    let about = get(&format!("{base_url}/key"), ProviderKind::Openrouter, key)
-        .await
-        .ok()?;
+/// What the key has spent and what it can still spend: a key may have a limit lower than the money on the account.
+async fn purse(base_url: &str, key: Option<&str>) -> (Option<i64>, Option<i64>) {
+    let ask = async |path: &str| {
+        get(&format!("{base_url}/{path}"), ProviderKind::Openrouter, key)
+            .await
+            .map_or(Value::Null, |mut answer| answer["data"].take())
+    };
+    let (about, account) = (ask("key").await, ask("credits").await);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "nobody spends billions of dollars with one key"
-    )]
-    Some((about["data"]["usage"].as_f64()? * 1e9) as i64)
+    (nano(&about["usage"]), left(&about, &account))
 }
 
-async fn balance(base_url: &str, key: Option<&str>) -> Option<i64> {
-    let account = get(&format!("{base_url}/credits"), ProviderKind::Openrouter, key)
-        .await
-        .ok()?;
-    let left = account["data"]["total_credits"].as_f64()? - account["data"]["total_usage"].as_f64()?;
+fn left(about: &Value, account: &Value) -> Option<i64> {
+    let on_account = nano(&account["total_credits"])
+        .zip(nano(&account["total_usage"]))
+        .map(|(paid, spent)| paid - spent);
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "nobody keeps billions of dollars on an account"
-    )]
-    Some((left * 1e9) as i64)
+    [on_account, nano(&about["limit_remaining"])]
+        .into_iter()
+        .flatten()
+        .min()
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "nobody keeps billions of dollars on an account"
+)]
+fn nano(value: &Value) -> Option<i64> {
+    value.as_f64().map(|dollars| (dollars * 1e9) as i64)
 }
 
 pub fn clean_url(kind: ProviderKind, raw: Option<&str>) -> laravel::Result<String> {
@@ -493,6 +497,19 @@ mod tests {
             "overrides": [{ "min_prompt_tokens": 100_000, "prompt": "0.0000005" }] });
         let price = listed_price(&long).unwrap();
         assert_eq!((price.long_after_tokens, price.long_multiplier), (Some(100_000), 5));
+    }
+
+    #[test]
+    fn a_limit_of_the_key_counts_as_the_money_left() {
+        let account = json!({ "total_credits": 20.0, "total_usage": 12.5 });
+
+        assert_eq!(left(&json!({ "limit_remaining": 0.5 }), &account), Some(500_000_000));
+        assert_eq!(left(&json!({ "limit_remaining": null }), &account), Some(7_500_000_000));
+        assert_eq!(
+            left(&json!({ "limit_remaining": 3.0 }), &Value::Null),
+            Some(3_000_000_000)
+        );
+        assert_eq!(left(&Value::Null, &Value::Null), None);
     }
 
     #[test]

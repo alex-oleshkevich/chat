@@ -1,7 +1,9 @@
 import {
     CheckIcon,
+    CodeXmlIcon,
     DownloadIcon,
     EllipsisIcon,
+    EyeIcon,
     HistoryIcon,
     LockIcon,
     Maximize2Icon,
@@ -140,22 +142,27 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
     return (
         <section aria-label={artifact.title} className="flex h-full min-h-0 min-w-0 flex-col">
             <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 max-md:*:order-3">
-                <h2 className="min-w-24 flex-1 truncate max-md:order-1! max-md:basis-[calc(100%-4rem)] ps-1 text-[15px] font-semibold tracking-tight">
+                <h2 className="min-w-24 flex-1 truncate max-md:order-1! max-md:basis-[calc(100%-6.5rem)] ps-1 text-[15px] font-semibold tracking-tight">
                     {artifact.title}
                 </h2>
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
-                    {(['look', 'code'] as const).map((item) => (
+                    {[
+                        { item: 'look' as const, name: t('Preview'), Icon: EyeIcon },
+                        { item: 'code' as const, name: t('Source text'), Icon: CodeXmlIcon },
+                    ].map(({ item, name, Icon }) => (
                         <button
                             key={item}
                             type="button"
+                            aria-label={name}
                             aria-pressed={mode === item}
                             className={cn(
-                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground',
+                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
                             onClick={() => setMode(item)}
                         >
-                            {item === 'look' ? t('Preview') : t('Source text')}
+                            <Icon className="size-4 md:hidden" />
+                            <span className="max-md:hidden">{name}</span>
                         </button>
                     ))}
                 </div>
@@ -262,7 +269,7 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             render={
-                                <IconButton label={t('More')}>
+                                <IconButton label={t('More')} className="max-md:order-2!">
                                     <EllipsisIcon />
                                 </IconButton>
                             }

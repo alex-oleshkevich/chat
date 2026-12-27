@@ -11,15 +11,6 @@ services:
     chat:
         <<: *app
         command: ['sh', '-c', './chat migrate --force && exec ./chat']
-        x-caddy: |
-            chat.aresa.me {
-              encode zstd gzip
-              header Strict-Transport-Security "max-age=31536000"
-              header /build/* Cache-Control "public, max-age=31536000, immutable"
-              reverse_proxy {{upstreams 8000}} {
-                import common_proxy
-              }
-            }
         healthcheck:
             test:
                 [
@@ -43,7 +34,25 @@ services:
     chat-worker:
         <<: *app
         command: ['./chat', 'queue:work']
+        # Uncloud drops the site of a service that has no running container, and a release leaves `chat` without one.
+        x-caddy: |
+            chat.aresa.me {
+              encode zstd gzip
+              header Strict-Transport-Security "max-age=31536000"
+              header /build/* Cache-Control "public, max-age=31536000, immutable"
+              reverse_proxy {
+                dynamic a {
+                  name chat.internal
+                  port 8000
+                  refresh 1s
+                }
+                lb_try_duration 60s
+                lb_try_interval 250ms
+              }
+            }
         deploy:
+            update_config:
+                order: start-first
             resources:
                 limits:
                     memory: 128m

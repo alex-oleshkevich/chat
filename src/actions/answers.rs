@@ -1261,7 +1261,18 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
         Ending::Failed(error) => {
             tracing::warn!(%error, answer = run.answer_id, "answer failed");
 
-            ("failed", Some(failure_code(error)), "error")
+            let code = match failure_code(error) {
+                "no_credit" if run.model.on_own_key => "key_rejected",
+                code => code,
+            };
+            if code == "no_credit" {
+                let provider_id = run.model.provider_id;
+                db::query!("UPDATE providers SET balance_nano = 0 WHERE id = {provider_id}")
+                    .update()
+                    .await?;
+            }
+
+            ("failed", Some(code), "error")
         }
     };
     let bill = bill(run, &outcome);

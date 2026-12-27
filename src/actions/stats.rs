@@ -4,6 +4,8 @@ use serde::Serialize;
 use crate::actions::budgets::{self, month_start_ms};
 use crate::support::clock::{DAY_MS, now_ms};
 
+const LITTLE_NANO: i64 = 2_000_000_000;
+
 #[derive(Serialize, db::FromRow)]
 pub struct Totals {
     pub paid_accounts: i64,
@@ -119,10 +121,21 @@ pub async fn overview() -> laravel::Result<Overview> {
     .await?;
     let mut troubles: Vec<Trouble> = db::query!(
         "SELECT name, problem FROM providers WHERE deleted_at IS NULL AND problem IS NOT NULL
+         UNION ALL SELECT name, 'poor' FROM providers WHERE deleted_at IS NULL AND balance_nano < {LITTLE_NANO}
          UNION ALL SELECT name, problem FROM available_models WHERE problem IS NOT NULL"
     )
     .select_as()
     .await?;
+    for trouble in &mut troubles {
+        trouble.problem = match trouble.problem.as_str() {
+            "poor" => lang::get!(
+                "The money of the key is running out. Add money or raise the limit of the key, or models stop answering."
+            ),
+            "gone" => lang::get!("The provider does not offer it any more."),
+            _ => lang::get!("It does not respond."),
+        }
+        .to_string();
+    }
     if budgets::day_is_short().await? {
         troubles.push(Trouble {
             name: lang::get!("The limit for a day").to_string(),

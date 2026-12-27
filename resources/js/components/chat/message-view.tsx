@@ -182,7 +182,7 @@ export function Answer(props: MessageViewProps) {
     );
 
     return (
-        <div className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-2.5">
             <Steps steps={message.steps} growing={growing} />
             {message.content !== '' && (
                 <Markdown
@@ -337,6 +337,8 @@ function problem(message: Message) {
             return t('This model could not take the request. The chat may be too long for it.');
         case 'used_up':
             return t('This answer took all it may spend, so it stopped here.');
+        case 'no_credit':
+            return t('Models do not answer because of a problem on our side. Your question is kept, try again later.');
         case 'provider_down':
             return t('The model does not respond. Try again or choose another one.');
         default:
