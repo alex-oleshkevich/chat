@@ -220,7 +220,9 @@ pub fn routes(route: &mut Router) {
             route
                 .middleware(Throttle::per_minute(10).bucket("plan"))
                 .group(|route| {
-                    route.post("/computer", computers::store);
+                    route
+                        .post("/computer", computers::store)
+                        .middleware(Timeout::after(80.seconds()));
                     route.put("/plan", plans::change);
                     route.post("/plan/end", plans::end);
                     route.delete("/plan/end", plans::go_on);

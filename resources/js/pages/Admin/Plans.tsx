@@ -54,7 +54,7 @@ function left(plan: Plan, share: number, fee: number) {
 }
 
 export default function Plans({ plans, people, rules, paddle, models, enabled, configured }: PlansProps) {
-    const fly = useForm({ enabled, token: '' });
+    const fly = useForm({ enabled, token: '', usage_token: '' });
     const form = useForm({ plans, ...rules });
     const { data, setData } = form;
 
@@ -197,6 +197,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                         <Switch
                                             aria-label={t('Hidden')}
                                             checked={plan.hidden}
+                                            disabled={Boolean(plan.paddle_price)}
                                             onCheckedChange={(hidden) => change(plan.id, { hidden })}
                                         />
                                     </TableCell>
@@ -212,7 +213,12 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                             <summary className="cursor-pointer">
                                                 {ids.length || t('All models')}
                                             </summary>
-                                            {models.map((m) => {
+                                            {[
+                                                ...models,
+                                                ...ids
+                                                    .filter((id) => !models.some((m) => m.id === id))
+                                                    .map((id) => ({ id, name: `#${id} (${t('Deleted')})` })),
+                                            ].map((m) => {
                                                 return (
                                                     <label className="flex items-center gap-2 py-1" key={m.id}>
                                                         <input
@@ -240,6 +246,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                     <TableCell>
                                         <Input
                                             aria-label={t('Price in Paddle')}
+                                            disabled={plan.hidden}
                                             placeholder="pri_…"
                                             value={plan.paddle_price ?? ''}
                                             onChange={(event) =>
@@ -325,7 +332,10 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                 className="mt-10 max-w-xl space-y-4 border-t pt-6"
                 onSubmit={(event) => {
                     event.preventDefault();
-                    fly.put('/admin/computers', { preserveScroll: true, onSuccess: () => fly.reset('token') });
+                    fly.put('/admin/computers', {
+                        preserveScroll: true,
+                        onSuccess: () => fly.reset('token', 'usage_token'),
+                    });
                 }}
             >
                 <Group title={t('My computer') + ' · Fly Sprites'}>
@@ -345,6 +355,14 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                     placeholder={configured ? t('Replace saved token') : 'Fly API token'}
                     value={fly.data.token}
                     onChange={(event) => fly.setData('token', event.target.value)}
+                />
+                <Input
+                    type="password"
+                    autoComplete="new-password"
+                    aria-label="Fly usage token"
+                    placeholder="Fly usage token (optional)"
+                    value={fly.data.usage_token}
+                    onChange={(event) => fly.setData('usage_token', event.target.value)}
                 />
                 <Button type="submit" disabled={fly.processing}>
                     {t('Check and save')}

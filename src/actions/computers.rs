@@ -45,7 +45,9 @@ pub struct MachineCost {
 
 pub async fn cost(user_id: Option<i64>, start: i64, end: i64) -> laravel::Result<Option<MachineCost>> {
     let names = db::query!(
-        "SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND ({user_id} IS NULL OR id={user_id})"
+        "SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND ({user_id} IS NULL OR id={user_id})
+         UNION SELECT sprite FROM computer_runs WHERE sprite IS NOT NULL AND ({user_id} IS NULL OR user_id={user_id})
+         AND started_at < {end}"
     )
     .select_as::<String>()
     .await?
@@ -58,34 +60,16 @@ pub async fn cost(user_id: Option<i64>, start: i64, end: i64) -> laravel::Result
             partial: false,
         }));
     }
-    let Some(sealed) = db::query!("SELECT sprites_token FROM platform WHERE sprites_token IS NOT NULL")
+    let Some(sealed) = db::query!("SELECT coalesce(sprites_usage_token,sprites_token) FROM platform WHERE coalesce(sprites_usage_token,sprites_token) IS NOT NULL")
         .scalar::<String>()
         .await?
     else {
         return Ok(None);
     };
-    let stamp = |ms| {
-        laravel::time::Timestamp::from_millisecond(ms)
-            .ok()
-            .map(|t| t.to_string())
-    };
-    let (Some(start), Some(end)) = (stamp(start), stamp(end)) else {
-        return Ok(None);
-    };
     let Ok(token) = crypt::decrypt_string(&sealed) else {
         return Ok(None);
     };
-    let response = client::get("https://api.sprites.dev/v1/usage")
-        .token(&token)
-        .header("Sprites-Api-Version", "2026-12-01")
-        .query([("start", start.as_str()), ("end", end.as_str()), ("group_by", "sprite")])
-        .total_timeout(Duration::from_secs(4))
-        .await;
-    let Some(usage) = response
-        .ok()
-        .filter(|r| r.successful())
-        .and_then(|r| r.json::<Usage>().ok())
-    else {
+    let Some(usage) = usage(&token, start, end).await else {
         return Ok(None);
     };
     let nano = usage
@@ -98,6 +82,35 @@ pub async fn cost(user_id: Option<i64>, start: i64, end: i64) -> laravel::Result
         nano: nano.round() as i64,
         partial: usage.partial,
     }))
+}
+
+async fn usage(token: &str, start: i64, end: i64) -> Option<Usage> {
+    let stamp = |ms| {
+        laravel::time::Timestamp::from_millisecond(ms)
+            .ok()
+            .map(|t| t.to_string())
+    };
+    let (start, end) = (stamp(start)?, stamp(end)?);
+    let response = client::get("https://api.sprites.dev/v1/usage")
+        .token(token)
+        .header("Sprites-Api-Version", "2026-12-01")
+        .query([("start", start.as_str()), ("end", end.as_str()), ("group_by", "sprite")])
+        .total_timeout(Duration::from_secs(4))
+        .await
+        .ok()?;
+    if !response.successful() {
+        tracing::warn!(status = response.status().as_u16(), "Fly usage request failed");
+        return None;
+    }
+    response.json().ok()
+}
+
+pub async fn check_usage(token: &str) -> laravel::Result<()> {
+    let now = now_ms();
+    if usage(token, now - 3600000, now).await.is_none() {
+        laravel::abort!(422, "Fly usage token cannot read organization usage");
+    }
+    Ok(())
 }
 
 pub async fn check(token: &str) -> laravel::Result<()> {
@@ -113,6 +126,7 @@ pub async fn check(token: &str) -> laravel::Result<()> {
 }
 
 trait Computer {
+    async fn stop(&self, name: &str) -> laravel::Result<()>;
     async fn delete(&self, name: &str) -> laravel::Result<()>;
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String>;
 }
@@ -130,6 +144,20 @@ fn checked(response: client::Response, operation: &str) -> laravel::Result<clien
 }
 
 impl Computer for Sprites {
+    async fn stop(&self, name: &str) -> laravel::Result<()> {
+        let response = client::post(format!("{API}/{name}/stop"))
+            .token(&self.0)
+            .header("Sprites-Api-Version", "2026-12-01")
+            .json(json!({"cold":true, "shutdown_timeout_ms":10000}))
+            .total_timeout(Duration::from_secs(15))
+            .await
+            .map_err(|_| laravel::abort_with(502, "Fly Sprites shutdown failed"))?;
+        if response.status().as_u16() != 404 {
+            checked(response, "shutdown")?;
+        }
+        Ok(())
+    }
+
     async fn delete(&self, name: &str) -> laravel::Result<()> {
         let response = client::delete(format!("{API}/{name}"))
             .token(&self.0)
@@ -224,19 +252,57 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
         .scalar::<String>().await?.ok_or_else(||laravel::abort_with(403,"Access denied"))?;
     let (now, start) = (now_ms(), month_start_ms());
     let id = db::query!(
-        "INSERT INTO computer_runs(user_id,started_at,seconds)
-        SELECT {user_id},{now},{RESERVE} WHERE
+        "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending)
+        SELECT {user_id},{now},{RESERVE},{name},1 WHERE
         (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={start})+{RESERVE}<={budget}
-        AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND seconds={RESERVE} AND started_at>{now}-60000)
+        AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending=1)
         RETURNING id"
     ).insert_returning_id().await?.ok_or_else(||laravel::abort_with(409,"Computer busy or monthly limit reached"))?;
     let began = Instant::now();
     let result = provider.execute(&name, command).await;
-    let seconds = (began.elapsed().as_secs() as i64 + 1).min(RESERVE);
-    db::query!("UPDATE computer_runs SET seconds={seconds} WHERE id={id}")
+    let seconds = if result.is_ok() {
+        (began.elapsed().as_secs() as i64 + 1).min(RESERVE)
+    } else {
+        0
+    };
+    let shutdown = provider.stop(&name).await;
+    let pending = shutdown.is_err();
+    db::query!("UPDATE computer_runs SET seconds={seconds},pending={pending} WHERE id={id}")
         .update()
         .await?;
-    result
+    let output = result?;
+    shutdown?;
+    Ok(output)
+}
+
+// A disconnected client or a failed stop must not leave a running Sprite unaccounted for.
+pub async fn stop_abandoned() -> laravel::Result<()> {
+    let cutoff = now_ms() - 90_000;
+    let names = db::query!("SELECT sprite FROM computer_runs WHERE pending=1 AND started_at<{cutoff}")
+        .select_as::<String>()
+        .await?;
+    if names.is_empty() {
+        return Ok(());
+    }
+    let Some(token) = db::query!("SELECT sprites_token FROM platform WHERE sprites_token IS NOT NULL")
+        .scalar::<String>()
+        .await?
+    else {
+        return Ok(());
+    };
+    let provider = Sprites(crypt::decrypt_string(&token)?);
+    for name in names {
+        if provider.stop(&name).await.is_err() {
+            tracing::warn!("Failed to stop an abandoned Sprite");
+            continue;
+        }
+        db::query!(
+            "UPDATE computer_runs SET pending=0,seconds=0 WHERE sprite={name} AND pending=1 AND started_at<{cutoff}"
+        )
+        .update()
+        .await?;
+    }
+    Ok(())
 }
 
 /// Closing an account removes its disk. Cancelling a subscription only suspends access.

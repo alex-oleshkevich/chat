@@ -290,7 +290,16 @@ async fn hidden_plans_are_manual_and_limit_automatic_and_explicit_models(app: Ap
         .update()
         .await?;
     assert!(!plans::cards().await?.iter().any(|p| p.id == 1));
-    paddle_says(&app, &subscription(&user, "sub_private", "pri_start", "active", 1)).await;
+    paddle_says(&app, &subscription(&user, "sub_private", "pri_start", "active", 1))
+        .await
+        .assert_status(409);
+    let payment = json!({"event_type":"transaction.completed","data":{"id":"txn_hidden","subscription_id":"sub_private",
+        "custom_data":{"buyer":paddle::buyer(user.id)?},"items":[{"price":{"id":"pri_start"}}]}});
+    paddle_says(&app, &payment).await.assert_status(409);
+    assert_eq!(
+        db::query!("SELECT count(*) FROM payments").scalar::<i64>().await?,
+        Some(0)
+    );
     assert_eq!(plan_of(&user).await, None);
     plans::give(user.id, &plans::find(1).await?).await?;
     assert_eq!(AiModel::choose(user.id, None).await?.id, allowed);
@@ -332,6 +341,35 @@ async fn computers_require_a_plan_an_enabled_provider_and_remaining_time(app: Ap
         .json(json!({"command":"pwd"}))
         .await
         .assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn interrupted_commands_retry_shutdown_and_keep_the_usage_link(_app: Application) -> laravel::Result<()> {
+    let id = person("retry-stop@example.com").await.id;
+    let token = laravel::crypt::encrypt_string("run-token")?;
+    let usage = laravel::crypt::encrypt_string("usage-token")?;
+    db::query!("UPDATE platform SET sprites_token={token},sprites_usage_token={usage}")
+        .update()
+        .await?;
+    db::query!("INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending) VALUES ({id},1,60,'chat-old',1)")
+        .insert()
+        .await?;
+    let api = client::fake()
+        .with("https://api.sprites.dev/v1/sprites/chat-old/stop",client::sequence().push(503).push(200))
+        .with("https://api.sprites.dev/v1/usage*",json!({"partial":false,"usage":[{"sprite_ref":"default/chat-old","cpu_time_sec":3600,"reserved_memory_byte_sec":0}]}));
+    for _ in 0..3 {
+        app::actions::computers::stop_abandoned().await?;
+    }
+    api.assert_sent_count(2);
+    assert_eq!(
+        db::query!("SELECT seconds FROM computer_runs WHERE user_id={id} AND pending=0")
+            .scalar::<i64>()
+            .await?,
+        Some(0)
+    );
+    assert_eq!(reports::costs(Some(id), "").await?.machines.unwrap().nano, 38_500_000);
+    api.assert_sent(|r| r.url().contains("/usage?") && r.has_header("Authorization", "Bearer usage-token"));
     Ok(())
 }
 
@@ -405,6 +443,7 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
             "https://api.sprites.dev/v1/sprites",
             json!({"url_settings":{"auth":"sprite"}}),
         )
+        .with("https://api.sprites.dev/v1/sprites/*/stop", 200)
         .with(
             "https://api.sprites.dev/v1/sprites/*",
             client::sequence()
@@ -437,14 +476,21 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
         .await
         .assert_status(502)
         .assert_see("Fly Sprite must be private");
-    api.assert_sent_count(6);
+    api.assert_sent_count(9);
     app.post("/computer")
         .acting_as(&user)
         .json(json!({"command":"pwd"}))
         .await
         .assert_status(502)
         .assert_see("Fly Sprites lookup failed (HTTP 403)");
-    api.assert_sent_count(7);
+    api.assert_sent_count(11);
+    api.assert_sent(|r| r.url().ends_with("/stop") && r.data()["cold"] == true);
+    assert_eq!(
+        db::query!("SELECT count(*) FROM computer_runs WHERE user_id={id} AND seconds=0 AND pending=0")
+            .scalar::<i64>()
+            .await?,
+        Some(2)
+    );
     api.assert_sent(|r| r.url().contains("/exec?") && r.url().contains("stdin=true") && !r.url().contains("pwd"));
     Ok(())
 }

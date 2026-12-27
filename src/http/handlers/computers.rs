@@ -9,6 +9,8 @@ pub struct Settings {
     enabled: bool,
     #[validate(max_length(4096))]
     token: Option<String>,
+    #[validate(max_length(4096))]
+    usage_token: Option<String>,
 }
 
 pub async fn update(Valid(form): Valid<Settings>) -> laravel::Result<Redirect> {
@@ -26,7 +28,13 @@ pub async fn update(Valid(form): Valid<Settings>) -> laravel::Result<Redirect> {
         }
         None
     };
-    db::query!("UPDATE platform SET computers_enabled={form.enabled}, sprites_token=coalesce({sealed},sprites_token)")
+    let usage = if let Some(key) = form.usage_token.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        computers::check_usage(key).await?;
+        Some(crypt::encrypt_string(key)?)
+    } else {
+        None
+    };
+    db::query!("UPDATE platform SET computers_enabled={form.enabled}, sprites_token=coalesce({sealed},sprites_token), sprites_usage_token=coalesce({usage},sprites_usage_token)")
         .update()
         .await?;
     Ok(Redirect::back())
