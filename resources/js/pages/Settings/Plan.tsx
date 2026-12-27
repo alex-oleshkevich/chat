@@ -32,7 +32,7 @@ export default function PlanPage(props: PlanProps) {
     const kinds: Record<Kind, string> = {
         chats: t('Chats'),
         pictures: t('Pictures and videos'),
-        loops: t('Loops'),
+        loops: t('Recurring tasks'),
         other: t('Search and the rest'),
     };
 
@@ -173,7 +173,7 @@ export default function PlanPage(props: PlanProps) {
                 onClose={() => setEnding(false)}
             >
                 {t(
-                    'The plan works until :date, then new answers and loops stop. Chats, files and everything you made stay here.',
+                    'The plan works until :date, then new answers and recurring tasks stop. Chats, files and everything you made stay here.',
                     { date: shortDate(until ?? 0) },
                 )}
             </Confirm>

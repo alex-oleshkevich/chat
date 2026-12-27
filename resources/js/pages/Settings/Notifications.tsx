@@ -33,7 +33,7 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
     const [wanted, setWanted] = useState(wishes);
     const topics: Record<Topic, [string, string]> = {
         ask: [t('My decision is needed'), t('An action waits for your yes')],
-        loop: [t('A loop brought news or failed'), t('Without changes we do not write')],
+        loop: [t('A recurring task brought news or failed'), t('Without changes we do not write')],
         money: [t('Spending'), t('Limits and requests to raise them')],
         team: [t('People'), t('Someone shared something with you or joined')],
     };

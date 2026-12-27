@@ -68,7 +68,7 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
+/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
 /// has not changed, euros in the memory are told, and a talk by voice is answered "out loud". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
@@ -211,6 +211,20 @@ async fn serve(mut socket: TcpStream) {
         )
         .await;
         let _ = send(&mut socket, &json!({ "choices": [], "usage": usage })).await;
+        let _ = socket.write_all(b"data: [DONE]\n\n").await;
+        return;
+    }
+    let told_to_say_nothing = messages.iter().any(|message| {
+        message["content"]
+            .as_str()
+            .is_some_and(|text| text.contains("say nothing"))
+    });
+    if after_tool && told_to_say_nothing {
+        let _ = send(
+            &mut socket,
+            &json!({ "choices": [{ "delta": {}, "finish_reason": "stop" }], "usage": usage }),
+        )
+        .await;
         let _ = socket.write_all(b"data: [DONE]\n\n").await;
         return;
     }

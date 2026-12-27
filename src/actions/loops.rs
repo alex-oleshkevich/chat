@@ -317,7 +317,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
     let seat = Seat::in_workspace(&user, item.workspace_id).await?;
     let left = item.month_limit_nano - month_cost(item.chat_id).await?;
     if left <= 0 {
-        laravel::abort!(409, "{}", lang::get!("The monthly limit of this loop is used up."));
+        laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
     let question = question(&item).await?;
 
@@ -406,10 +406,10 @@ async fn close_runs() -> laravel::Result<()> {
             "stopped" => finish(id, "failed", &lang::get!("Stopped by hand.")).await?,
             _ => {
                 let code = run.error_code.unwrap_or_default();
-                let reason = if code == "refused" {
-                    lang::get!("The model declined to answer this.")
-                } else {
-                    lang::get!("The model does not respond. Try again or choose another one.")
+                let reason = match code.as_str() {
+                    "refused" => lang::get!("The model declined to answer this."),
+                    "empty" => lang::get!("The model returned nothing."),
+                    _ => lang::get!("The model does not respond. Try again or choose another one."),
                 };
                 finish(id, "failed", &reason).await?;
             }
@@ -484,6 +484,39 @@ async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> 
     .await
 }
 
+/// The first words of a result, for a list.
+pub fn gist(markdown: &str) -> String {
+    let sentences: Vec<&str> = markdown
+        .lines()
+        .filter(|line| !line.trim_start().starts_with(['#', '|']))
+        .collect();
+    let text = match plain(&sentences.join("\n")) {
+        text if text.is_empty() => plain(markdown),
+        text => text,
+    };
+
+    without_sources(&text).chars().take(200).collect()
+}
+
+fn without_sources(text: &str) -> String {
+    let mut parts = text.split('[');
+    let mut clean = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        match part.split_once(']') {
+            Some((number, rest)) if !number.is_empty() && number.chars().all(|sign| sign.is_ascii_digit()) => {
+                clean.truncate(clean.trim_end().len());
+                clean.push_str(rest);
+            }
+            _ => {
+                clean.push('[');
+                clean.push_str(part);
+            }
+        }
+    }
+
+    clean
+}
+
 fn plain(markdown: &str) -> String {
     use pulldown_cmark::{Event, Parser, TagEnd};
 
@@ -504,4 +537,17 @@ fn plain(markdown: &str) -> String {
     }
 
     text.trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gist;
+
+    #[test]
+    fn a_gist_is_the_first_words_without_headings_tables_and_sources() {
+        let result = "## Rates\n\nThe euro is **4.21** [1][2]. See [notes].\n\n| a | b |\n|---|---|\n| 1 | 2 |\n";
+
+        assert_eq!(gist(result), "The euro is 4.21. See [notes].");
+        assert_eq!(gist("# Only a title"), "Only a title");
+    }
 }

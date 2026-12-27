@@ -134,7 +134,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                             <TableHead>{t('Price, $')}</TableHead>
                             <TableHead>{t('Models inside, $')}</TableHead>
                             <TableHead>{t('Files, GB')}</TableHead>
-                            <TableHead>{t('Loops')}</TableHead>
+                            <TableHead>{t('Recurring tasks')}</TableHead>
                             <TableHead>{t('Hidden')}</TableHead>
                             <TableHead>{t('Computer hours')}</TableHead>
                             <TableHead>{t('Models')}</TableHead>
@@ -188,7 +188,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                     </TableCell>
                                     <TableCell>
                                         <Amount
-                                            label={t('Loops')}
+                                            label={t('Recurring tasks')}
                                             value={plan.loops}
                                             onChange={(value) => change(plan.id, { loops: Math.round(value) })}
                                         />
@@ -269,7 +269,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                 </Table>
                 <p className="mt-4 max-w-3xl text-pretty text-muted-foreground">
                     {t(
-                        'What we keep is counted after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and loops work for everyone at once.',
+                        'What we keep is counted after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and recurring tasks work for everyone at once.',
                     )}
                 </p>
                 <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-2">
@@ -288,9 +288,9 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                 onChange={(value) => setData('trial_files_bytes', Math.round(value * GIGABYTE))}
                             />
                         </Row>
-                        <Row label={t('Loops')}>
+                        <Row label={t('Recurring tasks')}>
                             <Amount
-                                label={t('Loops')}
+                                label={t('Recurring tasks')}
                                 value={data.trial_loops}
                                 onChange={(value) => setData('trial_loops', Math.round(value))}
                             />
@@ -318,9 +318,9 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                 onChange={(value) => setData('own_files_bytes', Math.round(value * GIGABYTE))}
                             />
                         </Row>
-                        <Row label={t('Loops')}>
+                        <Row label={t('Recurring tasks')}>
                             <Amount
-                                label={t('Loops')}
+                                label={t('Recurring tasks')}
                                 value={data.own_loops}
                                 onChange={(value) => setData('own_loops', Math.round(value))}
                             />

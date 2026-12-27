@@ -67,7 +67,7 @@ pub async fn manifest() -> impl IntoResponse {
         ],
         "shortcuts": [
             shortcut(lang::get!("New chat").to_string(), "/", "new"),
-            shortcut(lang::get!("Loops").to_string(), "/loops", "loops"),
+            shortcut(lang::get!("Recurring tasks").to_string(), "/loops", "loops"),
             shortcut(lang::get!("Library").to_string(), "/library", "library"),
         ],
         "share_target": {

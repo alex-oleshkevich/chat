@@ -43,7 +43,7 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
             laravel::abort!(
                 409,
                 "{}",
-                lang::get!("This would cost more than one run of a loop may spend.")
+                lang::get!("This would cost more than one run of a recurring task may spend.")
             );
         }
 

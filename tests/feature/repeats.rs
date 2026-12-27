@@ -95,6 +95,83 @@ async fn two_failures_in_a_row_stop_a_loop(app: Application) {
 }
 
 #[laravel::test]
+async fn a_run_that_only_looked_around_and_wrote_nothing_is_a_failure(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "say nothing and look into prices", false).await;
+
+    run_due(&app, &user, &uid).await;
+
+    assert_eq!(runs(&uid).await, ["failed"]);
+    let reason = db::query!("SELECT reason FROM loop_runs")
+        .scalar::<String>()
+        .await
+        .unwrap();
+    assert_eq!(reason.as_deref(), Some("The model returned nothing."));
+}
+
+#[laravel::test]
+async fn starting_a_loop_that_works_leads_to_its_run(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "slow", false).await;
+    let start = async |rehearsal: bool| {
+        app.post(format!("/loops/{uid}/runs"))
+            .acting_as(&user)
+            .json(json!({ "rehearsal": rehearsal }))
+            .await
+    };
+
+    let first: Value = start(false).await.assert_ok().json();
+    let second: Value = start(false).await.assert_ok().json();
+
+    assert_eq!(first["run"], second["run"]);
+    assert_eq!(runs(&uid).await, ["running"]);
+    start(true).await.assert_status(409);
+}
+
+#[laravel::test]
+async fn a_task_keeps_its_last_result_on_the_page_when_a_later_run_fails(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "tell the price", false).await;
+    app.get(format!("/loops/{uid}"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Loops/Show")
+        .equals("shown", Value::Null);
+
+    run_due(&app, &user, &uid).await;
+    run_due(&app, &user, &uid).await;
+    db::query!("UPDATE loops SET prompt = 'broken'").update().await?;
+    run_due(&app, &user, &uid).await;
+    let ids = db::query!("SELECT id FROM loop_runs ORDER BY id")
+        .select_as::<i64>()
+        .await?;
+
+    let page = app.get(format!("/loops/{uid}")).acting_as(&user).await.assert_inertia();
+    page.equals("runs.0.status", "failed")
+        .equals("shown.run", ids[1])
+        .equals("shown.message.content", "Hello world after 1 turns")
+        .equals("is_past", false);
+    app.get(format!("/loops/{uid}?run={}", ids[0]))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("shown.run", ids[0])
+        .equals("is_past", true);
+    app.get("/loops")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("items.0.last", "failed")
+        .equals("items.0.gist", "Hello world after 1 turns");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn news_wait_until_they_are_opened_or_decided(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;

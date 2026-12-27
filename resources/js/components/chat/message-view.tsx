@@ -55,6 +55,8 @@ interface MessageViewProps {
     room?: boolean;
     mine?: boolean;
     reader?: boolean;
+    /** Only the result: without the way to it and the name of the model. */
+    plain?: boolean;
 }
 
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
@@ -169,8 +171,20 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
 }
 
 export function Answer(props: MessageViewProps) {
-    const { chatUid, message, thinking, busy, onOpenVersion, onRetry, onSource, onArtifact, onForm, sent, reader } =
-        props;
+    const {
+        chatUid,
+        message,
+        thinking,
+        busy,
+        onOpenVersion,
+        onRetry,
+        onSource,
+        onArtifact,
+        onForm,
+        sent,
+        reader,
+        plain,
+    } = props;
     const base = `/c/${chatUid}/messages/${message.id}`;
     const growing = message.status === 'streaming';
     const busySteps = message.steps.filter((step) => step.status === 'running' || step.status === 'asking');
@@ -183,7 +197,7 @@ export function Answer(props: MessageViewProps) {
 
     return (
         <div className="flex flex-col gap-2.5">
-            <Steps steps={message.steps} growing={growing} />
+            {!plain && <Steps steps={message.steps} growing={growing} />}
             {message.content !== '' && (
                 <Markdown
                     text={message.content}
@@ -220,17 +234,19 @@ export function Answer(props: MessageViewProps) {
             {!growing && <Ending message={message} busy={busy} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
-                    <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-                        <SparklesIcon className="size-3.5 shrink-0" />
-                        <span className="truncate">
-                            {message.stands_in_for && message.status !== 'failed'
-                                ? t(':model answered, :other was silent', {
-                                      model: message.model_name ?? '',
-                                      other: message.stands_in_for,
-                                  })
-                                : message.model_name}
+                    {!plain && (
+                        <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+                            <SparklesIcon className="size-3.5 shrink-0" />
+                            <span className="truncate">
+                                {message.stands_in_for && message.status !== 'failed'
+                                    ? t(':model answered, :other was silent', {
+                                          model: message.model_name ?? '',
+                                          other: message.stands_in_for,
+                                      })
+                                    : message.model_name}
+                            </span>
                         </span>
-                    </span>
+                    )}
                     {message.sources.length > 0 && (
                         <button
                             type="button"

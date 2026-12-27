@@ -488,7 +488,7 @@ await step('video', async () => {
 await step('loop', async () => {
     await page.goto(`${base}/loops`);
     await check('loops-empty');
-    await page.getByRole('button', { name: 'New loop' }).click();
+    await page.getByRole('button', { name: 'New task' }).click();
     await page.getByLabel('What should repeat and when?').fill('Every Monday at nine collect the news about fairs');
     await page.getByRole('button', { name: 'Fill in the form' }).click();
     await page.getByLabel('Name', { exact: true }).waitFor();
@@ -496,12 +496,17 @@ await step('loop', async () => {
     await check('loop-new');
     await page.getByRole('button', { name: 'Try it once' }).click();
     await page.getByText('That is all for').waitFor();
-    await page.getByRole('switch', { name: 'The loop is on' }).click();
-    await page.getByText('Next run:').waitFor();
+    await page.getByRole('button', { name: 'Turn on' }).click();
+    await page.getByText('Next:').waitFor();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await page.getByRole('heading', { name: /Result of/ }).waitFor();
+    await page.getByText('Preparing a new result').waitFor();
+    await page.getByText('Preparing a new result').waitFor({ state: 'hidden' });
     await page.getByText('That is all for').waitFor();
     await check('loop');
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'History' }).click();
+    await page.getByRole('dialog', { name: 'History' }).getByRole('link').last().click();
+    await page.getByRole('link', { name: 'Show the latest' }).waitFor();
     await page.goto(`${base}/loops`);
     await page.getByRole('link', { name: 'News about fairs' }).waitFor();
     await check('loops');
@@ -510,7 +515,7 @@ await step('loop', async () => {
 await step('bell', async () => {
     await page.waitForTimeout(12_000);
     await page.goto(base);
-    await page.getByRole('link', { name: 'Loops Something new' }).waitFor();
+    await page.getByRole('link', { name: 'Recurring tasks Something new' }).waitFor();
     const bell = page.getByRole('button', { name: /^\d+ new$/ });
     await bell.click();
     const news = page.getByRole('dialog', { name: 'What is new' });
@@ -521,7 +526,7 @@ await step('bell', async () => {
         .first()
         .click();
     await page.waitForURL(/\/loops\//);
-    await page.getByRole('link', { name: 'Loops Something new' }).waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Recurring tasks Something new' }).waitFor({ state: 'hidden' });
 });
 
 await step('skill', async () => {

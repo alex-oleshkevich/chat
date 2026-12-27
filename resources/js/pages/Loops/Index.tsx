@@ -1,66 +1,46 @@
 import { Head, Link } from '@inertiajs/react';
-import { CheckIcon, PauseIcon, PlusIcon, RepeatIcon, TriangleAlertIcon } from 'lucide-react';
+import { PlusIcon, RepeatIcon } from 'lucide-react';
 
-import { Bar, Title } from '@/components/app-layout';
+import { Bar } from '@/components/app-layout';
 import { NewsDot, useNews } from '@/components/bell';
-import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
-import { dateTime, describe } from '@/lib/cadence';
+import { describe } from '@/lib/cadence';
 import { t } from '@/lib/i18n';
 import type { Loop, RunStatus } from '@/types';
 import { cn } from 'cn';
 
-const RUNS = 14;
-
 interface Item extends Loop {
-    runs: RunStatus[];
+    /** How the last run ended. */
+    last: RunStatus | null;
+    /** The first words of the last result. */
+    gist: string | null;
 }
 
 export default function Loops({ items }: { items: Item[] }) {
-    const next = items
-        .map((item) => item.next_at)
-        .filter((at) => at !== null)
-        .sort((one, other) => one - other)[0];
-
     return (
         <>
-            <Head title={t('Loops')} />
+            <Head title={t('Recurring tasks')} />
             <Bar>
-                <Title>{t('Loops')}</Title>
-                <span className="hidden flex-1 text-muted-foreground md:block">
-                    {t('tasks that repeat by themselves')}
-                </span>
+                <span className="flex-1" />
                 <Button size="sm" nativeButton={false} render={<Link href="/loops/new" />}>
                     <PlusIcon />
-                    {t('New loop')}
+                    {t('New task')}
                 </Button>
             </Bar>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
-                {items.length === 0 ? (
-                    <Nothing />
-                ) : (
-                    <>
-                        <p className="flex flex-wrap justify-end gap-x-6 pb-3 text-[13.5px] text-muted-foreground">
-                            {next !== undefined && <span>{t('Next run: :time', { time: dateTime(next) })}</span>}
-                        </p>
-                        <table className="w-full text-start">
-                            <thead className="hidden text-[13px] text-muted-foreground md:table-header-group">
-                                <tr className="border-b [&>th]:h-9 [&>th]:text-start [&>th]:font-normal">
-                                    <th>{t('What it does')}</th>
-                                    <th>{t('When')}</th>
-                                    <th>{t('Last :count runs', { count: RUNS })}</th>
-                                    <th>{t('Now')}</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {items.map((item) => (
-                                    <Row key={item.uid} item={item} />
-                                ))}
-                            </tbody>
-                        </table>
-                    </>
-                )}
+                <div className="mx-auto max-w-[720px] pt-3 md:pt-5">
+                    <h1 className="text-2xl font-semibold tracking-tight">{t('Recurring tasks')}</h1>
+                    {items.length === 0 ? (
+                        <Nothing />
+                    ) : (
+                        <ul className="mt-5 divide-y border-t">
+                            {items.map((item) => (
+                                <Row key={item.uid} item={item} />
+                            ))}
+                        </ul>
+                    )}
+                </div>
             </div>
         </>
     );
@@ -68,107 +48,49 @@ export default function Loops({ items }: { items: Item[] }) {
 
 function Row({ item }: { item: Item }) {
     const isNew = useNews().about(`/loops/${item.uid}`);
+    const off = item.state === 'paused';
 
     return (
-        <tr className="relative border-b last:border-0 hover:bg-muted/50 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-y-1.5 max-md:py-3 md:[&>td]:py-2.5">
-            <td className="pe-6">
-                <Link href={`/loops/${item.uid}`} prefetch className="font-medium after:absolute after:inset-0">
+        <li>
+            <Link
+                href={`/loops/${item.uid}`}
+                className="group -mx-3 grid gap-x-6 gap-y-1 rounded-xl px-3 py-4 hover:bg-muted/60 sm:grid-cols-[1fr_auto]"
+            >
+                <h2 className={cn('min-w-0 text-[15px] font-semibold', off && 'text-muted-foreground')}>
                     {item.title}
-                </Link>
-                {isNew && <NewsDot className="ms-2 inline-block align-middle" />}
-                <p className="line-clamp-1 max-w-md text-[13px] text-muted-foreground">{item.prompt}</p>
-            </td>
-            <td className="pe-6 text-[14px] max-md:row-start-2">{describe(item.cadence)}</td>
-            <td className="pe-6 max-md:hidden">
-                <Strip runs={item.runs} />
-            </td>
-            <td className="pe-6 max-md:col-start-2 max-md:row-start-1 max-md:pe-0">
-                <LoopState state={item.state} last={item.runs.at(-1)} />
-            </td>
-        </tr>
+                    {isNew && <NewsDot className="ms-2 inline-block align-middle" />}
+                </h2>
+                <p className="text-[13.5px] leading-6 text-muted-foreground max-sm:row-start-3">
+                    {off ? t('off') : describe(item.cadence)}
+                </p>
+                <Last item={item} />
+            </Link>
+        </li>
     );
 }
 
-const COLORS: Record<RunStatus, string> = {
-    running: 'bg-brand',
-    done: 'bg-brand/35',
-    same: 'bg-accent',
-    failed: 'bg-destructive',
-};
-
-function Strip({ runs }: { runs: RunStatus[] }) {
-    const failed = runs.filter((run) => run === 'failed').length;
-
-    return (
-        <span
-            role="img"
-            aria-label={t(':count runs, :failed failed', { count: runs.length, failed })}
-            className="flex h-5 gap-1"
-        >
-            {Array.from({ length: RUNS }, (_, index) => {
-                const run = runs[index - (RUNS - runs.length)];
-
-                return <i key={index} className={cn('w-1.5 rounded-sm', run ? COLORS[run] : 'bg-accent/50')} />;
-            })}
-        </span>
-    );
-}
-
-export function LoopState({ state, last }: { state: Loop['state']; last: RunStatus | undefined }) {
-    if (state === 'stopped') {
-        return (
-            <Pill tone="fail">
-                <TriangleAlertIcon />
-                {t('Stopped')}
-            </Pill>
-        );
-    }
+function Last({ item: { state, last, gist } }: { item: Item }) {
     if (last === 'running') {
         return (
-            <Pill tone="brand">
-                <Spinner />
-                {t('Working')}
-            </Pill>
+            <p className="flex items-center gap-2 text-[15px]">
+                <Spinner className="size-3.5 text-brand" />
+                {t('Preparing a new result')}
+            </p>
         );
     }
-    if (state === 'paused') {
+    if (state === 'stopped' || last === 'failed') {
         return (
-            <Pill>
-                <PauseIcon />
-                {t('Paused')}
-            </Pill>
+            <p className="text-[15px] text-destructive">
+                {state === 'stopped' ? t('Turned off after two failures in a row') : t('It did not work last time')}
+            </p>
         );
     }
 
-    return last ? <RunState status={last} /> : <Pill>{t('Waiting for the first run')}</Pill>;
-}
-
-export function RunState({ status }: { status: RunStatus }) {
-    switch (status) {
-        case 'running':
-            return (
-                <Pill tone="brand">
-                    <Spinner />
-                    {t('Working')}
-                </Pill>
-            );
-        case 'failed':
-            return (
-                <Pill tone="fail">
-                    <TriangleAlertIcon />
-                    {t('Failed')}
-                </Pill>
-            );
-        case 'same':
-            return <Pill>{t('No changes')}</Pill>;
-        case 'done':
-            return (
-                <Pill>
-                    <CheckIcon className="text-brand" />
-                    {t('Done')}
-                </Pill>
-            );
-    }
+    return (
+        <p dir="auto" className="line-clamp-2 min-w-0 text-[15px] text-muted-foreground">
+            {gist || t('No results yet')}
+        </p>
+    );
 }
 
 function Nothing() {
