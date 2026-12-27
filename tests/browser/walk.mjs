@@ -437,8 +437,24 @@ await step('artifact', async () => {
     await region.getByRole('button', { name: 'Edit', exact: true }).click();
     await heading('Calm calculator').click();
     await page.getByRole('button', { name: 'Bold' }).click();
+    const warning = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+    const weight = () => heading('Calm calculator').evaluate((node) => node.style.fontWeight);
+    const bold = await weight();
+    assert.ok(bold);
+    // Neither the step back of the browser nor another view loses the work without a question.
+    const studio = page.url();
+    await page.evaluate(() => history.back());
+    await warning.waitFor();
+    assert.equal(page.url(), studio);
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await warning.waitFor({ state: 'hidden' });
+    await region.getByRole('button', { name: 'Source text' }).click();
+    await warning.waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).last().click();
+    await warning.waitFor({ state: 'hidden' });
+    assert.equal(await weight(), bold);
     await page.getByRole('button', { name: 'Back to the chat' }).click();
-    await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
+    await warning.waitFor();
     await check('leave');
     await page.getByRole('button', { name: 'Leave', exact: true }).click();
     await page.waitForURL(chat);
@@ -545,6 +561,7 @@ await step('video', async () => {
     await check('video-cut');
     await page.getByRole('button', { name: 'To the beginning' }).click();
     await page.getByRole('button', { name: 'Play', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause', exact: true }).waitFor();
     // Both clips play one after another, and it stops by itself.
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: 'Play', exact: true }).waitFor();

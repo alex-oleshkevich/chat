@@ -195,7 +195,8 @@ createServer(async (request, response) => {
         );
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     // The model learns from the question which page is open beside the chat.
-    const open = /calmer/i.test(question) && /<open_artifact id="(\w+)"/.exec(question)?.[1];
+    const open =
+        /calmer/i.test(question) && /<open_artifact id="(\w+)"[^]*"html":"<h1[^]*Fair calculator/.exec(question)?.[1];
     if ((wish || open) && messages.at(-1).role !== 'tool') {
         const call = open
             ? {

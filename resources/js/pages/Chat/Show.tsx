@@ -37,6 +37,7 @@ import {
 } from '@/components/ui/message-scroller';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { unlessUnsaved } from '@/components/unsaved';
 import { patchChat } from '@/lib/chat-actions';
 import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
@@ -116,6 +117,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
 
     function enter(uid: string, editing = false) {
         setAside({ type: 'artifact', uid });
+        setAlone(false);
         go(`?artifact=${uid}${editing ? '&edit=true' : ''}`);
     }
 
@@ -191,9 +193,17 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         },
         tellTyping: () => send('POST', `/c/${chat.uid}/typing`).catch(() => undefined),
         setWeb,
-        openSource: (messageId: number, number: number, sentence: string) =>
-            setAside({ type: 'source', messageId, number, sentence }),
-        openArtifact: ({ uid }: ArtifactLink) => (studio ? enter(uid) : setAside({ type: 'artifact', uid })),
+        openSource: (messageId: number, number: number, sentence: string) => {
+            const open = () => setAside({ type: 'source', messageId, number, sentence });
+            // In the studio the source lies over the work.
+            if (studio) {
+                open();
+            } else {
+                unlessUnsaved(open);
+            }
+        },
+        openArtifact: ({ uid }: ArtifactLink) =>
+            uid !== shown && unlessUnsaved(() => (studio ? enter(uid) : setAside({ type: 'artifact', uid }))),
         stop: talk.stop,
         talk: async () => setTalking(await beginTalk()),
         openVersion,
@@ -411,7 +421,9 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             </div>
             <Sheet
                 open={studio ? Boolean(source) : !wide && panel !== null}
-                onOpenChange={(open) => !open && setAside(undefined)}
+                onOpenChange={(open) =>
+                    !open && (studio ? setAside(undefined) : unlessUnsaved(() => setAside(undefined)))
+                }
             >
                 <SheetContent side="bottom" showCloseButton={false} className="h-[92dvh]! rounded-t-2xl bg-canvas p-0">
                     <SheetTitle className="sr-only">{t('Details')}</SheetTitle>

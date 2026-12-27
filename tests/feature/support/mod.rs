@@ -261,7 +261,7 @@ async fn serve(mut socket: TcpStream) {
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
     }
-    if question.contains("<open_artifact") && question.contains("<h1>Cups</h1>") {
+    if question.contains("<open_artifact") && question.contains(r"<h1>Cups<\/h1>") {
         let _ = send(&mut socket, &delta(" sees the heading")).await;
     }
     if question.contains("slow") {

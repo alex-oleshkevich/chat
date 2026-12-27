@@ -133,10 +133,11 @@ export function PageEditor({
     const stood = useRef<{ place?: string; top: number }>({ top: 0 });
     const kept = useRef<(saved: boolean) => void>(undefined);
     const [reloads, setReloads] = useState(0);
+    const [key] = useState(() => crypto.randomUUID());
 
-    const hear = useEffectEvent((event: MessageEvent<Told>) => {
-        // The page has no origin of its own, so its window is the only thing to recognize it by.
-        if (event.source !== frame.current?.contentWindow) {
+    const hear = useEffectEvent((event: MessageEvent<Told & { key: string }>) => {
+        // The page has no origin of its own, and it can lead its frame to another address. Only our script knows the key.
+        if (event.source !== frame.current?.contentWindow || event.data?.key !== key) {
             return;
         }
         const told = event.data;
@@ -162,7 +163,7 @@ export function PageEditor({
         }
     });
     useEffect(() => {
-        const listener = (event: MessageEvent<Told>) => hear(event);
+        const listener = (event: MessageEvent<Told & { key: string }>) => hear(event);
         addEventListener('message', listener);
 
         return () => removeEventListener('message', listener);
@@ -261,7 +262,7 @@ export function PageEditor({
                     // A new address in the same frame would add a step to the history of the browser.
                     key={`${raw} ${reloads}`}
                     ref={frame}
-                    src={`${raw}&edit=true`}
+                    src={`${raw}&edit=true#${key}`}
                     title={artifact.title}
                     sandbox="allow-scripts"
                     inert={working}

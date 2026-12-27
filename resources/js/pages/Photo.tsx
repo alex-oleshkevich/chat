@@ -62,12 +62,12 @@ const UNTOUCHED: Work = { look: AS_IS, strokes: [] };
 
 function Editor({ photo, versions, draws }: PhotoProps) {
     const [tool, setTool] = useState<Tool>('crop');
-    const history = useHistory(() => UNTOUCHED);
+    const [busy, setBusy] = useState(false);
+    const history = useHistory(() => UNTOUCHED, busy);
     const { look, ratio, strokes } = history.now;
     const [image, setImage] = useState<HTMLImageElement>();
     const [size, setSize] = useState(6);
     const [words, setWords] = useState('');
-    const [busy, setBusy] = useState(false);
     const [before, setBefore] = useState(false);
 
     useEffect(() => {
@@ -147,7 +147,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
     return (
         <Studio
             title={photo.name}
-            lead={<Back unsaved={touched} />}
+            lead={<Back unsaved={touched && !busy} />}
             tools={
                 <>
                     <StepsBack {...history} />
@@ -500,22 +500,13 @@ function SizeTools({ image, look, change }: ToolProps & { image: HTMLImageElemen
             <div className="grid grid-cols-2 gap-3">
                 <label className="flex flex-col gap-1.5">
                     {t('Width')}
-                    <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
-                        value={now.width}
-                        onChange={(event) => set(Number(event.target.value))}
-                    />
+                    <Side value={now.width} onChange={set} />
                 </label>
                 <label className="flex flex-col gap-1.5">
                     {t('Height')}
-                    <Input
-                        type="number"
-                        inputMode="numeric"
-                        min={1}
+                    <Side
                         value={now.height}
-                        onChange={(event) => set(Math.round((Number(event.target.value) * own.width) / own.height))}
+                        onChange={(height) => set(Math.round((height * own.width) / own.height))}
                     />
                 </label>
             </div>
@@ -532,6 +523,27 @@ function SizeTools({ image, look, change }: ToolProps & { image: HTMLImageElemen
                 ))}
             </div>
         </Part>
+    );
+}
+
+function Side({ value, onChange }: { value: number; onChange: (value: number) => void }) {
+    // While it is typed the field may be empty, and the picture keeps its size.
+    const [typed, setTyped] = useState<string>();
+
+    return (
+        <Input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            value={typed ?? value}
+            onChange={(event) => {
+                setTyped(event.target.value);
+                if (Number(event.target.value) >= 1) {
+                    onChange(Number(event.target.value));
+                }
+            }}
+            onBlur={() => setTyped(undefined)}
+        />
     );
 }
 
@@ -769,7 +781,8 @@ function Brush({ strokes, size, onStroke, style }: BrushProps) {
         },
         move: (event: PointerEvent) => {
             if (drawn.current) {
-                drawn.current.points.push(...(event.nativeEvent.getCoalescedEvents?.() ?? [event]).map(point));
+                const between = event.nativeEvent.getCoalescedEvents?.() ?? [];
+                drawn.current.points.push(...(between.length > 0 ? between : [event]).map(point));
                 draw([...strokes, drawn.current]);
             }
         },
