@@ -46,8 +46,13 @@ function emptyDraft(skill: EditProps['skill']): Draft {
     };
 }
 
+/** A chat that did not know the time zone wrote UTC, and nobody can choose UTC by hand. */
+const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item, timezone: TIMEZONE } : item);
+
 export default function EditLoop({ item, models, text, skill }: EditProps) {
-    const [draft, setDraft] = useState<Draft | undefined>(item ?? (skill ? emptyDraft(skill) : undefined));
+    const [draft, setDraft] = useState<Draft | undefined>(
+        item ? byLocalClock(item) : skill ? emptyDraft(skill) : undefined,
+    );
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
     const title = item ? item.title : t('New task');

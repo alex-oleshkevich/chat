@@ -71,7 +71,7 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
+/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video" and "every morning" call their tools, a "previous_result"
 /// has not changed, euros in the memory are told, and a talk by voice is answered "out loud". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
@@ -200,6 +200,11 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
+    } else if question.contains("every morning") {
+        Some((
+            "plan_loop",
+            json!({ "title": "Prices", "prompt": "Tell the price", "only_changes": false, "cadence": { "every": "day", "time": "08:00" } }),
+        ))
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
     } else if question.contains("record a greeting") {

@@ -45,7 +45,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => laravel::config().app.name.clone(),
             locale => lang::locale(),
             status,
-            user => json!({ "name": user.name, "email": user.email }),
+            user => json!({ "name": user.name, "email": user.email, "timezone": user.timezone }),
             workspace => inertia::lazy({
                 let user = user.clone();
                 async move || {

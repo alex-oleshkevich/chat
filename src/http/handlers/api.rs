@@ -11,7 +11,7 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
     let standing = plans::standing(user.id).await?;
 
     Ok(Json(json!({
-        "user": { "id": user.id, "name": user.name, "email": user.email, "locale": user.locale },
+        "user": { "id": user.id, "name": user.name, "email": user.email, "locale": user.locale, "timezone": user.timezone },
         "workspace": { "id": seat.workspace_id, "name": seat.workspace_name, "role": seat.role },
         "plan": {
             "name": standing.plan.as_ref().map(|plan| &plan.name),

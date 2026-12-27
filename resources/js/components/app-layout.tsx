@@ -13,6 +13,8 @@ import { SearchPalette } from '@/components/search-palette';
 import { Sidebar } from '@/components/sidebar';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Toaster } from '@/components/ui/sonner';
+import { TIMEZONE } from '@/lib/cadence';
+import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import type { Folder } from '@/types';
 import { cn } from 'cn';
@@ -23,7 +25,8 @@ const OpenDrawer = createContext<(() => void) | undefined>(undefined);
 const EDITORS = ['Artifact', 'Photo', 'Video', 'Loops/Edit', 'Skills/Edit'];
 
 export function AppLayout({ children }: { children: ReactNode }) {
-    const { url, flash, component } = usePage();
+    const { url, flash, component, props } = usePage();
+    const movedFrom = props.user && props.user.timezone !== TIMEZONE ? (props.user.timezone ?? '') : undefined;
     const editor = EDITORS.includes(component);
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
@@ -39,6 +42,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
             toast(flash.toast);
         }
     }, [flash]);
+
+    // Tasks made in a chat run by the clock of the person.
+    useEffect(() => {
+        if (movedFrom !== undefined) {
+            void send('PUT', '/timezone', { timezone: TIMEZONE }).catch(() => undefined);
+        }
+    }, [movedFrom]);
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {

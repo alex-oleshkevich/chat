@@ -168,6 +168,29 @@ async fn an_old_result_stays_on_the_page_after_many_runs_without_news(app: Appli
 }
 
 #[laravel::test]
+async fn a_task_made_in_a_chat_runs_by_the_clock_of_the_person(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let choose = async |timezone: &str| {
+        app.put("/timezone")
+            .acting_as(&user)
+            .json(json!({ "timezone": timezone }))
+            .await
+    };
+    choose("Europe/Nowhere").await.assert_status(422);
+    choose("Europe/Warsaw").await.assert_no_content();
+
+    let user = User::find_or_fail(user.id).await?;
+    let chat = start_chat(&app, &user, "tell the price every morning").await;
+    settled(&app, &user, &chat).await;
+
+    let made = db::query!("SELECT timezone FROM loops").scalar::<String>().await?;
+    assert_eq!(made.as_deref(), Some("Europe/Warsaw"));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn starting_a_loop_that_works_leads_to_its_run(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
