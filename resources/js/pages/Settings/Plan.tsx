@@ -2,6 +2,8 @@ import { Head, Link, router } from '@inertiajs/react';
 import { CircleAlertIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
+import { send, reason } from '@/lib/http';
+import { Textarea } from '@/components/ui/textarea';
 import { Confirm } from '@/components/confirm';
 import { Meter } from '@/components/meter';
 import { Sectioned } from '@/components/section-nav';
@@ -12,7 +14,7 @@ import { price, shortDate, t } from '@/lib/i18n';
 type Kind = 'chats' | 'pictures' | 'loops' | 'other';
 
 interface PlanProps {
-    plan: { name: string; price_cents: number } | null;
+    plan: { computer_hours: number; name: string; price_cents: number } | null;
     paid: boolean;
     unpaid: boolean;
     ends: boolean;
@@ -110,6 +112,7 @@ export default function PlanPage(props: PlanProps) {
                             )}
                         </div>
                     </section>
+                    {plan && plan.computer_hours > 0 && <Computer hours={plan.computer_hours} />}
                     {shares.length > 0 && (
                         <section className="flex flex-col gap-4">
                             <h2 className="text-base font-semibold tracking-tight">{t('What it went to')}</h2>
@@ -187,5 +190,48 @@ function Line({ title, about, children }: { title: string; about: string; childr
             </div>
             {children}
         </div>
+    );
+}
+
+function Computer({ hours }: { hours: number }) {
+    const [busy, setBusy] = useState(false);
+    const [output, setOutput] = useState('');
+    return (
+        <form
+            id="computer"
+            className="space-y-3"
+            onSubmit={async (event) => {
+                event.preventDefault();
+                if (busy) return;
+                const command = new FormData(event.currentTarget).get('command');
+                setBusy(true);
+                try {
+                    setOutput((await send<string>('POST', '/computer', { command })) || t('Done'));
+                } catch (error) {
+                    setOutput(reason(error));
+                } finally {
+                    setBusy(false);
+                }
+            }}
+        >
+            <h2 className="font-semibold">
+                {t('My computer')} · {hours} {t('hours per month')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                {t('Files persist between runs. Commands stop after 25 seconds.')}
+            </p>
+            <Textarea
+                name="command"
+                aria-label={t('Command')}
+                required
+                maxLength={8192}
+                className="font-mono"
+                placeholder="pwd"
+            />
+            <Button disabled={busy}>{busy ? t('Running…') : t('Run command')}</Button>
+            <pre aria-live="polite" className="max-h-72 overflow-auto whitespace-pre-wrap">
+                {output}
+            </pre>
+        </form>
     );
 }

@@ -63,7 +63,7 @@ pub async fn change_element(work: &Work<'_>, html: &str, wish: &str) -> laravel:
             lang::get!("This part of the page is too large. Choose a smaller one.")
         );
     }
-    let model = AiModel::pick(None).await?;
+    let model = AiModel::choose(work.user.id, None).await?;
     let brand = Brand::of(work.seat.workspace_id).await?.for_prompt();
     let most = u32::try_from(estimate_tokens(html.chars().count()) * 2).unwrap_or(u32::MAX);
     let Changed { html } = small::ask_model(

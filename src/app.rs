@@ -81,6 +81,10 @@ pub fn configure() -> ApplicationBuilder {
                 .every(1.hours(), paddle::end_abandoned)
                 .name("end-abandoned-plans")
                 .when(|host| host.is_server());
+            ticks
+                .every(1.hours(), crate::actions::computers::remove_closed)
+                .name("remove-closed-computers")
+                .when(|host| host.is_server());
         })
 }
 

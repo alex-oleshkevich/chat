@@ -128,3 +128,49 @@ async fn an_admin_changes_the_trial(app: Application) {
         .unwrap();
     assert_eq!(trial, Some(0));
 }
+
+#[laravel::test]
+async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> laravel::Result<()> {
+    hired(&app, "operator@example.com").await;
+    let user = person("customer@example.com").await;
+    let session = json!({"admin":[1,2,i64::MAX]});
+    let mut plan = serde_json::to_value(app::actions::plans::find(1).await?)?;
+    plan["id"] = json!(0);
+    plan["name"] = json!("Studio");
+    plan["hidden"] = json!(true);
+    app.put("/admin/plans")
+        .with_session(session.clone())
+        .json(json!({
+            "plans":[plan],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"own_keys_open":true,
+            "own_files_bytes":1,"own_loops":1,"model_fee_permille":55
+        }))
+        .await
+        .assert_redirect();
+    let plan_id = db::query!("SELECT id FROM plans WHERE name='Studio' AND hidden")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    let path = format!("/admin/accounts/{}", user.id);
+    app.put(&path)
+        .with_session(session.clone())
+        .json(json!({"name":"Alex","blocked":false}))
+        .await
+        .assert_redirect();
+    app.put(&format!("{path}/plan"))
+        .with_session(session.clone())
+        .json(json!({"plan_id":plan_id}))
+        .await
+        .assert_redirect();
+    app.get(&format!("/admin/accounts?q={}&sort=calls", user.id))
+        .with_session(session.clone())
+        .await
+        .assert_ok()
+        .assert_see("Studio")
+        .assert_see("Alex");
+    app.get(&path)
+        .with_session(session)
+        .await
+        .assert_ok()
+        .assert_see("Studio");
+    Ok(())
+}

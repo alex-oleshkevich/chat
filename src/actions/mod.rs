@@ -9,6 +9,7 @@ pub mod cadence;
 pub mod catalog;
 pub mod charges;
 pub mod chats;
+pub mod computers;
 pub mod connections;
 pub mod connectors;
 pub mod exports;

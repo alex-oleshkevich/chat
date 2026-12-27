@@ -8,6 +8,7 @@ import {
     FolderIcon,
     FolderOpenIcon,
     GaugeIcon,
+    TerminalIcon,
     InboxIcon,
     LibraryIcon,
     LogOutIcon,
@@ -394,6 +395,12 @@ function AccountMenu() {
                     <ArchiveIcon />
                     {t('Archive')}
                 </DropdownMenuItem>
+                {plan?.computer && (
+                    <DropdownMenuItem render={<Link href="/settings/plan#computer" />}>
+                        <TerminalIcon />
+                        {t('My computer')}
+                    </DropdownMenuItem>
+                )}
                 <DropdownMenuItem render={<Link href="/settings/plan" />}>
                     <GaugeIcon />
                     <span className="flex-1">{plan?.name ?? t('Trial')}</span>

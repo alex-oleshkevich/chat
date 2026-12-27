@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Админка · Компьютеры и тарифы</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,#24232a);background:var(--background,#fff);font:14px/1.5 system-ui;font-variant-numeric:tabular-nums}
+article{max-width:970px;margin:auto;padding:16px}
+header,nav,.row,footer{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+header,.row,footer{justify-content:space-between}
+header,footer,section{padding:14px 0;border-bottom:1px solid var(--border,#ddd)}
+h1{font-size:23px;letter-spacing:-.7px;margin:18px 0}
+h2{font-size:15px;margin:0 0 8px}
+small,p,footer{color:var(--muted-foreground,#706e7b);font-size:13px}
+button,input,select{color:inherit;background:var(--background,#fff);border:1px solid var(--border,#ddd);border-radius:8px;padding:8px 11px;font:inherit;max-width:100%}
+button{cursor:pointer;font-weight:550}
+button:hover,button[aria-current]{background:var(--secondary,#eeeef3)}
+nav button,.link{border:0;padding:7px}
+.link{color:var(--chart-1,#6750be);text-align:left}
+.primary{background:var(--foreground,#24232a);color:var(--background,#fff)}
+.primary:hover{opacity:.82;background:var(--foreground,#24232a)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px}
+strong{display:block;font-size:24px;letter-spacing:-.6px}
+label{display:block;margin:8px 0}
+label>input:not([type=checkbox]),label>select{display:block;width:100%;margin-top:5px}
+input{accent-color:var(--chart-1,#6750be)}
+.bars{height:115px;display:flex;align-items:end;gap:1.2%}
+.bars i{flex:1;background:var(--chart-1,#6750be);border-radius:4px 4px 0 0}
+.bars i:nth-child(-n+7){opacity:.55}
+.scroll{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
+td,th{border-bottom:1px solid var(--border,#ddd);padding:10px 6px}
+th{font-size:12px}
+footer{border:0}
+@media(max-width:500px){article{padding:10px}nav{gap:1px}nav button{font-size:13px}}
+</style>
+<article>
+<header><b>Мастерская / Админка</b><nav></nav></header>
+<main></main>
+<footer><span>Макет · Демо-данные за декабрь</span><span>Изменения живут до перезагрузки</span></footer>
+</article>
+<script>
+const main=document.querySelector('main')
+const tabs=['Обзор','Люди','Тарифы','Компьютеры']
+const people=[
+ ['Анна Волкова','anna@example.com','Studio',326,12.4],
+ ['Марк Орлов','mark@example.com','Plus',198,5.6],
+ ['Ирина Ким','ira@example.com','Пробный',12,.21],
+ ['Павел Юдин','paul@example.com','Pro',245,8.8]
+]
+const models=['Claude Sonnet','GPT','Gemini Pro']
+const plans=[['Start',10,4,5,3,false,[],0],['Plus',20,9,20,10,false,[],2],['Pro',50,25,50,30,false,[],5],['Max',100,55,100,100,false,[],10],['Studio',45,22,50,20,true,[0,2],4]]
+let enabled=true, sort=3, direction=-1
+const safe=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;')
+const button=(name,action,style='link')=>`<button class="${style}" onclick="${action}">${safe(name)}</button>`
+const field=(label,key,value,type='text')=>`<label>${label}<input required name="${key}" type="${type}" value="${safe(value)}" ${type==='number'?'min="0" step="0.01"':''}></label>`
+function page(tab,title,body,action=''){
+ document.querySelector('nav').innerHTML=tabs.map((t,i)=>`<button ${i===tab?'aria-current="page"':''} onclick="openTab(${i})">${t}</button>`).join('')
+ main.innerHTML=`<div class="row"><h1>${safe(title)}</h1>${action}</div>${body}`
+}
+function stats(data,values){
+ return `<section class="grid">${data.map(([label,n])=>`<div><small>${label}</small><strong>${n}</strong></div>`).join('')}</section>
+ <section><h2>Запросы по дням</h2><div class="bars">${values.map((n,i)=>`<i title="${i+1} декабря · ${n}" style="height:${100*n/Math.max(...values)}%"></i>`).join('')}</div>
+ <div class="row"><small>1 декабря</small><small>7 декабря</small><small>14 декабря</small></div></section>`
+}
+function overview(){
+ page(0,'Обзор проекта',stats([['Активные люди','1 284'],['Платные подписки','382'],['Расход на ИИ','$1 862'],['Компьютеры','$114']],[3240,4120,3870,5100,4800,2010,2720,4280,5250,4620,6220,5690,3690,4150])+
+ '<section><h2>За 1–14 декабря</h2><div class="row"><span>86 человек запускали компьютер · 312 ч</span>'+button('Настройки →','computers()')+'</div><div class="row"><span>12 человек исчерпали лимит ИИ</span>'+button('Все пользователи →','users()')+'</div></section>')
+}
+function users(){
+ page(1,'Пользователи',`<input type="search" aria-label="Поиск" placeholder="Имя, почта или ID" oninput="rows(this.value)" style="width:100%">
+ <div class="scroll"><table><thead><tr>${['Имя','Тариф','Запросы','Расход ИИ'].map((t,i)=>`<th>${button(t+([0,2,3,4][i]===sort?(direction===1?' ↑':' ↓'):''),'orderBy('+[0,2,3,4][i]+')')}</th>`).join('')}</tr></thead><tbody></tbody></table></div>`)
+ rows('')
+}
+function orderBy(key){
+ direction=key===sort?-direction:1
+ sort=key
+ const q=main.querySelector('input').value
+ users()
+ main.querySelector('input').value=q
+ rows(q)
+}
+function rows(q){
+ main.querySelector('tbody').innerHTML=people.map((p,i)=>[...p,i]).filter(p=>(p[0]+' '+p[1]+' #'+(101+p[5])).toLowerCase().includes(q.trim().toLowerCase()))
+ .sort((a,b)=>direction*(typeof a[sort]==='string'?a[sort].localeCompare(b[sort],'ru'):a[sort]-b[sort]))
+ .map(([n,email,t,count,cost,i])=>`<tr><td>${button(n,'person('+i+')')}<br><small>#${101+i} · ${email}</small></td><td>${safe(t)}</td><td>${count}</td><td>$${cost.toFixed(2)}</td></tr>`).join('')||'<tr><td colspan="4">Никого не нашли</td></tr>'
+}
+function person(i){
+ const [name,email,t,count,cost]=people[i]
+ const paid=i===1||i===3
+ page(1,name,stats([['Запросы',count],['Расход ИИ','$'+cost.toFixed(2)],['Компьютер',['1 ч 24 мин','32 мин','Нет доступа','48 мин'][i]]],[8,6,9,7,10,3,4,8,7,10,12,6,4,6].map((n,j,a)=>Math.floor(count*a.slice(0,j+1).reduce((x,y)=>x+y)/100)-Math.floor(count*a.slice(0,j).reduce((x,y)=>x+y,0)/100)))+
+ `<form><section><h2>Профиль · #${101+i}</h2><p>${email}</p><div class="grid">${field('Имя','fullName',name)}
+ <label>Тариф<select name="plan" ${paid?'disabled':''}>${['Пробный',...plans.map(p=>p[0])].map(n=>`<option value="${safe(n)}" ${n===t?'selected':''}>${safe(n)}${plans.find(p=>p[0]===n)?.[5]?' · скрытый':''}</option>`).join('')}</select></label></div>
+ <p>${paid?'Подписка Paddle активна. Для ручного назначения сначала завершите подписку.':'Ручное назначение не списывает деньги с карты.'}</p></section>
+ <footer><button type="button" onclick="users()">К списку</button><button class="primary">Сохранить</button></footer></form>`)
+ main.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  people[i][0]=e.target.elements.fullName.value
+  if(!paid) people[i][2]=e.target.elements.plan.value
+  users()
+ }
+}
+function tariffs(){
+ page(2,'Тарифы',plans.map(([n,price,budget,gb,loops,hidden,ids,hours],i)=>`<section class="row"><div><b>${safe(n)} · $${price}/мес.</b> ${hidden?' · Скрытый':''}<br><small>${ids.length?ids.map(id=>models[id]).join(', '):'Все доступные модели'} · ${hours?hours+' ч компьютера':'Без компьютера'}</small></div>${button('Изменить →','editor('+i+')')}</section>`).join(''),button('+ Новый тариф','editor()','primary'))
+}
+function editor(i){
+ const [name,price,budget,gb,loops,hidden,ids,hours]=plans[i]||['',20,9,20,10,true,[],0]
+ page(2,name||'Новый тариф',`<form><section><div class="grid">${field('Название','title',name)}${field('Цена, $/мес.','price',price,'number')}${field('Бюджет ИИ, $','budget',budget,'number')}</div>
+ <label><input type="checkbox" name="hiddenPlan" ${hidden?'checked':''}> Скрытый · только для назначения администратором</label></section>
+ <section><h2>Доступные модели</h2><div class="row">${models.map((m,k)=>`<label><input type="checkbox" name="models" value="${k}" ${ids.includes(k)?'checked':''}> ${m}</label>`).join('')}</div><small>Без отметок доступны все модели. При выборе агент и резервная модель ограничены списком.</small></section>
+ <section class="grid">${field('Файлы, ГБ','gb',gb,'number')}${field('Лупы','loops',loops,'number')}${field('Компьютер, ч/мес.','hours',hours,'number')}</section>
+ <p>0 часов отключает компьютер. Доступ возможен только на платном тарифе.</p>
+ <footer><button type="button" onclick="tariffs()">Отмена</button><button class="primary">Сохранить тариф</button></footer></form>`)
+ main.querySelector('form').onsubmit=e=>{
+  e.preventDefault()
+  const f=new FormData(e.target), n=f.get('title').trim()
+  if(!n||n==='Пробный'||plans.some((p,k)=>p[0]===n&&k!==i)||(+f.get('hours')&&!+f.get('price'))){
+   main.querySelector('p').textContent='Укажите уникальное название и ненулевую цену для тарифа с компьютером.'
+   return
+  }
+  plans[i??plans.length]=[n,...['price','budget','gb','loops'].map(k=>+f.get(k)),f.has('hiddenPlan'),f.getAll('models').map(Number),+f.get('hours')]
+  for(const p of people) if(p[2]===name) p[2]=n
+  tariffs()
+ }
+}
+function computers(){
+ page(3,'Компьютеры',`<form><section><h2>Подключение</h2><label><input type="checkbox" name="enabled" ${enabled?'checked':''}> Разрешить запуск компьютеров</label>
+ <div class="grid"><label>Провайдер<select><option>Fly Sprites</option></select></label><label>Токен API<input type="password" disabled placeholder="Настроен · ••••"></label></div>
+ <p>Один компьютер на человека. Создаётся при первом запуске. Файлы остаются после сна.</p></section>
+ <section><h2>Доступ по тарифам</h2>${plans.map(([n,,,,,,,h],i)=>`<div class="row"><span>${safe(n)}</span>${button(h?h+' ч/мес. →':'Отключён →','editor('+i+')')}</div>`).join('')}</section>
+ <footer><span>Пробный период без компьютера</span><button class="primary">Сохранить</button></footer></form>`)
+ main.querySelectorAll('.link').forEach(b=>b.type='button')
+ main.querySelector('form').onsubmit=e=>{e.preventDefault();enabled=e.target.elements.enabled.checked; e.target.querySelector('.primary').textContent='Сохранено'}
+}
+function openTab(i){[overview,users,tariffs,computers][i]()}
+overview()
+</script>
+</html>

@@ -50,7 +50,7 @@ pub async fn show(user: Authenticated<User>, Params(uid): Params<String>) -> lar
         props! {
             photo => photo.card(),
             versions,
-            draws => AiModel::for_job(Job::ImageEdit).await.is_ok(),
+            draws => AiModel::job_for(user.id, Job::ImageEdit).await.is_ok(),
         },
     ))
 }

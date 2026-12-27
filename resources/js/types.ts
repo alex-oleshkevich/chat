@@ -223,7 +223,7 @@ export interface SharedProps {
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
     voice?: { hears: boolean; speaks: boolean };
-    plan?: { name: string | null; percent: number; until: number | null; own_keys: boolean };
+    plan?: { computer: boolean; name: string | null; percent: number; until: number | null; own_keys: boolean };
     sidebar?: {
         chats: ChatItem[];
         folders: Folder[];

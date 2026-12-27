@@ -16,7 +16,7 @@ import { money, price, shortDate, t } from '@/lib/i18n';
 
 export interface PersonPlanProps {
     base: string;
-    plans: { id: number; name: string; price_cents: number }[];
+    plans: { id: number; name: string; hidden?: boolean; price_cents: number }[];
     standing: {
         plan_id: number | null;
         source: 'paddle' | 'gift' | null;
@@ -91,6 +91,7 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
                                 }
                             >
                                 {candidate.name}
+                                {candidate.hidden ? ' · ' + t('Hidden') : ''}
                             </DropdownMenuItem>
                         ))}
                         {plan && (

@@ -70,13 +70,19 @@ async fn shares(user_id: i64, standing: &Standing) -> laravel::Result<Vec<Share>
 
 pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
     let standing = plans::standing(user.id).await?;
+    let hours = crate::actions::computers::hours(&standing);
+    let enabled = hours > 0
+        && db::query!("SELECT computers_enabled FROM platform")
+            .scalar::<bool>()
+            .await?
+            .unwrap_or(false);
     let shares = shares(user.id, &standing).await?;
     let subscription = standing.subscription.as_ref();
 
     Ok(inertia::render(
         "Settings/Plan",
         props! {
-            plan => standing.plan.as_ref().map(|plan| json!({ "name": plan.name, "price_cents": plan.price_cents })),
+            plan => standing.plan.as_ref().map(|plan| json!({ "name": plan.name, "price_cents": plan.price_cents, "computer_hours":if enabled {hours} else {0} })),
             paid => subscription.is_some_and(|subscription| subscription.source == "paddle"),
             unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
             ends => subscription.is_some_and(|subscription| subscription.ends),

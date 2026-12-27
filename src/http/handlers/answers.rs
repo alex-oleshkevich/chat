@@ -30,7 +30,7 @@ pub async fn store(
             } else {
                 message.id
             };
-            let model = AiModel::pick(form.model_id.or(chat.model_id)).await?;
+            let model = AiModel::choose(user.id, form.model_id.or(chat.model_id)).await?;
             let run = answers::begin(&user, &seat, chat.id, question_id, model, Terms::chat(chat.web)).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))

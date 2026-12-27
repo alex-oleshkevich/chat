@@ -169,32 +169,52 @@ impl AiModel {
             .await
     }
 
+    pub async fn chat_options(user_id: i64) -> laravel::Result<Vec<ModelCard>> {
+        let ids = crate::actions::plans::allowed_models(user_id).await?;
+        let mut models = Self::for_chat().await?;
+        if ids != "[]" {
+            let allowed: Vec<i64> = serde_json::from_str(&ids)?;
+            models.retain(|m| allowed.contains(&m.id));
+        }
+        Ok(models)
+    }
+
+    pub async fn choose(user_id: i64, wanted: Option<i64>) -> laravel::Result<Self> {
+        let ids = crate::actions::plans::allowed_models(user_id).await?;
+        Self::pick_allowed(wanted, &ids).await
+    }
+
     pub async fn pick(wanted: Option<i64>) -> laravel::Result<Self> {
-        let Some(id) = wanted else {
-            let model = db::query!(
-                "SELECT * FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id LIMIT 1"
+        Self::pick_allowed(wanted, "[]").await
+    }
+
+    async fn pick_allowed(wanted: Option<i64>, ids: &str) -> laravel::Result<Self> {
+        let model = db::query!("SELECT * FROM available_models WHERE purpose='chat' AND ({wanted} IS NULL OR id={wanted}) AND ({ids} = '[]' OR id IN (SELECT value FROM json_each({ids}))) ORDER BY is_default DESC, created_at, id LIMIT 1").select_one_as().await?;
+        model.ok_or_else(|| {
+            laravel::abort_with(
+                409,
+                if wanted.is_some() {
+                    lang::get!("This model is no longer available. Choose another one.")
+                } else {
+                    lang::get!("No models are available yet.")
+                },
             )
-            .select_one_as()
-            .await?;
-
-            return model.ok_or_else(|| laravel::abort_with(409, lang::get!("No models are available yet.")));
-        };
-
-        db::query!("SELECT * FROM available_models WHERE id = {id} AND purpose = 'chat'")
-            .select_one_as()
-            .await?
-            .ok_or_else(|| {
-                laravel::abort_with(
-                    409,
-                    lang::get!("This model is no longer available. Choose another one."),
-                )
-            })
+        })
     }
 
     pub async fn for_job(job: Job) -> laravel::Result<Self> {
+        Self::job_allowed(job, "[]").await
+    }
+
+    pub async fn job_for(user_id: i64, job: Job) -> laravel::Result<Self> {
+        let ids = crate::actions::plans::allowed_models(user_id).await?;
+        Self::job_allowed(job, &ids).await
+    }
+
+    async fn job_allowed(job: Job, ids: &str) -> laravel::Result<Self> {
         let chosen: Option<Self> = db::query!(
             "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
-             WHERE r.role = {job} ORDER BY m.id = r.model_id AND m.problem IS NULL DESC, m.problem IS NULL DESC LIMIT 1"
+             WHERE r.role = {job} AND ({ids} = '[]' OR m.id IN (SELECT value FROM json_each({ids}))) ORDER BY m.id = r.model_id AND m.problem IS NULL DESC, m.problem IS NULL DESC LIMIT 1"
         )
         .select_one_as()
         .await?;
@@ -203,19 +223,19 @@ impl AiModel {
         }
 
         let stand_in = match job {
-            Job::Chat | Job::Fast => return Self::pick(None).await,
-            Job::ImageEdit => return Box::pin(Self::for_job(Job::Image)).await,
+            Job::Chat | Job::Fast => return Self::pick_allowed(None, ids).await,
+            Job::ImageEdit => return Box::pin(Self::job_allowed(Job::Image, ids)).await,
             // The search runs beside the model, so the cheapest one will do.
             Job::Search => {
                 db::query!(
-                    "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' ORDER BY input_pico LIMIT 1"
+                    "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' AND ({ids} = '[]' OR id IN (SELECT value FROM json_each({ids}))) ORDER BY input_pico LIMIT 1"
                 )
                 .select_one_as()
                 .await?
             }
             _ => {
                 let purpose = job.purpose();
-                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} ORDER BY problem IS NULL DESC, id LIMIT 1")
+                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} AND ({ids} = '[]' OR id IN (SELECT value FROM json_each({ids}))) ORDER BY problem IS NULL DESC, id LIMIT 1")
                     .select_one_as()
                     .await?
             }
@@ -225,12 +245,13 @@ impl AiModel {
     }
 
     /// Another model of the operator's choice for the time when this one does not answer.
-    pub async fn stand_in(&self) -> laravel::Result<Option<Self>> {
+    pub async fn stand_in(&self, user_id: i64) -> laravel::Result<Option<Self>> {
         let id = self.id;
+        let ids = crate::actions::plans::allowed_models(user_id).await?;
 
         db::query!(
             "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
-             WHERE r.role = 'chat' AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
+             WHERE r.role = 'chat' AND ({ids}='[]' OR m.id IN (SELECT value FROM json_each({ids}))) AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
         )
         .select_one_as()
         .await

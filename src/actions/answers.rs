@@ -359,7 +359,7 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     if outcome.responded || failure_code(error) == "request_rejected" {
         return Ok(None);
     }
-    let Some(spare) = run.model.stand_in().await? else {
+    let Some(spare) = run.model.stand_in(run.desk.user.id).await? else {
         return Ok(None);
     };
     let spare = own_keys::prefer(run.desk.user.id, spare).await?;
@@ -726,6 +726,7 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
     let pictures: Vec<Attachment> = question.attachments().cloned().collect();
 
     for attempt in 1.. {
+        AiModel::choose(run.desk.user.id, Some(run.model.id)).await?;
         let agent = ChatAgent {
             instructions: instructions.clone(),
             model_name: run.model.name.clone(),

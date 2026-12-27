@@ -22,6 +22,9 @@ pub struct Plan {
     pub inside_nano: i64,
     pub files_bytes: i64,
     pub loops: i64,
+    pub hidden: bool,
+    pub model_ids: String,
+    pub computer_hours: i64,
     pub paddle_price: Option<String>,
 }
 
@@ -91,6 +94,18 @@ pub fn percent(part: i64, whole: i64) -> i64 {
         ..=0 => 100,
         _ => (i128::from(part) * 100 / i128::from(whole)).clamp(0, 100) as i64,
     }
+}
+
+pub async fn allowed_models(user_id: i64) -> laravel::Result<String> {
+    let now = now_ms();
+    Ok(db::query!(
+        "SELECT p.model_ids FROM subscriptions s JOIN plans p ON p.id=s.plan_id
+        WHERE s.user_id={user_id} AND s.state <> 'ended' AND (s.source='gift' OR
+        s.period_end + CASE WHEN s.ends THEN 0 ELSE {GRACE_MS} END > {now})"
+    )
+    .scalar::<String>()
+    .await?
+    .unwrap_or_else(|| "[]".into()))
 }
 
 pub async fn all() -> laravel::Result<Vec<Plan>> {
@@ -217,6 +232,7 @@ pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
     Ok(all()
         .await?
         .into_iter()
+        .filter(|plan| !plan.hidden)
         .map(|plan| PlanCard {
             answers: about(plan.inside_nano, answer),
             pictures: picture.map(|picture| about(plan.inside_nano, picture)),
@@ -243,28 +259,24 @@ pub async fn note(user_id: i64, what: &str, plan_name: Option<&str>) -> laravel:
 
 pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
     let now = now_ms();
-    let paid =
-        db::query!("SELECT 1 FROM subscriptions WHERE user_id = {user_id} AND source = 'paddle' AND state <> 'ended'")
-            .scalar::<i64>()
-            .await?;
-    if paid.is_some() {
+    let end = gift_period(now, now).1;
+    let changed = db::query!(
+        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
+         VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
+         ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
+           period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
+           paddle_id = NULL, occurred_at = excluded.occurred_at
+         WHERE subscriptions.source <> 'paddle' OR subscriptions.state = 'ended' RETURNING user_id"
+    )
+    .scalar::<i64>()
+    .await?;
+    if changed.is_none() {
         laravel::abort!(
             409,
             "{}",
             lang::get!("This person pays for a plan. End that subscription first.")
         );
     }
-
-    let end = gift_period(now, now).1;
-    db::query!(
-        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
-         VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
-         ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
-           period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
-           paddle_id = NULL, occurred_at = excluded.occurred_at"
-    )
-    .insert()
-    .await?;
 
     note(user_id, "given", Some(&plan.name)).await
 }

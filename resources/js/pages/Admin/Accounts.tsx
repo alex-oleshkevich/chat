@@ -25,22 +25,26 @@ export interface Account {
     active_at: number | null;
     people: number;
     month_cost_nano: number;
+    requests: number;
     plan_name: string | null;
 }
 
 interface AccountsProps {
     platform: Platform;
     accounts: Account[];
+    page: number;
+    more: boolean;
+    sort: string;
     q: string;
 }
 
-export default function AccountsPage({ platform, accounts, q }: AccountsProps) {
+export default function AccountsPage({ platform, accounts, q, page, more, sort }: AccountsProps) {
     return (
         <>
             <Head title={t('Customers')} />
             <AdminHead title={t('Customers')} />
             <div className="flex flex-col gap-12">
-                <Accounts accounts={accounts} q={q} />
+                <Accounts accounts={accounts} q={q} page={page} more={more} sort={sort} />
                 <Limits platform={platform} />
             </div>
         </>
@@ -85,22 +89,34 @@ function Limits({ platform }: { platform: Platform }) {
     );
 }
 
-function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
+function Accounts({ accounts, q, page, more, sort }: Omit<AccountsProps, 'platform'>) {
     return (
         <section>
             <header className="mb-2 flex flex-wrap items-center justify-between gap-3">
                 <h2 className="text-base font-semibold tracking-tight">{t('Everyone')}</h2>
+                <select
+                    className="rounded-md border p-2 text-sm"
+                    aria-label={t('Sort by')}
+                    value={sort}
+                    onChange={(event) => router.get('/admin/accounts', { q, sort: event.target.value })}
+                >
+                    <option value="">{t('Newest first')}</option>
+                    <option value="name">{t('Name')}</option>
+                    <option value="plan">{t('Plan')}</option>
+                    <option value="calls">{t('Requests')} ↓</option>
+                    <option value="cost">{t('This month')} ↓</option>
+                </select>
                 <Input
                     type="search"
                     defaultValue={q}
-                    aria-label={t('Find by name or email')}
-                    placeholder={t('Find by name or email')}
+                    aria-label={t('Name, email or ID')}
+                    placeholder={t('Name, email or ID')}
                     className="w-72"
                     onKeyDown={(event) => {
                         if (event.key === 'Enter') {
                             router.get(
                                 '/admin/accounts',
-                                { q: event.currentTarget.value },
+                                { sort, q: event.currentTarget.value },
                                 { preserveScroll: true, preserveState: true },
                             );
                         }
@@ -114,6 +130,7 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                         <TableHead>{t('With us since')}</TableHead>
                         <TableHead>{t('Last worked')}</TableHead>
                         <TableHead>{t('Plan')}</TableHead>
+                        <TableHead>{t('Requests')}</TableHead>
                         <TableHead className="pe-0 text-end">{t('This month')}</TableHead>
                     </TableRow>
                 </TableHeader>
@@ -125,7 +142,7 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                                     href={`/admin/accounts/${account.user_id}`}
                                     className="font-medium after:absolute after:inset-0"
                                 >
-                                    {account.name}
+                                    {account.name} · #{account.user_id}
                                 </Link>
                                 {account.blocked && (
                                     <span className="ms-2">
@@ -139,6 +156,7 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                                 {account.active_at === null ? t('never') : shortDate(account.active_at)}
                             </TableCell>
                             <TableCell>{account.plan_name ?? t('Trial')}</TableCell>
+                            <TableCell>{account.requests}</TableCell>
                             <TableCell className="pe-0 text-end tabular-nums">
                                 {money(account.month_cost_nano)}
                             </TableCell>
@@ -146,6 +164,20 @@ function Accounts({ accounts, q }: { accounts: Account[]; q: string }) {
                     ))}
                 </TableBody>
             </Table>
+            {(page > 1 || more) && (
+                <div className="flex items-center justify-end gap-3 py-3">
+                    {[page - 1, page + 1].map((n) => (
+                        <Button
+                            variant="outline"
+                            key={n}
+                            disabled={n < 1 || (n > page && !more)}
+                            onClick={() => router.get('/admin/accounts', { q, sort, page: n })}
+                        >
+                            {n < page ? t('Previous') : t('Next')}
+                        </Button>
+                    ))}
+                </div>
+            )}
         </section>
     );
 }

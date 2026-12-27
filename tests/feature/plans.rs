@@ -277,3 +277,117 @@ async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) ->
     assert_eq!((counts.theirs_nano, counts.ours_nano), (800, 700));
     Ok(())
 }
+
+#[laravel::test]
+async fn hidden_plans_are_manual_and_limit_automatic_and_explicit_models(app: Application) -> laravel::Result<()> {
+    use app::models::AiModel;
+    let user = person("private@example.com").await;
+    let default = connect_model().await;
+    let allowed = crate::support::add_model("private-model", "chat").await;
+    let ids = json!([allowed]).to_string();
+    price_plans().await;
+    db::query!("UPDATE plans SET hidden=1, model_ids={ids} WHERE id=1")
+        .update()
+        .await?;
+    assert!(!plans::cards().await?.iter().any(|p| p.id == 1));
+    paddle_says(&app, &subscription(&user, "sub_private", "pri_start", "active", 1)).await;
+    assert_eq!(plan_of(&user).await, None);
+    plans::give(user.id, &plans::find(1).await?).await?;
+    assert_eq!(AiModel::choose(user.id, None).await?.id, allowed);
+    assert!(AiModel::choose(user.id, Some(default)).await.is_err());
+    assert_eq!(AiModel::chat_options(user.id).await?.len(), 1);
+    db::query!("DELETE FROM ai_models WHERE id={allowed}").delete().await?;
+    assert!(AiModel::choose(user.id, None).await.is_err());
+    Ok(())
+}
+
+#[laravel::test]
+async fn computers_require_a_plan_an_enabled_provider_and_remaining_time(app: Application) -> laravel::Result<()> {
+    let user = person("computer@example.com").await;
+    let id = user.id;
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(403);
+    db::query!("UPDATE plans SET computer_hours=1 WHERE id=1")
+        .update()
+        .await?;
+    plans::give(id, &plans::find(1).await?).await?;
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(403);
+    let sealed = laravel::crypt::encrypt_string("test-token")?;
+    db::query!("UPDATE platform SET computers_enabled=1, sprites_token={sealed}")
+        .update()
+        .await?;
+    let now = app::support::clock::now_ms();
+    db::query!("INSERT INTO computer_runs(user_id,started_at,seconds) VALUES ({id},{now},3600)")
+        .insert()
+        .await?;
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::Result<()> {
+    let user = person("persistent@example.com").await;
+    let id = user.id;
+    let sealed = laravel::crypt::encrypt_string("test-token")?;
+    db::query!("UPDATE platform SET computers_enabled=1, sprites_token={sealed}")
+        .update()
+        .await?;
+    db::query!("UPDATE plans SET computer_hours=2 WHERE id=1")
+        .update()
+        .await?;
+    plans::give(id, &plans::find(1).await?).await?;
+    let api = client::fake()
+        .with("https://api.sprites.dev/v1/sprites/*/fs/read*", "saved file")
+        .with("https://api.sprites.dev/v1/sprites/*/exec*", "")
+        .with("https://api.sprites.dev/v1/sprites/*", json!({"status":"warm"}));
+    let mut names = Vec::new();
+    for _ in 0..2 {
+        app.post("/computer")
+            .acting_as(&user)
+            .json(json!({"command":"pwd"}))
+            .await
+            .assert_ok()
+            .assert_see("saved file");
+        names.push(
+            db::query!("SELECT computer_name FROM users WHERE id={id}")
+                .scalar::<String>()
+                .await?
+                .unwrap(),
+        );
+    }
+    assert_eq!(names[0], names[1]);
+    api.assert_sent(|r| r.url().contains("/exec?") && r.url().contains("stdin=true") && !r.url().contains("pwd"));
+    Ok(())
+}
+
+#[laravel::test]
+async fn only_closing_an_account_removes_its_computer(_app: Application) -> laravel::Result<()> {
+    let user = person("closed-computer@example.com").await;
+    let id = user.id;
+    let sealed = laravel::crypt::encrypt_string("test-token")?;
+    db::query!("UPDATE platform SET sprites_token={sealed}")
+        .update()
+        .await?;
+    db::query!("UPDATE users SET computer_name='chat-closed' WHERE id={id}")
+        .update()
+        .await?;
+    let api = client::fake().with("https://api.sprites.dev/v1/sprites/chat-closed", 204);
+    app::actions::computers::remove_closed().await?;
+    api.assert_sent_count(0);
+    accounts::close(user).await?;
+    app::actions::computers::remove_closed().await?;
+    app::actions::computers::remove_closed().await?;
+    api.assert_sent_count(1);
+    Ok(())
+}

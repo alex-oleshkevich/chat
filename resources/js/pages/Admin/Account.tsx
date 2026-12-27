@@ -1,5 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 
+import { Input } from '@/components/ui/input';
 import { AdminHead } from '@/components/admin-layout';
 import { AddVolume, PersonPlan, PlanHistory, type PersonPlanProps } from '@/components/person-plan';
 import { Pill } from '@/components/pill';
@@ -10,10 +11,11 @@ import type { Account } from '@/pages/Admin/Accounts';
 
 interface AccountPageProps extends Omit<PersonPlanProps, 'base'> {
     account: Account;
+    computer_seconds: number;
     report: Report;
 }
 
-export default function AccountPage({ account, report, plans, standing, history }: AccountPageProps) {
+export default function AccountPage({ account, computer_seconds, report, plans, standing, history }: AccountPageProps) {
     const base = `/admin/accounts/${account.user_id}`;
 
     const facts = [
@@ -51,6 +53,19 @@ export default function AccountPage({ account, report, plans, standing, history 
                     {account.blocked ? t('Unblock') : t('Block')}
                 </Button>
             </AdminHead>
+            <form
+                className="mb-5 flex gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    router.put(base, {
+                        name: event.currentTarget.querySelector('input')!.value,
+                        blocked: account.blocked,
+                    });
+                }}
+            >
+                <Input required maxLength={100} name="name" aria-label={t('Name')} defaultValue={account.name} />
+                <Button>{t('Save')}</Button>
+            </form>
             <dl className="mt-2 mb-10 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
                 {facts.map(([name, value]) => (
                     <div key={name} className="min-w-0">
@@ -67,6 +82,9 @@ export default function AccountPage({ account, report, plans, standing, history 
                 <h2 className="text-base font-semibold tracking-tight">{t('Spending')}</h2>
                 <MonthSwitch monthStart={report.month_start} />
             </header>
+            <p>
+                {t('Computer hours')} · {(computer_seconds / 3600).toFixed(2)}
+            </p>
             <SpendingReport report={report} />
             <div className="mt-12">
                 <PlanHistory history={history} />

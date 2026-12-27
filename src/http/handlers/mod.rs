@@ -6,6 +6,7 @@ pub mod artifacts;
 pub mod brand;
 pub mod chats;
 pub mod comments;
+pub mod computers;
 pub mod connections;
 pub mod elements;
 pub mod exports;

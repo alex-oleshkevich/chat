@@ -23,7 +23,7 @@ const FIRST_CHARS: usize = 160;
 const FAIR_UNIT_NANO: i64 = 20_000_000;
 
 async fn model_for(work: &Work<'_>, job: Job) -> laravel::Result<AiModel> {
-    own_keys::prefer(work.user.id, AiModel::for_job(job).await?).await
+    own_keys::prefer(work.user.id, AiModel::job_for(work.user.id, job).await?).await
 }
 
 pub async fn hear(work: &Work<'_>, mime: &str, bytes: Vec<u8>) -> laravel::Result<String> {

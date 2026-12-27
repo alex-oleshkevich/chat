@@ -23,6 +23,11 @@ struct Rules {
 #[validate(anyone)]
 pub struct PlanForm {
     id: i64,
+    hidden: bool,
+    #[validate(max_length(32768))]
+    model_ids: String,
+    #[validate(min_value(0), max_value(744))]
+    computer_hours: i64,
     #[validate(min_length(1), max_length(40))]
     name: String,
     #[validate(min_value(100))]
@@ -40,7 +45,7 @@ pub struct PlanForm {
 #[laravel::input]
 #[validate(anyone)]
 pub struct PlansForm {
-    #[validate(max_items(12), nested)]
+    #[validate(max_items(500), nested)]
     plans: Vec<PlanForm>,
     #[validate(min_value(0))]
     trial_nano: i64,
@@ -73,12 +78,27 @@ pub struct ExtraForm {
     reason: String,
 }
 
+#[derive(Serialize, db::FromRow)]
+struct Choice {
+    id: i64,
+    name: String,
+}
+
 pub async fn index() -> laravel::Result<Page> {
     let rules: Option<Rules> = db::query!(
         "SELECT trial_nano, trial_files_bytes, trial_loops, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
     )
     .select_one_as()
     .await?;
+    let enabled = db::query!("SELECT computers_enabled FROM platform")
+        .scalar::<bool>()
+        .await?;
+    let configured = db::query!("SELECT sprites_token IS NOT NULL FROM platform")
+        .scalar::<bool>()
+        .await?;
+    let models = db::query!("SELECT id, name FROM ai_models WHERE deleted_at IS NULL ORDER BY name")
+        .select_as::<Choice>()
+        .await?;
     let paddle = Paddle::current();
     let paddle = match (paddle.client_token.starts_with("live_"), paddle.api_key.is_empty()) {
         (_, true) => "off",
@@ -88,7 +108,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Plans",
-        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle },
+        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle, models, enabled, configured },
     ))
 }
 
@@ -96,8 +116,21 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
     db::transaction(async |_| {
         for plan in &form.plans {
             let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
+            let selected = serde_json::from_str::<Vec<i64>>(&plan.model_ids).map_err(|_| laravel::abort_with(422,"Invalid model list"))?;
+            let ids = serde_json::to_string(&selected)?;
+            if db::query!("SELECT count(*) FROM ai_models WHERE id IN (SELECT value FROM json_each({ids}))").scalar::<i64>().await? != Some(selected.len() as i64) {
+                laravel::abort!(422, "Unknown or duplicate model");
+            }
+            if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {
+                laravel::abort!(422, "Invalid name or duplicate Paddle price");
+            }
+            if plan.id == 0 {
+                db::query!("INSERT INTO plans(name, price_cents, inside_nano, files_bytes, loops, paddle_price, hidden, model_ids, computer_hours)
+                 VALUES ({plan.name},{plan.price_cents},{plan.inside_nano},{plan.files_bytes},{plan.loops},{price},{plan.hidden},{ids},{plan.computer_hours})").insert().await?;
+                continue;
+            }
             db::query!(
-                "UPDATE plans SET name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
+                "UPDATE plans SET hidden = {plan.hidden}, model_ids = {ids}, computer_hours = {plan.computer_hours}, name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
                    files_bytes = {plan.files_bytes}, loops = {plan.loops}, paddle_price = {price} WHERE id = {plan.id}"
             )
             .update()
@@ -118,13 +151,19 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
     Ok(Redirect::back())
 }
 
-pub async fn give(Params(id): Params<i64>, Valid(form): Valid<GiftForm>) -> laravel::Result<Redirect> {
+pub async fn give(
+    Params(id): Params<i64>,
+    session: Session,
+    Valid(form): Valid<GiftForm>,
+) -> laravel::Result<Redirect> {
+    let admin = admins::current(&session).await?.or_abort(404)?;
     User::find_or_fail(id).await?;
     match form.plan_id {
         Some(plan_id) => plans::give(id, &plans::find(plan_id).await?).await?,
         None => plans::take_back(id).await?,
     }
 
+    tracing::info!(admin_id=admin.id,user_id=id,plan_id=?form.plan_id,"admin changed account plan");
     Ok(Redirect::back())
 }
 

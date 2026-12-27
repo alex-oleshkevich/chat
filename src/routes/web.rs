@@ -3,9 +3,9 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    addresses, admin, answers, artifacts, brand, chats, comments, connections, elements, exports, files, folders,
-    guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages, people, photos,
-    plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks, workspaces,
+    addresses, admin, answers, artifacts, brand, chats, comments, computers, connections, elements, exports, files,
+    folders, guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages, people,
+    photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -216,6 +216,7 @@ pub fn routes(route: &mut Router) {
             route
                 .middleware(Throttle::per_minute(10).bucket("plan"))
                 .group(|route| {
+                    route.post("/computer", computers::store);
                     route.put("/plan", plans::change);
                     route.post("/plan/end", plans::end);
                     route.delete("/plan/end", plans::go_on);
@@ -285,6 +286,7 @@ pub fn routes(route: &mut Router) {
         route.put("/accounts/{id}/plan", admin::plans::give);
         route.post("/accounts/{id}/extras", admin::plans::add);
         route.get("/plans", admin::plans::index);
+        route.put("/computers", computers::update);
         route.put("/plans", admin::plans::update);
         route.get("/profit", admin::plans::profit);
 

@@ -25,6 +25,8 @@ interface Day {
 interface OverviewProps {
     overview: {
         totals: {
+            paid_accounts: number;
+            computer_seconds: number;
             cost_today: number;
             cost_month: number;
             cost_before: number;
@@ -117,6 +119,14 @@ export default function Overview({ overview }: OverviewProps) {
                 />
             </dl>
             {counts && <Counts {...counts} />}
+            <div className="mt-4 flex flex-wrap gap-6 text-sm">
+                <Link href="/admin/accounts">
+                    {t('Paid subscriptions')} · {number(totals.paid_accounts)}
+                </Link>
+                <Link href="/admin/plans">
+                    {t('Computer hours')} · {(totals.computer_seconds / 3600).toFixed(2)}
+                </Link>
+            </div>
             <Chart days={days} />
             <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-2">
                 <Shares

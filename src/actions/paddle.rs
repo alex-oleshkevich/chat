@@ -87,6 +87,17 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
         tracing::warn!(paddle_id, "a Paddle subscription matches no account or no plan");
         return Ok(());
     };
+    if plan.hidden
+        && db::query!(
+            "SELECT 1 FROM subscriptions WHERE paddle_id = {paddle_id} AND plan_id = {plan.id} AND state <> 'ended'"
+        )
+        .scalar::<i64>()
+        .await?
+        .is_none()
+    {
+        tracing::warn!(paddle_id, "ignored new subscription to hidden plan");
+        return Ok(());
+    }
     let state = match data["status"].as_str().unwrap_or_default() {
         "active" | "trialing" => "active",
         "past_due" => "past_due",
@@ -197,6 +208,9 @@ async fn told(data: &Value) -> laravel::Result<()> {
 }
 
 pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result<()> {
+    if plan.hidden {
+        laravel::abort!(404);
+    }
     let price = plan.paddle_price.as_deref().or_abort(409)?;
     let body =
         json!({ "items": [{ "price_id": price, "quantity": 1 }], "proration_billing_mode": "prorated_immediately" });

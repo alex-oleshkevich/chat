@@ -18,7 +18,7 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
             "percent": standing.percent(),
             "until": standing.until,
         },
-        "models": AiModel::for_chat().await?,
+        "models": AiModel::chat_options(user.id).await?,
     })))
 }
 

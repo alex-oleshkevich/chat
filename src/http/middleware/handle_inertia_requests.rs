@@ -70,12 +70,16 @@ impl inertia::Middleware for HandleInertiaRequests {
                         "percent": standing.percent(),
                         "until": standing.until,
                         "own_keys": standing.own_keys,
+                        "computer": crate::actions::computers::hours(&standing)>0 && db::query!("SELECT computers_enabled FROM platform").scalar::<bool>().await?.unwrap_or(false),
                     }))
                 }
             }),
-            voice => inertia::lazy(async || {
+            voice => inertia::lazy({
+                let user_id=user.id;
+                async move || {
+                let ids=plans::allowed_models(user_id).await?;
                 let made_for: Vec<Purpose> =
-                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
+                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription') AND ({ids}='[]' OR id IN (SELECT value FROM json_each({ids})))")
                         .select_as()
                         .await?;
 
@@ -83,7 +87,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                     "hears": made_for.contains(&Purpose::Transcription),
                     "speaks": made_for.contains(&Purpose::Speech),
                 }))
-            }),
+            }}),
             sidebar => inertia::lazy(async move || chats::sidebar(&user, &Seat::of(&user).await?).await),
         })
     }
