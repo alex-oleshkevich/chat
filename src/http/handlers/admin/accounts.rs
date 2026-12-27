@@ -125,6 +125,7 @@ pub async fn index(Query(search): Query<AccountSearch>) -> laravel::Result<Page>
 pub async fn show(Params(id): Params<i64>, Query(query): Query<Month>) -> laravel::Result<Page> {
     let account = found("", Some(id), "", 1).await?.pop().or_abort(404)?;
     let report = reports::month(None, Some(id), &query.month).await?;
+    let costs = reports::costs(Some(id), &query.month).await?;
 
     let Standing {
         plan,
@@ -150,7 +151,7 @@ pub async fn show(Params(id): Params<i64>, Query(query): Query<Month>) -> larave
 
     Ok(inertia::render(
         "Admin/Account",
-        props! { account, computer_seconds, report, standing, plans => plans::all().await?, history => plans::history(id).await? },
+        props! { account, computer_seconds, report, costs, standing, plans => plans::all().await?, history => plans::history(id).await? },
     ))
 }
 

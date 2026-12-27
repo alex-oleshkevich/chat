@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 
 import { AdminHead } from '@/components/admin-layout';
 import { Segments } from '@/components/segments';
-import { kindName } from '@/components/spending-report';
+import { kindName, ProjectCosts, type Costs } from '@/components/spending-report';
 import { locale, money, shortDate, t } from '@/lib/i18n';
 import { cn } from 'cn';
 
@@ -23,6 +23,7 @@ interface Day {
 }
 
 interface OverviewProps {
+    costs: Costs;
     overview: {
         totals: {
             paid_accounts: number;
@@ -62,7 +63,7 @@ function change(now: number, before: number) {
     });
 }
 
-export default function Overview({ overview }: OverviewProps) {
+export default function Overview({ overview, costs }: OverviewProps) {
     const { totals, days, people, models, kinds, troubles, balance_nano, counts } = overview;
 
     return (
@@ -84,14 +85,16 @@ export default function Overview({ overview }: OverviewProps) {
                     </ul>
                 </section>
             )}
+            <h2 className="mb-3 font-semibold">{t('Spent this month')}</h2>
+            <ProjectCosts costs={costs} />
             <dl className="grid grid-cols-2 overflow-hidden rounded-2xl border lg:grid-cols-4">
                 <Figure
-                    name={t('Spent this month')}
+                    name={t('AI · all keys this month')}
                     value={money(totals.cost_month)}
                     about={change(totals.cost_month, totals.cost_before)}
                 />
                 <Figure
-                    name={t('Spent today')}
+                    name={t('AI · all keys today')}
                     value={money(totals.cost_today)}
                     about={
                         balance_nano === null

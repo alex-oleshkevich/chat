@@ -1,5 +1,5 @@
 use crate::support::{connect_model, person, settled, start_chat};
-use app::actions::{accounts, charges, paddle, plans, stats};
+use app::actions::{accounts, charges, paddle, plans, reports, stats};
 use app::models::User;
 use laravel::db;
 use laravel::http::client;
@@ -332,6 +332,55 @@ async fn computers_require_a_plan_an_enabled_provider_and_remaining_time(app: Ap
         .json(json!({"command":"pwd"}))
         .await
         .assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn project_costs_include_only_linked_sprites_and_project_keys(_app: Application) -> laravel::Result<()> {
+    let id = person("costs@example.com").await.id;
+    let other = person("other-costs@example.com").await.id;
+    let token = laravel::crypt::encrypt_string("test-token")?;
+    db::query!("UPDATE platform SET sprites_token={token}").update().await?;
+    db::query!("UPDATE users SET computer_name='chat-one' WHERE id={id}")
+        .update()
+        .await?;
+    db::query!("UPDATE users SET computer_name='chat-two' WHERE id={other}")
+        .update()
+        .await?;
+    db::query!(
+        "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+           model_name, status, hold_nano, cost_nano, created_at, finished_at)
+         SELECT u.workspace_id, u.id, 'chat', c.funding, 'text', 'openrouter', 'OpenRouter', 'm', 'M', 'settled', 0,
+           500, unixepoch()*1000, unixepoch()*1000 FROM users u,
+           (SELECT 'platform_key' AS funding UNION ALL SELECT 'own_key') c WHERE u.id IN ({id},{other})"
+    ).insert().await?;
+    let api = client::fake().with(
+        "https://api.sprites.dev/v1/usage*",
+        client::sequence()
+            .push(json!({"partial":true,"usage":[
+                {"sprite_ref":"default/chat-one","cpu_time_sec":3600,"reserved_memory_byte_sec":3_865_470_566_400_i64,
+                 "hot_storage_byte_sec":3_865_470_566_400_i64,"storage_byte_sec":3_865_470_566_400_i64},
+                {"sprite_ref":"default/chat-two","cpu_time_sec":3600,"reserved_memory_byte_sec":0},
+                {"sprite_ref":"default/other","cpu_time_sec":3600,"reserved_memory_byte_sec":0}
+            ]}))
+            .push(json!({"partial":false,"usage":[
+                {"sprite_ref":"default/chat-one","cpu_time_sec":3600,"reserved_memory_byte_sec":0},
+                {"sprite_ref":"default/chat-two","cpu_time_sec":3600,"reserved_memory_byte_sec":0}
+            ]}))
+            .push(403),
+    );
+    let all = reports::costs(None, "").await?;
+    assert_eq!(all.ai_nano, 1000);
+    let machines = all.machines.unwrap();
+    assert_eq!(machines.nano, 99_585_000);
+    assert!(machines.partial);
+    let one = reports::costs(Some(id), "").await?;
+    assert_eq!(one.ai_nano, 500);
+    assert_eq!(one.machines.unwrap().nano, 38_500_000);
+    let missing = reports::costs(Some(id), "2025-01").await?;
+    assert!(missing.machines.is_none());
+    assert_eq!(missing.ai_nano, 0);
+    api.assert_sent(|r| r.url().contains("group_by=sprite") && r.url().contains("2025-02-01"));
     Ok(())
 }
 

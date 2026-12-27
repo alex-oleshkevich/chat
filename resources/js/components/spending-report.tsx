@@ -5,6 +5,37 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { money, monthName, t } from '@/lib/i18n';
 import { cn } from 'cn';
 
+export interface Costs {
+    ai_nano: number;
+    machines: { nano: number; partial: boolean } | null;
+}
+
+export function ProjectCosts({ costs }: { costs: Costs }) {
+    const { ai_nano, machines } = costs;
+    const rows = [
+        [t('AI · project keys'), money(ai_nano)],
+        [t('Machines · Fly'), machines ? money(machines.nano) : '—'],
+        [t('Project total'), machines ? money(ai_nano + machines.nano) : '—'],
+    ];
+
+    return (
+        <section className="mb-6">
+            <dl className="grid gap-3 rounded-2xl bg-muted/50 p-4 sm:grid-cols-3">
+                {rows.map(([label, amount]) => (
+                    <div key={label} className="flex items-center justify-between gap-2 sm:block">
+                        <dt className="text-sm text-muted-foreground">{label}</dt>
+                        <dd className="text-xl font-semibold tracking-tight tabular-nums">{amount}</dd>
+                    </div>
+                ))}
+            </dl>
+            <p className="mt-2 text-xs text-muted-foreground">
+                {machines ? t('Fly costs are estimated before credits.') : t('Fly usage unavailable. Total unknown.')}
+                {machines?.partial && ' ' + t('Fly usage is incomplete.')}
+            </p>
+        </section>
+    );
+}
+
 export interface Report {
     month_start: number;
     lines: {

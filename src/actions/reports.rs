@@ -2,6 +2,29 @@ use laravel::db;
 use serde::Serialize;
 
 use crate::actions::budgets::month_start_ms;
+use crate::actions::computers;
+
+#[derive(Serialize)]
+pub struct Costs {
+    pub ai_nano: i64,
+    pub machines: Option<computers::MachineCost>,
+}
+
+pub async fn costs(user_id: Option<i64>, month: &str) -> laravel::Result<Costs> {
+    let (start, end) = bounds(month);
+    let ai_nano = db::query!(
+        "SELECT coalesce(sum(cost_nano),0) FROM usage_calls
+         WHERE status='settled' AND funding <> 'own_key' AND ({user_id} IS NULL OR user_id={user_id})
+         AND created_at >= {start} AND created_at < {end}"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or_default();
+    Ok(Costs {
+        ai_nano,
+        machines: computers::cost(user_id, start, end).await?,
+    })
+}
 
 #[derive(Serialize, db::FromRow)]
 pub struct Line {

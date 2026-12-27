@@ -2,11 +2,18 @@ import { Head } from '@inertiajs/react';
 import { DownloadIcon } from 'lucide-react';
 
 import { AdminHead } from '@/components/admin-layout';
-import { MonthSwitch, monthKey, SpendingReport, type Report } from '@/components/spending-report';
+import {
+    MonthSwitch,
+    monthKey,
+    ProjectCosts,
+    SpendingReport,
+    type Costs,
+    type Report,
+} from '@/components/spending-report';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 
-export default function Spending({ report }: { report: Report }) {
+export default function Spending({ report, costs }: { report: Report; costs: Costs }) {
     return (
         <>
             <Head title={t('Spending')} />
@@ -19,9 +26,11 @@ export default function Spending({ report }: { report: Report }) {
                     render={<a href={`/admin/spending/download?month=${monthKey(report.month_start)}`} download />}
                 >
                     <DownloadIcon />
-                    CSV
+                    AI CSV
                 </Button>
             </AdminHead>
+            <ProjectCosts costs={costs} />
+            <h2 className="font-medium">{t('AI · all keys')}</h2>
             <SpendingReport report={report} who={t('Workspace')} />
         </>
     );

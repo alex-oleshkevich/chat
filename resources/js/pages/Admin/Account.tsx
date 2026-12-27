@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { AdminHead } from '@/components/admin-layout';
 import { AddVolume, PersonPlan, PlanHistory, type PersonPlanProps } from '@/components/person-plan';
 import { Pill } from '@/components/pill';
-import { MonthSwitch, SpendingReport, type Report } from '@/components/spending-report';
+import { MonthSwitch, ProjectCosts, SpendingReport, type Costs, type Report } from '@/components/spending-report';
 import { Button } from '@/components/ui/button';
 import { shortDate, t, tn } from '@/lib/i18n';
 import type { Account } from '@/pages/Admin/Accounts';
@@ -12,10 +12,19 @@ import type { Account } from '@/pages/Admin/Accounts';
 interface AccountPageProps extends Omit<PersonPlanProps, 'base'> {
     account: Account;
     computer_seconds: number;
+    costs: Costs;
     report: Report;
 }
 
-export default function AccountPage({ account, computer_seconds, report, plans, standing, history }: AccountPageProps) {
+export default function AccountPage({
+    account,
+    computer_seconds,
+    costs,
+    report,
+    plans,
+    standing,
+    history,
+}: AccountPageProps) {
     const base = `/admin/accounts/${account.user_id}`;
 
     const facts = [
@@ -82,9 +91,11 @@ export default function AccountPage({ account, computer_seconds, report, plans, 
                 <h2 className="text-base font-semibold tracking-tight">{t('Spending')}</h2>
                 <MonthSwitch monthStart={report.month_start} />
             </header>
-            <p>
+            <ProjectCosts costs={costs} />
+            <p className="mb-4 text-sm text-muted-foreground">
                 {t('Computer hours')} · {(computer_seconds / 3600).toFixed(2)}
             </p>
+            <h3 className="font-medium">{t('AI · all keys')}</h3>
             <SpendingReport report={report} />
             <div className="mt-12">
                 <PlanHistory history={history} />

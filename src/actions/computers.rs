@@ -10,6 +10,95 @@ const RESERVE: i64 = 60;
 
 struct Sprites(String);
 
+#[derive(serde::Deserialize)]
+struct Usage {
+    partial: bool,
+    usage: Vec<Meter>,
+}
+
+#[derive(serde::Deserialize)]
+struct Meter {
+    sprite_ref: String,
+    cpu_time_sec: f64,
+    reserved_memory_byte_sec: f64,
+    #[serde(default)]
+    hot_storage_byte_sec: f64,
+    #[serde(default)]
+    storage_byte_sec: f64,
+}
+
+impl Meter {
+    fn nano(&self) -> f64 {
+        // https://fly.io/pricing — USD per CPU-hour and GiB-hour, before credits.
+        let storage = self.hot_storage_byte_sec * 0.000683 + self.storage_byte_sec * 0.000027;
+        (self.cpu_time_sec * 0.0385 + (self.reserved_memory_byte_sec * 0.021875 + storage) / 1_073_741_824.0) * 1e9
+            / 3600.0
+    }
+}
+
+#[derive(serde::Serialize)]
+pub struct MachineCost {
+    pub nano: i64,
+    pub partial: bool,
+}
+
+pub async fn cost(user_id: Option<i64>, start: i64, end: i64) -> laravel::Result<Option<MachineCost>> {
+    let names = db::query!(
+        "SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND ({user_id} IS NULL OR id={user_id})"
+    )
+    .select_as::<String>()
+    .await?
+    .into_iter()
+    .collect::<std::collections::HashSet<_>>();
+    let end = end.min(now_ms());
+    if names.is_empty() || start >= end {
+        return Ok(Some(MachineCost {
+            nano: 0,
+            partial: false,
+        }));
+    }
+    let Some(sealed) = db::query!("SELECT sprites_token FROM platform WHERE sprites_token IS NOT NULL")
+        .scalar::<String>()
+        .await?
+    else {
+        return Ok(None);
+    };
+    let stamp = |ms| {
+        laravel::time::Timestamp::from_millisecond(ms)
+            .ok()
+            .map(|t| t.to_string())
+    };
+    let (Some(start), Some(end)) = (stamp(start), stamp(end)) else {
+        return Ok(None);
+    };
+    let Ok(token) = crypt::decrypt_string(&sealed) else {
+        return Ok(None);
+    };
+    let response = client::get("https://api.sprites.dev/v1/usage")
+        .token(&token)
+        .header("Sprites-Api-Version", "2026-12-01")
+        .query([("start", start.as_str()), ("end", end.as_str()), ("group_by", "sprite")])
+        .total_timeout(Duration::from_secs(4))
+        .await;
+    let Some(usage) = response
+        .ok()
+        .filter(|r| r.successful())
+        .and_then(|r| r.json::<Usage>().ok())
+    else {
+        return Ok(None);
+    };
+    let nano = usage
+        .usage
+        .iter()
+        .filter(|m| names.contains(m.sprite_ref.strip_prefix("default/").unwrap_or(&m.sprite_ref)))
+        .map(Meter::nano)
+        .sum::<f64>();
+    Ok(Some(MachineCost {
+        nano: nano.round() as i64,
+        partial: usage.partial,
+    }))
+}
+
 pub async fn check(token: &str) -> laravel::Result<()> {
     let response = client::get(API)
         .query([("max_results", "1")])
