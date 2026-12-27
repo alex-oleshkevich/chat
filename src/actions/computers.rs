@@ -43,15 +43,19 @@ impl Computer for Sprites {
         let url = format!("{API}/{name}");
         let limit = Duration::from_secs(10);
         let status = client::get(&url).token(&self.0).total_timeout(limit).await?;
-        if status.status().as_u16() == 404 {
+        let sprite = if status.status().as_u16() == 404 {
+            // Scoped tokens reject explicit URL settings. Verify Fly's private default below.
             client::post(API)
                 .token(&self.0)
                 .total_timeout(limit)
-                .json(&json!({"name":name,"url_settings":{"auth":"sprite"}}))
+                .json(&json!({"name":name}))
                 .await?
-                .ensure_successful()?;
         } else {
-            status.ensure_successful()?;
+            status
+        };
+        let details: serde_json::Value = sprite.ensure_successful()?.json()?;
+        if details["url_settings"]["auth"] != "sprite" {
+            laravel::abort!(502, "Fly Sprite must be private");
         }
         // Keep the command out of URLs and read plain output instead of the multiplexed exec stream.
         let path = format!("/tmp/run-{}", str::ulid());

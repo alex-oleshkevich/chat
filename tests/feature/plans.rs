@@ -350,7 +350,17 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
     let api = client::fake()
         .with("https://api.sprites.dev/v1/sprites/*/fs/read*", "saved file")
         .with("https://api.sprites.dev/v1/sprites/*/exec*", "")
-        .with("https://api.sprites.dev/v1/sprites/*", json!({"status":"warm"}));
+        .with(
+            "https://api.sprites.dev/v1/sprites",
+            json!({"url_settings":{"auth":"sprite"}}),
+        )
+        .with(
+            "https://api.sprites.dev/v1/sprites/*",
+            client::sequence()
+                .push(404)
+                .push(json!({"url_settings":{"auth":"sprite"}}))
+                .push(json!({"url_settings":{"auth":"public"}})),
+        );
     let mut names = Vec::new();
     for _ in 0..2 {
         app.post("/computer")
@@ -367,6 +377,13 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
         );
     }
     assert_eq!(names[0], names[1]);
+    api.assert_sent(|r| r.url() == "https://api.sprites.dev/v1/sprites" && r.data() == json!({"name":names[0]}));
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(502);
+    api.assert_sent_count(8);
     api.assert_sent(|r| r.url().contains("/exec?") && r.url().contains("stdin=true") && !r.url().contains("pwd"));
     Ok(())
 }
