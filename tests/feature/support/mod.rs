@@ -11,6 +11,9 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// A GIF of one dot.
+pub const PICTURE: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 pub async fn person(email: &str) -> User {
     accounts::register(&Profile {
         clerk_id: format!("user_{email}"),
@@ -121,6 +124,15 @@ async fn serve(mut socket: TcpStream) {
     }
     if body["duration"].is_number() {
         answer_json(&mut socket, &json!({ "id": "film-1", "status": "pending" })).await;
+        return;
+    }
+    if let Some(wish) = body["prompt"].as_str().filter(|_| body["n"] == 1) {
+        // Longer than the client waits when nobody tells it how long.
+        if wish.contains("a detailed forest") {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+        }
+        let picture = json!({ "data": [{ "b64_json": PICTURE }], "usage": { "cost": 0.04 } });
+        answer_json(&mut socket, &picture).await;
         return;
     }
     if body["modalities"].is_array() {
