@@ -5,6 +5,7 @@ WORKDIR /app
 COPY target/release/chat /app/chat
 COPY public /app/public
 COPY resources/views /app/resources/views
+COPY resources/fonts /app/resources/fonts
 COPY lang /app/lang
 RUN mkdir -p storage/app storage/framework storage/logs && chown -R app storage
 USER 10001

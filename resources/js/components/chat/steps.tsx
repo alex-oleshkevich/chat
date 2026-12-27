@@ -4,6 +4,7 @@ import {
     BrainIcon,
     ChevronDownIcon,
     FileSearchIcon,
+    FileTextIcon,
     FolderSearchIcon,
     HistoryIcon,
     GlobeIcon,
@@ -35,6 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
     make_sound: AudioLinesIcon,
     make_music: MusicIcon,
     make_video: VideoIcon,
+    make_pdf: FileTextIcon,
     create_artifact: LayersIcon,
     read_artifact: FileSearchIcon,
     edit_artifact: PencilIcon,
@@ -66,6 +68,8 @@ function words(step: Step): string {
             return running ? t('Composing') : t('Composed');
         case 'make_video':
             return running ? t('Ordering a video') : t('Ordered a video');
+        case 'make_pdf':
+            return running ? t('Making a PDF') : t('Made a PDF');
         case 'create_artifact':
             return running ? t('Making') : t('Made');
         case 'read_artifact':

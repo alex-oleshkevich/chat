@@ -10,11 +10,13 @@ import { Back } from '@/components/back';
 import { chatMenu } from '@/components/chat/chat-menu';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
 import { Bubble } from '@/components/chat/bubble';
+import { loadCards } from '@/components/cards';
 import { MessageView, PointedPart, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
 import { Answers } from '@/components/chat/drawn-form';
 import { Faces, names } from '@/components/chat/room-panel';
 import { beginTalk, isTalking, Talk } from '@/components/chat/talk';
 import { ShareDialog } from '@/components/chat/share-dialog';
+import { Kept, SidePanel } from '@/components/chat/side-panel';
 import { SourceView } from '@/components/chat/source-view';
 import { IconButton } from '@/components/icon-button';
 import { PlanOver } from '@/components/plan-over';
@@ -91,7 +93,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     const asked = params.get('artifact');
     /** The artifact that takes the whole screen, with the chat to its left. */
     const studio = wide ? asked : null;
-    const [aside, setAside] = useState<Aside | undefined>(() => (asked ? { type: 'artifact', uid: asked } : undefined));
+    const [aside, setAside] = useAside(chat.uid, asked);
     const [alone, setAlone] = useState(false);
     const [pointed, setPointed] = useState<Pointed>();
     const [unsaved, setUnsaved] = useState(false);
@@ -165,6 +167,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     }, [answering, lastStatus]);
 
     useEffect(() => (answering ? savePage : undefined), [answering]);
+    useEffect(loadCards, []);
 
     async function chooseModel(id: number) {
         setModelId(id);
@@ -290,7 +293,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             <div
                 className={cn(
                     'min-h-0 flex-1',
-                    studio ? 'fixed inset-0 z-40 grid grid-rows-[auto_minmax(0,1fr)] bg-background' : 'flex',
+                    studio ? 'fixed inset-0 z-40 grid grid-rows-[auto_minmax(0,1fr)] bg-background' : '@container flex',
                     studio && (alone ? 'grid-cols-[0_minmax(0,1fr)]' : 'grid-cols-[23rem_minmax(0,1fr)]'),
                 )}
             >
@@ -403,20 +406,10 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                         )}
                     </div>
                 </div>
-                {wide && panel && (
-                    <aside
-                        aria-label={t('Details')}
-                        className={
-                            studio
-                                ? 'contents'
-                                : cn(
-                                      'my-2 me-2 shrink-0 overflow-hidden rounded-2xl bg-canvas',
-                                      watched || shown ? 'w-[58%]' : 'w-95',
-                                  )
-                        }
-                    >
+                {wide && (
+                    <SidePanel whole={studio !== null} roomy={watched !== null || shown !== undefined}>
                         {panel}
-                    </aside>
+                    </SidePanel>
                 )}
             </div>
             <Sheet
@@ -427,7 +420,9 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             >
                 <SheetContent side="bottom" showCloseButton={false} className="h-[92dvh]! rounded-t-2xl bg-canvas p-0">
                     <SheetTitle className="sr-only">{t('Details')}</SheetTitle>
-                    <div className="min-h-0 flex-1">{studio ? source : panel}</div>
+                    <div className="min-h-0 flex-1">
+                        <Kept>{studio ? source : panel}</Kept>
+                    </div>
                 </SheetContent>
             </Sheet>
             {talking && (
@@ -502,6 +497,29 @@ function useQueue(uid: string) {
     }
 
     return [queue, change] as const;
+}
+
+/** What is open beside the chat. After a release the page loads itself again, and the panel must still be there. */
+function useAside(uid: string, asked: string | null) {
+    const key = `aside:${uid}`;
+    const [aside, setAside] = useState<Aside | undefined>(() => {
+        if (asked) {
+            return { type: 'artifact', uid: asked };
+        }
+        const saved = sessionStorage.getItem(key);
+
+        return saved ? (JSON.parse(saved) as Aside) : undefined;
+    });
+    useEffect(() => {
+        if (!aside) {
+            return;
+        }
+        sessionStorage.setItem(key, JSON.stringify(aside));
+
+        return () => sessionStorage.removeItem(key);
+    }, [key, aside]);
+
+    return [aside, setAside] as const;
 }
 
 interface ChatBarProps {

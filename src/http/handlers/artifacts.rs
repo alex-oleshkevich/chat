@@ -16,6 +16,10 @@ const SANDBOX: &str = "sandbox allow-scripts allow-forms allow-modals; default-s
      script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' FONTS; img-src data: blob:; font-src data: FONTS; \
      media-src data: blob:; form-action 'none'; frame-ancestors 'self'";
 const INSPECTOR: &str = include_str!("inspector.html");
+const PRINTER: &str = include_str!("printer.html");
+// In some browsers a page inside a page cannot print, so it asks the page around it for a tab of its own.
+const ASKS_TO_PRINT: &str =
+    "<script>if (parent !== window) window.print = () => parent.postMessage({ type: 'print' }, '*');</script>";
 
 #[laravel::query]
 pub struct Shown {
@@ -23,6 +27,27 @@ pub struct Shown {
     /// Let the page around it point at elements.
     #[default]
     edit: bool,
+    /// Open in a tab of its own and ask to print.
+    #[default]
+    print: bool,
+}
+
+#[laravel::query]
+pub struct Paper {
+    #[default]
+    pub print: bool,
+}
+
+pub enum Purpose {
+    Look,
+    Edit,
+    Print,
+}
+
+impl Purpose {
+    pub fn look_or_print(print: bool) -> Self {
+        if print { Self::Print } else { Self::Look }
+    }
 }
 
 #[laravel::query]
@@ -94,10 +119,16 @@ pub async fn raw(
 ) -> laravel::Result<Response> {
     let seat = Seat::of(&user).await?;
 
-    sandboxed(artifacts::find(&user, &seat, &uid, shown.version).await?, shown.edit).await
+    let purpose = if shown.edit {
+        Purpose::Edit
+    } else {
+        Purpose::look_or_print(shown.print)
+    };
+
+    sandboxed(artifacts::find(&user, &seat, &uid, shown.version).await?, purpose).await
 }
 
-pub async fn sandboxed(artifact: Artifact, edit: bool) -> laravel::Result<Response> {
+pub async fn sandboxed(artifact: Artifact, purpose: Purpose) -> laravel::Result<Response> {
     let mut html = artifacts::dressed(&artifact).await?;
     if artifact.kind != ArtifactKind::Page {
         html = format!(
@@ -106,14 +137,18 @@ pub async fn sandboxed(artifact: Artifact, edit: bool) -> laravel::Result<Respon
         );
     }
     let mut policy = SANDBOX.replace("FONTS", &artifacts::fonts_address());
-    if edit {
-        // Scripts of the page rest while it is edited, so what they draw is not saved into it.
-        let nonce = text::random(24);
-        html.push_str(&INSPECTOR.replace("NONCE", &nonce));
-        policy = policy.replace(
-            "script-src 'unsafe-inline' 'unsafe-eval'",
-            &format!("script-src 'nonce-{nonce}'"),
-        );
+    match purpose {
+        Purpose::Edit => {
+            // Scripts of the page rest while it is edited, so what they draw is not saved into it.
+            let nonce = text::random(24);
+            html.push_str(&INSPECTOR.replace("NONCE", &nonce));
+            policy = policy.replace(
+                "script-src 'unsafe-inline' 'unsafe-eval'",
+                &format!("script-src 'nonce-{nonce}'"),
+            );
+        }
+        Purpose::Print => html.push_str(PRINTER),
+        Purpose::Look => html.push_str(ASKS_TO_PRINT),
     }
 
     Ok(html.into_response().with_headers([
@@ -131,12 +166,16 @@ pub async fn download(
     Query(wanted): Query<Wanted>,
 ) -> laravel::Result<Response> {
     let seat = Seat::of(&user).await?;
+    let found = artifacts::find(&user, &seat, &uid, wanted.version).await?;
+    if found.kind == ArtifactKind::Page && wanted.format == "pdf" {
+        return Ok(exports::attachment(
+            exports::on_paper(&found).await?,
+            &found.title,
+            "pdf",
+        ));
+    }
 
-    export(
-        artifacts::find(&user, &seat, &uid, wanted.version).await?,
-        &wanted.format,
-    )
-    .await
+    export(found, &wanted.format).await
 }
 
 pub async fn export(artifact: Artifact, format: &str) -> laravel::Result<Response> {

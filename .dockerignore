@@ -3,4 +3,5 @@
 !public
 public/hot
 !resources/views
+!resources/fonts
 !lang

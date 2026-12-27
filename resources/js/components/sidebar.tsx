@@ -21,7 +21,7 @@ import {
     StarIcon,
     UsersIcon,
 } from 'lucide-react';
-import { memo, useMemo, useState } from 'react';
+import { memo, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Bell, NewsDot, useNews } from '@/components/bell';
@@ -38,6 +38,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
+import { patchChat } from '@/lib/chat-actions';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { forgetPages, install, useInstall } from '@/lib/installed';
@@ -75,6 +76,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     const { chats, folders } = props.sidebar ?? { chats: [], folders: [] };
     const { about } = useNews();
     const openUid = /^\/c\/([^/?]+)/.exec(url)?.[1];
+    const [dragged, setDragged] = useState<ChatItem>();
 
     const shelves = useMemo(() => {
         const inside = new Map<number | null, ChatItem[]>();
@@ -131,7 +133,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                 aria-label={t('Chats')}
                 className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin]"
             >
-                <section>
+                <section className="flex flex-col gap-px">
                     <header className="flex h-8 items-center justify-between ps-2.5 text-[12.5px] text-muted-foreground">
                         <h2>{t('Folders')}</h2>
                         <IconButton label={t('New folder')} size="icon-xs" onClick={() => onFolder('new')}>
@@ -142,6 +144,8 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                         <FolderRow
                             key={folder.id}
                             folder={folder}
+                            dragged={dragged}
+                            onDrag={setDragged}
                             chats={shelves.get(folder.id) ?? []}
                             openUid={openUid}
                             isOpenPage={url === `/?folder=${folder.id}`}
@@ -149,16 +153,16 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                         />
                     ))}
                 </section>
-                {shelves.has(null) && (
-                    <section>
+                {(shelves.has(null) || dragged?.folder_id) && (
+                    <Shelf folderId={null} dragged={dragged}>
                         <h2 className="flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground">
                             {folders.length > 0 ? t('Chats without a folder') : t('Chats')}
                         </h2>
                         {shelves.get(null)?.map((chat) => (
-                            <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} />
+                            <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} onDrag={setDragged} />
                         ))}
-                        <Older chats={shelves.get(null) ?? []} openUid={openUid} />
-                    </section>
+                        <Older chats={shelves.get(null) ?? []} openUid={openUid} onDrag={setDragged} />
+                    </Shelf>
                 )}
             </nav>
             <AccountMenu />
@@ -166,21 +170,65 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     );
 }
 
+interface ShelfProps {
+    folderId: number | null;
+    dragged: ChatItem | undefined;
+    children: ReactNode;
+}
+
+/** A folder, or the list without one, where a chat can be dropped. */
+function Shelf({ folderId, dragged, children }: ShelfProps) {
+    const [over, setOver] = useState(false);
+    const takes = dragged !== undefined && dragged.folder_id !== folderId;
+
+    return (
+        <div
+            className={cn('flex flex-col gap-px rounded-[9px]', over && takes && 'bg-brand-soft')}
+            onDragOver={(event) => {
+                if (takes) {
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                    setOver(true);
+                }
+            }}
+            onDragLeave={({ currentTarget, relatedTarget }) => {
+                if (!currentTarget.contains(relatedTarget as Node | null)) {
+                    setOver(false);
+                }
+            }}
+            onDrop={(event) => {
+                setOver(false);
+                if (takes) {
+                    event.preventDefault();
+                    // Zero takes the chat out of its folder.
+                    void patchChat(dragged, { folder_id: folderId ?? 0 });
+                }
+            }}
+        >
+            {children}
+        </div>
+    );
+}
+
+type OnDrag = (chat: ChatItem | undefined) => void;
+
 interface FolderRowProps {
     folder: Folder;
+    dragged: ChatItem | undefined;
+    onDrag: OnDrag;
     chats: ChatItem[];
     openUid: string | undefined;
     isOpenPage: boolean;
     onEdit: (folder: Folder) => void;
 }
 
-function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProps) {
+function FolderRow({ folder, dragged, onDrag, chats, openUid, isOpenPage, onEdit }: FolderRowProps) {
     const [state, setState] = usePreference<'open' | 'closed'>(`folder:${folder.id}`, 'closed');
     const { about } = useNews();
     const open = state === 'open' || chats.some((chat) => chat.uid === openUid);
 
     return (
-        <div>
+        <Shelf folderId={folder.id} dragged={dragged}>
             <div className={cn(row, 'pe-1', isOpenPage && 'bg-hover font-medium')}>
                 <button
                     type="button"
@@ -213,9 +261,12 @@ function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProp
                     </Link>
                 </span>
             </div>
-            {open && chats.map((chat) => <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested />)}
-            {open && <Older chats={chats} openUid={openUid} nested />}
-        </div>
+            {open &&
+                chats.map((chat) => (
+                    <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} onDrag={onDrag} nested />
+                ))}
+            {open && <Older chats={chats} openUid={openUid} onDrag={onDrag} nested />}
+        </Shelf>
     );
 }
 
@@ -223,10 +274,11 @@ interface OlderProps {
     /** What is already shown above. */
     chats: ChatItem[];
     openUid: string | undefined;
+    onDrag: OnDrag;
     nested?: boolean;
 }
 
-function Older({ chats, openUid, nested = false }: OlderProps) {
+function Older({ chats, openUid, onDrag, nested = false }: OlderProps) {
     const [older, setOlder] = useState<ChatItem[]>([]);
     const [over, setOver] = useState(false);
     const shown = new Set(chats.map((chat) => chat.uid));
@@ -253,7 +305,7 @@ function Older({ chats, openUid, nested = false }: OlderProps) {
             {older
                 .filter((chat) => !shown.has(chat.uid))
                 .map((chat) => (
-                    <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested={nested} />
+                    <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} onDrag={onDrag} nested={nested} />
                 ))}
             {!over && (
                 <button
@@ -271,19 +323,31 @@ function Older({ chats, openUid, nested = false }: OlderProps) {
 interface ChatRowProps {
     chat: ChatItem;
     open: boolean;
+    onDrag: OnDrag;
     nested?: boolean;
 }
 
-const ChatRow = memo(function ChatRow({ chat, open, nested = false }: ChatRowProps) {
+const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: ChatRowProps) {
     const isNew = useNews().about(`/c/${chat.uid}`);
 
     return (
-        <div className={cn(row, 'pe-1', nested && 'ps-9', open && 'bg-hover font-medium')}>
+        <div
+            className={cn(row, 'pe-1', nested && 'ps-9', open && 'bg-hover font-medium')}
+            draggable={chat.mine}
+            onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = 'move';
+                event.dataTransfer.setData('text/plain', chat.title);
+                onDrag(chat);
+            }}
+            onDragEnd={() => onDrag(undefined)}
+        >
             {!nested && (chat.pinned ? <PinIcon /> : <MessageSquareIcon />)}
             <Link
                 href={`/c/${chat.uid}`}
                 prefetch
                 cacheFor="10s"
+                // The row is dragged, not the address in it.
+                draggable={false}
                 aria-current={open ? 'page' : undefined}
                 className="flex min-w-0 flex-1 items-center self-stretch"
             >

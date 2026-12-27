@@ -158,10 +158,19 @@ async fn serve(mut socket: TcpStream) {
     }
 
     if body["stream"] != true {
+        // A model leaves out what the form lets it leave out.
+        let optional = body["response_format"].to_string().contains("\"null\"");
+        let (day, options) = if optional {
+            (Value::Null, Value::Null)
+        } else {
+            (json!(1), json!([]))
+        };
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
             "summary": "They compare cups",
-            "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": 0 },
+            "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
+            "about": "Watches prices", "instructions": "Compare the prices",
+            "fields": [{ "label": "Shop", "kind": "line", "required": true, "options": options }],
         });
         let answer = json!({
             "model": "test-model", "usage": { "prompt_tokens": 100, "completion_tokens": 10 },
@@ -203,10 +212,12 @@ async fn serve(mut socket: TcpStream) {
     } else if question.contains("every morning") {
         Some((
             "plan_loop",
-            json!({ "title": "Prices", "prompt": "Tell the price", "only_changes": false, "cadence": { "every": "day", "time": "08:00" } }),
+            json!({ "title": "Prices", "prompt": "Tell the price", "only_changes": false, "cadence": { "every": "day", "time": "08:00", "weekdays": [], "month_day": 1 } }),
         ))
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
+    } else if let Some((_, artifact)) = question.split_once("make a PDF of ") {
+        Some(("make_pdf", json!({ "artifact": artifact.trim() })))
     } else if question.contains("record a greeting") {
         Some((
             "make_sound",

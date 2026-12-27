@@ -35,7 +35,7 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     let call_id = db::transaction(async |_| {
         let room = budgets::room(user, model).await?;
         if room.nano < nano {
-            laravel::abort!(room.status, "{}", room.refusal);
+            laravel::abort!(room.status, "{}", room.refusal_of(nano));
         }
         if let Some(answer_id) = message_id
             && loops::left_in_run(answer_id).await?.is_some_and(|left| left < nano)

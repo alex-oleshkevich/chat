@@ -197,7 +197,8 @@ createServer(async (request, response) => {
     // The model learns from the question which page is open beside the chat.
     const open =
         /calmer/i.test(question) && /<open_artifact id="(\w+)"[^]*"html":"<h1[^]*Fair calculator/.exec(question)?.[1];
-    if ((wish || open) && messages.at(-1).role !== 'tool') {
+    const paper = /as a pdf/i.test(question) && /- artifact (\w+):/.exec(body)?.[1];
+    if ((wish || open || paper) && messages.at(-1).role !== 'tool') {
         const call = open
             ? {
                   name: 'edit_artifact',
@@ -207,10 +208,12 @@ createServer(async (request, response) => {
                       edits: [{ old: 'Fair calculator</h1>', new: 'Calm calculator</h1>' }],
                   }),
               }
-            : {
-                  name: { video: 'make_video', recipe: 'show_card' }[wish] ?? 'create_artifact',
-                  arguments: JSON.stringify(made[wish]),
-              };
+            : paper
+              ? { name: 'make_pdf', arguments: JSON.stringify({ artifact: paper }) }
+              : {
+                    name: { video: 'make_video', recipe: 'show_card' }[wish] ?? 'create_artifact',
+                    arguments: JSON.stringify(made[wish]),
+                };
         send({
             choices: [
                 { index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] } },

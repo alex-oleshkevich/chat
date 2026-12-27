@@ -161,6 +161,8 @@ async fn a_page_shows_pictures_of_its_author_and_our_fonts(app: Application) {
             .contains("/fonts/; img-src")
     );
 
+    // The editor is served without the script that asks to print.
+    let (shown, _) = shown.split_once("<script>if (parent").unwrap();
     let edited = shown.replace(
         &format!(
             "<link rel=\"stylesheet\" href=\"{}/fonts/all.css\" data-inspector>",
@@ -252,4 +254,46 @@ async fn a_question_can_point_at_a_part_of_a_page(app: Application) {
         .acting_as(&stranger)
         .await
         .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_page_prints_in_a_tab_of_its_own(app: Application) {
+    let user = person("ann@example.com").await;
+    let uid = page(&app, &user).await;
+    let raw = format!("/artifacts/{uid}/raw");
+
+    let framed = app.get(&raw).acting_as(&user).await.assert_ok().text();
+    assert!(framed.contains("parent.postMessage({ type: 'print' }"));
+
+    let printed = app
+        .get(format!("{raw}?print=true"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .text();
+    assert!(printed.contains("<h1>Cups</h1>"));
+    assert!(printed.contains("print-color-adjust: exact"));
+    assert!(!printed.contains("parent.postMessage"));
+}
+
+#[laravel::test]
+async fn a_page_becomes_a_pdf(app: Application) {
+    let user = person("ann@example.com").await;
+    let uid = page(&app, &user).await;
+
+    let chat = start_chat(&app, &user, &format!("make a PDF of {uid}")).await;
+    let answer = &settled(&app, &user, &chat).await[1];
+    assert_eq!(answer["steps"][0]["status"], "done", "{answer}");
+    let file = &answer["files"][0];
+    assert_eq!(file["name"], "Cups.pdf", "{answer}");
+
+    let made = format!("/files/{}", file["uid"].as_str().unwrap());
+    let saved = format!("/artifacts/{uid}/download?format=pdf");
+    let stranger = person("bob@example.com").await;
+    for address in [made, saved] {
+        let paper = app.get(&address).acting_as(&user).await;
+        paper.assert_ok();
+        assert!(paper.text().starts_with("%PDF"));
+        app.get(&address).acting_as(&stranger).await.assert_not_found();
+    }
 }

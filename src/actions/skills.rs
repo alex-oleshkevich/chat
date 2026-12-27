@@ -27,8 +27,8 @@ pub struct Field {
     pub label: String,
     pub kind: FieldKind,
     pub required: bool,
-    /// Only for a choice.
-    #[serde(default)]
+    // Not `serde(default)`: models are told that such a field may be null, and a null cannot be read back.
+    /// Only for a choice, otherwise empty.
     pub options: Vec<String>,
 }
 

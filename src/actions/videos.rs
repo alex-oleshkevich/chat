@@ -4,6 +4,7 @@ use laravel::http::client;
 use laravel::{db, lang};
 use serde_json::{Value, json};
 
+use crate::actions::budgets;
 use crate::actions::charges::{self, Hold};
 use crate::actions::chats;
 use crate::actions::files::{self, Origin, StoredFile};
@@ -16,6 +17,8 @@ use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 
 pub const SHAPES: [&str; 3] = ["16:9", "9:16", "1:1"];
+pub const SHORTEST: u32 = 4;
+pub const LONGEST: u32 = 10;
 const LONGEST_WAIT_MS: i64 = 60 * 60 * 1000;
 /// A ready video must fit, because by then it is paid.
 const ROOM_BYTES: i64 = 30 * 1024 * 1024;
@@ -41,10 +44,20 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     plans::check_space(desk.user.id, ROOM_BYTES).await?;
     let work = desk.work("video");
     let model = own_keys::prefer(desk.user.id, model).await?;
-    let price = model
-        .unit_nano
-        .unwrap_or(GUESSED_SECOND_NANO)
-        .saturating_mul(i64::from(scene.seconds));
+    let second = model.unit_nano.unwrap_or(GUESSED_SECOND_NANO);
+    let price = second.saturating_mul(i64::from(scene.seconds));
+    let room = budgets::room(&desk.user, &model).await?;
+    let affordable = room.nano / second.max(1);
+    if room.status == 402 && (i64::from(SHORTEST)..i64::from(scene.seconds)).contains(&affordable) {
+        laravel::abort!(
+            402,
+            "{}",
+            lang::get!(
+                "What is left of your limit is enough for a video of :seconds seconds.",
+                seconds = affordable
+            )
+        );
+    }
 
     let mut body =
         json!({ "model": model.slug, "prompt": scene.prompt, "duration": scene.seconds, "resolution": "720p" });

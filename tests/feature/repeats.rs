@@ -405,3 +405,21 @@ async fn a_run_of_a_loop_cannot_order_more_than_it_may_spend(app: Application) -
     assert_eq!(ordered, Some(1));
     Ok(())
 }
+
+#[laravel::test]
+async fn a_chat_becomes_a_draft_of_a_skill(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "Compare the cups").await;
+    settled(&app, &user, &uid).await;
+
+    let draft = app
+        .post(format!("/c/{uid}/skill"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .json();
+
+    assert_eq!(draft["fields"][0]["label"], "Shop");
+    assert_eq!(draft["fields"][0]["options"], json!([]));
+}

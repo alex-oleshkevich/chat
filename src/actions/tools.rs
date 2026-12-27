@@ -12,6 +12,7 @@ use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
 use crate::actions::connections::{self, Sessions};
+use crate::actions::exports;
 use crate::actions::files::{FileKind, StoredFile};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
@@ -57,7 +58,8 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
-        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact].with(cards::tool(self));
+        let mut tools =
+            ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf].with(cards::tool(self));
         if !self.rehearsal {
             tools = tools
                 .with(remember::tool())
@@ -503,7 +505,7 @@ async fn make_video(
     .await?;
     let scene = Scene {
         prompt: &prompt,
-        seconds: seconds.clamp(4, 10),
+        seconds: seconds.clamp(videos::SHORTEST, videos::LONGEST),
         shape: shape.as_deref(),
         first,
     };
@@ -525,6 +527,10 @@ async fn make_video(
 /// readable by contrast, and every button and link in it must do something. Invented reviews, clients and numbers must be
 /// marked as examples.
 ///
+/// When the person wants a PDF, call make_pdf after it and do not make a second version of the page. A page that goes to paper
+/// has an @page size and print styles. Scripts do not run in the PDF, and ::before and ::after with a position are not drawn,
+/// so make its charts of SVG and its marks of elements. A button may call window.print(), but a page never prints by itself.
+///
 /// To put a picture into a page write <img src="file:ID" alt="..."> with the id of a picture from this chat. When photos
 /// matter for the page, draw up to three with make_image first, without words in them.
 #[ai::tool(sequential)]
@@ -541,7 +547,7 @@ async fn create_artifact(
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     if kind == ArtifactKind::Sheet {
-        crate::actions::exports::read_sheets(&content)?;
+        exports::read_sheets(&content)?;
     }
     let author = Author {
         name: &agent.model_name,
@@ -559,6 +565,28 @@ async fn create_artifact(
     .await?;
 
     Ok(json!({ "artifact": made.uid, "version": 1, "shown_to_person": true }))
+}
+
+/// Turn a page or a document into a PDF file. Use it whenever the person asks for a PDF or for something to print, send or
+/// attach. The file appears under the answer by itself, so do not send the person to the print window of the browser.
+#[ai::tool(sequential)]
+async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
+    let paper = exports::on_paper(&found).await?;
+
+    let name = format!("{}.pdf", exports::file_name(&found.title).trim());
+    let origin = files::Origin {
+        chat_id: Some(desk.chat_id),
+        parent_id: None,
+        prompt: Some(found.title),
+        model_name: None,
+        edited: false,
+    };
+    let file = files::store(&desk.user, &desk.seat, &name, Some("application/pdf"), paper, origin).await?;
+    files::attach(desk.answer_id, file.id).await?;
+
+    Ok(json!({ "file": file.uid, "note": file.note, "shown_to_person": true }))
 }
 
 /// Read the current text of an artifact from this chat. The person may have changed it.
@@ -590,7 +618,7 @@ async fn edit_artifact(
         _ => laravel::abort!(422, "Give edits or content."),
     };
     if found.kind == ArtifactKind::Sheet {
-        crate::actions::exports::read_sheets(&text)?;
+        exports::read_sheets(&text)?;
     }
     let author = Author {
         name: &agent.model_name,

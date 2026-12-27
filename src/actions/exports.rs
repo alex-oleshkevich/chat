@@ -16,6 +16,7 @@ use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 use crate::actions::artifacts::{self, Artifact, ArtifactKind};
 use crate::actions::cards;
 use crate::actions::chats::{self, MessageCard};
+use crate::support::paper;
 
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
@@ -139,6 +140,17 @@ pub fn attachment(bytes: Vec<u8>, title: &str, ending: &str) -> Response {
         ("content-disposition", &format!("attachment; filename*=UTF-8''{quoted}")),
         ("x-content-type-options", "nosniff"),
     ])
+}
+
+/// A page or a document on paper.
+pub async fn on_paper(artifact: &Artifact) -> laravel::Result<Vec<u8>> {
+    let content = artifacts::dressed(artifact).await?;
+
+    match artifact.kind {
+        ArtifactKind::Page => paper::of(content).await,
+        ArtifactKind::Document => pdf(content).await,
+        _ => laravel::abort!(422, "Only a page or a document can become a PDF."),
+    }
 }
 
 pub async fn pdf(markdown: String) -> laravel::Result<Vec<u8>> {
