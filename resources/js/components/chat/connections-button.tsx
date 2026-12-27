@@ -3,6 +3,12 @@ import { PlugIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenuCheckboxItem,
+    DropdownMenuGroup,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
 import { serviceIcon } from '@/lib/connections';
@@ -18,7 +24,7 @@ interface ConnectionsButtonProps {
     onChange: (chosen: string[]) => void;
 }
 
-export function ConnectionsButton({ chosen, onChange }: ConnectionsButtonProps) {
+function useConnections({ chosen, onChange }: ConnectionsButtonProps) {
     const [items, setItems] = useState<Connection[]>([]);
 
     useEffect(() => {
@@ -37,6 +43,41 @@ export function ConnectionsButton({ chosen, onChange }: ConnectionsButtonProps) 
     useEffect(() => () => void (known = undefined), []);
 
     const on = items.filter((item) => (chosen ? chosen.includes(item.uid) : item.in_chats));
+
+    function toggle(uid: string, next: boolean) {
+        const uids = on.map((item) => item.uid);
+        onChange(next ? [...uids, uid] : uids.filter((other) => other !== uid));
+    }
+
+    return { items, on, toggle };
+}
+
+/** On a phone the connections are a part of the menu behind the plus. */
+export function ConnectionItems(props: ConnectionsButtonProps) {
+    const { items, on, toggle } = useConnections(props);
+    if (items.length === 0) {
+        return null;
+    }
+
+    return (
+        <DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>{t('Connections in this chat')}</DropdownMenuLabel>
+            {items.map((item) => (
+                <DropdownMenuCheckboxItem
+                    key={item.uid}
+                    checked={on.some((other) => other.uid === item.uid)}
+                    onCheckedChange={(next) => toggle(item.uid, next)}
+                >
+                    <span className="truncate">{item.name}</span>
+                </DropdownMenuCheckboxItem>
+            ))}
+        </DropdownMenuGroup>
+    );
+}
+
+export function ConnectionsButton(props: ConnectionsButtonProps) {
+    const { items, on, toggle } = useConnections(props);
     if (items.length === 0) {
         return null;
     }
@@ -46,11 +87,6 @@ export function ConnectionsButton({ chosen, onChange }: ConnectionsButtonProps) 
             : on.length === 1
               ? on[0].name
               : tn(on.length - 1, ':name and :count more', ':name and :count more', { name: on[0].name });
-
-    function toggle(uid: string, next: boolean) {
-        const uids = on.map((item) => item.uid);
-        onChange(next ? [...uids, uid] : uids.filter((other) => other !== uid));
-    }
 
     return (
         <Popover>
@@ -62,12 +98,12 @@ export function ConnectionsButton({ chosen, onChange }: ConnectionsButtonProps) 
                         size="sm"
                         aria-label={t('Connections in this chat')}
                         className={cn(
-                            'max-w-44 rounded-full pointer-coarse:h-11',
+                            'max-w-44 rounded-full pointer-coarse:h-11 max-sm:hidden',
                             on.length === 0 && 'text-muted-foreground',
                         )}
                     >
                         <PlugIcon />
-                        <span className="hidden truncate sm:inline">{label}</span>
+                        <span className="truncate">{label}</span>
                     </Button>
                 }
             />

@@ -43,6 +43,7 @@ export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
     const [source, setSource] = useState<{ number: number; sentence: string }>();
     const base = `/loops/${item.uid}`;
     const run = runs.find((candidate) => candidate.id === run_id);
+    const last = runs.find((candidate) => !candidate.rehearsal)?.status;
     const working = runs.some((candidate) => candidate.status === 'running');
 
     useEffect(() => {
@@ -75,14 +76,16 @@ export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
             <Head title={item.title} />
             <Bar>
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
-                    <Link href="/loops" className="text-muted-foreground hover:text-foreground">
+                    <Link href="/loops" className="text-muted-foreground hover:text-foreground max-md:hidden">
                         {t('Loops')}
                     </Link>
-                    <span aria-hidden className="text-input">
+                    <span aria-hidden className="text-input max-md:hidden">
                         /
                     </span>
                     <span className="truncate font-semibold">{item.title}</span>
-                    <LoopState state={item.state} last={runs.find((candidate) => !candidate.rehearsal)?.status} />
+                    <span className="flex shrink-0 max-md:hidden">
+                        <LoopState state={item.state} last={last} />
+                    </span>
                 </h1>
                 <Button variant="outline" size="sm" disabled={working} onClick={() => start(true)}>
                     <FlaskConicalIcon />
@@ -101,6 +104,9 @@ export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
                 </IconButton>
             </Bar>
             <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-10 lg:flex-row lg:overflow-hidden lg:pe-3 lg:pb-3 lg:ps-3.5">
+                <div className="-mb-3 flex md:hidden">
+                    <LoopState state={item.state} last={last} />
+                </div>
                 <nav aria-label={t('Runs')} className="shrink-0 lg:w-58 lg:overflow-y-auto">
                     <h2 className="px-2.5 pb-2 text-[13px] text-muted-foreground">{t('Runs')}</h2>
                     {runs.length === 0 && <p className="px-2.5">{t('It has not run yet.')}</p>}

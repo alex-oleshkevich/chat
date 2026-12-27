@@ -15,7 +15,7 @@ use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
 use crate::actions::videos::{self, Scene};
-use crate::actions::{facts, files, forms, web};
+use crate::actions::{facts, files, forms, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -68,6 +68,9 @@ impl Desk {
         }
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
+        }
+        if AiModel::for_job(Job::Speech).await.is_ok() {
+            tools = tools.with(make_sound::tool());
         }
         if !self.rehearsal && videos::model().await?.is_some() {
             tools = tools.with(make_video::tool());
@@ -339,6 +342,33 @@ async fn make_image(
     files::attach(desk.answer_id, file.id).await?;
 
     Ok(json!({ "file": file.uid, "made_by": model.name, "shown_to_person": true }))
+}
+
+/// Record a text read aloud, as a sound file: a voice-over, a greeting, an announcement, a story to listen to. It cannot
+/// make music. The person hears the result at once, so do not repeat the text.
+#[ai::tool(sequential)]
+async fn make_sound(
+    agent: &ChatAgent,
+    /// A short name of the recording.
+    #[validate(max_length(100))]
+    title: String,
+    /// Exactly the words to say, without marks of formatting. At most 3000 letters.
+    #[validate(max_length(3000))]
+    text: String,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let (sound, mime) = voice::sound(&desk.work("speech"), &text).await?;
+    let ending = if mime == "audio/mpeg" { "mp3" } else { "wav" };
+    let name = format!("{}.{ending}", title.replace(['/', '\\', '\n'], " ").trim());
+    let from = files::Origin {
+        chat_id: Some(desk.chat_id),
+        prompt: Some(text),
+        ..Default::default()
+    };
+    let file = files::store(&desk.user, &desk.seat, &name, Some(mime), sound, from).await?;
+    files::attach(desk.answer_id, file.id).await?;
+
+    Ok(json!({ "file": file.uid, "shown_to_person": true }))
 }
 
 /// Make a short video of 4 to 10 seconds with one scene. It takes a few minutes and then appears in this chat by itself,

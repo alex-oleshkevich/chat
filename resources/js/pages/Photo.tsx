@@ -205,7 +205,14 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                                 label={photo.name}
                             />
                         ) : (
-                            <Spinner className="absolute inset-0 m-auto" />
+                            <>
+                                <img
+                                    src={`/files/${photo.uid}?small=true`}
+                                    alt={photo.name}
+                                    className="absolute inset-0 size-full object-contain p-4 opacity-60"
+                                />
+                                <Spinner className="absolute inset-0 m-auto" />
+                            </>
                         )}
                         {busy && (
                             <div

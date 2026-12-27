@@ -24,6 +24,7 @@ export interface Model {
     name: string;
     sees_images: boolean;
     uses_tools: boolean;
+    weight: 'light' | 'usual' | 'heavy';
 }
 
 /** A connected model as the admin area sees it. */

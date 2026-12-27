@@ -141,6 +141,8 @@ pub struct ModelCard {
     pub name: String,
     pub sees_images: bool,
     pub uses_tools: bool,
+    /// Beside the usual model: light, usual or heavy for the plan.
+    pub weight: String,
 }
 
 impl AiModel {
@@ -151,7 +153,13 @@ impl AiModel {
     }
 
     pub async fn for_chat() -> laravel::Result<Vec<ModelCard>> {
-        db::query!("SELECT id, name, sees_images, uses_tools FROM available_models WHERE purpose = 'chat' ORDER BY is_default DESC, created_at, id")
+        db::query!(
+            "SELECT id, name, sees_images, uses_tools,
+               CASE WHEN output_pico * 2 <= usual THEN 'light' WHEN output_pico >= usual * 2 THEN 'heavy' ELSE 'usual' END AS weight
+             FROM (SELECT *, FIRST_VALUE(output_pico) OVER (ORDER BY is_default DESC, created_at, id) AS usual
+                   FROM available_models WHERE purpose = 'chat')
+             ORDER BY is_default DESC, created_at, id"
+        )
             .select_as()
             .await
     }

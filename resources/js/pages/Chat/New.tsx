@@ -1,5 +1,5 @@
-import { Head, router, usePage } from '@inertiajs/react';
-import { ChevronDownIcon, FolderIcon } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { AppWindowIcon, ChevronDownIcon, FolderIcon, ImageIcon, PaperclipIcon, RepeatIcon } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
@@ -24,6 +24,8 @@ import { useWide } from '@/lib/use-wide';
 import { questionArrived, questionId } from '@/lib/use-chat';
 import type { FileCard, Model, Outgoing, Skill } from '@/types';
 
+const NEWCOMER_CHATS = 3;
+
 interface NewProps {
     models: Model[];
     folder_id: number | null;
@@ -45,6 +47,8 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const folders = sidebar?.folders ?? [];
     const folder = folders.find((candidate) => candidate.id === folder_id);
     const model = models.find((candidate) => String(candidate.id) === lastModel) ?? models[0];
+
+    const begin = (text: string) => () => composer.current?.put({ text: `${text} `, files: [] });
 
     async function start(question: Outgoing) {
         const { text: content } = question;
@@ -124,7 +128,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                     {models.length === 0 ? (
                         <NoModels />
                     ) : (
-                        <div>
+                        <div className="flex flex-col">
                             <PlanOver />
                             <Composer
                                 ref={composer}
@@ -141,6 +145,31 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                 listSide={wide ? 'below' : 'above'}
                                 onSend={start}
                             />
+                            {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && (
+                                <div className="mt-4 flex flex-wrap justify-center gap-2 max-md:order-first max-md:mt-0 max-md:mb-4">
+                                    <Button variant="outline" size="sm" onClick={begin(t('Draw a picture:'))}>
+                                        <ImageIcon />
+                                        {t('Draw a picture')}
+                                    </Button>
+                                    <Button variant="outline" size="sm" onClick={begin(t('Make a web page:'))}>
+                                        <AppWindowIcon />
+                                        {t('Make a web page')}
+                                    </Button>
+                                    <Button variant="outline" size="sm" onClick={() => composer.current?.attach()}>
+                                        <PaperclipIcon />
+                                        {t('Ask about a file')}
+                                    </Button>
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        nativeButton={false}
+                                        render={<Link href="/loops/new" />}
+                                    >
+                                        <RepeatIcon />
+                                        {t('Hand over what repeats')}
+                                    </Button>
+                                </div>
+                            )}
                         </div>
                     )}
                 </div>

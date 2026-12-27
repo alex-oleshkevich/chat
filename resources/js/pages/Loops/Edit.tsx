@@ -245,7 +245,7 @@ function Fields({ draft, models, onChange }: FieldsProps) {
                         type="time"
                         required
                         aria-label={t('Time')}
-                        className="w-32"
+                        className="w-36"
                         value={cadence.time}
                         onChange={(event) => repeat({ time: event.target.value })}
                     />

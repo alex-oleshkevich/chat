@@ -1,8 +1,9 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, router, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { Bar, Title } from '@/components/app-layout';
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from 'cn';
 
 export interface SectionLink {
@@ -28,10 +29,29 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                 {actions}
             </Bar>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:gap-7 md:overflow-hidden">
-                <nav
-                    aria-label={title}
-                    className="flex shrink-0 gap-1 overflow-x-auto px-4 pb-4 md:w-54 md:flex-col md:ps-3.5 md:pe-0"
+                <Select
+                    items={Object.fromEntries(sections.map(({ href, name }) => [href, name]))}
+                    value={path}
+                    onValueChange={(href) => href && href !== path && router.visit(href)}
                 >
+                    <SelectTrigger
+                        aria-label={title}
+                        className="mx-4 mt-1 mb-5 h-11! w-auto shrink-0 font-medium md:hidden"
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false}>
+                        <SelectGroup>
+                            {sections.map(({ href, icon: Icon, name }) => (
+                                <SelectItem key={href} value={href}>
+                                    <Icon className="text-muted-foreground" />
+                                    {name}
+                                </SelectItem>
+                            ))}
+                        </SelectGroup>
+                    </SelectContent>
+                </Select>
+                <nav aria-label={title} className="hidden w-54 shrink-0 flex-col gap-1 ps-3.5 pb-4 md:flex">
                     {sections.map(({ href, icon: Icon, name }) => (
                         <Link
                             key={href}

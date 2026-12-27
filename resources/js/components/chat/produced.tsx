@@ -80,7 +80,10 @@ export function PictureDialog({ file, onClose }: { file: FileCard; onClose: () =
                 <img
                     src={`/files/${file.uid}`}
                     alt={file.name}
-                    className="min-h-0 flex-1 rounded-xl bg-muted object-contain"
+                    width={file.width ?? undefined}
+                    height={file.height ?? undefined}
+                    style={{ backgroundImage: `url("/files/${file.uid}?small=true")` }}
+                    className="h-auto min-h-0 flex-1 rounded-xl bg-muted bg-contain bg-center bg-no-repeat object-contain"
                 />
                 <div className="flex flex-wrap justify-end gap-2">
                     <Button variant="outline" nativeButton={false} render={<Link href={`/?file=${file.uid}`} />}>

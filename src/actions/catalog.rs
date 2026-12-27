@@ -86,11 +86,7 @@ pub async fn offers(kind: ProviderKind, base_url: &str, key: Option<&str>) -> la
         .map(|model| match known.get(&plain(&model.slug)) {
             Some(twin) => CatalogModel {
                 slug: model.slug,
-                name: twin
-                    .name
-                    .split_once(": ")
-                    .map_or(&*twin.name, |(_, name)| name)
-                    .to_owned(),
+                name: twin.name.clone(),
                 price: twin.price.clone(),
                 context_tokens: model.context_tokens.or(twin.context_tokens),
                 max_output_tokens: model.max_output_tokens.or(twin.max_output_tokens),
@@ -186,8 +182,9 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
     let name = model["display_name"]
         .as_str()
         .or(model["name"].as_str())
-        .unwrap_or(&slug)
-        .to_owned();
+        .unwrap_or(&slug);
+    // OpenRouter puts the maker before the name.
+    let name = name.split_once(": ").map_or(name, |(_, name)| name).to_owned();
 
     let purpose = purpose_of(model, &slug);
     let holds = |list: &Value, item: &str| {

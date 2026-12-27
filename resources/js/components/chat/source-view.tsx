@@ -57,7 +57,10 @@ export function SourceView({ chatUid, message, number, sentence, onNumber, onClo
         return () => abort.abort();
     }, [url]);
 
-    useEffect(() => mark.current?.scrollIntoView({ block: 'center' }), [loaded]);
+    // Newer browsers return a promise from scrollIntoView, and React would call it as a cleanup.
+    useEffect(() => {
+        mark.current?.scrollIntoView({ block: 'center' });
+    }, [loaded]);
 
     const source = loaded?.url === url ? loaded.source : undefined;
     const problem = loaded?.url === url ? loaded.problem : undefined;

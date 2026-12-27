@@ -3,6 +3,7 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { MenuIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { Broken } from '@/components/broken';
 import { ChatMenu } from '@/components/chat/chat-menu';
 import { FolderDialog } from '@/components/folder-dialog';
 import { IconButton } from '@/components/icon-button';
@@ -68,7 +69,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     {sidebar}
                 </aside>
                 <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline">
-                    {children}
+                    <Broken url={url}>{children}</Broken>
                 </main>
             </div>
             <Sheet open={drawer} onOpenChange={setDrawer}>

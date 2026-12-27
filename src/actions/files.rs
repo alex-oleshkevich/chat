@@ -278,6 +278,37 @@ pub fn unpack(bytes: &[u8]) -> Option<image::DynamicImage> {
     Some(picture)
 }
 
+const HEAVY: usize = 1_000_000;
+
+/// Models return photographs as PNG, which a phone loads ten times longer than JPEG.
+pub async fn lighten(bytes: Vec<u8>) -> laravel::Result<Vec<u8>> {
+    if bytes.len() < HEAVY || !matches!(image::guess_format(&bytes), Ok(image::ImageFormat::Png)) {
+        return Ok(bytes);
+    }
+    let _room = UNPACKING.acquire().await?;
+
+    Ok(spawn_blocking(move || {
+        opaque_jpeg(&bytes)
+            .filter(|made| made.len() < bytes.len())
+            .unwrap_or(bytes)
+    })
+    .await?)
+}
+
+fn opaque_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let picture = unpack(bytes)?.into_rgba8();
+    if picture.pixels().any(|pixel| pixel.0[3] < u8::MAX) {
+        return None;
+    }
+    let mut made = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(picture)
+        .into_rgb8()
+        .write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(&mut made, 92))
+        .ok()?;
+
+    Some(made.into_inner())
+}
+
 fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
     let picture = unpack(bytes)?.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE * 2);
 
@@ -541,6 +572,21 @@ mod tests {
         assert_eq!(recognize("page.html", None).1, "text/plain; charset=utf-8");
         assert_eq!(recognize("report.xlsx", Some("application/zip")).0, FileKind::Sheet);
         assert_eq!(recognize("photo", Some("image/png")).0, FileKind::Image);
+    }
+
+    #[test]
+    fn only_a_picture_without_holes_becomes_jpeg() {
+        let png = |alpha: u8| {
+            let mut made = Cursor::new(Vec::new());
+            image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 120, 40, alpha]))
+                .write_to(&mut made, image::ImageFormat::Png)
+                .unwrap();
+            made.into_inner()
+        };
+
+        let made = opaque_jpeg(&png(255)).unwrap();
+        assert_eq!(image::guess_format(&made).unwrap(), image::ImageFormat::Jpeg);
+        assert!(opaque_jpeg(&png(120)).is_none());
     }
 
     #[test]

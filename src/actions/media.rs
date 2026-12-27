@@ -177,6 +177,7 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
         Some(place) => place.put_back(bytes).await?,
         None => bytes,
     };
+    let bytes = files::lighten(bytes).await?;
 
     let mime = match image::guess_format(&bytes) {
         Ok(image::ImageFormat::Jpeg) => ("image/jpeg", "jpg"),

@@ -22,7 +22,7 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
     return (
         <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger
-                render={<Button variant="ghost" size="sm" className="min-w-0 shrink text-foreground" />}
+                render={<Button variant="ghost" size="sm" className="min-w-0 shrink text-foreground max-sm:px-1.5" />}
                 aria-label={t('Model: :name', { name: current?.name ?? '' })}
             >
                 <span className="truncate">{current?.name ?? t('Choose a model')}</span>
@@ -45,6 +45,11 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
                                 }}
                             >
                                 <span className="truncate">{model.name}</span>
+                                {model.weight !== 'usual' && (
+                                    <span className="shrink-0 grow text-end text-xs text-muted-foreground">
+                                        {model.weight === 'light' ? t('lasts longer') : t('takes more')}
+                                    </span>
+                                )}
                             </CommandItem>
                         ))}
                     </CommandList>

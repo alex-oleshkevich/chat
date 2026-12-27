@@ -4,6 +4,16 @@
 @import '@fontsource-variable/geist';
 @import '@clerk/ui/themes/shadcn.css';
 
+/* The metrics of Geist on a font every system has, so the text does not jump when Geist arrives. */
+@font-face {
+    font-family: 'Geist Fallback';
+    src: local('Arial'), local('Roboto'), local('Liberation Sans');
+    size-adjust: 104.76%;
+    ascent-override: 95.94%;
+    descent-override: 28.16%;
+    line-gap-override: 0%;
+}
+
 @source '../js';
 @source not '../../src';
 @source not '../../storage';
@@ -12,7 +22,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-    --font-sans: 'Geist Variable', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Geist Variable', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
     --font-heading: var(--font-sans);
     --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
     --color-canvas: var(--canvas);

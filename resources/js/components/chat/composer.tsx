@@ -1,4 +1,13 @@
-import { ArrowUpIcon, AtSignIcon, GlobeIcon, PlusIcon, SquareIcon, SquareSlashIcon, XIcon } from 'lucide-react';
+import {
+    ArrowUpIcon,
+    AtSignIcon,
+    GlobeIcon,
+    PaperclipIcon,
+    PlusIcon,
+    SquareIcon,
+    SquareSlashIcon,
+    XIcon,
+} from 'lucide-react';
 import {
     memo,
     useEffect,
@@ -19,7 +28,7 @@ import {
     useAttachments,
     type PickerHandle,
 } from '@/components/chat/attachments';
-import { ConnectionsButton } from '@/components/chat/connections-button';
+import { ConnectionItems, ConnectionsButton } from '@/components/chat/connections-button';
 import { ModelPicker } from '@/components/chat/model-picker';
 import {
     missing,
@@ -32,6 +41,12 @@ import {
 import { DictateButton } from '@/components/chat/voice';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import { drafts, usePreference } from '@/lib/storage';
 import type { FileCard, Model, Outgoing, Skill } from '@/types';
@@ -42,6 +57,7 @@ const DRAFT_DELAY = 300;
 export interface ComposerHandle {
     focus: () => void;
     put: (question: Outgoing) => void;
+    attach: () => void;
 }
 
 interface ComposerProps {
@@ -124,6 +140,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 
     useImperativeHandle(props.ref, () => ({
         focus: () => input.current?.focus(),
+        attach: () => picker.current?.open(),
         put({ text, files }) {
             const field = input.current;
             attached.set((known) => [...known, ...files]);
@@ -267,11 +284,37 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 onKeyDown={handle.keyDown}
                 onPaste={handle.paste}
             />
-            <div className="flex items-center justify-end gap-1.5">
+            <div className="flex items-center justify-end gap-1.5 max-sm:gap-0.5">
+                <DropdownMenu>
+                    <DropdownMenuTrigger
+                        render={
+                            <IconButton
+                                type="button"
+                                label={t('Add')}
+                                className="-ms-1.5 rounded-full pointer-coarse:size-11 sm:hidden"
+                            >
+                                <PlusIcon />
+                            </IconButton>
+                        }
+                    />
+                    <DropdownMenuContent side="top" className="w-64">
+                        <DropdownMenuItem onClick={() => picker.current?.open()}>
+                            <PaperclipIcon />
+                            {t('Add files')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={handle.callSkill}>
+                            <SquareSlashIcon />
+                            {t('Skills')}
+                        </DropdownMenuItem>
+                        {model?.uses_tools && props.onConnectionsChange && (
+                            <ConnectionItems chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
+                        )}
+                    </DropdownMenuContent>
+                </DropdownMenu>
                 <IconButton
                     type="button"
                     label={t('Add files')}
-                    className="-ms-1.5 rounded-full pointer-coarse:size-11"
+                    className="-ms-1.5 rounded-full pointer-coarse:size-11 max-sm:hidden"
                     onClick={() => picker.current?.open()}
                 >
                     <PlusIcon />
@@ -279,7 +322,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 <IconButton
                     type="button"
                     label={t('Skills')}
-                    className="rounded-full pointer-coarse:size-11"
+                    className="rounded-full pointer-coarse:size-11 max-sm:hidden"
                     onClick={handle.callSkill}
                 >
                     <SquareSlashIcon />
@@ -325,7 +368,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 {answering && (
                     <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={props.onStop}>
                         <SquareIcon className="size-3! fill-current" />
-                        {t('Stop')}
+                        <span className="max-sm:sr-only">{t('Stop')}</span>
                     </Button>
                 )}
                 {(!answering || canSend) && (

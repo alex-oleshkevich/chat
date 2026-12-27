@@ -75,6 +75,12 @@ async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Res
 
 /// Reads one piece of text aloud. Gives the sound as an address the browser can play.
 pub async fn speak(work: &Work<'_>, text: &str) -> laravel::Result<String> {
+    let (sound, mime) = sound(work, text).await?;
+
+    Ok(format!("data:{mime};base64,{}", BASE64_STANDARD.encode(sound)))
+}
+
+pub async fn sound(work: &Work<'_>, text: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
     let model = model_for(work, Job::Speech).await?;
     let letters = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
     let most = model.unit_nano.unwrap_or(0).max(FAIR_UNIT_NANO) * letters / 1000;
@@ -100,12 +106,11 @@ pub async fn speak(work: &Work<'_>, text: &str) -> laravel::Result<String> {
         }
     };
     let request_id = response.header("x-generation-id").map(ToOwned::to_owned);
-    let sound = BASE64_STANDARD.encode(response.bytes());
+    let sound = response.bytes().to_vec();
     // The price is known only a moment later, and the person should not wait for it.
     task::background(async move { settle(hold, &model, request_id, letters).await })?;
 
-    let mime = if format == "mp3" { "audio/mpeg" } else { "audio/wav" };
-    Ok(format!("data:{mime};base64,{sound}"))
+    Ok((sound, if format == "mp3" { "audio/mpeg" } else { "audio/wav" }))
 }
 
 async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters: i64) -> laravel::Result<()> {

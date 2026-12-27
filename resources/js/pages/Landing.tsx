@@ -147,7 +147,12 @@ export default function Landing({ models, plans, signup_open, has_rules: hasRule
                                 t('Real files'),
                                 t('Download a document as PDF or Word and a table as Excel. The formatting stays.'),
                             ],
-                            [t('Pictures'), t('Describe a picture or upload a photo and say what to change in it.')],
+                            [
+                                t('Pictures and videos'),
+                                t(
+                                    'Describe a picture or a short video, or upload a photo and say what to change in it.',
+                                ),
+                            ],
                         ]}
                     />
                     <Chapter
@@ -310,7 +315,7 @@ function rows(): [string, Mark, Mark, Mark, Mark][] {
         [t('Tasks on a schedule'), true, t('3 to 15, by plan'), true, t('up to 10')],
         [t('Work with your other services'), true, true, true, true],
         [t('Pictures from a description'), true, true, false, true],
-        [t('Talking by voice'), t('not yet'), true, true, true],
+        [t('Talking by voice'), t('you dictate, it reads aloud'), true, true, true],
         [t('Phone app'), t('not yet, works in the browser'), true, true, true],
     ];
 }

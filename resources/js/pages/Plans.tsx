@@ -51,7 +51,7 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
             </Bar>
             <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pt-2 pb-12 md:px-8">
                 <header className="max-w-2xl">
-                    <h2 className="text-3xl font-semibold tracking-tight">{t('How much do you need to do')}</h2>
+                    <h2 className="text-3xl font-semibold tracking-tight">{t('Choose how much you need')}</h2>
                     <p className="mt-2 text-muted-foreground">
                         {t(
                             'Every plan has all the models and all the features. The only difference is how much fits in.',

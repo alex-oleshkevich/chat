@@ -55,6 +55,20 @@ async fn an_answer_is_read_aloud_to_those_who_see_it(app: Application) {
 }
 
 #[laravel::test]
+async fn a_text_becomes_a_recording_in_the_answer(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("speaker", "speech").await;
+
+    let uid = start_chat(&app, &user, "record a greeting").await;
+    let answer = &settled(&app, &user, &uid).await[1];
+
+    assert_eq!(answer["status"], "done", "{answer}");
+    assert_eq!(answer["files"][0]["kind"], "audio");
+    assert_eq!(answer["files"][0]["name"], "Greeting.mp3");
+}
+
+#[laravel::test]
 async fn another_model_answers_for_a_silent_one(app: Application) {
     let user = person("ann@example.com").await;
     let chosen = connect_model().await;

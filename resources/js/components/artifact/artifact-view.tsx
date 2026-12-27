@@ -139,8 +139,8 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
 
     return (
         <section aria-label={artifact.title} className="flex h-full min-h-0 min-w-0 flex-col">
-            <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2">
-                <h2 className="min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight">
+            <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 max-md:*:order-3">
+                <h2 className="min-w-24 flex-1 truncate max-md:order-1! max-md:basis-[calc(100%-4rem)] ps-1 text-[15px] font-semibold tracking-tight">
                     {artifact.title}
                 </h2>
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
@@ -302,7 +302,7 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
                     </DropdownMenu>
                 )}
                 {onClose && (
-                    <IconButton label={t('Close')} onClick={onClose}>
+                    <IconButton label={t('Close')} className="max-md:order-2!" onClick={onClose}>
                         <XIcon />
                     </IconButton>
                 )}
