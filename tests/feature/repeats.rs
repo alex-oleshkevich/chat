@@ -133,7 +133,7 @@ async fn a_run_leaves_money_for_its_own_searches(app: Application) -> laravel::R
     let user = person("ann@example.com").await;
     connect_model().await;
     let uid = plan(&app, &user, "slow", false).await;
-    db::query!("UPDATE ai_models SET output_pico = 100000000")
+    db::query!("UPDATE ai_models SET output_pico = 10000000")
         .update()
         .await?;
     db::query!("UPDATE platform SET trial_nano = 200000000")
