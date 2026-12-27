@@ -626,6 +626,12 @@ await step('loop', async () => {
 });
 
 await step('bell', async () => {
+    // A result seen on its own page is no news, so the walk leaves before it is ready.
+    await page.goto(`${base}/loops`);
+    await page.getByRole('link', { name: 'News about fairs' }).click();
+    await page.getByRole('button', { name: 'Run now' }).click();
+    await page.getByText('Preparing a new result').waitFor();
+    await page.goto(base);
     await page.waitForTimeout(12_000);
     await page.goto(base);
     await page.getByRole('link', { name: 'Recurring tasks Something new' }).waitFor();
