@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 
 import { InstallDialog } from '@/components/install';
 import { SectionHead, Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Segments } from '@/components/segments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -51,7 +51,7 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
     const quiet = wanted.quiet_from !== '';
 
     return (
-        <Sectioned title={t('Settings')} sections={mySections()}>
+        <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Notifications')} />
             <div className="grid max-w-4xl gap-x-10 gap-y-8 lg:grid-cols-[1fr_18rem]">
                 <div className="flex flex-col gap-8">

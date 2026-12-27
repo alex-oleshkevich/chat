@@ -733,7 +733,7 @@ await step('plan', async () => {
         await office.getByRole('button', { name: 'Save', exact: true }).click();
         await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
     }
-    for (const name of ['settings/plan', 'settings/keys', 'plans']) {
+    for (const name of ['settings/plan', 'plans']) {
         await page.goto(`${base}/${name}`);
         await page.getByRole('heading', { level: 2 }).first().waitFor();
         await check(name.replace('/', '-'));

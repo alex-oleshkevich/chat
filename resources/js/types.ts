@@ -25,7 +25,11 @@ export interface Model {
     name: string;
     sees_images: boolean;
     uses_tools: boolean;
-    weight: 'light' | 'usual' | 'heavy';
+    maker: string;
+    /** In the short list for everybody. The rest stands under "All models". */
+    featured: boolean;
+    /** How many times more an answer takes from the plan than one of the first model. */
+    weight: number;
 }
 
 /** A connected model as the admin area sees it. */
@@ -236,6 +240,8 @@ export interface SharedProps {
     name: string;
     locale: string;
     status: string | null;
+    /** People may work on their own keys of the providers. */
+    own_keys_open: boolean;
     /** The worker of the browser gave a saved copy of the page. */
     saved_at?: number;
     user: { name: string; email: string } | null;

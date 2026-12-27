@@ -18,7 +18,6 @@ export interface Plan {
     loops: number;
     hidden: boolean;
     computer_hours: number;
-    model_ids: string;
     paddle_price: string | null;
 }
 
@@ -32,10 +31,15 @@ interface Rules {
     model_fee_permille: number;
 }
 
+interface Markup {
+    kind: 'text' | 'image' | 'video' | 'transcription' | 'speech' | 'music' | 'search';
+    permille: number;
+}
+
 interface PlansProps {
     enabled: boolean;
     configured: boolean;
-    models: { id: number; name: string }[];
+    markups: Markup[];
     plans: Plan[];
     people: Record<number, number>;
     rules: Rules;
@@ -45,18 +49,30 @@ interface PlansProps {
 const NANO = 1e9;
 const GIGABYTE = 1e9;
 
+const works = (): Record<Markup['kind'], string> => ({
+    text: t('Chats and loops'),
+    image: t('Pictures'),
+    video: t('Video'),
+    transcription: t('Speech to text'),
+    speech: t('Reading aloud'),
+    music: t('Music'),
+    search: t('Internet search'),
+});
+
 /** Paddle takes 5 % and 50 cents of every payment. */
-function left(plan: Plan, share: number, fee: number) {
+function left(plan: Plan, share: number, fee: number, markup: number) {
     const price = plan.price_cents / 100;
-    const kept = price * 0.95 - 0.5 - (plan.inside_nano / NANO) * share * (1 + fee / 1000);
+    const cost = (plan.inside_nano / NANO / markup) * share;
+    const kept = price * 0.95 - 0.5 - cost * (1 + fee / 1000);
 
     return `${Math.round((kept / price) * 100)} %`;
 }
 
-export default function Plans({ plans, people, rules, paddle, models, enabled, configured }: PlansProps) {
+export default function Plans({ plans, people, rules, paddle, markups, enabled, configured }: PlansProps) {
     const fly = useForm({ enabled, token: '', usage_token: '' });
-    const form = useForm({ plans, ...rules });
+    const form = useForm({ plans, markups, ...rules });
     const { data, setData } = form;
+    const chats = (data.markups.find((markup) => markup.kind === 'text')?.permille ?? 1000) / 1000;
 
     function change(id: number, patch: Partial<Plan>) {
         setData(
@@ -106,7 +122,6 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                     paddle_price: null,
                                     hidden: true,
                                     computer_hours: 0,
-                                    model_ids: '[]',
                                 },
                             ])
                         }
@@ -132,12 +147,11 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                         <TableRow>
                             <TableHead className="sticky start-0 z-10 bg-background ps-px">{t('Plan')}</TableHead>
                             <TableHead>{t('Price, $')}</TableHead>
-                            <TableHead>{t('Models inside, $')}</TableHead>
+                            <TableHead>{t('Quota, $')}</TableHead>
                             <TableHead>{t('Files, GB')}</TableHead>
                             <TableHead>{t('Loops')}</TableHead>
                             <TableHead>{t('Hidden')}</TableHead>
                             <TableHead>{t('Computer hours')}</TableHead>
-                            <TableHead>{t('Models')}</TableHead>
                             <TableHead>{t('Price in Paddle')}</TableHead>
                             <TableHead className="text-end">{t('People')}</TableHead>
                             <TableHead className="text-end">{t('We keep if half is spent')}</TableHead>
@@ -146,7 +160,6 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                     </TableHeader>
                     <TableBody className="tabular-nums">
                         {data.plans.map((plan) => {
-                            const ids: number[] = JSON.parse(plan.model_ids);
                             return (
                                 <TableRow key={plan.id}>
                                     <TableCell className="sticky start-0 z-10 bg-background ps-px">
@@ -170,7 +183,7 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                     </TableCell>
                                     <TableCell>
                                         <Amount
-                                            label={t('Models inside, $')}
+                                            label={t('Quota, $')}
                                             value={plan.inside_nano / NANO}
                                             onChange={(value) =>
                                                 change(plan.id, { inside_nano: Math.round(value * NANO) })
@@ -209,41 +222,6 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                         />
                                     </TableCell>
                                     <TableCell>
-                                        <details>
-                                            <summary className="cursor-pointer">
-                                                {ids.length || t('All models')}
-                                            </summary>
-                                            {[
-                                                ...models,
-                                                ...ids
-                                                    .filter((id) => !models.some((m) => m.id === id))
-                                                    .map((id) => ({ id, name: `#${id} (${t('Deleted')})` })),
-                                            ].map((m) => {
-                                                return (
-                                                    <label className="flex items-center gap-2 py-1" key={m.id}>
-                                                        <input
-                                                            type="checkbox"
-                                                            checked={ids.includes(m.id)}
-                                                            onChange={(ev) =>
-                                                                change(plan.id, {
-                                                                    model_ids: JSON.stringify(
-                                                                        ev.target.checked
-                                                                            ? [...ids, m.id]
-                                                                            : ids.filter((id) => id !== m.id),
-                                                                    ),
-                                                                })
-                                                            }
-                                                        />
-                                                        {m.name}
-                                                    </label>
-                                                );
-                                            })}
-                                            <button type="button" onClick={() => change(plan.id, { model_ids: '[]' })}>
-                                                {t('All models')}
-                                            </button>
-                                        </details>
-                                    </TableCell>
-                                    <TableCell>
                                         <Input
                                             aria-label={t('Price in Paddle')}
                                             disabled={plan.hidden}
@@ -257,10 +235,10 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                     </TableCell>
                                     <TableCell className="text-end">{people[plan.id] ?? 0}</TableCell>
                                     <TableCell className="text-end">
-                                        {left(plan, 0.5, data.model_fee_permille)}
+                                        {left(plan, 0.5, data.model_fee_permille, chats)}
                                     </TableCell>
                                     <TableCell className="pe-0 text-end">
-                                        {left(plan, 1, data.model_fee_permille)}
+                                        {left(plan, 1, data.model_fee_permille, chats)}
                                     </TableCell>
                                 </TableRow>
                             );
@@ -269,14 +247,42 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                 </Table>
                 <p className="mt-4 max-w-3xl text-pretty text-muted-foreground">
                     {t(
-                        'What we keep is counted after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and loops work for everyone at once.',
+                        'What we keep is counted as if all went to chats, after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and loops work for everyone at once.',
                     )}
                 </p>
                 <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-2">
+                    <Group title={t('Our price, times the cost')}>
+                        {Object.entries(works()).map(([kind, name]) => (
+                            <Row key={kind} label={name}>
+                                <Amount
+                                    label={name}
+                                    min={1}
+                                    value={
+                                        (data.markups.find((markup) => markup.kind === kind)?.permille ?? 1000) / 1000
+                                    }
+                                    onChange={(value) =>
+                                        setData(
+                                            'markups',
+                                            data.markups.map((markup) =>
+                                                markup.kind === kind
+                                                    ? { ...markup, permille: Math.round(value * 1000) }
+                                                    : markup,
+                                            ),
+                                        )
+                                    }
+                                />
+                            </Row>
+                        ))}
+                        <p className="pt-4 text-pretty text-muted-foreground">
+                            {t(
+                                'The quota of a plan is spent at these prices. A new number works for new requests at once, and what is already spent does not change.',
+                            )}
+                        </p>
+                    </Group>
                     <Group title={t('Trial of a new person')}>
-                        <Row label={t('Models, $, once')}>
+                        <Row label={t('Quota, $, once')}>
                             <Amount
-                                label={t('Models, $, once')}
+                                label={t('Quota, $, once')}
                                 value={data.trial_nano / NANO}
                                 onChange={(value) => setData('trial_nano', Math.round(value * NANO))}
                             />
@@ -311,20 +317,24 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                                 onCheckedChange={(open) => setData('own_keys_open', open)}
                             />
                         </Row>
-                        <Row label={t('Files, GB')}>
-                            <Amount
-                                label={t('Files, GB')}
-                                value={data.own_files_bytes / GIGABYTE}
-                                onChange={(value) => setData('own_files_bytes', Math.round(value * GIGABYTE))}
-                            />
-                        </Row>
-                        <Row label={t('Loops')}>
-                            <Amount
-                                label={t('Loops')}
-                                value={data.own_loops}
-                                onChange={(value) => setData('own_loops', Math.round(value))}
-                            />
-                        </Row>
+                        {data.own_keys_open && (
+                            <>
+                                <Row label={t('Files, GB')}>
+                                    <Amount
+                                        label={t('Files, GB')}
+                                        value={data.own_files_bytes / GIGABYTE}
+                                        onChange={(value) => setData('own_files_bytes', Math.round(value * GIGABYTE))}
+                                    />
+                                </Row>
+                                <Row label={t('Loops')}>
+                                    <Amount
+                                        label={t('Loops')}
+                                        value={data.own_loops}
+                                        onChange={(value) => setData('own_loops', Math.round(value))}
+                                    />
+                                </Row>
+                            </>
+                        )}
                     </Group>
                 </div>
             </form>
@@ -400,11 +410,18 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function Amount({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+interface AmountProps {
+    label: string;
+    min?: number;
+    value: number;
+    onChange: (value: number) => void;
+}
+
+function Amount({ label, min = 0, value, onChange }: AmountProps) {
     return (
         <Input
             type="number"
-            min={0}
+            min={min}
             step="any"
             required
             aria-label={label}

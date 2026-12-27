@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { ServiceLogo } from '@/components/service-logo';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -116,7 +116,7 @@ export default function Connections({ items, open, problem, catalog, may_share }
             <Head title={t('Connections')} />
             <Sectioned
                 title={t('Settings')}
-                sections={mySections()}
+                sections={useMySections()}
                 actions={
                     <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
                         <ServerIcon />

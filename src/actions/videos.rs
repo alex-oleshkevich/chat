@@ -30,8 +30,8 @@ pub struct Scene<'a> {
 }
 
 /// Only the reseller has the request for videos that is used here.
-pub async fn model(user_id: i64) -> laravel::Result<Option<AiModel>> {
-    let model = AiModel::job_for(user_id, Job::Video).await.ok();
+pub async fn model() -> laravel::Result<Option<AiModel>> {
+    let model = AiModel::for_job(Job::Video).await.ok();
 
     Ok(model.filter(|model| matches!(model.kind, ProviderKind::Openrouter | ProviderKind::Compatible)))
 }
@@ -165,7 +165,7 @@ async fn look(video: &Ordered) -> laravel::Result<Fate> {
         .unwrap_or(false);
     // The person may have added a key since, and only the one that ordered the video can see it.
     let model = if own {
-        own_keys::prefer(video.user_id, model).await?
+        own_keys::on_key(video.user_id, model).await?
     } else {
         model
     };

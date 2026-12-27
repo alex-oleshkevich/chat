@@ -4,7 +4,7 @@ import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { SectionHead, Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { reason } from '@/lib/http';
 import { t } from '@/lib/i18n';
@@ -47,7 +47,7 @@ export default function Data() {
     }
 
     return (
-        <Sectioned title={t('Settings')} sections={mySections()}>
+        <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Your data')} />
             <div className="flex max-w-2xl flex-col gap-10">
                 <SectionHead title={t('Your data')} />

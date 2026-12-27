@@ -69,20 +69,20 @@ impl Desk {
         }
         if self.web {
             tools = tools.with(read_page::tool());
-            if AiModel::job_for(self.user.id, Job::Search).await.is_ok() {
+            if AiModel::for_job(Job::Search).await.is_ok() {
                 tools = tools.with(web_search::tool());
             }
         }
-        if AiModel::job_for(self.user.id, Job::Image).await.is_ok() {
+        if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
         }
-        if AiModel::job_for(self.user.id, Job::Speech).await.is_ok() {
+        if AiModel::for_job(Job::Speech).await.is_ok() {
             tools = tools.with(make_sound::tool());
         }
-        if AiModel::job_for(self.user.id, Job::Music).await.is_ok() {
+        if AiModel::for_job(Job::Music).await.is_ok() {
             tools = tools.with(make_music::tool());
         }
-        if !self.rehearsal && videos::model(self.user.id).await?.is_some() {
+        if !self.rehearsal && videos::model().await?.is_some() {
             tools = tools.with(make_video::tool());
         }
         // In a chat with several people the finds would be shown to all of them.
@@ -387,7 +387,7 @@ async fn make_image(
         sources.push(files::find(&desk.user, &uid).await?);
     }
     let job = if sources.is_empty() { Job::Image } else { Job::ImageEdit };
-    let model = AiModel::job_for(desk.user.id, job).await?;
+    let model = AiModel::for_job(job).await?;
     let picture = Picture {
         prompt: &prompt,
         shape: shape.as_deref(),
@@ -481,7 +481,7 @@ async fn make_video(
     first_picture: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let model = videos::model(desk.user.id)
+    let model = videos::model()
         .await?
         .ok_or_else(|| laravel::abort_with(422, "No model for videos is connected."))?;
     let first = match first_picture {

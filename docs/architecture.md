@@ -41,8 +41,10 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 ## Money
 
 - Amounts are whole nano-dollars, prices whole pico-dollars per token.
-- A person has one plan for all their workspaces: a trial given once, a paid subscription, or a gift from an admin. Each holds a volume of model spending, a size for files and a number of loops, all set in the admin area.
-- An own key goes first when it fits the model. That spending is `funding = 'own_key'`, does not touch the plan, and stops at the person's own monthly limit.
+- A person has one plan for all their workspaces: a trial given once, a paid subscription, or a gift from an admin. Each holds a quota in dollars of our prices, a size for files and a number of loops, all set in the admin area. Plans do not differ in models.
+- Our price is the cost times the markup of that kind of work: chats and loops, pictures, video, hearing, reading aloud, music, search. `markups` holds them in thousandths and the admin area changes them. Every `usage_calls` row keeps the markup of its moment, so a new one never touches what is already spent. `cost_nano` and `hold_nano` are always at cost, and so are the day limit and the limits of loops; `budgets::room` turns what the plan has left into cost.
+- `ai_models.featured` marks the short list the admin chose. The check of providers adds the rest of OpenRouter for "All models": only models paid by tokens alone, because an answer is billed by our list of prices, not by the bill of the reseller. What a person adds to their short list stays in their browser.
+- Own keys are switched off for everybody by `platform.own_keys_open`: the pages and requests answer 404, and saved keys wait unused. When they are on, an own key goes first when it fits the model. That spending is `funding = 'own_key'`, does not touch the plan, and stops at the person's own monthly limit.
 - The platform's day limit applies to everything paid with our keys. The tightest limit counts.
 - Paddle takes the payments. Its signed letters to `/webhooks/paddle` are the only source of truth about a subscription; an older letter never undoes a newer one. An unpaid renewal keeps the plan for seven days.
 - Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.

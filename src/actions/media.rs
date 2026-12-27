@@ -220,7 +220,7 @@ const SONG_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Makes a song by its description. Gives the sound with its type.
 pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
-    let model = &own_keys::prefer(work.user.id, AiModel::job_for(work.user.id, Job::Music).await?).await?;
+    let model = &own_keys::prefer(work.user.id, AiModel::for_job(Job::Music).await?).await?;
     let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
     // Sound comes only in a stream, and nobody can listen to half of a file.
     let body = json!({
@@ -294,7 +294,7 @@ impl Song {
 
 /// The answer itself is not needed: the plugin puts the pages it found into the annotations.
 pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchResult>> {
-    let model = AiModel::job_for(work.user.id, Job::Search).await?;
+    let model = AiModel::for_job(Job::Search).await?;
     // Only the reseller has the search plugin, so a key of the maker cannot pay for it.
     let own = own_keys::prefer(work.user.id, model.clone()).await?;
     let model = if own.kind == ProviderKind::Openrouter {

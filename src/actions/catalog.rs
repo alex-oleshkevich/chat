@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use laravel::http::client;
@@ -22,6 +22,29 @@ pub struct CatalogModel {
     pub sees_images: bool,
     pub uses_tools: bool,
     pub unit_nano: Option<i64>,
+    /// Everything it charges for is in its price of tokens.
+    #[serde(skip)]
+    pub only_tokens: bool,
+}
+
+const LEAST_CONTEXT_TOKENS: i64 = 32_000;
+
+impl CatalogModel {
+    /// Whether people may choose it without the operator having looked at it. The rest are variants and shortcuts of
+    /// other models, free ones with their own limits, and those whose bill would be larger than we count.
+    fn opens_to_all(&self) -> bool {
+        self.purpose == Purpose::Chat
+            && self.only_tokens
+            && !self.slug.contains(':')
+            && !["~", "openrouter/", "perplexity/"]
+                .iter()
+                .any(|start| self.slug.starts_with(start))
+            && self.context_tokens.is_some_and(|tokens| tokens >= LEAST_CONTEXT_TOKENS)
+            && self
+                .price
+                .as_ref()
+                .is_some_and(|price| price.input_pico > 0 && price.output_pico > 0)
+    }
 }
 
 // The provider sizes a picture in tokens; one of about a megapixel takes this many.
@@ -202,9 +225,20 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
             .as_i64()
             .or(model["top_provider"]["max_completion_tokens"].as_i64()),
         price: listed_price(&model["pricing"]),
+        only_tokens: only_tokens(model),
         name,
         slug,
     })
+}
+
+fn only_tokens(model: &Value) -> bool {
+    let pricing = &model["pricing"];
+    let thinks_dearer = dollars(&pricing["internal_reasoning"]) > dollars(&pricing["completion"]);
+    let writes_only = model["architecture"]["output_modalities"]
+        .as_array()
+        .is_some_and(|gives| gives.iter().all(|what| what == "text"));
+
+    writes_only && !thinks_dearer && request_price(model).is_none()
 }
 
 fn purpose_of(model: &Value, slug: &str) -> Purpose {
@@ -347,18 +381,25 @@ pub async fn check_all() -> laravel::Result<()> {
     Ok(())
 }
 
-async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
+pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
     db::transaction(async |_| {
-        let ours: Vec<(i64, String)> =
-            db::query!("SELECT id, slug FROM ai_models WHERE provider_id = {provider_id} AND deleted_at IS NULL")
-                .select()
-                .await?
-                .iter()
-                .map(|row| Ok((row.try_get("id")?, row.try_get("slug")?)))
-                .collect::<laravel::Result<_>>()?;
+        if kind == ProviderKind::Openrouter {
+            open_to_all(provider_id, found, now).await?;
+        }
+        let ours: Vec<(i64, String, bool)> = db::query!(
+            "SELECT id, slug, featured FROM ai_models WHERE provider_id = {provider_id} AND deleted_at IS NULL"
+        )
+        .select()
+        .await?
+        .iter()
+        .map(|row| Ok((row.try_get("id")?, row.try_get("slug")?, row.try_get("featured")?)))
+        .collect::<laravel::Result<_>>()?;
 
-        for (id, slug) in ours {
-            let Some(model) = found.iter().find(|model| model.slug == slug) else {
+        for (id, slug, featured) in ours {
+            let offered = found
+                .iter()
+                .find(|model| model.slug == slug && (featured || model.opens_to_all()));
+            let Some(model) = offered else {
                 db::query!("UPDATE ai_models SET checked_at = {now}, problem = 'gone' WHERE id = {id}")
                     .update()
                     .await?;
@@ -397,6 +438,43 @@ async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], n
         Ok(())
     })
     .await
+}
+
+/// Adds what the reseller has to the list of all models. One that the operator removed does not come back by itself.
+async fn open_to_all(provider_id: i64, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
+    let known: HashSet<String> = db::query!("SELECT slug FROM ai_models WHERE provider_id = {provider_id}")
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get("slug"))
+        .collect::<Result<_, _>>()?;
+
+    for model in found
+        .iter()
+        .filter(|model| model.opens_to_all() && !known.contains(&model.slug))
+    {
+        let Some(price) = &model.price else { continue };
+        let CatalogModel {
+            slug,
+            name,
+            context_tokens,
+            max_output_tokens,
+            sees_images,
+            uses_tools,
+            ..
+        } = model;
+        db::query!(
+            "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
+               long_after_tokens, long_multiplier, context_tokens, max_output_tokens, sees_images, uses_tools, featured, created_at)
+             VALUES ({provider_id}, {slug}, {name}, {price.input_pico}, {price.output_pico}, {price.cache_read_pico},
+               {price.cache_write_pico}, {price.long_after_tokens}, {price.long_multiplier}, {context_tokens},
+               {max_output_tokens}, {sees_images}, {uses_tools}, 0, {now})"
+        )
+        .insert()
+        .await?;
+    }
+
+    Ok(())
 }
 
 /// Notes what the key has spent by the count of the provider. A smaller number than before is a count begun anew.
@@ -557,5 +635,46 @@ mod tests {
             read("audio", json!({ "prompt": "0.0000025" }), json!(null)).0,
             Purpose::Chat
         );
+    }
+
+    #[test]
+    fn only_models_with_a_plain_price_open_to_everybody() {
+        let opens = |slug: &str, gives: Value, context: i64, more: Value| {
+            let mut pricing = json!({ "prompt": "0.000001", "completion": "0.000005", "web_search": "0.01" });
+            pricing
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            read_model(&json!({ "id": slug, "context_length": context, "pricing": pricing,
+                "architecture": { "input_modalities": ["text"], "output_modalities": gives } }))
+            .unwrap()
+            .opens_to_all()
+        };
+        let text = || json!(["text"]);
+
+        assert!(opens(
+            "a/b",
+            text(),
+            32_000,
+            json!({ "internal_reasoning": "0.000005" })
+        ));
+        assert!(!opens("a/b", text(), 8_000, json!({})));
+        assert!(!opens("a/b", json!(["text", "audio"]), 32_000, json!({})));
+        assert!(!opens(
+            "a/b",
+            text(),
+            32_000,
+            json!({ "prompt": "0", "completion": "0" })
+        ));
+        assert!(!opens("a/b", text(), 32_000, json!({ "request": "0.005" })));
+        assert!(!opens(
+            "a/b",
+            text(),
+            32_000,
+            json!({ "internal_reasoning": "0.00002" })
+        ));
+        for slug in ["a/b:free", "~a/b-latest", "openrouter/auto", "perplexity/sonar"] {
+            assert!(!opens(slug, text(), 32_000, json!({})), "{slug}");
+        }
     }
 }

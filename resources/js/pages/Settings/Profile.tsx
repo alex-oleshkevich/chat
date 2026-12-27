@@ -5,7 +5,7 @@ import { Choice } from '@/components/choice';
 import { FormField } from '@/components/form-field';
 import { LanguageSelect } from '@/components/language-select';
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { FieldGroup } from '@/components/ui/field';
 import { t } from '@/lib/i18n';
@@ -19,7 +19,7 @@ export default function Settings() {
     return (
         <>
             <Head title={t('Settings')} />
-            <Sectioned title={t('Settings')} sections={mySections()}>
+            <Sectioned title={t('Settings')} sections={useMySections()}>
                 <div className="flex max-w-xl flex-col gap-10">
                     <Section title={t('On this device')}>
                         <Line label={t('Language')}>

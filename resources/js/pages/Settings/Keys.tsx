@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { FormField } from '@/components/form-field';
 import { LimitDialog } from '@/components/limit-dialog';
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { money, t } from '@/lib/i18n';
 import type { ProviderKind } from '@/types';
@@ -27,19 +27,18 @@ const makers: { kind: Maker; name: string; site: string }[] = [
 
 interface KeysProps {
     keys: OwnKey[];
-    open: boolean;
     stop_nano: number | null;
     spent_nano: number;
 }
 
-export default function Keys({ keys, open, stop_nano, spent_nano }: KeysProps) {
+export default function Keys({ keys, stop_nano, spent_nano }: KeysProps) {
     const [adding, setAdding] = useState<Maker>();
     const [stopping, setStopping] = useState(false);
 
     return (
         <>
             <Head title={t('My own keys')} />
-            <Sectioned title={t('Settings')} sections={mySections()}>
+            <Sectioned title={t('Settings')} sections={useMySections()}>
                 <div className="flex max-w-2xl flex-col gap-8">
                     <header>
                         <h2 className="text-2xl font-semibold tracking-tight">{t('My own keys')}</h2>
@@ -48,7 +47,6 @@ export default function Keys({ keys, open, stop_nano, spent_nano }: KeysProps) {
                                 'With your own key the service is free, and you pay the owner of the model at their prices. The key is stored encrypted, and we cannot show it again, not even to you.',
                             )}
                         </p>
-                        {!open && <p className="mt-3">{t('Own keys are switched off for now.')}</p>}
                     </header>
                     <ul className="divide-y">
                         {makers.map(({ kind, name, site }) => {
@@ -84,7 +82,6 @@ export default function Keys({ keys, open, stop_nano, spent_nano }: KeysProps) {
                                         <Button
                                             variant="outline"
                                             size="sm"
-                                            disabled={!open}
                                             onClick={() => setAdding(adding === kind ? undefined : kind)}
                                         >
                                             {key ? t('Replace') : t('Add')}

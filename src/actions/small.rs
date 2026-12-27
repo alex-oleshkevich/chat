@@ -25,7 +25,7 @@ where
 {
     ask_model(
         work,
-        AiModel::job_for(work.user.id, Job::Fast).await?,
+        AiModel::for_job(Job::Fast).await?,
         MOST_TOKENS,
         instructions,
         text,

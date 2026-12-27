@@ -122,7 +122,7 @@ pub async fn overview() -> laravel::Result<Overview> {
     let mut troubles: Vec<Trouble> = db::query!(
         "SELECT name, problem FROM providers WHERE deleted_at IS NULL AND problem IS NOT NULL
          UNION ALL SELECT name, 'poor' FROM providers WHERE deleted_at IS NULL AND balance_nano < {LITTLE_NANO}
-         UNION ALL SELECT name, problem FROM available_models WHERE problem IS NOT NULL"
+         UNION ALL SELECT name, problem FROM available_models WHERE problem IS NOT NULL AND featured"
     )
     .select_as()
     .await?;

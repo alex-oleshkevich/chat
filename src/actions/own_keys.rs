@@ -60,15 +60,25 @@ pub async fn store(user_id: i64, kind: ProviderKind, raw: &str) -> laravel::Resu
     Ok(())
 }
 
-/// The same model, asked with the person's own key when they have one for it.
-pub async fn prefer(user_id: i64, model: AiModel) -> laravel::Result<AiModel> {
-    let open = db::query!("SELECT own_keys_open FROM platform")
+/// Own keys may be switched off for everybody. The saved ones then wait, hidden and unused.
+pub async fn open() -> laravel::Result<bool> {
+    Ok(db::query!("SELECT own_keys_open FROM platform")
         .scalar::<bool>()
         .await?
-        .unwrap_or(false);
-    if !open {
-        return Ok(model);
+        .unwrap_or(false))
+}
+
+/// The same model, asked with the person's own key when they have one for it.
+pub async fn prefer(user_id: i64, model: AiModel) -> laravel::Result<AiModel> {
+    if open().await? {
+        on_key(user_id, model).await
+    } else {
+        Ok(model)
     }
+}
+
+/// Asks with the own key even when they are switched off: work that began on it can only be finished on it.
+pub async fn on_key(user_id: i64, model: AiModel) -> laravel::Result<AiModel> {
     let keys: Vec<Sealed> = db::query!("SELECT kind, key_cipher FROM own_keys WHERE user_id = {user_id}")
         .select_as()
         .await?;
