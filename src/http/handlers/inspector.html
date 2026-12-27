@@ -44,11 +44,16 @@
                 place: place(),
                 html: clean(picked),
                 text: picked.children.length === 0 ? picked.textContent : null,
+                name: picked.innerText?.trim().slice(0, 120) ?? '',
+                words: getSelection().toString().trim(),
                 color: style.color,
                 background: style.backgroundColor,
                 size: parseFloat(style.fontSize),
                 radius: parseFloat(style.borderRadius) || 0,
                 padding: parseFloat(style.padding) || 0,
+                bold: Number(style.fontWeight) >= 600,
+                italic: style.fontStyle === 'italic',
+                align: style.textAlign,
             });
         };
         const pick = (node) => {
@@ -117,6 +122,7 @@
             },
             true,
         );
+        addEventListener('scroll', () => send({ type: 'scrolled', top: scrollY }), { passive: true });
         addEventListener('keydown', (event) => {
             if ((event.ctrlKey || event.metaKey) && event.code === 'KeyZ') {
                 event.preventDefault();
@@ -134,6 +140,12 @@
                     pick(found);
                     found.scrollIntoView({ block: 'center' });
                 }
+            }
+            if (data.type === 'drop') pick(undefined);
+            // The page was read again after a change, and the person goes on from the same place.
+            if (data.type === 'back') {
+                pick((data.place && document.querySelector(data.place)) || undefined);
+                scrollTo({ top: data.top, behavior: 'instant' });
             }
             if (!picked) return;
             if (data.type === 'style') {

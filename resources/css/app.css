@@ -14,6 +14,22 @@
     line-gap-override: 0%;
 }
 
+@font-face {
+    font-family: 'JetBrains Mono';
+    font-weight: 100 800;
+    font-display: swap;
+    src: url('/fonts/jetbrains-mono-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212;
+}
+
+@font-face {
+    font-family: 'JetBrains Mono';
+    font-weight: 100 800;
+    font-display: swap;
+    src: url('/fonts/jetbrains-mono-cyrillic-wght-normal.woff2') format('woff2');
+    unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
 @source '../js';
 @source not '../../src';
 @source not '../../storage';
@@ -24,7 +40,7 @@
 @theme inline {
     --font-sans: 'Geist Variable', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
     --font-heading: var(--font-sans);
-    --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
     --color-canvas: var(--canvas);
     --color-hover: var(--hover);
     --color-brand: var(--brand);
@@ -512,5 +528,42 @@
         box-shadow:
             0 0 0 1px rgb(20 20 30 / 12%),
             0 1px 4px rgb(20 20 30 / 22%);
+    }
+}
+
+.slider {
+    height: 20px;
+    width: 100%;
+    cursor: pointer;
+    appearance: none;
+    background-color: transparent;
+    background-position: center;
+    background-repeat: no-repeat;
+    background-size: 100% 4px;
+
+    &::-webkit-slider-thumb {
+        width: 16px;
+        height: 16px;
+        appearance: none;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow:
+            0 0 0 1px rgb(20 20 30 / 18%),
+            0 1px 3px rgb(20 20 30 / 28%);
+    }
+
+    &::-moz-range-thumb {
+        width: 16px;
+        height: 16px;
+        border: 0;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow:
+            0 0 0 1px rgb(20 20 30 / 18%),
+            0 1px 3px rgb(20 20 30 / 28%);
+    }
+
+    @media (pointer: coarse) {
+        height: 36px;
     }
 }

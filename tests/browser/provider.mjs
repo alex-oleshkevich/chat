@@ -194,11 +194,22 @@ createServer(async (request, response) => {
             `data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-large', ...data })}\n\n`,
         );
     response.writeHead(200, { 'content-type': 'text/event-stream' });
-    if (wish && messages.at(-1).role !== 'tool') {
-        const call = {
-            name: { video: 'make_video', recipe: 'show_card' }[wish] ?? 'create_artifact',
-            arguments: JSON.stringify(made[wish]),
-        };
+    // The model learns from the question which page is open beside the chat.
+    const open = /calmer/i.test(question) && /<open_artifact id="(\w+)"/.exec(question)?.[1];
+    if ((wish || open) && messages.at(-1).role !== 'tool') {
+        const call = open
+            ? {
+                  name: 'edit_artifact',
+                  arguments: JSON.stringify({
+                      artifact: open,
+                      note: 'Calmer heading',
+                      edits: [{ old: 'Fair calculator</h1>', new: 'Calm calculator</h1>' }],
+                  }),
+              }
+            : {
+                  name: { video: 'make_video', recipe: 'show_card' }[wish] ?? 'create_artifact',
+                  arguments: JSON.stringify(made[wish]),
+              };
         send({
             choices: [
                 { index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: call }] } },

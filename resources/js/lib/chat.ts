@@ -1,5 +1,5 @@
 import { partsOf, type Draft } from '@/lib/draft';
-import type { FileCard, FormAnswer, Message, MessagePage, Step } from '@/types';
+import type { FileCard, FormAnswer, Message, MessagePage, Pointed, Step } from '@/types';
 
 export interface Question {
     client_id: string;
@@ -7,6 +7,7 @@ export interface Question {
     files: FileCard[];
     parent_id: number | null;
     answers?: FormAnswer[];
+    pointed?: Pointed;
     calls_ai: boolean;
 }
 

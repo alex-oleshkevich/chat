@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { ARTIFACT_ICONS, FILE_ICONS, size } from '@/lib/files';
 import { reason, send, upload } from '@/lib/http';
+import { tellStarred } from '@/lib/starred';
 import { shortDate, t } from '@/lib/i18n';
 import type { ArtifactKind, FileCard, FileKind } from '@/types';
 import { cn } from 'cn';
@@ -45,6 +46,7 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
     const [shown, setShown] = useState<Item>();
     const picker = useRef<PickerHandle>(null);
     const timer = useRef(0);
+    const Icon = starred ? StarIcon : LibraryIcon;
     const kinds = {
         '': t('All'),
         image: t('Pictures'),
@@ -72,14 +74,17 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
 
     async function star(item: Item) {
         await send('PATCH', `/${item.is_artifact ? 'artifacts' : 'files'}/${item.uid}`, { starred: !item.starred });
+        if (!item.starred) {
+            tellStarred();
+        }
         router.reload({ only: ['items'] });
     }
 
     return (
         <>
-            <Head title={t('Library')} />
+            <Head title={starred ? t('Favorites') : t('Library')} />
             <Bar>
-                <Title>{t('Library')}</Title>
+                <Title>{starred ? t('Favorites') : t('Library')}</Title>
                 <Button variant="outline" size="sm" disabled={busy} onClick={() => picker.current?.open()}>
                     {busy ? <Spinner /> : <UploadIcon />}
                     {t('Upload')}
@@ -118,12 +123,18 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
                 {items.length === 0 ? (
                     <div className="mx-auto mt-[12dvh] flex max-w-sm flex-col items-center gap-3 text-center">
-                        <LibraryIcon className="size-8 text-muted-foreground" />
+                        <Icon className="size-8 text-muted-foreground" />
                         <h2 className="text-lg font-semibold tracking-tight">
-                            {q || kind || starred ? t('Nothing found') : t('Everything you make is kept here')}
+                            {q || kind
+                                ? t('Nothing found')
+                                : starred
+                                  ? t('No favorites yet')
+                                  : t('Everything you make is kept here')}
                         </h2>
                         <p className="text-muted-foreground">
-                            {t('Pictures, documents, tables and pages from chats, and the files you add.')}
+                            {starred
+                                ? t('Put a star on anything in the library or on a page, and it will be here.')
+                                : t('Pictures, documents, tables and pages from chats, and the files you add.')}
                         </p>
                     </div>
                 ) : (

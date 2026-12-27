@@ -15,11 +15,16 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Toaster } from '@/components/ui/sonner';
 import { t } from '@/lib/i18n';
 import type { Folder } from '@/types';
+import { cn } from 'cn';
 
-const OpenDrawer = createContext<() => void>(() => undefined);
+const OpenDrawer = createContext<(() => void) | undefined>(undefined);
+
+/** Editors take the whole screen, and the way out is their first button. */
+const EDITORS = ['Artifact', 'Photo', 'Video', 'Loops/Edit', 'Skills/Edit'];
 
 export function AppLayout({ children }: { children: ReactNode }) {
-    const { url, flash } = usePage();
+    const { url, flash, component } = usePage();
+    const editor = EDITORS.includes(component);
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
     const [drawer, setDrawer] = useState(false);
@@ -65,12 +70,19 @@ export function AppLayout({ children }: { children: ReactNode }) {
     );
 
     return (
-        <OpenDrawer value={() => setDrawer(true)}>
+        <OpenDrawer value={editor ? undefined : () => setDrawer(true)}>
             <div className="flex h-dvh">
-                <aside aria-label={t('Menu')} className="hidden w-66 shrink-0 md:block">
-                    {sidebar}
-                </aside>
-                <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline">
+                {!editor && (
+                    <aside aria-label={t('Menu')} className="hidden w-66 shrink-0 md:block">
+                        {sidebar}
+                    </aside>
+                )}
+                <main
+                    className={cn(
+                        'flex min-w-0 flex-1 flex-col overflow-hidden bg-background',
+                        !editor && 'md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline',
+                    )}
+                >
                     <OfflineBar />
                     <Broken url={url}>{children}</Broken>
                 </main>
@@ -96,11 +108,18 @@ export function Bar({ children }: { children: ReactNode }) {
     const { pages } = useNews();
 
     return (
-        <header className="flex h-14 shrink-0 items-center gap-2 px-2 md:ps-6 md:pe-4">
-            <IconButton label={t('Chats')} size="icon-lg" className="relative md:hidden" onClick={openDrawer}>
-                <MenuIcon />
-                {pages.length > 0 && <NewsDot className="absolute end-2.5 top-2.5 ring-2 ring-background" />}
-            </IconButton>
+        <header
+            className={cn(
+                'flex h-14 shrink-0 items-center gap-2',
+                openDrawer ? 'px-2 md:ps-6 md:pe-4' : 'border-b px-3',
+            )}
+        >
+            {openDrawer && (
+                <IconButton label={t('Chats')} size="icon-lg" className="relative md:hidden" onClick={openDrawer}>
+                    <MenuIcon />
+                    {pages.length > 0 && <NewsDot className="absolute end-2.5 top-2.5 ring-2 ring-background" />}
+                </IconButton>
+            )}
             {children}
         </header>
     );

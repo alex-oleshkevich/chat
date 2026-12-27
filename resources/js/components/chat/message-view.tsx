@@ -6,6 +6,7 @@ import {
     CopyIcon,
     FileDownIcon,
     GlobeIcon,
+    MousePointerClickIcon,
     PencilIcon,
     RefreshCwIcon,
     SparklesIcon,
@@ -79,6 +80,22 @@ export function QuestionFiles({ files }: { files: FileCard[] }) {
     );
 }
 
+export function PointedPart({ pointed }: { pointed?: Message['pointed'] }) {
+    if (!pointed?.name) {
+        return null;
+    }
+
+    return (
+        <span
+            title={pointed.title}
+            className="flex max-w-[min(540px,88%)] items-center gap-1.5 text-[13px] text-muted-foreground"
+        >
+            <MousePointerClickIcon className="size-3.5 shrink-0" />
+            <span className="truncate">{pointed.name}</span>
+        </span>
+    );
+}
+
 function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, reader }: MessageViewProps) {
     const [draft, setDraft] = useState<string>();
 
@@ -133,6 +150,7 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
                         {shortDate(message.created_at)}
                     </p>
                     <QuestionFiles files={message.files} />
+                    <PointedPart pointed={message.pointed} />
                     {message.form ? (
                         <Answers answers={message.form.answers} />
                     ) : (
@@ -152,6 +170,7 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
                 </span>
             )}
             <QuestionFiles files={message.files} />
+            <PointedPart pointed={message.pointed} />
             {message.form ? (
                 <Answers answers={message.form.answers} />
             ) : (

@@ -9,26 +9,31 @@ import {
     FlipHorizontal2Icon,
     ImageIcon,
     MaximizeIcon,
+    MinusIcon,
+    PlusIcon,
     RotateCwIcon,
+    ScanIcon,
     SlidersHorizontalIcon,
+    SparklesIcon,
     TypeIcon,
-    UndoIcon,
     type LucideIcon,
 } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 import { centerCrop, makeAspectCrop, ReactCrop, type PercentCrop } from 'react-image-crop';
 import { toast } from 'sonner';
 
-import { Bar, Title } from '@/components/app-layout';
 import { Back } from '@/components/back';
-import { Segments } from '@/components/segments';
+import { IconButton } from '@/components/icon-button';
+import { Slider } from '@/components/slider';
+import { Part, Rail, StepsBack, Studio } from '@/components/studio';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { reason, send, upload } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { AS_IS, brush, mask, outcome, paint, toFile, whole, type Look, type Stroke } from '@/lib/photo';
+import { AS_IS, brush, mask, outcome, paint, toFile, whole, type Look, type Stroke, type Tones } from '@/lib/photo';
+import { useHistory } from '@/lib/use-history';
 import type { FileCard } from '@/types';
 import { cn } from 'cn';
 
@@ -47,12 +52,19 @@ export default function PhotoPage(props: PhotoProps) {
     return <Editor key={props.photo.uid} {...props} />;
 }
 
+interface Work {
+    look: Look;
+    ratio?: number;
+    strokes: Stroke[];
+}
+
+const UNTOUCHED: Work = { look: AS_IS, strokes: [] };
+
 function Editor({ photo, versions, draws }: PhotoProps) {
     const [tool, setTool] = useState<Tool>('crop');
-    const [look, setLook] = useState(AS_IS);
-    const [ratio, setRatio] = useState<number>();
+    const history = useHistory(() => UNTOUCHED);
+    const { look, ratio, strokes } = history.now;
     const [image, setImage] = useState<HTMLImageElement>();
-    const [strokes, setStrokes] = useState<Stroke[]>([]);
     const [size, setSize] = useState(6);
     const [words, setWords] = useState('');
     const [busy, setBusy] = useState(false);
@@ -65,8 +77,10 @@ function Editor({ photo, versions, draws }: PhotoProps) {
         loading.src = `/files/${photo.uid}`;
     }, [photo.uid]);
 
-    const change = (patch: Partial<Look>) => setLook((known) => ({ ...known, ...patch }));
-    const touched = JSON.stringify(look) !== JSON.stringify(AS_IS);
+    const change = (patch: Partial<Look>) =>
+        history.change((now) => ({ ...now, look: { ...now.look, ...patch } }), Object.keys(patch).join());
+    const recolored = JSON.stringify(look) !== JSON.stringify(AS_IS);
+    const touched = recolored || strokes.length > 0;
     const smart = tool === 'erase' || tool === 'words' || tool === 'background';
     const brushes = tool === 'erase' || tool === 'words';
 
@@ -92,7 +106,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
         save: () => run(keep),
         ask: () =>
             run(async () => {
-                const from = touched ? await keep() : photo;
+                const from = recolored ? await keep() : photo;
                 const form = new FormData();
                 form.set('change', tool);
                 form.set('words', words);
@@ -102,32 +116,28 @@ function Editor({ photo, versions, draws }: PhotoProps) {
 
                 return send<FileCard>('POST', `/photo/${from.uid}`, form);
             }),
+        crop: (crop: PercentCrop) => change({ crop }),
         ratio: (next: number | undefined) => {
-            setRatio(next);
             const { width, height } = whole(image!, look);
-            change({
-                crop: next
-                    ? centerCrop(makeAspectCrop({ unit: '%', width: 100 }, next, width, height), width, height)
-                    : undefined,
-            });
+            const crop =
+                next && centerCrop(makeAspectCrop({ unit: '%', width: 100 }, next, width, height), width, height);
+            history.change((now) => ({ ...now, ratio: next, look: { ...now.look, crop: crop || undefined } }));
         },
-        turn: () => {
-            setRatio(undefined);
-            setStrokes([]);
-            change({ turns: (look.turns + 1) % 4, crop: undefined });
-        },
-        reset: () => {
-            setLook(AS_IS);
-            setRatio(undefined);
-            setStrokes([]);
-        },
+        turn: () =>
+            history.change((now) => ({
+                look: { ...now.look, turns: (now.look.turns + 1) % 4, crop: undefined },
+                strokes: [],
+            })),
+        stroke: (stroke: Stroke) => history.change((now) => ({ ...now, strokes: [...now.strokes, stroke] })),
     };
 
-    const tools: [Tool, string, LucideIcon][] = [
+    const own: [Tool, string, LucideIcon][] = [
         ['crop', t('Crop'), CropIcon],
         ['color', t('Color'), SlidersHorizontalIcon],
         ['size', t('Size'), MaximizeIcon],
         ['text', t('Text'), TypeIcon],
+    ];
+    const drawn: [Tool, string, LucideIcon][] = [
         ['erase', t('Erase'), EraserIcon],
         ['words', t('Change'), BrushIcon],
         ['background', t('Background'), ImageIcon],
@@ -135,96 +145,50 @@ function Editor({ photo, versions, draws }: PhotoProps) {
     const ready = tool === 'erase' ? strokes.length > 0 : words.trim() !== '';
 
     return (
-        <>
-            <Head title={photo.name} />
-            <Bar>
-                <Back unsaved={touched || strokes.length > 0} />
-                <Title>{photo.name}</Title>
-                {versions.length > 1 && (
-                    <Button variant="outline" size="sm" aria-pressed={before} onClick={() => setBefore(!before)}>
+        <Studio
+            title={photo.name}
+            lead={<Back unsaved={touched} />}
+            tools={
+                <>
+                    <StepsBack {...history} />
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!touched || busy}
+                        onClick={() => history.change(() => UNTOUCHED)}
+                    >
+                        {t('Reset')}
+                    </Button>
+                </>
+            }
+            actions={
+                <>
+                    <Button
+                        variant={before ? 'secondary' : 'ghost'}
+                        size="sm"
+                        aria-pressed={before}
+                        disabled={versions.length === 1 && !recolored}
+                        className="max-sm:hidden"
+                        onClick={() => setBefore(!before)}
+                    >
                         {before ? t('After') : t('Before')}
                     </Button>
-                )}
-                <Button
-                    variant="outline"
-                    size="sm"
-                    nativeButton={false}
-                    render={<a href={`/files/${photo.uid}?download=true`} download />}
-                >
-                    <DownloadIcon />
-                    <span className="max-sm:sr-only">{t('Download')}</span>
-                </Button>
-            </Bar>
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
-                <div
-                    role="group"
-                    aria-label={t('Tools')}
-                    className="flex shrink-0 gap-1 overflow-x-auto px-3 pb-2 lg:w-26 lg:flex-col lg:py-1"
-                >
-                    {tools
-                        .filter((_, index) => draws || index < 4)
-                        .map(([name, title, Icon], index) => (
-                            <button
-                                key={name}
-                                type="button"
-                                aria-pressed={tool === name}
-                                className={cn(
-                                    'flex w-20 shrink-0 flex-col items-center gap-1.5 rounded-xl py-2.5 text-[13px] text-muted-foreground hover:bg-hover',
-                                    tool === name && 'bg-accent font-medium text-foreground',
-                                    index === 4 && 'lg:mt-4',
-                                )}
-                                onClick={() => setTool(name)}
-                            >
-                                <Icon className="size-5" />
-                                {title}
-                            </button>
-                        ))}
-                </div>
-                <div className="flex min-h-[45dvh] min-w-0 flex-1 flex-col lg:min-h-0">
-                    <div className="relative mx-3 min-h-0 flex-1 rounded-2xl bg-muted lg:mx-0">
-                        {before ? (
-                            <img
-                                src={`/files/${versions[0].uid}`}
-                                alt={t('The original')}
-                                className="absolute inset-0 size-full object-contain p-4"
-                            />
-                        ) : image ? (
-                            <Stage
-                                image={image}
-                                look={look}
-                                cropping={tool === 'crop'}
-                                ratio={ratio}
-                                onCrop={(crop) => change({ crop })}
-                                strokes={brushes ? strokes : undefined}
-                                size={size}
-                                onStroke={(stroke) => setStrokes((known) => [...known, stroke])}
-                                label={photo.name}
-                            />
-                        ) : (
-                            <>
-                                <img
-                                    src={`/files/${photo.uid}?small=true`}
-                                    alt={photo.name}
-                                    className="absolute inset-0 size-full object-contain p-4 opacity-60"
-                                />
-                                <Spinner className="absolute inset-0 m-auto" />
-                            </>
-                        )}
-                        {busy && (
-                            <div
-                                role="status"
-                                className="absolute inset-0 grid place-items-center rounded-2xl bg-background/70"
-                            >
-                                <span className="flex items-center gap-2 font-medium">
-                                    <Spinner />
-                                    {smart ? t('Working on the picture, up to a minute') : t('Saving')}
-                                </span>
-                            </div>
-                        )}
-                    </div>
-                    <Versions versions={versions} open={photo.uid} />
-                </div>
-                <aside className="flex shrink-0 flex-col gap-6 overflow-y-auto p-5 lg:w-76">
+                    <IconButton
+                        label={t('Download')}
+                        nativeButton={false}
+                        render={<a href={`/files/${photo.uid}?download=true`} download />}
+                    >
+                        <DownloadIcon />
+                    </IconButton>
+                    <Button size="sm" disabled={busy || !image || !recolored} onClick={handle.save}>
+                        {t('Save')}
+                    </Button>
+                </>
+            }
+            rail={<Rail value={tool} groups={draws ? [own, drawn] : [own]} onChange={setTool} />}
+            dock={<Versions versions={versions} open={photo.uid} />}
+            panel={
+                <>
                     {tool === 'crop' && image && (
                         <CropTools
                             look={look}
@@ -234,7 +198,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                             onTurn={handle.turn}
                         />
                     )}
-                    {tool === 'color' && <ColorTools look={look} change={change} />}
+                    {tool === 'color' && image && <ColorTools image={image} look={look} change={change} />}
                     {tool === 'size' && image && <SizeTools image={image} look={look} change={change} />}
                     {tool === 'text' && <TextTools look={look} change={change} />}
                     {brushes && (
@@ -248,17 +212,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                                       )
                             }
                         >
-                            <Range label={t('Brush')} value={size} min={1} max={25} unit="%" onChange={setSize} />
-                            <Button
-                                variant="outline"
-                                size="sm"
-                                className="self-start"
-                                disabled={strokes.length === 0}
-                                onClick={() => setStrokes(strokes.slice(0, -1))}
-                            >
-                                <UndoIcon />
-                                {t('Undo the stroke')}
-                            </Button>
+                            <Slider label={t('Brush')} value={size} min={1} max={25} unit="%" onChange={setSize} />
                         </Part>
                     )}
                     {tool === 'background' && (
@@ -283,84 +237,70 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                             </div>
                         </Part>
                     )}
-                    {(tool === 'words' || tool === 'background') && (
-                        <Textarea
-                            dir="auto"
-                            aria-label={t('What must be there')}
-                            placeholder={
-                                tool === 'words'
-                                    ? t('For example: blue glaze like on the plates')
-                                    : t('Or in your words')
-                            }
-                            maxLength={2000}
-                            value={words}
-                            onChange={(event) => setWords(event.target.value)}
-                        />
-                    )}
-                    <div className="mt-auto flex gap-2">
-                        <Button
-                            variant="outline"
-                            className="flex-1"
-                            disabled={busy || (!touched && strokes.length === 0)}
-                            onClick={handle.reset}
-                        >
-                            {t('Reset')}
-                        </Button>
-                        {smart ? (
-                            <Button className="flex-1" disabled={busy || !image || !ready} onClick={handle.ask}>
+                    {smart && (
+                        <div className="flex flex-col gap-3 p-4">
+                            {!(tool === 'erase') && (
+                                <Textarea
+                                    dir="auto"
+                                    aria-label={t('What must be there')}
+                                    placeholder={
+                                        tool === 'words'
+                                            ? t('For example: blue glaze like on the plates')
+                                            : t('Or in your words')
+                                    }
+                                    maxLength={2000}
+                                    value={words}
+                                    onChange={(event) => setWords(event.target.value)}
+                                />
+                            )}
+                            <Button variant="brand" disabled={busy || !image || !ready} onClick={handle.ask}>
+                                <SparklesIcon />
                                 {tool === 'erase' ? t('Erase') : t('Change')}
                             </Button>
-                        ) : (
-                            <Button className="flex-1" disabled={busy || !image || !touched} onClick={handle.save}>
-                                {t('Save')}
-                            </Button>
-                        )}
-                    </div>
-                </aside>
-            </div>
-        </>
-    );
-}
-
-function Part({ title, about, children }: { title: string; about?: string; children: ReactNode }) {
-    return (
-        <section className="flex flex-col gap-3">
-            <div>
-                <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-                {about && <p className="text-muted-foreground">{about}</p>}
-            </div>
-            {children}
-        </section>
-    );
-}
-
-interface RangeProps {
-    label: string;
-    value: number;
-    min: number;
-    max: number;
-    step?: number;
-    unit?: string;
-    onChange: (value: number) => void;
-}
-
-function Range({ label, value, min, max, step = 1, unit = '', onChange }: RangeProps) {
-    return (
-        <label className="flex flex-col gap-1.5">
-            <span className="flex justify-between">
-                {label}
-                <span className="text-muted-foreground tabular-nums">
-                    {value}
-                    {unit}
-                </span>
-            </span>
-            <input
-                type="range"
-                className="h-6 w-full accent-brand"
-                {...{ value, min, max, step }}
-                onChange={(event) => onChange(Number(event.target.value))}
-            />
-        </label>
+                        </div>
+                    )}
+                </>
+            }
+        >
+            <Head title={photo.name} />
+            {before ? (
+                <img
+                    src={`/files/${versions[0].uid}`}
+                    alt={t('The original')}
+                    className="absolute inset-0 size-full object-contain p-8"
+                />
+            ) : image ? (
+                <Stage
+                    image={image}
+                    look={look}
+                    cropping={tool === 'crop'}
+                    ratio={ratio}
+                    onCrop={handle.crop}
+                    strokes={brushes ? strokes : undefined}
+                    size={size}
+                    onStroke={handle.stroke}
+                    onText={tool === 'text' && look.text.trim() ? (textAt) => change({ textAt }) : undefined}
+                    label={photo.name}
+                />
+            ) : (
+                <>
+                    <img
+                        src={`/files/${photo.uid}?small=true`}
+                        alt={photo.name}
+                        className="absolute inset-0 size-full object-contain p-8 opacity-60"
+                    />
+                    <Spinner className="absolute inset-0 m-auto" />
+                </>
+            )}
+            {busy && (
+                <div role="status" className="absolute inset-0 grid place-items-center bg-background/70">
+                    <span className="flex items-center gap-2 font-medium">
+                        <Spinner />
+                        {smart ? t('Working on the picture, up to a minute') : t('Saving')}
+                    </span>
+                </div>
+            )}
+        </Studio>
     );
 }
 
@@ -388,25 +328,39 @@ function CropTools({ look, ratio, change, onRatio, onTurn }: CropToolsProps) {
 
     return (
         <Part title={t('Crop')}>
-            <div role="group" aria-label={t('Shape')} className="grid gap-0.5 max-lg:grid-cols-2">
+            <div role="group" aria-label={t('Shape')} className="grid grid-cols-3 gap-1.5">
                 {shapes.map(([name, numbers, value]) => (
                     <button
                         key={name}
                         type="button"
                         aria-pressed={ratio === value}
                         className={cn(
-                            'flex h-9 items-center justify-between rounded-lg px-2.5 hover:bg-hover pointer-coarse:h-11',
-                            ratio === value && 'bg-accent font-medium',
+                            'flex h-19 flex-col items-center justify-between rounded-lg p-2 text-xs text-muted-foreground shadow-hairline hover:bg-hover hover:text-foreground',
+                            ratio === value &&
+                                'bg-brand-soft font-medium text-brand shadow-none hover:bg-brand-soft hover:text-brand',
                         )}
                         onClick={() => onRatio(value)}
                     >
-                        {name}
-                        <span className="text-[13px] text-muted-foreground tabular-nums">{numbers}</span>
+                        <span className="grid h-7 place-items-center">
+                            <span
+                                className={cn(
+                                    'rounded-[3px] border-[1.5px] border-current',
+                                    value === undefined && 'border-dashed',
+                                )}
+                                style={{
+                                    width: 24 * Math.min(1, value ?? 1.2),
+                                    height: 24 / Math.max(1, value ?? 1.2),
+                                }}
+                            />
+                        </span>
+                        <span className="max-w-full truncate">{name}</span>
+                        <span className="sr-only">{numbers}</span>
                     </button>
                 ))}
             </div>
-            <Range
+            <Slider
                 label={t('Tilt')}
+                neutral={0}
                 value={look.tilt}
                 min={-20}
                 max={20}
@@ -433,20 +387,105 @@ function CropTools({ look, ratio, change, onRatio, onTurn }: CropToolsProps) {
     );
 }
 
-function ColorTools({ look, change }: ToolProps) {
-    const range = { min: 0, max: 200, unit: '%' };
+const looks: () => [string, Partial<Tones>][] = () => [
+    [t('As it is'), {}],
+    [t('Vivid'), { color: 135, contrast: 112 }],
+    [t('Warm'), { warmth: 40, light: 104 }],
+    [t('Cool'), { warmth: -35, contrast: 104 }],
+    [t('Soft'), { contrast: 86, shadows: 35, color: 92 }],
+    [t('Film'), { contrast: 94, shadows: 28, warmth: 18, color: 80 }],
+    [t('Drama'), { contrast: 128, shadows: -25, highlights: -30, color: 88 }],
+    [t('Black and white'), { color: 0, contrast: 112 }],
+];
+
+const { light, contrast, color, shadows, highlights, warmth } = AS_IS;
+const NO_TONES: Tones = { light, contrast, color, shadows, highlights, warmth };
+
+function ColorTools({ image, look, change }: ToolProps & { image: HTMLImageElement }) {
+    const styles = useMemo(
+        () =>
+            looks().map(([name, tones]) => {
+                const canvas = document.createElement('canvas');
+                paint(canvas, image, { ...AS_IS, ...tones }, { most: 140 });
+
+                return { name, tones: { ...NO_TONES, ...tones }, small: canvas.toDataURL('image/jpeg', 0.8) };
+            }),
+        [image],
+    );
+    const chosen = styles.find(({ tones }) =>
+        Object.entries(tones).every(([name, value]) => look[name as keyof Tones] === value),
+    );
+    const around = { min: -100, max: 100, neutral: 0 };
 
     return (
-        <Part title={t('Color')}>
-            <Range label={t('Light')} value={look.light} {...range} onChange={(light) => change({ light })} />
-            <Range
-                label={t('Contrast')}
-                value={look.contrast}
-                {...range}
-                onChange={(contrast) => change({ contrast })}
-            />
-            <Range label={t('Saturation')} value={look.color} {...range} onChange={(color) => change({ color })} />
-        </Part>
+        <>
+            <Part title={t('Looks')}>
+                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2">
+                    {styles.map((style) => (
+                        <button
+                            key={style.name}
+                            type="button"
+                            aria-pressed={style === chosen}
+                            className={cn(
+                                'flex min-w-0 flex-col gap-1 text-xs text-muted-foreground',
+                                style === chosen && 'font-medium text-brand',
+                            )}
+                            onClick={() => change(style.tones)}
+                        >
+                            <img
+                                src={style.small}
+                                alt=""
+                                className={cn(
+                                    'aspect-square w-full rounded-lg object-cover',
+                                    style === chosen && 'outline-2 outline-offset-2 outline-brand',
+                                )}
+                            />
+                            <span className="truncate">{style.name}</span>
+                        </button>
+                    ))}
+                </div>
+            </Part>
+            <Part title={t('Light')}>
+                <Slider
+                    label={t('Brightness')}
+                    {...around}
+                    value={look.light - 100}
+                    onChange={(value) => change({ light: value + 100 })}
+                />
+                <Slider
+                    label={t('Contrast')}
+                    {...around}
+                    value={look.contrast - 100}
+                    onChange={(value) => change({ contrast: value + 100 })}
+                />
+                <Slider
+                    label={t('Bright places')}
+                    {...around}
+                    value={look.highlights}
+                    onChange={(value) => change({ highlights: value })}
+                />
+                <Slider
+                    label={t('Shadows')}
+                    {...around}
+                    value={look.shadows}
+                    onChange={(value) => change({ shadows: value })}
+                />
+            </Part>
+            <Part title={t('Color')}>
+                <Slider
+                    label={t('Saturation')}
+                    {...around}
+                    value={look.color - 100}
+                    onChange={(value) => change({ color: value + 100 })}
+                />
+                <Slider
+                    label={t('Warmth')}
+                    {...around}
+                    value={look.warmth}
+                    onChange={(value) => change({ warmth: value })}
+                />
+            </Part>
+        </>
     );
 }
 
@@ -496,9 +535,17 @@ function SizeTools({ image, look, change }: ToolProps & { image: HTMLImageElemen
     );
 }
 
+const LETTERS = ['#ffffff', '#18181c', '#f5c542', '#e5484d', '#2b59f5'];
+
 function TextTools({ look, change }: ToolProps) {
+    const places = [
+        [t('Top'), 0],
+        [t('Middle'), 0.5],
+        [t('Bottom'), 1],
+    ] as const;
+
     return (
-        <Part title={t('Text')}>
+        <Part title={t('Text')} about={t('Drag the words on the picture to their place.')}>
             <Textarea
                 dir="auto"
                 aria-label={t('Words on the picture')}
@@ -507,25 +554,40 @@ function TextTools({ look, change }: ToolProps) {
                 value={look.text}
                 onChange={(event) => change({ text: event.target.value })}
             />
-            <Range
+            <Slider
                 label={t('Letters')}
                 value={look.textSize}
                 min={3}
                 max={30}
                 onChange={(textSize) => change({ textSize })}
             />
-            <Segments
-                label={t('Place')}
-                value={look.textPlace}
-                options={{ top: t('Top'), middle: t('Middle'), bottom: t('Bottom') }}
-                onChange={(textPlace) => change({ textPlace })}
-            />
-            <Segments
-                label={t('Color of the letters')}
-                value={look.textColor}
-                options={{ white: t('White'), black: t('Black') }}
-                onChange={(textColor) => change({ textColor })}
-            />
+            <div role="group" aria-label={t('Place')} className="grid grid-cols-3 gap-1.5">
+                {places.map(([name, y]) => (
+                    <Button key={name} variant="outline" size="sm" onClick={() => change({ textAt: { x: 0.5, y } })}>
+                        {name}
+                    </Button>
+                ))}
+            </div>
+            <div role="group" aria-label={t('Color of the letters')} className="flex items-center gap-2">
+                {LETTERS.map((color) => (
+                    <button
+                        key={color}
+                        type="button"
+                        aria-label={color}
+                        aria-pressed={look.textColor === color}
+                        className="size-7 rounded-full shadow-hairline outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-brand"
+                        style={{ backgroundColor: color }}
+                        onClick={() => change({ textColor: color })}
+                    />
+                ))}
+                <input
+                    type="color"
+                    aria-label={t('Color of the letters')}
+                    value={look.textColor}
+                    className="ms-auto h-7 w-10 cursor-pointer rounded-md bg-transparent"
+                    onChange={(event) => change({ textColor: event.target.value })}
+                />
+            </div>
         </Part>
     );
 }
@@ -539,22 +601,40 @@ interface StageProps {
     strokes?: Stroke[];
     size: number;
     onStroke: (stroke: Stroke) => void;
+    onText?: (at: Look['textAt']) => void;
     label: string;
 }
 
-function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, label }: StageProps) {
+const MARGIN = 64;
+const MOST_ZOOM = 8;
+
+function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, onText, label }: StageProps) {
     const box = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [room, setRoom] = useState({ width: 0, height: 0 });
     const shape = cropping ? whole(image, look) : outcome(image, look);
-    const scale = Math.min(room.width / shape.width, room.height / shape.height);
+    const [zoom, setZoom] = useState(1);
+    const fits = Math.max(0, Math.min((room.width - MARGIN) / shape.width, (room.height - MARGIN) / shape.height));
+    const scale = fits * zoom;
+    const closer = (by: number) => setZoom((known) => Math.max(1, Math.min(MOST_ZOOM, known * by)));
     const style = { width: shape.width * scale, height: shape.height * scale, maxWidth: 'none' };
 
     useLayoutEffect(() => {
+        const node = box.current!;
         const watcher = new ResizeObserver(([entry]) => setRoom(entry.contentRect));
-        watcher.observe(box.current!);
+        watcher.observe(node);
+        const wheel = (event: WheelEvent) => {
+            if (event.ctrlKey || event.metaKey) {
+                event.preventDefault();
+                closer(Math.exp(-event.deltaY / 300));
+            }
+        };
+        node.addEventListener('wheel', wheel, { passive: false });
 
-        return () => watcher.disconnect();
+        return () => {
+            watcher.disconnect();
+            node.removeEventListener('wheel', wheel);
+        };
     }, []);
 
     useLayoutEffect(() => {
@@ -570,28 +650,86 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
     const picture = <canvas ref={canvas} role="img" aria-label={label} style={style} className="block" />;
 
     return (
-        <div ref={box} className="absolute inset-4 grid place-items-center">
-            {cropping ? (
-                <ReactCrop
-                    key={look.turns}
-                    crop={look.crop ?? FULL}
-                    aspect={ratio}
-                    minWidth={16}
-                    minHeight={16}
-                    ruleOfThirds
-                    keepSelection
-                    onChange={(_, crop) => onCrop(crop)}
-                    style={{ maxWidth: 'none' }}
-                >
-                    {picture}
-                </ReactCrop>
-            ) : (
-                <div className="relative" style={style}>
-                    {picture}
-                    {strokes && <Brush strokes={strokes} size={size} onStroke={onStroke} style={style} />}
+        <>
+            <div ref={box} className="absolute inset-0 grid overflow-auto [scrollbar-width:thin]">
+                <div className="m-auto p-8">
+                    {cropping ? (
+                        <ReactCrop
+                            key={look.turns}
+                            crop={look.crop ?? FULL}
+                            aspect={ratio}
+                            minWidth={16}
+                            minHeight={16}
+                            ruleOfThirds
+                            keepSelection
+                            onChange={(_, crop) => onCrop(crop)}
+                            style={{ maxWidth: 'none' }}
+                        >
+                            {picture}
+                        </ReactCrop>
+                    ) : (
+                        <div className="relative" style={style}>
+                            {picture}
+                            {strokes && <Brush strokes={strokes} size={size} onStroke={onStroke} style={style} />}
+                            {onText && <Mover at={look.textAt} onMove={onText} />}
+                        </div>
+                    )}
                 </div>
-            )}
-        </div>
+            </div>
+            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline">
+                {outcome(image, look).width} × {outcome(image, look).height}
+            </p>
+            <div
+                role="group"
+                aria-label={t('Zoom')}
+                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift"
+            >
+                <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
+                    <MinusIcon />
+                </IconButton>
+                <span className="w-11 text-center text-xs tabular-nums">{Math.round(scale * 100)}%</span>
+                <IconButton
+                    label={t('Closer')}
+                    size="icon-xs"
+                    disabled={zoom === MOST_ZOOM}
+                    onClick={() => closer(1.4)}
+                >
+                    <PlusIcon />
+                </IconButton>
+                <IconButton label={t('The whole picture')} size="icon-xs" onClick={() => setZoom(1)}>
+                    <ScanIcon />
+                </IconButton>
+            </div>
+        </>
+    );
+}
+
+function Mover({ at, onMove }: { at: Look['textAt']; onMove: (at: Look['textAt']) => void }) {
+    const grabbed = useRef<{ x: number; y: number }>(undefined);
+    const share = (event: PointerEvent) => {
+        const place = event.currentTarget.getBoundingClientRect();
+
+        return { x: (event.clientX - place.left) / place.width, y: (event.clientY - place.top) / place.height };
+    };
+    const inside = (value: number) => Math.max(0, Math.min(1, value));
+
+    return (
+        <div
+            className="absolute inset-0 cursor-move touch-none"
+            onPointerDown={(event) => {
+                event.currentTarget.setPointerCapture(event.pointerId);
+                const point = share(event);
+                grabbed.current = { x: at.x - point.x, y: at.y - point.y };
+            }}
+            onPointerMove={(event) => {
+                if (grabbed.current) {
+                    const point = share(event);
+                    onMove({ x: inside(point.x + grabbed.current.x), y: inside(point.y + grabbed.current.y) });
+                }
+            }}
+            onPointerUp={() => (grabbed.current = undefined)}
+            onPointerCancel={() => (grabbed.current = undefined)}
+        />
     );
 }
 
@@ -661,7 +799,7 @@ function Brush({ strokes, size, onStroke, style }: BrushProps) {
 
 function Versions({ versions, open }: { versions: PhotoProps['versions']; open: string }) {
     return (
-        <div className="flex shrink-0 items-start gap-3 overflow-x-auto px-4 py-3.5 lg:px-1">
+        <div className="flex items-start gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:thin]">
             {versions.map((version, index) => {
                 const title = index === 0 ? t('Original') : t('version :number', { number: index + 1 });
 
@@ -672,13 +810,13 @@ function Versions({ versions, open }: { versions: PhotoProps['versions']; open: 
                         preserveScroll
                         aria-current={version.uid === open}
                         title={version.prompt ?? undefined}
-                        className="w-26 shrink-0 text-[13px] text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+                        className="w-22 shrink-0 text-xs text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
                     >
                         <img
                             src={`/files/${version.uid}?small=true`}
                             alt=""
                             className={cn(
-                                'mb-1.5 h-15 w-full rounded-lg bg-muted object-cover',
+                                'mb-1 h-13 w-full rounded-lg bg-muted object-cover',
                                 version.uid === open && 'outline-2 outline-offset-2 outline-brand',
                             )}
                         />

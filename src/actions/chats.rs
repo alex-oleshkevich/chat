@@ -80,6 +80,9 @@ pub struct MessageCard {
     /// The answers a person gave in a form of the previous message.
     #[db(json)]
     pub form: Option<serde_json::Value>,
+    /// The artifact, its title and the name of the part this question is about.
+    #[db(json)]
+    pub pointed: Option<serde_json::Value>,
     #[db(json)]
     pub screens: Vec<ScreenLink>,
     /// Ordered videos that are not here yet.

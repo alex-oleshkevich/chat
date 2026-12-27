@@ -31,7 +31,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections` |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back |
 | `GET /chats/{uid}/messages?before=<id>` | messages of the open branch, `has_more`, `cursor` |
-| `POST /chats/{uid}/messages` | asks: the same fields, and `replaces` with the id of an edited question |
+| `POST /chats/{uid}/messages` | asks: the same fields, `replaces` with the id of an edited question, and `pointed` with what the person has open: `{ "artifact", "name", "place", "html", "words" }`, where an empty `name` means the whole artifact |
 | `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question |
 | `PUT /chats/{uid}/messages/{id}/open` | opens another version |
 | `DELETE /chats/{uid}/answer` | stops the answer |

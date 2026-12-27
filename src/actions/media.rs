@@ -55,9 +55,16 @@ pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> 
 async fn answer_of(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<client::Response> {
     let response = client::post(format!("{}{path}", model.base_url))
         .token(model.key()?.unwrap_or_default())
-        .total_timeout(wait)
+        .timeout(wait)
         .json(body)
-        .await?;
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, model = model.slug, "media request failed");
+            laravel::abort_with(
+                422,
+                lang::get!("The model does not respond. Try again or choose another one."),
+            )
+        })?;
     if !response.successful() {
         let status = response.status().as_u16();
         let reason: Value = response.json().unwrap_or_default();

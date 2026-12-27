@@ -163,7 +163,7 @@ export function useChat(uid: string, page: MessagePage) {
     }
 
     async function ask(
-        { text: content, files, skill, form, callsAi = true, aloud }: Outgoing,
+        { text: content, files, skill, form, pointed, callsAi = true, aloud }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
@@ -171,11 +171,12 @@ export function useChat(uid: string, page: MessagePage) {
         const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
         const uids = files.map((file) => file.uid);
         const question = {
-            client_id: questionId([content, ...uids].join()),
+            client_id: questionId([content, ...uids, pointed?.place].join()),
             content,
             files,
             parent_id: parentId,
             answers: form?.answers,
+            pointed,
             calls_ai: callsAi,
         };
         dispatch({ type: 'asked', question });
@@ -191,6 +192,7 @@ export function useChat(uid: string, page: MessagePage) {
                 model_id: modelId,
                 replaces,
                 form,
+                pointed,
                 aloud,
                 calls_ai: callsAi,
             }),

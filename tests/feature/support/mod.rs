@@ -11,6 +11,9 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+/// A GIF of one dot.
+pub const PICTURE: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+
 pub async fn person(email: &str) -> User {
     accounts::register(&Profile {
         clerk_id: format!("user_{email}"),
@@ -121,6 +124,15 @@ async fn serve(mut socket: TcpStream) {
     }
     if body["duration"].is_number() {
         answer_json(&mut socket, &json!({ "id": "film-1", "status": "pending" })).await;
+        return;
+    }
+    if let Some(wish) = body["prompt"].as_str().filter(|_| body["n"] == 1) {
+        // Longer than the client waits when nobody tells it how long.
+        if wish.contains("a detailed forest") {
+            tokio::time::sleep(Duration::from_secs(31)).await;
+        }
+        let picture = json!({ "data": [{ "b64_json": PICTURE }], "usage": { "cost": 0.04 } });
+        answer_json(&mut socket, &picture).await;
         return;
     }
     if body["modalities"].is_array() {
@@ -262,6 +274,9 @@ async fn serve(mut socket: TcpStream) {
         .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
+    }
+    if question.contains("<open_artifact") && question.contains("<h1>Cups</h1>") {
+        let _ = send(&mut socket, &delta(" sees the heading")).await;
     }
     if question.contains("slow") {
         tokio::time::sleep(Duration::from_secs(30)).await;

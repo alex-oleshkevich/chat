@@ -91,7 +91,7 @@ pub async fn sound(work: &Work<'_>, text: &str) -> laravel::Result<(Vec<u8>, &'s
 
     let response = client::post(format!("{}/audio/speech", model.base_url))
         .token(model.key()?.unwrap_or_default())
-        .total_timeout(90.seconds())
+        .timeout(90.seconds())
         .json(json!({ "model": model.slug, "input": text, "voice": voice, "response_format": format }))
         .ensure_successful()
         .await;

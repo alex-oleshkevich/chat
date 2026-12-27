@@ -18,6 +18,7 @@ import {
     RepeatIcon,
     SearchIcon,
     SettingsIcon,
+    StarIcon,
     UsersIcon,
 } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
@@ -59,7 +60,14 @@ function sections() {
     return [
         { href: '/loops', icon: RepeatIcon, name: t('Recurring tasks') },
         { href: '/library', icon: LibraryIcon, name: t('Library') },
+        { href: '/library?starred=true', icon: StarIcon, name: t('Favorites') },
     ];
+}
+
+function isOpen(href: string, url: string) {
+    const starred = (address: string) => /[?&]starred=true/.test(address);
+
+    return url.startsWith(href.split('?')[0]) && starred(url) === starred(href);
 }
 
 export function Sidebar({ onSearch, onFolder }: SidebarProps) {
@@ -110,8 +118,8 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                         key={href}
                         href={href}
                         prefetch
-                        aria-current={url.startsWith(href) ? 'page' : undefined}
-                        className={cn(row, url.startsWith(href) && 'bg-hover font-medium')}
+                        aria-current={isOpen(href, url) ? 'page' : undefined}
+                        className={cn(row, isOpen(href, url) && 'bg-hover font-medium')}
                     >
                         <Icon />
                         <span className="flex-1 truncate">{name}</span>

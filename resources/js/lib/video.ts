@@ -112,7 +112,7 @@ export async function joinSound(clips: Clip[], name: string, smooth: boolean) {
 const PEAK_RATE = 8000;
 
 /** How loud the recording is at every one of `count` places, from 0 to 1. */
-export async function peaksOf(uid: string, count: number, signal: AbortSignal) {
+export async function peaksOf(uid: string, count: number, signal?: AbortSignal) {
     const bytes = await (await fetch(`/files/${uid}`, { signal })).arrayBuffer();
     const samples = (await new OfflineAudioContext(1, 1, PEAK_RATE).decodeAudioData(bytes)).getChannelData(0);
     const step = Math.max(1, Math.floor(samples.length / count));
@@ -122,6 +122,38 @@ export async function peaksOf(uid: string, count: number, signal: AbortSignal) {
     const loudest = Math.max(0.01, ...peaks);
 
     return peaks.map((peak) => peak / loudest);
+}
+
+export interface Still {
+    at: number;
+    picture: HTMLCanvasElement | OffscreenCanvas;
+}
+
+const STILL_HEIGHT = 112;
+const MOST_STILLS = 40;
+
+/** Small pictures along the whole video, about one for every second. */
+export async function stillsOf(uid: string): Promise<Still[]> {
+    const input = opened(uid);
+    try {
+        const track = await input.getPrimaryVideoTrack();
+        if (!track || !(await track.canDecode())) {
+            return [];
+        }
+        const length = await input.computeDuration();
+        const count = Math.max(4, Math.min(MOST_STILLS, Math.ceil(length)));
+        const places = Array.from({ length: count }, (_, index) => ((index + 0.5) * length) / count);
+        const stills: Still[] = [];
+        for await (const frame of new CanvasSink(track, { height: STILL_HEIGHT }).canvasesAtTimestamps(places)) {
+            if (frame) {
+                stills.push({ at: frame.timestamp, picture: frame.canvas });
+            }
+        }
+
+        return stills;
+    } finally {
+        input.dispose();
+    }
 }
 
 const cannotSaveVideo = () => t('This browser cannot save video. Try a newer Chrome, Edge or Safari.');

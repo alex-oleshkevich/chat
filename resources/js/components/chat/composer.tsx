@@ -3,6 +3,7 @@ import {
     AtSignIcon,
     AudioLinesIcon,
     GlobeIcon,
+    MousePointerClickIcon,
     PaperclipIcon,
     PlusIcon,
     SquareIcon,
@@ -51,7 +52,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import { drafts, usePreference } from '@/lib/storage';
-import type { FileCard, Model, Outgoing, Skill } from '@/types';
+import type { FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
 import { cn } from 'cn';
 
 const DRAFT_DELAY = 300;
@@ -76,6 +77,9 @@ interface ComposerProps {
     onTyping?: () => void;
     files?: FileCard[];
     skill?: Skill | null;
+    /** What the person has open and selected beside the chat. */
+    pointed?: Pointed;
+    onLetGo?: () => void;
     listSide?: 'above' | 'below';
     onSend: (question: Outgoing) => void;
     answering?: boolean;
@@ -268,6 +272,15 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 />
             )}
             <AttachmentTray {...attached} />
+            {props.pointed?.name && (
+                <p className="flex h-9 items-center gap-2 rounded-xl bg-brand-soft ps-3 pe-1 text-[13px] text-brand">
+                    <MousePointerClickIcon className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate font-medium">{props.pointed.name}</span>
+                    <IconButton type="button" label={t('Let go of the selected part')} onClick={props.onLetGo}>
+                        <XIcon />
+                    </IconButton>
+                </p>
+            )}
             {blind && <BlindWarning />}
             <textarea
                 ref={input}
@@ -284,7 +297,11 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                           ? t('Write on, the question will wait in line')
                           : skill
                             ? t('Add something in your own words')
-                            : t('Ask or set a task')
+                            : props.pointed?.name
+                              ? t('Say what to change here')
+                              : props.pointed
+                                ? t('Click a part of it or say what to change')
+                                : t('Ask or set a task')
                 }
                 className="field-sizing-content max-h-[40dvh] min-h-7 w-full resize-none bg-transparent pr-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground"
                 onChange={noteChange}

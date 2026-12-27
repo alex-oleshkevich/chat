@@ -1,10 +1,27 @@
 import { Head, router } from '@inertiajs/react';
-import { ArrowDownIcon, ArrowUpIcon, AudioLinesIcon, DownloadIcon, PlusIcon, UploadIcon, XIcon } from 'lucide-react';
-import { useEffect, useRef, useState, type ChangeEvent } from 'react';
+import {
+    ArrowLeftIcon,
+    ArrowRightIcon,
+    CopyIcon,
+    DownloadIcon,
+    MaximizeIcon,
+    PauseIcon,
+    PlayIcon,
+    PlusIcon,
+    ScissorsIcon,
+    SkipBackIcon,
+    Trash2Icon,
+    UploadIcon,
+    Volume2Icon,
+    VolumeXIcon,
+} from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
 
-import { Bar, Title } from '@/components/app-layout';
 import { Back } from '@/components/back';
+import { IconButton } from '@/components/icon-button';
+import { Slider } from '@/components/slider';
+import { Part, StepsBack, Studio } from '@/components/studio';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -13,13 +30,15 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
+import { SHORTEST, time, Timeline } from '@/components/video/timeline';
 import { reason, upload } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { useHistory } from '@/lib/use-history';
 import { join, joinSound, lengthOf, measure, peaksOf, whyNotVideo, type Clip } from '@/lib/video';
 import type { FileCard } from '@/types';
-import { cn } from 'cn';
 
 type Source = Pick<FileCard, 'uid' | 'name'>;
 
@@ -28,11 +47,7 @@ interface VideoProps {
     others: Source[];
 }
 
-const SHORTEST = 0.2;
-
 const clipOf = ({ uid, name }: Source): Clip => ({ key: crypto.randomUUID(), uid, name, from: 0, to: 0, length: 0 });
-
-const time = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
 
 export default function VideoPage(props: VideoProps) {
     return <Editor key={props.video.uid} {...props} />;
@@ -40,18 +55,27 @@ export default function VideoPage(props: VideoProps) {
 
 function Editor({ video, others }: VideoProps) {
     const isSound = video.kind === 'audio';
-    const [smooth, setSmooth] = useState(false);
-    const [clips, setClips] = useState(() => [clipOf(video)]);
+    const history = useHistory(() => ({ clips: [clipOf(video)], smooth: false }));
+    const { clips, smooth } = history.now;
     const [open, setOpen] = useState(0);
+    const [at, setAt] = useState(0);
+    const [playing, setPlaying] = useState(false);
+    const [muted, setMuted] = useState(false);
+    const [zoom, setZoom] = useState(1);
     const [done, setDone] = useState<number>();
+    const [cannot, setCannot] = useState<string>();
     const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
-    const plays = useRef(false);
     const picker = useRef<HTMLInputElement>(null);
-    const shown = clips[Math.min(open, clips.length - 1)];
+    /** Where the player must stand once the file of the clip opens. */
+    const wanted = useRef(0);
+
+    const index = Math.min(open, clips.length - 1);
+    const shown = clips[index];
+    const whole = lengthOf(clips);
     const known = clips.every((clip) => clip.length > 0);
     const touched = smooth || clips.length > 1 || clips.some((clip) => clip.from > 0 || clip.to < clip.length);
     const busy = done !== undefined;
-    const [cannot, setCannot] = useState<string>();
+    const before = (place: number) => lengthOf(clips.slice(0, place));
 
     useEffect(() => {
         if (!isSound) {
@@ -59,60 +83,112 @@ function Editor({ video, others }: VideoProps) {
         }
     }, [isSound]);
 
-    const change = (key: string, patch: Partial<Clip>) =>
-        setClips((all) => all.map((clip) => (clip.key === key ? { ...clip, ...patch } : clip)));
+    /** Shows the moment of the clip's file, whichever file is open now. */
+    function show(place: number, moment: number, all = clips) {
+        wanted.current = moment;
+        setOpen(place);
+        setAt(lengthOf(all.slice(0, place)) + moment - all[place].from);
+        if (all[place].uid === shown.uid && player.current) {
+            player.current.currentTime = moment;
+        }
+    }
+
+    function stop() {
+        player.current?.pause();
+        setPlaying(false);
+    }
+
+    function changeClips(next: Clip[], kind?: string) {
+        history.change((now) => ({ ...now, clips: next }), kind);
+    }
 
     const handle = {
-        measured: async (clip: Clip, told: number) => {
-            if (clip.length > 0) {
-                return;
+        opened: async (told: number) => {
+            player.current!.currentTime = wanted.current;
+            if (playing) {
+                void player.current!.play();
             }
+            if (shown.length === 0) {
+                await handle.measured(shown.uid, told);
+            }
+        },
+        measured: async (uid: string, told: number) => {
             try {
-                const length = Number.isFinite(told) ? told : await measure(clip.uid);
-                change(clip.key, { length, to: length });
+                const length = Number.isFinite(told) ? told : await measure(uid);
+                history.correct((now) => ({
+                    ...now,
+                    clips: now.clips.map((clip) =>
+                        clip.uid === uid && clip.length === 0 ? { ...clip, length, to: length } : clip,
+                    ),
+                }));
             } catch {
                 toast.error(isSound ? t('This recording did not open.') : t('This video did not open.'));
             }
         },
-        opened: () => {
-            player.current!.currentTime = shown.from;
-            if (plays.current) {
-                void player.current!.play();
+        seek: (moment: number) => {
+            let place = 0;
+            let left = moment;
+            while (place < clips.length - 1 && left >= clips[place].to - clips[place].from) {
+                left -= clips[place].to - clips[place].from;
+                place += 1;
             }
+            show(place, Math.min(clips[place].from + left, clips[place].to));
         },
-        played: () => {
-            if (shown.length === 0 || player.current!.currentTime < shown.to || player.current!.paused) {
+        toggle: () => {
+            if (playing) {
+                return stop();
+            }
+            setPlaying(true);
+            if (at >= whole - 0.05) {
+                handle.seek(0);
+            }
+            void player.current?.play();
+        },
+        cut: (place: number, patch: Partial<Clip>) => {
+            stop();
+            const next = clips.map((clip, position) => (position === place ? { ...clip, ...patch } : clip));
+            changeClips(next, `cut ${clips[place].key} ${Object.keys(patch).join()}`);
+            show(place, patch.from ?? patch.to ?? next[place].from, next);
+        },
+        move: (place: number, by: number) => {
+            stop();
+            const next = [...clips];
+            next.splice(place + by, 0, ...next.splice(place, 1));
+            changeClips(next, 'move');
+            show(place + by, next[place + by].from, next);
+        },
+        split: () => {
+            const moment = shown.from + at - before(index);
+            if (moment - shown.from < SHORTEST || shown.to - moment < SHORTEST) {
                 return;
             }
-            const next = open + 1 < clips.length ? open + 1 : 0;
-            plays.current = next > 0;
-            player.current!.pause();
-            setOpen(next);
-            if (next === open) {
-                player.current!.currentTime = shown.from;
+            stop();
+            const next = clips.toSpliced(
+                index,
+                1,
+                { ...shown, to: moment },
+                { ...shown, key: crypto.randomUUID(), from: moment },
+            );
+            changeClips(next);
+            show(index + 1, moment, next);
+        },
+        copy: () => {
+            changeClips(clips.toSpliced(index + 1, 0, { ...shown, key: crypto.randomUUID() }));
+        },
+        drop: () => {
+            if (clips.length === 1) {
+                return;
             }
+            stop();
+            const next = clips.toSpliced(index, 1);
+            const place = Math.min(index, next.length - 1);
+            changeClips(next);
+            show(place, next[place].from, next);
         },
-        cut: (index: number, patch: Partial<Clip>) => {
-            change(clips[index].key, patch);
-            plays.current = false;
-            if (index === open) {
-                player.current!.pause();
-                player.current!.currentTime = patch.from ?? patch.to ?? 0;
-            } else {
-                setOpen(index);
-            }
+        add: (source: Source) => {
+            const same = clips.find((clip) => clip.uid === source.uid && clip.length > 0);
+            changeClips([...clips, { ...clipOf(source), length: same?.length ?? 0, to: same?.length ?? 0 }]);
         },
-        move: (index: number, by: number) => {
-            const next = [...clips];
-            next.splice(index + by, 0, ...next.splice(index, 1));
-            setClips(next);
-            setOpen(index + by);
-        },
-        drop: (index: number) => {
-            setClips(clips.filter((_, place) => place !== index));
-            setOpen(0);
-        },
-        add: (source: Source) => setClips((all) => [...all, clipOf(source)]),
         pick: async (event: ChangeEvent<HTMLInputElement>) => {
             const file = event.target.files?.[0];
             event.target.value = '';
@@ -126,8 +202,8 @@ function Editor({ video, others }: VideoProps) {
             }
         },
         save: async () => {
+            stop();
             setDone(0);
-            player.current?.pause();
             try {
                 const name = video.name.replace(/\.[^.]+$/, '');
                 const file = isSound ? await joinSound(clips, name, smooth) : await join(clips, `${name}.mp4`, setDone);
@@ -141,155 +217,241 @@ function Editor({ video, others }: VideoProps) {
         },
     };
 
+    // The events of the player come four times a second, too rarely to end a clip on its last frame.
+    const follow = useEffectEvent(() => {
+        const node = player.current;
+        if (!node || node.readyState < 2 || node.seeking) {
+            return;
+        }
+        if (node.currentTime < shown.to - 0.02 && !node.ended) {
+            return setAt(before(index) + node.currentTime - shown.from);
+        }
+        if (index + 1 < clips.length) {
+            show(index + 1, clips[index + 1].from);
+        } else {
+            stop();
+            setAt(whole);
+        }
+    });
+    useEffect(() => {
+        if (!playing) {
+            return;
+        }
+        let frame = 0;
+        const tick = () => {
+            follow();
+            frame = requestAnimationFrame(tick);
+        };
+        tick();
+
+        return () => cancelAnimationFrame(frame);
+    }, [playing]);
+
+    // Added clips are measured at once, not when their turn to play comes.
+    const measureAll = useEffectEvent((uids: string[]) => uids.forEach((uid) => void handle.measured(uid, NaN)));
+    const unmeasured = [...new Set(clips.filter((clip) => clip.length === 0).map((clip) => clip.uid))].join();
+    useEffect(() => {
+        if (unmeasured) {
+            measureAll(unmeasured.split(','));
+        }
+    }, [unmeasured]);
+
+    const press = useEffectEvent((event: KeyboardEvent) => {
+        const onTool = (event.target as Element).closest('input, textarea, [role=menu]');
+        const onButton = (event.target as Element).closest('button, a');
+        if (onTool || event.ctrlKey || event.metaKey || busy) {
+            return;
+        }
+        if (event.code === 'Space' && !onButton) {
+            event.preventDefault();
+            handle.toggle();
+        }
+        if (event.code === 'KeyS') {
+            handle.split();
+        }
+        if (event.code === 'Delete' || event.code === 'Backspace') {
+            handle.drop();
+        }
+        if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
+            stop();
+            handle.seek(Math.max(0, Math.min(whole, at + (event.code === 'ArrowLeft' ? -0.1 : 0.1))));
+        }
+    });
+    useEffect(() => {
+        const listener = (event: KeyboardEvent) => press(event);
+        addEventListener('keydown', listener);
+
+        return () => removeEventListener('keydown', listener);
+    }, []);
+
+    const media = {
+        ref: player,
+        src: `/files/${shown.uid}`,
+        muted,
+        onLoadedMetadata: (event: { currentTarget: HTMLMediaElement }) =>
+            void handle.opened(event.currentTarget.duration),
+    };
+    const ends = [
+        {
+            label: t('Start'),
+            value: shown.from,
+            set: (from: number) => ({ from }),
+            least: 0,
+            most: shown.to - SHORTEST,
+        },
+        {
+            label: t('End'),
+            value: shown.to,
+            set: (to: number) => ({ to }),
+            least: shown.from + SHORTEST,
+            most: shown.length,
+        },
+    ];
+
     return (
-        <>
-            <Head title={video.name} />
-            <Bar>
-                <Back unsaved={known && touched} />
-                <Title>{video.name}</Title>
-                <Button
-                    variant="outline"
-                    size="sm"
-                    nativeButton={false}
-                    render={<a href={`/files/${video.uid}?download=true`} download />}
-                >
-                    <DownloadIcon />
-                    <span className="max-sm:sr-only">{t('Download')}</span>
-                </Button>
-                <Button size="sm" disabled={busy || !known || !touched || !!cannot} onClick={handle.save}>
-                    {busy && <Spinner />}
-                    {busy && !isSound ? `${Math.round(done * 100)}%` : t('Save')}
-                </Button>
-            </Bar>
-            <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-8 md:px-6 lg:flex-row lg:overflow-hidden">
-                <div className="flex min-h-[40dvh] min-w-0 flex-1 items-center justify-center rounded-2xl bg-muted lg:min-h-0">
-                    {isSound ? (
-                        <div className="flex w-full max-w-3xl flex-col gap-8 px-5">
-                            <Waveform key={shown.uid} clip={shown} />
-                            <audio
-                                key={shown.key}
-                                ref={player}
-                                src={`/files/${shown.uid}`}
-                                controls
-                                className="w-full"
-                                onLoadedMetadata={handle.opened}
-                                onTimeUpdate={handle.played}
-                            />
-                        </div>
-                    ) : (
-                        <video
-                            key={shown.key}
-                            ref={player}
-                            src={`/files/${shown.uid}`}
-                            controls
-                            playsInline
-                            className="max-h-full max-w-full rounded-2xl"
-                            onLoadedMetadata={handle.opened}
-                            onTimeUpdate={handle.played}
-                        />
-                    )}
-                </div>
-                <aside className="flex shrink-0 flex-col gap-4 lg:w-88 lg:overflow-y-auto">
-                    <div>
-                        <h2 className="text-lg font-semibold tracking-tight">{t('Clips')}</h2>
-                        <p className="text-muted-foreground">
-                            {isSound
-                                ? t('Drag the ends to cut. Clips play one after another and become one recording.')
-                                : t('Drag the ends to cut. Clips play one after another and become one video.')}
+        <Studio
+            title={video.name}
+            lead={<Back unsaved={known && touched} />}
+            tools={<StepsBack {...history} />}
+            actions={
+                <>
+                    <IconButton
+                        label={t('Download')}
+                        nativeButton={false}
+                        render={<a href={`/files/${video.uid}?download=true`} download />}
+                    >
+                        <DownloadIcon />
+                    </IconButton>
+                    <Button size="sm" disabled={busy || !known || !touched || !!cannot} onClick={handle.save}>
+                        {busy && <Spinner />}
+                        {busy && !isSound ? `${Math.round(done * 100)}%` : t('Save')}
+                    </Button>
+                </>
+            }
+            panel={
+                <>
+                    {cannot && (
+                        <p role="alert" className="border-b p-4 text-destructive">
+                            {cannot}
                         </p>
-                        {cannot && (
-                            <p role="alert" className="mt-2 text-destructive">
-                                {cannot}
-                            </p>
-                        )}
-                    </div>
-                    <ol className="flex flex-col gap-3">
-                        {clips.map((clip, index) => (
-                            <li
-                                key={clip.key}
-                                className={cn('rounded-2xl border p-3', index === open && 'border-foreground/40')}
+                    )}
+                    <Part title={t('Clip')} about={shown.name}>
+                        <div className="grid grid-cols-2 gap-3">
+                            {ends.map(({ label, value, set, least, most }) => (
+                                <label key={label} className="flex flex-col gap-1 text-[13px]">
+                                    {label}
+                                    <Input
+                                        type="number"
+                                        min={0}
+                                        max={shown.length}
+                                        step={0.1}
+                                        disabled={shown.length === 0}
+                                        value={Number(value.toFixed(1))}
+                                        onChange={(event) =>
+                                            handle.cut(
+                                                index,
+                                                set(Math.max(least, Math.min(most, event.target.valueAsNumber || 0))),
+                                            )
+                                        }
+                                    />
+                                </label>
+                            ))}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                            <Button variant="outline" size="sm" disabled={shown.length === 0} onClick={handle.split}>
+                                <ScissorsIcon />
+                                {t('Split')}
+                            </Button>
+                            <Button variant="outline" size="sm" onClick={handle.copy}>
+                                <CopyIcon />
+                                {t('Repeat')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={index === 0}
+                                onClick={() => handle.move(index, -1)}
                             >
-                                <div className="flex items-center gap-2">
-                                    <button
-                                        type="button"
-                                        aria-label={t('Show :name', { name: clip.name })}
-                                        className="flex min-w-0 flex-1 items-center gap-3 text-start"
-                                        onClick={() => {
-                                            plays.current = false;
-                                            setOpen(index);
-                                        }}
-                                    >
-                                        {isSound && (
-                                            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
-                                                <AudioLinesIcon className="size-5" />
-                                            </span>
-                                        )}
-                                        <video
-                                            src={`/files/${clip.uid}#t=0.1`}
-                                            preload="metadata"
-                                            muted
-                                            hidden={isSound}
-                                            tabIndex={-1}
-                                            className="h-10 w-16 shrink-0 rounded-lg bg-muted object-cover"
-                                            onLoadedMetadata={(event) =>
-                                                handle.measured(clip, event.currentTarget.duration)
-                                            }
-                                        />
-                                        <span className="truncate font-medium">{clip.name}</span>
-                                    </button>
-                                    {clips.length > 1 && (
-                                        <>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon-sm"
-                                                aria-label={t('Earlier')}
-                                                disabled={index === 0}
-                                                onClick={() => handle.move(index, -1)}
-                                            >
-                                                <ArrowUpIcon />
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon-sm"
-                                                aria-label={t('Later')}
-                                                disabled={index === clips.length - 1}
-                                                onClick={() => handle.move(index, 1)}
-                                            >
-                                                <ArrowDownIcon />
-                                            </Button>
-                                            <Button
-                                                variant="ghost"
-                                                size="icon-sm"
-                                                aria-label={t('Remove')}
-                                                onClick={() => handle.drop(index)}
-                                            >
-                                                <XIcon />
-                                            </Button>
-                                        </>
-                                    )}
-                                </div>
-                                <End
-                                    label={t('Start')}
-                                    value={clip.from}
-                                    length={clip.length}
-                                    onChange={(from) => handle.cut(index, { from: Math.min(from, clip.to - SHORTEST) })}
+                                <ArrowLeftIcon />
+                                {t('Earlier')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={index === clips.length - 1}
+                                onClick={() => handle.move(index, 1)}
+                            >
+                                <ArrowRightIcon />
+                                {t('Later')}
+                            </Button>
+                            <Button
+                                variant="outline"
+                                size="sm"
+                                className="col-span-2 text-destructive"
+                                disabled={clips.length === 1}
+                                onClick={handle.drop}
+                            >
+                                <Trash2Icon />
+                                {t('Remove')}
+                            </Button>
+                        </div>
+                    </Part>
+                    {isSound && (
+                        <Part title={t('Whole recording')}>
+                            <label className="flex min-h-8 items-center justify-between gap-3">
+                                {t('Begin and end quietly')}
+                                <Switch
+                                    checked={smooth}
+                                    onCheckedChange={(next) => history.change((now) => ({ ...now, smooth: next }))}
                                 />
-                                <End
-                                    label={t('End')}
-                                    value={clip.to}
-                                    length={clip.length}
-                                    onChange={(to) => handle.cut(index, { to: Math.max(to, clip.from + SHORTEST) })}
-                                />
-                            </li>
-                        ))}
-                    </ol>
-                    <div className="flex items-center justify-between gap-3">
+                            </label>
+                        </Part>
+                    )}
+                    <Part
+                        title={t('How it works')}
+                        about={t(
+                            'Drag the ends of a clip to cut it, and the clip itself to move it. The keys: space plays, S splits, Delete removes.',
+                        )}
+                    />
+                </>
+            }
+            dock={
+                <>
+                    <div className="flex h-12 items-center gap-1 px-3">
+                        <IconButton label={t('To the beginning')} onClick={() => handle.seek(0)}>
+                            <SkipBackIcon />
+                        </IconButton>
+                        <IconButton
+                            label={playing ? t('Pause') : t('Play')}
+                            variant="default"
+                            className="rounded-full"
+                            disabled={!known || busy}
+                            onClick={handle.toggle}
+                        >
+                            {playing ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
+                        </IconButton>
+                        <IconButton
+                            label={muted ? t('With sound') : t('Without sound')}
+                            onClick={() => setMuted(!muted)}
+                        >
+                            {muted ? <VolumeXIcon /> : <Volume2Icon />}
+                        </IconButton>
+                        <p className="ps-2 text-[13px] tabular-nums">
+                            {time(at)} <span className="text-muted-foreground">/ {time(whole)}</span>
+                        </p>
+                        <div className="ms-auto w-28 max-sm:hidden [&_span]:sr-only">
+                            <Slider label={t('Zoom')} value={zoom} min={1} max={12} step={0.5} onChange={setZoom} />
+                        </div>
                         <DropdownMenu>
-                            <DropdownMenuTrigger render={<Button variant="outline" disabled={busy} />}>
+                            <DropdownMenuTrigger
+                                render={
+                                    <Button variant="outline" size="sm" className="max-sm:ms-auto" disabled={busy} />
+                                }
+                            >
                                 <PlusIcon />
                                 {isSound ? t('Add a recording') : t('Add a video')}
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="max-h-80 w-72">
+                            <DropdownMenuContent align="end" side="top" className="max-h-80 w-72">
                                 <DropdownMenuGroup>
                                     <DropdownMenuItem onClick={() => picker.current?.click()}>
                                         <UploadIcon />
@@ -303,14 +465,24 @@ function Editor({ video, others }: VideoProps) {
                                 </DropdownMenuGroup>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        {known && <span className="tabular-nums">{time(lengthOf(clips))}</span>}
                     </div>
-                    {isSound && (
-                        <label className="flex min-h-11 items-center gap-3">
-                            <Switch checked={smooth} onCheckedChange={setSmooth} />
-                            {t('Begin and end quietly')}
-                        </label>
-                    )}
+                    <Timeline
+                        clips={clips}
+                        open={index}
+                        at={at}
+                        isSound={isSound}
+                        zoom={zoom}
+                        onSeek={(moment) => {
+                            stop();
+                            handle.seek(moment);
+                        }}
+                        onOpen={(place, inside) => {
+                            stop();
+                            show(place, Math.min(clips[place].from + inside, clips[place].to));
+                        }}
+                        onCut={handle.cut}
+                        onMove={handle.move}
+                    />
                     <input
                         ref={picker}
                         type="file"
@@ -319,9 +491,45 @@ function Editor({ video, others }: VideoProps) {
                         className="hidden"
                         onChange={handle.pick}
                     />
-                </aside>
+                </>
+            }
+        >
+            <Head title={video.name} />
+            <div className="absolute inset-0 grid place-items-center p-6">
+                {isSound ? (
+                    <div className="w-full max-w-4xl">
+                        <Waveform key={shown.uid} clip={shown} />
+                        <audio key={shown.uid} {...media} />
+                    </div>
+                ) : (
+                    <>
+                        <video
+                            key={shown.uid}
+                            {...media}
+                            playsInline
+                            className="absolute inset-0 size-full object-contain p-6"
+                            onClick={handle.toggle}
+                        />
+                        <IconButton
+                            label={t('On the whole screen')}
+                            variant="outline"
+                            className="absolute end-3 bottom-3"
+                            onClick={() => void player.current?.requestFullscreen()}
+                        >
+                            <MaximizeIcon />
+                        </IconButton>
+                    </>
+                )}
             </div>
-        </>
+            {busy && (
+                <div role="status" className="absolute inset-0 grid place-items-center bg-background/70 font-medium">
+                    <span className="flex items-center gap-2">
+                        <Spinner />
+                        {isSound ? t('Saving') : `${t('Saving')} ${Math.round(done * 100)}%`}
+                    </span>
+                </div>
+            )}
+        </Studio>
     );
 }
 
@@ -357,31 +565,5 @@ function Waveform({ clip }: { clip: Clip }) {
                 );
             })}
         </svg>
-    );
-}
-
-interface EndProps {
-    label: string;
-    value: number;
-    length: number;
-    onChange: (value: number) => void;
-}
-
-function End({ label, value, length, onChange }: EndProps) {
-    return (
-        <label className="mt-2 flex items-center gap-3 text-[13px]">
-            <span className="w-14 shrink-0 text-muted-foreground">{label}</span>
-            <input
-                type="range"
-                min={0}
-                max={length}
-                step={0.1}
-                value={value}
-                disabled={length === 0}
-                className="min-w-0 flex-1 accent-foreground"
-                onChange={(event) => onChange(event.target.valueAsNumber)}
-            />
-            <span className="w-14 text-end tabular-nums">{time(value)}</span>
-        </label>
     );
 }
