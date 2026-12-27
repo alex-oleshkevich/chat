@@ -346,7 +346,9 @@ export default function Plans({ plans, people, rules, paddle, models, enabled, c
                     value={fly.data.token}
                     onChange={(event) => fly.setData('token', event.target.value)}
                 />
-                <Button disabled={fly.processing}>{t('Check and save')}</Button>
+                <Button type="submit" disabled={fly.processing}>
+                    {t('Check and save')}
+                </Button>
                 {fly.recentlySuccessful && (
                     <span role="status" className="ms-3">
                         {t('Saved')}

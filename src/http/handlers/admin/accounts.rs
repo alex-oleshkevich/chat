@@ -56,8 +56,30 @@ pub struct AccountSearch {
     page: i64,
 }
 
+// SQLite lower() only folds ASCII. GLOB character sets also handle Cyrillic names.
+fn search_pattern(text: &str) -> String {
+    let mut pattern = String::from("*");
+    for c in text.chars() {
+        match c {
+            '*' | '?' | '[' | ']' => pattern.push_str(&format!("[{c}]")),
+            c if c.is_alphabetic() => {
+                let upper = c.to_uppercase().to_string();
+                if upper.chars().count() == 1 && !upper.starts_with(c) {
+                    pattern.push_str(&format!("[{c}{upper}]"));
+                } else {
+                    pattern.push(c);
+                }
+            }
+            _ => pattern.push(c),
+        }
+    }
+    pattern.push('*');
+    pattern
+}
+
 async fn found(text: &str, id: Option<i64>, sort: &str, page: i64) -> laravel::Result<Vec<Account>> {
     let start = month_start_ms();
+    let pattern = search_pattern(text);
     let offset = page.saturating_sub(1).saturating_mul(50);
 
     db::query!(
@@ -68,7 +90,7 @@ async fn found(text: &str, id: Option<i64>, sort: &str, page: i64) -> laravel::R
            (SELECT count(*) FROM members o WHERE o.workspace_id = w.id AND o.disabled_at IS NULL) AS people,
            (SELECT coalesce(sum(s.nano), 0) FROM spending s WHERE s.user_id = u.id AND s.funding = 'platform_key' AND s.created_at >= {start}) AS month_cost_nano
          FROM users u LEFT JOIN workspaces w ON w.id = (SELECT min(workspace_id) FROM members WHERE user_id=u.id AND role='owner')
-         WHERE ({id} IS NULL OR u.id = {id}) AND (CAST(u.id AS TEXT)={text} OR instr(lower(u.email), {text}) > 0 OR instr(lower(u.name), {text}) > 0))
+         WHERE ({id} IS NULL OR u.id = {id}) AND (CAST(u.id AS TEXT)={text} OR u.email GLOB {pattern} OR u.name GLOB {pattern}))
          ORDER BY CASE WHEN {sort}='name' THEN name END COLLATE NOCASE,
          CASE WHEN {sort}='plan' THEN plan_name END,
          CASE WHEN {sort}='calls' THEN requests END DESC,

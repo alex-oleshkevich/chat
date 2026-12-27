@@ -153,7 +153,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
     let path = format!("/admin/accounts/{}", user.id);
     app.put(&path)
         .with_session(session.clone())
-        .json(json!({"name":"Alex","blocked":false}))
+        .json(json!({"name":"Мария","blocked":false}))
         .await
         .assert_redirect();
     app.put(&format!("{path}/plan"))
@@ -166,7 +166,12 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
         .await
         .assert_ok()
         .assert_see("Studio")
-        .assert_see("Alex");
+        .assert_see("Мария");
+    app.get("/admin/accounts?q=%D0%BC%D0%B0%D1%80")
+        .with_session(session.clone())
+        .await
+        .assert_ok()
+        .assert_see("Studio");
     app.get(&path)
         .with_session(session)
         .await

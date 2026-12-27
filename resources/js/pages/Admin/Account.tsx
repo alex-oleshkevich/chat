@@ -64,7 +64,7 @@ export default function AccountPage({ account, computer_seconds, report, plans, 
                 }}
             >
                 <Input required maxLength={100} name="name" aria-label={t('Name')} defaultValue={account.name} />
-                <Button>{t('Save')}</Button>
+                <Button type="submit">{t('Save')}</Button>
             </form>
             <dl className="mt-2 mb-10 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
                 {facts.map(([name, value]) => (

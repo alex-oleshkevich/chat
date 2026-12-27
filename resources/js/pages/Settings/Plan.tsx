@@ -228,7 +228,9 @@ function Computer({ hours }: { hours: number }) {
                 className="font-mono"
                 placeholder="pwd"
             />
-            <Button disabled={busy}>{busy ? t('Running…') : t('Run command')}</Button>
+            <Button type="submit" disabled={busy}>
+                {busy ? t('Running…') : t('Run command')}
+            </Button>
             <pre aria-live="polite" className="max-h-72 overflow-auto whitespace-pre-wrap">
                 {output}
             </pre>
