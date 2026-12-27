@@ -366,7 +366,7 @@ async fn interrupted_commands_retry_shutdown_and_keep_the_usage_link(_app: Appli
         db::query!("SELECT seconds FROM computer_runs WHERE user_id={id} AND pending=0")
             .scalar::<i64>()
             .await?,
-        Some(0)
+        Some(60)
     );
     assert_eq!(reports::costs(Some(id), "").await?.machines.unwrap().nano, 38_500_000);
     api.assert_sent(|r| r.url().contains("/usage?") && r.has_header("Authorization", "Bearer usage-token"));
@@ -437,7 +437,10 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
     let api = client::fake()
         .with(
             "https://api.sprites.dev/v1/sprites/*/exec*",
-            "\x01c2F2\x01ZWQgZmlsZQ==\x03\x07",
+            client::sequence()
+                .push("\x01c2F2\x01ZWQgZmlsZQ==\x03\x07")
+                .push("\x01c2F2\x01ZWQgZmlsZQ==\x03\x07")
+                .push(504),
         )
         .with(
             "https://api.sprites.dev/v1/sprites",
@@ -450,7 +453,8 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
                 .push(404)
                 .push(json!({"url_settings":{"auth":"sprite"}}))
                 .push(json!({"url_settings":{"auth":"public"}}))
-                .push(403),
+                .push(403)
+                .push(json!({"url_settings":{"auth":"sprite"}})),
         );
     let mut names = Vec::new();
     for _ in 0..2 {
@@ -476,14 +480,21 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
         .await
         .assert_status(502)
         .assert_see("Fly Sprite must be private");
-    api.assert_sent_count(9);
+    api.assert_sent_count(8);
     app.post("/computer")
         .acting_as(&user)
         .json(json!({"command":"pwd"}))
         .await
         .assert_status(502)
         .assert_see("Fly Sprites lookup failed (HTTP 403)");
-    api.assert_sent_count(11);
+    api.assert_sent_count(9);
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(502)
+        .assert_see("Fly Sprites command failed (HTTP 504)");
+    api.assert_sent_count(12);
     api.assert_sent(|r| r.url().ends_with("/stop") && r.data()["cold"] == true);
     assert_eq!(
         db::query!("SELECT count(*) FROM computer_runs WHERE user_id={id} AND seconds=0 AND pending=0")

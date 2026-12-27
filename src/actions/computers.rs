@@ -128,6 +128,7 @@ pub async fn check(token: &str) -> laravel::Result<()> {
 trait Computer {
     async fn stop(&self, name: &str) -> laravel::Result<()>;
     async fn delete(&self, name: &str) -> laravel::Result<()>;
+    async fn prepare(&self, name: &str) -> laravel::Result<()>;
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String>;
 }
 
@@ -169,7 +170,7 @@ impl Computer for Sprites {
         Ok(())
     }
 
-    async fn execute(&self, name: &str, command: &str) -> laravel::Result<String> {
+    async fn prepare(&self, name: &str) -> laravel::Result<()> {
         let url = format!("{API}/{name}");
         let limit = Duration::from_secs(10);
         let status = client::get(&url)
@@ -195,6 +196,11 @@ impl Computer for Sprites {
         if details["url_settings"]["auth"] != "sprite" {
             laravel::abort!(502, "Fly Sprite must be private");
         }
+        Ok(())
+    }
+
+    async fn execute(&self, name: &str, command: &str) -> laravel::Result<String> {
+        let url = format!("{API}/{name}");
         // Sprites 2 has no /fs/read. Base64 separates arbitrary output from exec's stream bytes.
         // Drain the remainder so a verbose command can finish without SIGPIPE.
         let script = r#"umask 077; timeout -k 1 25 bash -s 2>&1 | { dd bs=32769 count=1 iflag=fullblock status=none; dd of=/dev/null status=none; } | base64 -w0; exit "${PIPESTATUS[0]}""#;
@@ -253,18 +259,24 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
     let (now, start) = (now_ms(), month_start_ms());
     let id = db::query!(
         "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending)
-        SELECT {user_id},{now},{RESERVE},{name},1 WHERE
+        SELECT {user_id},{now},0,{name},1 WHERE
         (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={start})+{RESERVE}<={budget}
         AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending=1)
         RETURNING id"
     ).insert_returning_id().await?.ok_or_else(||laravel::abort_with(409,"Computer busy or monthly limit reached"))?;
+    if let Err(error) = provider.prepare(&name).await {
+        db::query!("UPDATE computer_runs SET pending=0 WHERE id={id}")
+            .update()
+            .await?;
+        return Err(error);
+    }
+    // Reserve only at dispatch. A disconnected request must not refund a command already sent.
+    db::query!("UPDATE computer_runs SET seconds={RESERVE} WHERE id={id}")
+        .update()
+        .await?;
     let began = Instant::now();
     let result = provider.execute(&name, command).await;
-    let seconds = if result.is_ok() {
-        (began.elapsed().as_secs() as i64 + 1).min(RESERVE)
-    } else {
-        0
-    };
+    let seconds = (began.elapsed().as_secs() as i64 + 1).min(RESERVE);
     let shutdown = provider.stop(&name).await;
     let pending = shutdown.is_err();
     db::query!("UPDATE computer_runs SET seconds={seconds},pending={pending} WHERE id={id}")
@@ -296,11 +308,9 @@ pub async fn stop_abandoned() -> laravel::Result<()> {
             tracing::warn!("Failed to stop an abandoned Sprite");
             continue;
         }
-        db::query!(
-            "UPDATE computer_runs SET pending=0,seconds=0 WHERE sprite={name} AND pending=1 AND started_at<{cutoff}"
-        )
-        .update()
-        .await?;
+        db::query!("UPDATE computer_runs SET pending=0 WHERE sprite={name} AND pending=1 AND started_at<{cutoff}")
+            .update()
+            .await?;
     }
     Ok(())
 }
