@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::actions::plans;
-use crate::http::handlers::{chats, inbox, library, loops};
+use crate::http::handlers::{chats, library, loops};
 use crate::models::{AiModel, Seat, User};
 
 /// Everything an app needs to draw its first screen.
@@ -43,8 +43,4 @@ pub async fn library(user: Authenticated<User>, Query(shelf): Query<library::She
 
 pub async fn loops(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
     Ok(Json(json!({ "items": loops::items(&user).await? })))
-}
-
-pub async fn inbox(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
-    Ok(Json(json!({ "items": inbox::items(user.id).await? })))
 }

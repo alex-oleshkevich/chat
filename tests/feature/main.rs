@@ -3,7 +3,6 @@ mod admins;
 mod chats;
 mod design;
 mod entry;
-mod letters;
 mod meanings;
 mod plans;
 mod repeats;

@@ -95,6 +95,51 @@ async fn two_failures_in_a_row_stop_a_loop(app: Application) {
 }
 
 #[laravel::test]
+async fn news_wait_until_they_are_opened_or_decided(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let good = plan(&app, &user, "watch the price", true).await;
+    run_due(&app, &user, &good).await;
+    app.put(format!("/loops/{good}/state"))
+        .acting_as(&user)
+        .json(json!({ "on": false }))
+        .await
+        .assert_no_content();
+    let bad = plan(&app, &user, "broken", false).await;
+    run_due(&app, &user, &bad).await;
+    run_due(&app, &user, &bad).await;
+    let waiting = async || {
+        let list: Value = app.get("/notices").acting_as(&user).await.assert_ok().json();
+        let items = list["items"].as_array().unwrap().clone();
+
+        items
+            .into_iter()
+            .filter(|item| item["needs"] == true || item["is_new"] == true)
+            .map(|item| item["link"].as_str().unwrap().split('?').next().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let (good, bad) = (format!("/loops/{good}"), format!("/loops/{bad}"));
+    assert_eq!(waiting().await.first(), Some(&bad), "a decision comes first");
+    assert!(waiting().await.contains(&good));
+
+    app.put(format!("/notices?about={good}"))
+        .acting_as(&user)
+        .await
+        .assert_no_content();
+    assert!(!waiting().await.contains(&good));
+
+    app.put("/notices").acting_as(&user).await.assert_no_content();
+    assert_eq!(
+        waiting().await,
+        std::slice::from_ref(&bad),
+        "a decision waits even when it is read"
+    );
+
+    app.delete(&bad).acting_as(&user).await.assert_no_content();
+    assert!(waiting().await.is_empty());
+}
+
+#[laravel::test]
 async fn words_become_a_plan(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;

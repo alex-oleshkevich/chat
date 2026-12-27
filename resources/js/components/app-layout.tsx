@@ -3,10 +3,12 @@ import { createContext, use, useEffect, useState, type ReactNode } from 'react';
 import { MenuIcon } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { NewsDot, NewsWatch, useNews } from '@/components/bell';
 import { Broken } from '@/components/broken';
 import { ChatMenu } from '@/components/chat/chat-menu';
 import { FolderDialog } from '@/components/folder-dialog';
 import { IconButton } from '@/components/icon-button';
+import { OfflineBar } from '@/components/install';
 import { SearchPalette } from '@/components/search-palette';
 import { Sidebar } from '@/components/sidebar';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -69,6 +71,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     {sidebar}
                 </aside>
                 <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:me-2 md:rounded-2xl md:shadow-hairline">
+                    <OfflineBar />
                     <Broken url={url}>{children}</Broken>
                 </main>
             </div>
@@ -82,6 +85,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <FolderDialog folder={folder} onClose={() => setFolder(undefined)} />
             <ChatMenu onNewFolder={() => setFolder('new')} />
             <AnswersElsewhere />
+            <NewsWatch />
             <Toaster />
         </OpenDrawer>
     );
@@ -89,11 +93,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
 export function Bar({ children }: { children: ReactNode }) {
     const openDrawer = use(OpenDrawer);
+    const { pages } = useNews();
 
     return (
         <header className="flex h-14 shrink-0 items-center gap-2 px-2 md:ps-6 md:pe-4">
-            <IconButton label={t('Chats')} size="icon-lg" className="md:hidden" onClick={openDrawer}>
+            <IconButton label={t('Chats')} size="icon-lg" className="relative md:hidden" onClick={openDrawer}>
                 <MenuIcon />
+                {pages.length > 0 && <NewsDot className="absolute end-2.5 top-2.5 ring-2 ring-background" />}
             </IconButton>
             {children}
         </header>

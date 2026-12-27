@@ -4,7 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    answers, api, artifacts, chats, connections, files, folders, inbox, loops, messages, screens, search, skills, voice,
+    answers, api, artifacts, chats, connections, files, folders, loops, messages, notices, screens, search, skills,
+    voice,
 };
 
 pub fn routes(route: &mut Router) {
@@ -73,10 +74,10 @@ pub fn routes(route: &mut Router) {
             route.get("/skills", skills::list);
             route.get("/connections", connections::list);
 
-            route.get("/inbox", api::inbox);
-            route.put("/inbox", inbox::read);
-            route.put("/inbox/{id}", inbox::close);
-            route.post("/devices", inbox::store_device);
-            route.delete("/devices", inbox::destroy_device);
+            route.get("/inbox", notices::index);
+            route.put("/inbox", notices::read);
+            route.put("/inbox/{id}", notices::close);
+            route.post("/devices", notices::store_device);
+            route.delete("/devices", notices::destroy_device);
         });
 }

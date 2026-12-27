@@ -53,6 +53,14 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 
 Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
+## News
+
+`notices` holds what happened without the person looking: a loop brought news, somebody wrote, a decision is needed. The bell in the menu is there only while such a notice is open. Opening the page a notice leads to reads it; one that needs a decision stays until the decision is made.
+
+## Installed app
+
+The site can be installed: `/manifest.webmanifest` describes it and `public/sw.js` is its worker. The worker takes pages from the server first and saves the last look of chats, loops, the library and the archive. Without the internet, or while the server restarts, it shows the saved copy, and `props.saved_at` tells the page to say so. Signing out deletes the copies. Built files are saved by name and never asked for twice. `POST /share` never reaches the server: the worker keeps what another app shared, and the new chat takes it. `node scripts/icons.mjs` draws the icons.
+
 ## 120 Hz
 
 The main thread has 8.3 ms per frame. Finished Markdown blocks are kept and only the last one is parsed again, code is coloured in a worker, events are applied once per frame, and the rest of the page does not render while an answer grows. `tests/browser/frames.mjs` measures it.

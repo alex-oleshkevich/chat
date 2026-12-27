@@ -25,6 +25,8 @@ pub struct Message {
     pub title: String,
     pub body: String,
     pub link: String,
+    /// Shown on the icon of the installed app.
+    pub unread: usize,
 }
 
 #[derive(db::FromRow)]

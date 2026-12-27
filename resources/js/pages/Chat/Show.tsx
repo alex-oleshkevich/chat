@@ -40,6 +40,7 @@ import { patchChat } from '@/lib/chat-actions';
 import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
+import { savePage } from '@/lib/installed';
 import { useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
 import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing } from '@/types';
@@ -126,6 +127,8 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             askNext();
         }
     }, [answering, lastStatus]);
+
+    useEffect(() => (answering ? savePage : undefined), [answering]);
 
     async function chooseModel(id: number) {
         setModelId(id);

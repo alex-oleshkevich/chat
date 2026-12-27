@@ -222,6 +222,8 @@ export interface SharedProps {
     name: string;
     locale: string;
     status: string | null;
+    /** The worker of the browser gave a saved copy of the page. */
+    saved_at?: number;
     user: { name: string; email: string } | null;
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
@@ -232,7 +234,8 @@ export interface SharedProps {
     sidebar?: {
         chats: ChatItem[];
         folders: Folder[];
-        unread: number;
+        /** Links of what the person has not seen or decided yet. */
+        news: string[];
     };
 }
 

@@ -238,7 +238,7 @@ export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
                 onConfirm={remove}
                 onClose={() => setRemoving(false)}
             >
-                {t('It will not run any more. Results already sent to you stay in the inbox.')}
+                {t('It will not run any more, and its results will be gone too.')}
             </Confirm>
         </>
     );

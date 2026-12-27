@@ -15,6 +15,11 @@
         <meta name="twitter:card" content="summary_large_image">
         {% endif %}
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+        <link rel="apple-touch-icon" href="/icons/apple.png">
+        <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+        <meta name="theme-color" content="#ffffff">
+        <meta name="mobile-web-app-capable" content="yes">
+        <meta name="apple-mobile-web-app-title" content="{{ page.props.name }}">
         <script src="/theme.js"></script>
 
         {{ vite_react_refresh() }}
