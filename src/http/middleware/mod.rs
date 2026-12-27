@@ -48,7 +48,7 @@ fn site_policy() -> String {
          script-src 'self' {clerk} https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com; \
          connect-src 'self' {clerk} https://*.protect.clerk.com:*; \
          frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com https://buy.paddle.com \
-         https://sandbox-buy.paddle.com; \
+         https://sandbox-buy.paddle.com https://www.youtube-nocookie.com; \
          worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     )
 }

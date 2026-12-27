@@ -64,7 +64,8 @@ async fn stopping_keeps_the_text_and_bills_an_estimate(app: Application) {
     assert_eq!(messages[1]["status"], "stopped");
     assert_eq!(messages[1]["content"], "Hello");
     let (cost, source) = bill(&messages[1]).await;
-    assert!(cost > 0);
+    // The descriptions of the tools go with every question and are most of a short one.
+    assert!(cost > 3_000_000, "{cost}");
     assert_eq!(source, "estimated");
 }
 

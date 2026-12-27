@@ -97,13 +97,7 @@ async fn an_answer_is_heard_while_it_is_written(app: Application) {
     connect_model().await;
     add_model("speaker", "speech").await;
     let asked = json!({ "client_id": "client-aloud", "content": "slow story", "aloud": true });
-    let uid = app
-        .post("/chats")
-        .acting_as(&user)
-        .json(asked)
-        .await
-        .assert_ok()
-        .json()["uid"]
+    let uid = app.post("/chats").acting_as(&user).json(asked).await.assert_ok().json()["uid"]
         .as_str()
         .unwrap()
         .to_owned();

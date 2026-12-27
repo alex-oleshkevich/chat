@@ -4,8 +4,8 @@ use docx_rs::{
     AbstractNumbering, Docx, IndentLevel, Level, LevelJc, LevelText, NumberFormat, Numbering, NumberingId, Paragraph,
     Run, RunFonts, SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
 };
+use laravel::lang;
 use laravel::prelude::*;
-use laravel::{db, lang};
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +14,8 @@ use typst_as_lib::TypstEngine;
 use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind};
+use crate::actions::cards;
+use crate::actions::chats::{self, MessageCard};
 
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
@@ -187,8 +189,7 @@ fn typst(markdown: &str) -> String {
             }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => out.push_str(&literal(&text)),
             Event::Code(text) => out.push_str(&format!("#raw({});", literal(&text).trim_matches(['#', ';']))),
-            Event::SoftBreak => out.push(' '),
-            Event::HardBreak => out.push_str("#linebreak();"),
+            Event::SoftBreak | Event::HardBreak => out.push_str("#linebreak();"),
             Event::Rule => out.push_str("\n#line(length: 100%, stroke: 0.5pt + luma(200));\n"),
             Event::TaskListMarker(done) => out.push_str(&literal(if done { "[x] " } else { "[ ] " })),
             Event::Start(tag) => match tag {
@@ -327,8 +328,7 @@ impl Writer {
             }
             Event::Text(text) | Event::Html(text) | Event::InlineHtml(text) => self.write(&text, false),
             Event::Code(text) => self.write(&text, true),
-            Event::SoftBreak => self.write(" ", false),
-            Event::HardBreak => self.write("\n", false),
+            Event::SoftBreak | Event::HardBreak => self.write("\n", false),
             Event::Rule => self.finish_paragraph(),
             Event::TaskListMarker(done) => self.write(if done { "☑ " } else { "☐ " }, false),
             _ => {}
@@ -465,32 +465,28 @@ impl Writer {
 }
 
 /// The open branch of a chat as one text.
-pub async fn markdown_of(title: &str, head_id: Option<i64>) -> laravel::Result<String> {
-    let mut markdown = format!("# {}\n", title);
-    for row in db::query!(
-        "WITH RECURSIVE path(id, parent_id, depth) AS (
-           SELECT id, parent_id, 0 FROM messages WHERE id = {head_id}
-           UNION ALL
-           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
-         )
-         SELECT m.role, m.content, coalesce(m.model_name, '') AS model_name FROM path p JOIN messages m ON m.id = p.id
-         ORDER BY p.depth DESC"
-    )
-    .select()
-    .await?
-    .iter()
-    {
-        let (role, content, model): (String, String, String) = (
-            row.try_get("role")?,
-            row.try_get("content")?,
-            row.try_get("model_name")?,
-        );
-        let who = if role == "user" {
+/// An answer as a text, with its cards written out.
+pub fn words_of(message: &MessageCard) -> String {
+    let mut words = message.content.clone();
+    for card in cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())) {
+        words.push_str(&cards::markdown(&card));
+    }
+
+    words
+}
+
+pub async fn markdown_of(chat_id: i64, title: &str, head_id: Option<i64>) -> laravel::Result<String> {
+    let mut markdown = format!("# {title}\n");
+    let Some(head_id) = head_id else {
+        return Ok(markdown);
+    };
+    for message in chats::path(chat_id, head_id, i64::MAX).await? {
+        let who = if message.role == "user" {
             lang::get!("Question").to_string()
         } else {
-            model
+            message.model_name.clone().unwrap_or_default()
         };
-        markdown.push_str(&format!("\n### {who}\n\n{content}\n"));
+        markdown.push_str(&format!("\n### {who}\n\n{}\n", words_of(&message)));
     }
 
     Ok(markdown)

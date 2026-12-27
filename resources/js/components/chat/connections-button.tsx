@@ -96,7 +96,7 @@ export function ConnectionsButton(props: ConnectionsButtonProps) {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        aria-label={t('Connections in this chat')}
+                        aria-label={`${label}, ${t('Connections in this chat')}`}
                         className={cn(
                             'max-w-44 rounded-full pointer-coarse:h-11 @max-lg:hidden',
                             on.length === 0 && 'text-muted-foreground',

@@ -52,7 +52,7 @@ pub fn tool() -> Tool<ChatAgent> {
         }
 
         Ok(ToolOutput::text(
-            "The form is on the screen. End your answer now and wait for the person.",
+            "The form is on the screen, under your words. End your answer now and wait for the person.",
         ))
     })
 }

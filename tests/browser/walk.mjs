@@ -412,6 +412,24 @@ await step('sheet', async () => {
     await check('sheet');
 });
 
+await step('card', async () => {
+    await page.goto(base);
+    await composer.fill('make a recipe of soup');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await page.getByText('400 g').waitFor();
+    await answersDone();
+    await page.getByRole('button', { name: 'Portions +1' }).click();
+    await page.getByText('600 g').waitFor();
+    await page.getByRole('checkbox', { name: 'Tomatoes' }).check();
+    await check('card');
+    await page.reload();
+    await page.getByRole('checkbox', { name: 'Tomatoes', checked: true }).waitFor();
+    await page.goto(`${base}/cards`);
+    await page.getByText('Work in rounds').waitFor();
+    await check('cards');
+});
+
 await step('video', async () => {
     await page.goto(base);
     await composer.fill('make a video of cups');

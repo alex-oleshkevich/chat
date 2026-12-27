@@ -162,9 +162,9 @@ const FAIR_DIFFERENCE = { part: 0.05, nano: 500_000_000 };
 
 /** The provider counts the money by itself, so a mistake in our count shows up here. */
 function Counts({ since, theirs_nano, ours_nano }: NonNullable<OverviewProps['overview']['counts']>) {
-    const difference = ours_nano - theirs_nano;
-    const wrong =
-        Math.abs(difference) > FAIR_DIFFERENCE.nano && Math.abs(difference) > theirs_nano * FAIR_DIFFERENCE.part;
+    const difference = Math.abs(ours_nano - theirs_nano);
+    const differs = difference > theirs_nano * FAIR_DIFFERENCE.part;
+    const wrong = differs && difference > FAIR_DIFFERENCE.nano;
 
     return (
         <p className={cn('mt-4 text-[13px]', wrong ? 'text-destructive' : 'text-muted-foreground')}>
@@ -175,7 +175,9 @@ function Counts({ since, theirs_nano, ours_nano }: NonNullable<OverviewProps['ov
             })}{' '}
             {wrong
                 ? t('The difference is too large. Check whether the key is used somewhere else.')
-                : t('The counts agree.')}
+                : differs
+                  ? t('It is too early to compare: the provider counts with a delay.')
+                  : t('The counts agree.')}
         </p>
     );
 }

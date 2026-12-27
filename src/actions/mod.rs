@@ -6,6 +6,7 @@ pub mod asks;
 pub mod brands;
 pub mod budgets;
 pub mod cadence;
+pub mod cards;
 pub mod catalog;
 pub mod charges;
 pub mod chats;

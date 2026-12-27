@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
 
+import { StepCards } from '@/components/cards';
 import { AskCard } from '@/components/chat/ask-card';
 import { FileChip } from '@/components/chat/attachments';
 import { Bubble } from '@/components/chat/bubble';
@@ -172,7 +173,9 @@ export function Answer(props: MessageViewProps) {
         props;
     const base = `/c/${chatUid}/messages/${message.id}`;
     const growing = message.status === 'streaming';
-    const working = message.steps.some((step) => step.status === 'running' || step.status === 'asking');
+    const busySteps = message.steps.filter((step) => step.status === 'running' || step.status === 'asking');
+    const formComes = busySteps.some((step) => step.tool === 'show_form');
+    const working = busySteps.length > 0 && !formComes;
     const cite = useCallback(
         (number: number, sentence: string) => onSource(message.id, number, sentence),
         [onSource, message.id],
@@ -196,6 +199,7 @@ export function Answer(props: MessageViewProps) {
                     <ServiceScreen link={link} base={base} />
                 </Suspense>
             ))}
+            <StepCards steps={message.steps} messageId={message.id} />
             {message.steps.map(
                 (step) =>
                     step.detail?.form && (
@@ -212,7 +216,7 @@ export function Answer(props: MessageViewProps) {
                 message.steps.map(
                     (step) => step.status === 'asking' && <AskCard key={step.call_id} step={step} base={base} />,
                 )}
-            {growing && !working && (message.content === '' || thinking) && <Thinking deep={thinking} />}
+            {growing && !working && (message.content === '' || thinking || formComes) && <Thinking deep={thinking} />}
             {!growing && <Ending message={message} busy={busy} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">

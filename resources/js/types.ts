@@ -1,3 +1,4 @@
+import type { Card } from '@/components/cards/types';
 import type { Cadence } from '@/lib/cadence';
 
 export type Role = 'owner' | 'admin' | 'member';
@@ -66,7 +67,7 @@ export interface Step {
     tool: string;
     title: string;
     status: 'running' | 'asking' | 'done' | 'failed' | 'refused';
-    detail: { input?: string; output?: string; ask?: Ask; form?: Form } | null;
+    detail: { input?: string; output?: string; ask?: Ask; form?: Form; card?: Card } | null;
 }
 
 export interface Ask {

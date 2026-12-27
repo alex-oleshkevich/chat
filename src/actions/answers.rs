@@ -19,7 +19,7 @@ use crate::actions::files::{self, FileKind, StoredFile};
 use crate::actions::loops;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels};
-use crate::actions::{asks, connections, facts, forms, own_keys, skills};
+use crate::actions::{asks, cards, connections, facts, forms, own_keys, skills};
 use crate::models::{AiModel, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -62,7 +62,7 @@ const MAX_STEPS: usize = 16;
 const FILE_CHARS: usize = 60_000;
 const PICTURE_CHARS: usize = 4_000;
 /// The descriptions of our own tools, which go with every request.
-const TOOL_CHARS: usize = 8_500;
+const TOOL_CHARS: usize = 8_500 + cards::ABOUT.len();
 
 #[derive(Debug)]
 struct UsedUp;
@@ -98,6 +98,7 @@ pub struct Run {
     call_id: i64,
     model: AiModel,
     max_tokens: u32,
+    tool_chars: usize,
     hold_nano: Arc<AtomicI64>,
     desk: Desk,
 }
@@ -206,7 +207,7 @@ pub async fn begin(
     let model = own_keys::prefer(user.id, model).await?;
 
     // The real count is only known at the end, and some languages take more tokens than the estimate.
-    let mut chars = prompt_chars(chat_id, question_id, model.sees_images, model.uses_tools).await?;
+    let words = prompt_chars(chat_id, question_id, model.sees_images, model.uses_tools).await?;
     let desk = Desk {
         user: user.clone(),
         seat: seat.clone(),
@@ -218,11 +219,14 @@ pub async fn begin(
         aloud: terms.aloud,
         room: chats::is_room(chat_id).await?,
         sessions: Arc::default(),
+        drawn: Arc::default(),
     };
-    if model.uses_tools {
-        chars += TOOL_CHARS + connections::weight(&desk).await?;
-    }
-    let input_tokens = estimate_tokens(chars) * 3 / 2;
+    let tool_chars = if model.uses_tools {
+        TOOL_CHARS + connections::weight(&desk).await?
+    } else {
+        0
+    };
+    let input_tokens = estimate_tokens(words + tool_chars) * 3 / 2;
     let room = budgets::room(user, &model).await?;
     let affordable = match terms.most_nano {
         Some(most) => model
@@ -297,6 +301,7 @@ pub async fn begin(
         call_id,
         model,
         max_tokens: u32::try_from(output_tokens).unwrap_or(MAX_ANSWER_TOKENS),
+        tool_chars,
         hold_nano: Arc::new(AtomicI64::new(hold)),
         desk: Desk { answer_id, ..desk },
     })
@@ -593,6 +598,7 @@ async fn instructions(chat_id: i64, with_tools: bool) -> laravel::Result<String>
     if with_tools {
         text.push_str(TOOL_RULES);
         text.push_str(&belongings(chat_id).await?);
+        text.push_str(&cards::for_prompt(chat_id).await?);
     }
 
     let room = chats::is_room(chat_id).await?;
@@ -721,7 +727,7 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
         instructions.push_str(ALOUD_RULES);
     }
     let mut messages = history(run.chat_id, run.question_id, run.model.sees_images).await?;
-    outcome.prompt_chars = instructions.chars().count() + count_chars(&messages);
+    outcome.prompt_chars = instructions.chars().count() + count_chars(&messages) + run.tool_chars;
     let question = messages.pop().or_abort(500)?;
     let pictures: Vec<Attachment> = question.attachments().cloned().collect();
 
@@ -757,10 +763,17 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
         if !run.counts_itself() {
             prompt = prompt.max_tokens(run.max_tokens);
         }
-        if run.model.kind == ProviderKind::Anthropic {
-            let cache_history =
-                ProviderOptions::new().set("anthropic", "cache_control", json!({ "type": "ephemeral" }));
-            prompt = prompt.provider_options(cache_history);
+        let caches = match run.model.kind {
+            ProviderKind::Anthropic => Some("anthropic"),
+            ProviderKind::Openrouter if run.model.slug.starts_with("anthropic/") => Some("openai_compatible"),
+            _ => None,
+        };
+        if let Some(provider) = caches {
+            prompt = prompt.provider_options(ProviderOptions::new().set(
+                provider,
+                "cache_control",
+                json!({ "type": "ephemeral" }),
+            ));
         }
 
         match write(run, cancel, prompt.stream(), outcome, labels).await {
@@ -889,7 +902,10 @@ fn title_of(call: &ToolCall) -> String {
         .collect()
 }
 
-fn detail_of(result: &ToolResult) -> Option<serde_json::Value> {
+fn detail_of(desk: &Desk, result: &ToolResult) -> Option<serde_json::Value> {
+    if let Some(card) = desk.drawn.take(&result.id) {
+        return Some(json!({ "card": card }));
+    }
     if result.name == forms::TOOL && result.is_ok() {
         return Some(json!({ "form": result.arguments }));
     }
@@ -983,7 +999,7 @@ async fn write(
                 }
                 Some(Ok(Event::ToolResult { result, preliminary: false })) => {
                     let status = if result.is_ok() { "done" } else { "failed" };
-                    writer.step(outcome, &result.id, &result.name, "", status, detail_of(&result)).await?;
+                    writer.step(outcome, &result.id, &result.name, "", status, detail_of(&run.desk, &result)).await?;
                 }
                 Some(Ok(_)) => {}
                 Some(Err(error)) => {
@@ -1206,8 +1222,13 @@ async fn bill_cut(cut: &CutAnswer) -> laravel::Result<Option<(&'static str, Vec<
     )
     .select_one_as()
     .await?;
+    let uses_tools = db::query!("SELECT uses_tools FROM ai_models WHERE id = {model_id}")
+        .scalar::<bool>()
+        .await?
+        .unwrap_or(false);
+    let words = prompt_chars(cut.chat_id, cut.question_id, false, uses_tools).await?;
     let usage = Usage {
-        input_tokens: estimate_tokens(prompt_chars(cut.chat_id, cut.question_id, false, false).await?),
+        input_tokens: estimate_tokens(words + if uses_tools { TOOL_CHARS } else { 0 }),
         output_tokens: estimate_tokens(usize::try_from(cut.written).unwrap_or(0)),
         ..Usage::default()
     };

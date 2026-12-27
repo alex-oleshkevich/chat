@@ -119,7 +119,10 @@ function StepRow({ step }: { step: Step }) {
 
 export function Steps({ steps: all, growing }: { steps: Step[]; growing: boolean }) {
     const [open, setOpen] = useState(false);
-    const steps = all.filter((step) => step.status !== 'asking' && step.tool !== 'show_form');
+    // A card or a form speaks for itself.
+    const steps = all.filter(
+        (step) => step.status !== 'asking' && step.tool !== 'show_form' && step.tool !== 'show_card',
+    );
     if (steps.length === 0) {
         return null;
     }

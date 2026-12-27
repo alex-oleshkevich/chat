@@ -51,6 +51,43 @@ async fn the_model_makes_an_artifact_and_then_answers(app: Application) {
     app.get(format!("/s/{link}")).await.assert_not_found();
 }
 
+#[laravel::test]
+async fn a_card_is_shown_saved_and_remembered(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    let uid = start_chat(&app, &user, "show a card").await;
+    let messages = settled(&app, &user, &uid).await;
+    let answer = &messages[1];
+    let step = &answer["steps"][0];
+
+    assert_eq!(answer["status"], "done", "{answer}");
+    assert_eq!((&step["tool"], &step["status"]), (&json!("show_card"), &json!("done")));
+    assert_eq!(step["detail"]["card"]["card"], "recipe");
+    assert_eq!(step["detail"]["card"]["ingredients"][0]["name"], "Beet");
+
+    let file = app
+        .get(format!("/c/{uid}/messages/{}/download?format=md", answer["id"]))
+        .acting_as(&user)
+        .await;
+    assert!(file.text().contains("**Borscht**"), "{}", file.text());
+
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "question-two", "content": "and with garlic?", "web": false }))
+        .await
+        .assert_no_content();
+    let messages = settled(&app, &user, &uid).await;
+    assert!(
+        messages[3]["content"].as_str().unwrap().contains("knows the soup"),
+        "{}",
+        messages[3]
+    );
+
+    app.get("/cards").acting_as(&user).await.assert_ok();
+    app.get("/cards/video/..%2fsecrets").await.assert_not_found();
+}
+
 async fn share(app: &Application, user: &User, artifact: &str, access: &str) -> String {
     let changed: Value = app
         .patch(format!("/artifacts/{artifact}"))

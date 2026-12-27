@@ -111,7 +111,7 @@ function Search({ onClose }: { onClose: () => void }) {
 
     return (
         <Command shouldFilter={false}>
-            <CommandInput autoFocus value={text} onValueChange={setText} placeholder={t('Search in all chats')} />
+            <CommandInput value={text} onValueChange={setText} placeholder={t('Search in all chats')} />
             <CommandList className="max-h-[56dvh]">
                 {query ? (
                     <>

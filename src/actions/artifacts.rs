@@ -250,24 +250,6 @@ pub fn apply(content: &str, edits: &[Edit]) -> laravel::Result<String> {
     Ok(text)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_edit_must_point_at_one_place() {
-        let edit = |old: &str, new: &str| Edit {
-            old: old.to_owned(),
-            new: new.to_owned(),
-        };
-
-        assert_eq!(apply("a b c", &[edit("b", "B"), edit("c", "C")]).unwrap(), "a B C");
-        assert!(apply("a b b", &[edit("b", "B")]).is_err());
-        assert!(apply("a", &[edit("x", "y")]).is_err());
-        assert!(apply("a", &[edit("", "y")]).is_err());
-    }
-}
-
 pub fn fonts_address() -> String {
     format!("{}/fonts/", laravel::config().app.url.trim_end_matches('/'))
 }
@@ -334,4 +316,22 @@ async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>>
     }
 
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_must_point_at_one_place() {
+        let edit = |old: &str, new: &str| Edit {
+            old: old.to_owned(),
+            new: new.to_owned(),
+        };
+
+        assert_eq!(apply("a b c", &[edit("b", "B"), edit("c", "C")]).unwrap(), "a B C");
+        assert!(apply("a b b", &[edit("b", "B")]).is_err());
+        assert!(apply("a", &[edit("x", "y")]).is_err());
+        assert!(apply("a", &[edit("", "y")]).is_err());
+    }
 }

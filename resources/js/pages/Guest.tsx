@@ -3,6 +3,8 @@ import { DownloadIcon, EyeOffIcon } from 'lucide-react';
 import { useState } from 'react';
 
 import { ArtifactBody } from '@/components/artifact/body';
+import { CardView, Sound } from '@/components/cards';
+import type { Card } from '@/components/cards/types';
 import { FileChip } from '@/components/chat/attachments';
 import { Bubble } from '@/components/chat/bubble';
 import { Markdown } from '@/components/chat/markdown';
@@ -19,6 +21,7 @@ interface Shown extends Pick<
     'id' | 'role' | 'content' | 'author' | 'model_name' | 'created_at' | 'files' | 'sources' | 'artifacts'
 > {
     hidden_files: number;
+    cards: Card[];
 }
 
 interface GuestProps {
@@ -81,6 +84,9 @@ export default function Guest({ token, chat, messages }: GuestProps) {
                         <article key={message.id} className="flex flex-col gap-2">
                             {message.content && <Markdown text={message.content} growing={false} />}
                             <Files files={message.files} base={base} />
+                            {message.cards.map((card, index) => (
+                                <CardView key={index} card={card} files={`${base}/files`} />
+                            ))}
                             <ArtifactCards links={message.artifacts} onOpen={open} />
                             {message.sources.length > 0 && (
                                 <ol className="flex flex-col gap-0.5 text-[13px] text-muted-foreground">
@@ -158,7 +164,7 @@ function Files({ files, base }: { files: FileCard[]; base: string }) {
             case 'video':
                 return <video key={file.uid} src={url} controls className="max-h-[60dvh] rounded-2xl" />;
             case 'audio':
-                return <audio key={file.uid} src={url} controls className="w-full" />;
+                return <Sound key={file.uid} src={url} name={file.name.replace(/\.\w+$/, '')} />;
             default:
                 return (
                     <a key={file.uid} href={url} target="_blank" rel="noreferrer">

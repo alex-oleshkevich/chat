@@ -206,7 +206,13 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
             <div className="mt-2 flex items-center gap-2">
                 <Icon className="size-4 shrink-0 text-muted-foreground" />
                 <h2 className="min-w-0 flex-1 truncate font-medium">
-                    {onOpen ? item.name : <a href={place}>{item.name}</a>}
+                    {onOpen ? (
+                        item.name
+                    ) : (
+                        <a href={place} className="block truncate leading-6">
+                            {item.name}
+                        </a>
+                    )}
                 </h2>
                 <button
                     type="button"

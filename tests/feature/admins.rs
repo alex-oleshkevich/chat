@@ -53,7 +53,7 @@ async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -
     db::query!("UPDATE plans SET computer_hours=1 WHERE id=1")
         .update()
         .await?;
-    app.put(&format!("/admin/accounts/{id}/plan"))
+    app.put(format!("/admin/accounts/{id}/plan"))
         .with_session(session)
         .json(json!({"plan_id":1}))
         .await
@@ -72,7 +72,7 @@ async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -
     client::post(format!("{url}/stop"))
         .token(token)
         .header("Sprites-Api-Version", "2026-12-01")
-        .json(&json!({"cold":true}))
+        .json(json!({"cold":true}))
         .await?
         .ensure_successful()?;
     for i in 0..15 {
@@ -274,12 +274,12 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
         .json(json!({"name":"Мария","blocked":false}))
         .await
         .assert_redirect();
-    app.put(&format!("{path}/plan"))
+    app.put(format!("{path}/plan"))
         .with_session(session.clone())
         .json(json!({"plan_id":plan_id}))
         .await
         .assert_redirect();
-    app.get(&format!("/admin/accounts?q={}&sort=calls", user.id))
+    app.get(format!("/admin/accounts?q={}&sort=calls", user.id))
         .with_session(session.clone())
         .await
         .assert_ok()

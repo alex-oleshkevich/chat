@@ -399,7 +399,7 @@ function Share({ artifact, onChange }: { artifact: Artifact; onChange: (access: 
         <Popover>
             <PopoverTrigger render={<Button size="sm" />}>
                 <Share2Icon />
-                {t('Share')}
+                <span className="max-md:sr-only">{t('Share')}</span>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] gap-3">
                 <div role="radiogroup" aria-label={t('Who can open it')} className="flex flex-col">

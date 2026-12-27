@@ -31,6 +31,8 @@
     --color-brand-foreground: var(--brand-foreground);
     --color-brand-soft: var(--brand-soft);
     --color-mark: var(--mark);
+    --color-good: var(--good);
+    --color-good-soft: var(--good-soft);
     --color-attn: var(--attn);
     --color-attn-soft: var(--attn-soft);
     --color-destructive-soft: var(--destructive-soft);
@@ -90,6 +92,14 @@
     --destructive-soft: #fdeeed;
     --attn: #b34700;
     --attn-soft: #fff0e2;
+    --good: #0b7a4b;
+    --good-soft: #e3f5ec;
+    --series-1: #2b59f5;
+    --series-2: #eb6834;
+    --series-3: #1baa7a;
+    --series-4: #eda100;
+    --series-5: #8a5cf0;
+    --series-6: #e87ba4;
     --hairline: 0 0 0 1px rgb(20 20 30 / 8%);
     --lift: 0 0 0 1px rgb(20 20 30 / 8%), 0 1px 2px rgb(20 20 30 / 5%);
     --composer: 0 0 0 1px rgb(20 20 30 / 9%), 0 1px 2px rgb(20 20 30 / 4%), 0 12px 32px -12px rgb(20 20 30 / 14%);
@@ -130,6 +140,14 @@
     --destructive-soft: #3b1f1e;
     --attn: #ffb27a;
     --attn-soft: #3a2716;
+    --good: #5fd3a0;
+    --good-soft: #15332a;
+    --series-1: #5b84ff;
+    --series-2: #e76624;
+    --series-3: #12a06f;
+    --series-4: #d28e05;
+    --series-5: #9887ef;
+    --series-6: #e24d8b;
     --hairline: 0 0 0 1px rgb(255 255 255 / 8%);
     --lift: 0 0 0 1px rgb(255 255 255 / 10%), 0 1px 2px rgb(0 0 0 / 40%);
     --composer: 0 0 0 1px rgb(255 255 255 / 11%), 0 12px 32px -12px rgb(0 0 0 / 60%);
@@ -406,5 +424,93 @@
     30% {
         opacity: 1;
         transform: translateY(-2px);
+    }
+}
+
+.mermaid :is(.node, .cluster, .actor) rect:not([rx]) {
+    rx: 10px;
+}
+
+.mermaid .node > :is(rect, polygon, circle, path) {
+    stroke-opacity: 0.45;
+}
+
+.sky {
+    color: #fff;
+    background: linear-gradient(165deg, #3f5468, #58708a);
+    &[data-sky='clear'] {
+        background: linear-gradient(165deg, #114f9f, #2673c4);
+    }
+    &[data-sky='night'] {
+        background: linear-gradient(165deg, #0d1633, #2a3872);
+    }
+    &[data-sky='rain'] {
+        background: linear-gradient(165deg, #263a4e, #46607a);
+    }
+    &[data-sky='snow'] {
+        background: linear-gradient(165deg, #46617d, #58748f);
+    }
+    &[data-sky='fog'] {
+        background: linear-gradient(165deg, #55606b, #67727d);
+    }
+    &[data-sky='thunder'] {
+        background: linear-gradient(165deg, #25243f, #4a4472);
+    }
+}
+
+.flip {
+    transform-style: preserve-3d;
+    transition: rotate 0.45s cubic-bezier(0.3, 0.8, 0.3, 1);
+    &[data-open='true'] {
+        rotate: x 180deg;
+    }
+    & > * {
+        backface-visibility: hidden;
+    }
+    & > :last-child {
+        rotate: x 180deg;
+    }
+}
+
+.slide {
+    --track: 6px;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    &::-webkit-slider-runnable-track {
+        height: var(--track);
+        border-radius: 3px;
+        background: linear-gradient(to right, var(--brand) var(--at), var(--accent) var(--at));
+    }
+    &::-webkit-slider-thumb {
+        appearance: none;
+        width: 20px;
+        height: 20px;
+        margin-top: -7px;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow:
+            0 0 0 1px rgb(20 20 30 / 12%),
+            0 1px 4px rgb(20 20 30 / 22%);
+    }
+    &::-moz-range-track {
+        height: var(--track);
+        border-radius: 3px;
+        background: var(--accent);
+    }
+    &::-moz-range-progress {
+        height: var(--track);
+        border-radius: 3px;
+        background: var(--brand);
+    }
+    &::-moz-range-thumb {
+        width: 20px;
+        height: 20px;
+        border: 0;
+        border-radius: 50%;
+        background: #fff;
+        box-shadow:
+            0 0 0 1px rgb(20 20 30 / 12%),
+            0 1px 4px rgb(20 20 30 / 22%);
     }
 }

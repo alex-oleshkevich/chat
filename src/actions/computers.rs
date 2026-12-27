@@ -154,7 +154,7 @@ impl Computer for Sprites {
             let created = client::post(API)
                 .token(&self.0)
                 .total_timeout(limit)
-                .json(&json!({"name":name}))
+                .json(json!({"name":name}))
                 .await
                 .map_err(|_| laravel::abort_with(502, "Fly Sprites creation failed"))?;
             checked(created, "creation")?

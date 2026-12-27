@@ -2,6 +2,7 @@ import { DownloadIcon, MessageSquarePlusIcon, PencilIcon, ScissorsIcon, VideoOff
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
+import { Sound } from '@/components/cards';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -17,7 +18,12 @@ export function Pictures({ files }: { files: FileCard[] }) {
     }
 
     return (
-        <div className={cn('grid gap-2', files.length > 1 && 'grid-cols-2')}>
+        <div
+            className={cn(
+                'grid gap-2',
+                files.length > 1 && (files.length === 2 || files.length === 4 ? 'grid-cols-2' : 'grid-cols-3'),
+            )}
+        >
             {files.map((file) =>
                 file.kind === 'image' ? (
                     <button key={file.uid} type="button" className="justify-self-start" onClick={() => setShown(file)}>
@@ -43,17 +49,12 @@ export function Pictures({ files }: { files: FileCard[] }) {
                         </Button>
                     </div>
                 ) : (
-                    <div key={file.uid} className="col-span-full flex flex-col items-start gap-2">
-                        <audio src={`/files/${file.uid}`} controls className="w-full" />
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            nativeButton={false}
-                            render={<Link href={`/sound/${file.uid}`} />}
-                        >
-                            <ScissorsIcon />
-                            {t('Cut or join')}
-                        </Button>
+                    <div key={file.uid} className="col-span-full">
+                        <Sound
+                            src={`/files/${file.uid}`}
+                            name={file.name.replace(/\.\w+$/, '')}
+                            edit={`/sound/${file.uid}`}
+                        />
                     </div>
                 ),
             )}

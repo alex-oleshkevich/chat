@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::artifacts::{self, Artifact};
+use crate::actions::cards;
 use crate::actions::chats::{self, ArtifactLink, MessageCard, SourceLink};
 use crate::actions::files::{self, FileCard, StoredFile};
 use crate::http::handlers::artifacts::{Wanted, export, sandboxed};
@@ -35,6 +36,7 @@ struct Shown {
     hidden_files: usize,
     sources: Vec<SourceLink>,
     artifacts: Vec<ArtifactLink>,
+    cards: Vec<serde_json::Value>,
 }
 
 async fn find(token: &str) -> laravel::Result<Opened> {
@@ -99,6 +101,7 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
                     .filter(|source| !source.url.starts_with(&site))
                     .collect(),
                 artifacts: message.artifacts,
+                cards: cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())),
             }
         })
         .collect();

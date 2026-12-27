@@ -39,7 +39,7 @@ export const drafts = {
 
 export function clearDrafts() {
     for (const key of Object.keys(localStorage)) {
-        if (key.startsWith('draft:') || key.startsWith('queue:')) {
+        if (['draft:', 'queue:', 'card:'].some((kind) => key.startsWith(kind))) {
             localStorage.removeItem(key);
         }
     }

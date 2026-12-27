@@ -174,6 +174,12 @@ async fn serve(mut socket: TcpStream) {
             "create_artifact",
             json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>".repeat(20) }),
         ))
+    } else if question.contains("show a card") {
+        let soup = json!({
+            "title": "Borscht", "portions": 4, "minutes": 90, "ingredients": [{ "name": "Beet", "amount": 300, "unit": "g" }],
+            "steps": [{ "text": "Boil it" }],
+        });
+        Some(("show_card", json!({ "card": "recipe", "data": soup.to_string() })))
     } else if question.contains("compose a jingle") {
         Some((
             "make_music",
@@ -233,6 +239,12 @@ async fn serve(mut socket: TcpStream) {
         .is_some_and(|rules| rules.contains("conversation by voice"))
     {
         let _ = send(&mut socket, &delta(" out loud")).await;
+    }
+    if messages[0]["content"]
+        .as_str()
+        .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
+    {
+        let _ = send(&mut socket, &delta(" knows the soup")).await;
     }
     if question.contains("slow") {
         tokio::time::sleep(Duration::from_secs(30)).await;

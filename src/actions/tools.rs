@@ -9,6 +9,7 @@ use crate::actions::answers::ChatAgent;
 use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
 use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
+use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::loops::{self, Plan};
@@ -36,6 +37,7 @@ pub struct Desk {
     /// Other people are in this chat.
     pub room: bool,
     pub sessions: Arc<Sessions>,
+    pub drawn: Arc<Drawn>,
 }
 
 /// How the person sees a tool whose name was made for the model.
@@ -54,7 +56,7 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
-        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact];
+        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact].with(cards::tool(self));
         if !self.rehearsal {
             tools = tools
                 .with(remember::tool())

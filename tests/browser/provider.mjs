@@ -42,6 +42,16 @@ const made = {
     page: { kind: 'page', title: 'Fair calculator', content: page },
     table: { kind: 'sheet', title: 'Fair prices', content: sheet },
     video: { prompt: 'Cups turn on a wheel', seconds: 5 },
+    recipe: {
+        card: 'recipe',
+        data: JSON.stringify({
+            title: 'Tomato soup',
+            portions: 2,
+            minutes: 30,
+            ingredients: [{ name: 'Tomatoes', amount: 400, unit: 'g' }, { name: 'Salt' }],
+            steps: [{ text: 'Cook the tomatoes.', minutes: 20 }, { text: 'Blend and add salt.' }],
+        }),
+    },
 };
 const film = readFileSync(new URL('cups.webm', import.meta.url));
 const forms = {
@@ -176,7 +186,7 @@ createServer(async (request, response) => {
 
         return;
     }
-    const wish = /make a (page|table|video)/i.exec(question)?.[1];
+    const wish = /make a (page|table|video|recipe)/i.exec(question)?.[1];
 
     const answer = answerTo(question);
     const send = (data) =>
@@ -186,7 +196,7 @@ createServer(async (request, response) => {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     if (wish && messages.at(-1).role !== 'tool') {
         const call = {
-            name: wish === 'video' ? 'make_video' : 'create_artifact',
+            name: { video: 'make_video', recipe: 'show_card' }[wish] ?? 'create_artifact',
             arguments: JSON.stringify(made[wish]),
         };
         send({

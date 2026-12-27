@@ -3,7 +3,7 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    addresses, admin, answers, artifacts, brand, chats, comments, computers, connections, elements, exports, files,
+    addresses, admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports, files,
     folders, guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages, people,
     photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks, workspaces,
 };
@@ -50,6 +50,7 @@ pub fn routes(route: &mut Router) {
             route.get("/t/{token}/artifacts/{uid}/raw", guests::raw);
             route.get("/t/{token}/artifacts/{uid}/download", guests::download);
             route.get("/connect/client.json", connections::identity);
+            route.get("/cards/video/{id}", cards::video_picture);
         });
 
     route.get("/legal/{page}", legal::show);
@@ -187,6 +188,8 @@ pub fn routes(route: &mut Router) {
                     route.post("/loops/{uid}/runs", loops::run);
                     route.post("/c/{uid}/skill", skills::draft);
                 });
+
+            route.get("/cards", cards::index);
 
             route.get("/skills", skills::index);
             route.get("/skills/list", skills::list);

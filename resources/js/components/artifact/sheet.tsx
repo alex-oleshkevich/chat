@@ -209,7 +209,10 @@ export function Sheet({ content, onChange }: SheetProps) {
                 ))}
                 <span className="flex-1" />
                 {onChange && !changed && (
-                    <span className="px-2 text-[13px] text-muted-foreground">{t('Double click changes a cell')}</span>
+                    <span className="px-2 text-[13px] text-muted-foreground">
+                        <span className="pointer-coarse:hidden">{t('Double click changes a cell')}</span>
+                        <span className="hidden pointer-coarse:inline">{t('Tap a cell twice to change it')}</span>
+                    </span>
                 )}
                 {changed && (
                     <Button

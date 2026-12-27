@@ -53,6 +53,10 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 The types of messages and events are in `resources/js/types.ts` and `resources/js/lib/chat.ts`; the website uses the same ones.
 
+## Cards
+
+A step with the `tool` `show_card` and the `status` `done` holds a card in `detail.card`: an object with the field `card` that names its kind, such as `recipe` or `weather`, and the data of that kind. All kinds and their fields are in `resources/js/components/cards/types.ts`. The website shows cards under the words of the answer. An app that does not know a kind may skip it. The picture of a `video` card is at `/cards/video/{id}` on the website.
+
 ## Voice
 
 | Request | What it does |

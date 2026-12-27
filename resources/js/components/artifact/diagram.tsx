@@ -44,9 +44,6 @@ function look() {
             noteTextColor: text,
             activationBkgColor: soft,
         },
-        themeCSS: `.node rect, .actor, .cluster rect, .note, .labelBox { rx: 10px; ry: 10px }
-            .node :is(rect, polygon, circle, path), .actor { stroke-width: 1px; stroke-opacity: 0.45 }
-            .edgeLabel, .messageText { font-size: 13px }`,
         flowchart: { curve: 'basis' as const, padding: 14, nodeSpacing: 40, rankSpacing: 48 },
     };
 }

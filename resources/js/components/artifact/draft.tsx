@@ -30,6 +30,10 @@ export function DraftView({ draft, onClose }: DraftViewProps) {
             <div className="flex min-h-0 flex-1 px-3 pb-3">
                 {looks ? (
                     <GrowingPage key={draft.call_id} html={content} />
+                ) : kind === 'page' || kind === 'drawing' ? (
+                    <p className="grid size-full place-items-center rounded-xl bg-card text-muted-foreground shadow-hairline">
+                        {t('Choosing colors and fonts')}
+                    </p>
                 ) : (
                     <Following text={content}>
                         {kind === 'document' ? (
@@ -108,7 +112,7 @@ function Rows({ content }: { content: string }) {
 // The page is written by a model, so while it grows it runs no scripts and loads nothing but our fonts.
 const START =
     '<!doctype html><meta http-equiv="content-security-policy" content="default-src \'none\'; ' +
-    `style-src 'unsafe-inline' ${location.origin}/fonts/; font-src data: ${location.origin}/fonts/; img-src data:">` +
+    `style-src 'unsafe-inline' ${location.origin}/fonts/; font-src data: ${location.origin}/fonts/; img-src data: ${location.origin}/files/">` +
     '<link rel="stylesheet" href="/fonts/all.css">';
 
 function GrowingPage({ html }: { html: string }) {
@@ -128,6 +132,9 @@ function GrowingPage({ html }: { html: string }) {
         const follows = !view || view.scrollHeight - view.scrollTop - view.clientHeight < NEAR;
         page.write(html.slice(written.current));
         written.current = html.length;
+        for (const picture of page.querySelectorAll<HTMLImageElement>('img[src^="file:"]')) {
+            picture.src = `/files/${picture.getAttribute('src')?.slice(5)}?small=true`;
+        }
         if (follows) {
             page.scrollingElement?.scrollTo({ top: page.scrollingElement.scrollHeight, behavior: 'instant' });
         }

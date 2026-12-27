@@ -11,7 +11,7 @@ export interface Block {
     code?: { text: string; language: string };
 }
 
-const md = new MarkdownIt({ html: false, linkify: true }).use(tex, {
+const md = new MarkdownIt({ html: false, linkify: true, breaks: true }).use(tex, {
     render: (text, display) => math.render(text, display),
     delimiters: 'all',
 });
@@ -67,7 +67,7 @@ md.core.ruler.after('inline', 'tasks', ({ tokens, Token }) => {
         first.content = first.content.slice(box[0].length);
         item.attrJoin('class', 'task');
         const input = new Token('html_inline', '', 0);
-        input.content = `<input type="checkbox" disabled${box[1] === ' ' ? '' : ' checked'}>`;
+        input.content = `<input type="checkbox" aria-label="${escape(t('Done'))}" disabled${box[1] === ' ' ? '' : ' checked'}>`;
         children.unshift(input);
     });
 });

@@ -111,7 +111,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
                 "chats",
                 &title,
                 "md",
-                exports::markdown_of(&title, head_id).await?.as_bytes(),
+                exports::markdown_of(id, &title, head_id).await?.as_bytes(),
             )
             .await?;
         let whole = serde_json::json!({ "title": title, "created_at": created_at, "messages": lines });
