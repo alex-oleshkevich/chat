@@ -11,11 +11,18 @@ export interface Look {
     light: number;
     contrast: number;
     color: number;
+    /** From -100 to 100, where 0 changes nothing, as all below. */
+    shadows: number;
+    highlights: number;
+    warmth: number;
     text: string;
     textSize: number;
-    textPlace: 'top' | 'middle' | 'bottom';
-    textColor: 'white' | 'black';
+    /** The middle of the words, as shares of the picture. */
+    textAt: { x: number; y: number };
+    textColor: string;
 }
+
+export type Tones = Pick<Look, 'light' | 'contrast' | 'color' | 'shadows' | 'highlights' | 'warmth'>;
 
 export const AS_IS: Look = {
     turns: 0,
@@ -24,10 +31,13 @@ export const AS_IS: Look = {
     light: 100,
     contrast: 100,
     color: 100,
+    shadows: 0,
+    highlights: 0,
+    warmth: 0,
     text: '',
     textSize: 8,
-    textPlace: 'bottom',
-    textColor: 'white',
+    textAt: { x: 0.5, y: 0.9 },
+    textColor: '#ffffff',
 };
 
 // Safari draws nothing on a larger canvas.
@@ -96,22 +106,40 @@ export function paint(canvas: HTMLCanvasElement, image: HTMLImageElement, look: 
     }
 }
 
+const sameTones = (look: Look) =>
+    (['light', 'contrast', 'color', 'shadows', 'highlights', 'warmth'] as const).every(
+        (name) => look[name] === AS_IS[name],
+    );
+
+function toneOf(look: Look, gain: number) {
+    const tone = new Uint8ClampedArray(256);
+    for (let value = 0; value < 256; value++) {
+        const lit = Math.min(1, (value * look.light * gain) / 25_500);
+        // Each bends only its own end and leaves black and white where they are.
+        const bent =
+            lit +
+            (look.shadows / 100) * 2.4 * lit * (1 - lit) ** 3 +
+            (look.highlights / 100) * 2.4 * lit ** 3 * (1 - lit);
+        tone[value] = (bent * 255 - 127.5) * (look.contrast / 100) + 127.5;
+    }
+
+    return tone;
+}
+
 function recolor(context: CanvasRenderingContext2D, look: Look) {
-    if (look.light === 100 && look.contrast === 100 && look.color === 100) {
+    if (sameTones(look)) {
         return;
     }
     const { width, height } = context.canvas;
     const picture = context.getImageData(0, 0, width, height);
     const { data } = picture;
-    const tone = new Uint8ClampedArray(256);
-    for (let value = 0; value < 256; value++) {
-        tone[value] = (Math.min(255, (value * look.light) / 100) - 127.5) * (look.contrast / 100) + 127.5;
-    }
+    const warm = (look.warmth / 100) * 0.22;
+    const [reds, greens, blues] = [1 + warm, 1 + warm * 0.15, 1 - warm].map((gain) => toneOf(look, gain));
     const color = look.color / 100;
     for (let at = 0; at < data.length; at += 4) {
-        const red = tone[data[at]];
-        const green = tone[data[at + 1]];
-        const blue = tone[data[at + 2]];
+        const red = reds[data[at]];
+        const green = greens[data[at + 1]];
+        const blue = blues[data[at + 2]];
         const grey = 0.213 * red + 0.715 * green + 0.072 * blue;
         data[at] = grey + (red - grey) * color;
         data[at + 1] = grey + (green - grey) * color;
@@ -119,6 +147,14 @@ function recolor(context: CanvasRenderingContext2D, look: Look) {
     }
     context.putImageData(picture, 0, 0);
 }
+
+function isLight(hex: string) {
+    const [red, green, blue] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16));
+
+    return 0.213 * red + 0.715 * green + 0.072 * blue > 140;
+}
+
+const within = (value: number, least: number, most: number) => Math.max(least, Math.min(value, Math.max(least, most)));
 
 function write(context: CanvasRenderingContext2D, look: Look) {
     const words = look.text.trim();
@@ -132,14 +168,16 @@ function write(context: CanvasRenderingContext2D, look: Look) {
     context.textAlign = 'center';
     context.textBaseline = 'middle';
     context.fillStyle = look.textColor;
-    context.shadowColor = look.textColor === 'white' ? 'rgb(0 0 0 / 0.55)' : 'rgb(255 255 255 / 0.55)';
+    context.shadowColor = isLight(look.textColor) ? 'rgb(0 0 0 / 0.55)' : 'rgb(255 255 255 / 0.55)';
     context.shadowBlur = size * 0.3;
 
     const lines = words.split('\n').flatMap((line) => wrap(context, line, width - edge * 2));
     const step = size * 1.2;
     const tall = lines.length * step;
-    const top = { top: edge, middle: (height - tall) / 2, bottom: height - edge - tall }[look.textPlace];
-    lines.forEach((line, index) => context.fillText(line, width / 2, top + step * (index + 0.5)));
+    const half = Math.max(...lines.map((line) => context.measureText(line).width)) / 2;
+    const middle = within(look.textAt.x * width, edge + half, width - edge - half);
+    const top = within(look.textAt.y * height - tall / 2, edge, height - edge - tall);
+    lines.forEach((line, index) => context.fillText(line, middle, top + step * (index + 0.5)));
 }
 
 function wrap(context: CanvasRenderingContext2D, line: string, most: number) {

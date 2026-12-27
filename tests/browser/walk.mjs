@@ -50,6 +50,13 @@ async function shot(name, on = page) {
     await on.screenshot({ path: `${shots}/${name}.png` });
 }
 
+/** The artifact that stands on the page of a chat. */
+async function uidOf(on, chat) {
+    const answer = await on.request.get(`${chat}/messages`);
+
+    return (await answer.json()).messages.flatMap((message) => message.artifacts).at(-1).uid;
+}
+
 async function check(name, on = page) {
     await shot(name, on);
     const { violations } = await new AxeBuilder({ page: on }).analyze();
@@ -60,7 +67,14 @@ async function check(name, on = page) {
     }
 }
 
+// ONLY=photo,video walks through these steps and those they need.
+const needed = ['landing', 'sign-up', 'admin', 'first-chat'];
+const only = process.env.ONLY?.split(',');
+
 async function step(name, work) {
+    if (only && ![...needed, ...only].includes(name)) {
+        return;
+    }
     try {
         await work();
         console.log(`ok ${name}`);
@@ -241,7 +255,12 @@ await step('photo', async () => {
     await page.getByRole('button', { name: 'Size', exact: true }).click();
     await page.getByLabel('Width').fill('400');
     await page.getByRole('button', { name: 'Color', exact: true }).click();
-    await page.getByLabel(/^Light/).fill('130');
+    await page.getByRole('button', { name: 'Warm', exact: true }).click();
+    await page.getByLabel(/^Brightness/).fill('30');
+    await check('photo-color');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    assert.equal(await page.getByLabel(/^Brightness/).inputValue(), '4');
+    await page.getByRole('button', { name: 'Redo' }).click();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByRole('link', { name: 'version 2' }).waitFor();
     const size = () =>
@@ -272,7 +291,7 @@ await step('photo', async () => {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.setViewportSize({ width: 1440, height: 900 });
     // Three versions were opened in between, and one click still leads out.
-    await page.locator('main header').getByRole('button', { name: 'Library' }).click();
+    await page.getByRole('button', { name: 'Library' }).click();
     await page.waitForURL(/\/library/);
     await page.goto(fair);
 });
@@ -385,44 +404,81 @@ await step('artifact', async () => {
     // What a tool answers to the model is not for people.
     assert.ok(await page.getByRole('button', { name: /^Made/ }).isDisabled());
     const chat = page.url();
-    await page
-        .getByRole('region', { name: 'Fair calculator' })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
-    await page.waitForURL(/\/a\//);
-    await frame.getByRole('heading', { name: 'Fair calculator' }).click();
-    await page.getByText('Text size').waitFor();
-    await check('artifact-edit');
+    const region = page.getByRole('region', { name: 'Fair calculator' });
+    const heading = (name) => frame.getByRole('heading', { name, exact: true });
+
+    await region.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.waitForURL(/artifact=/);
+    await heading('Fair calculator').click();
+    const chip = page.getByRole('button', { name: 'Let go of the selected part' });
+    await chip.waitFor();
+    await check('studio');
+    await page.getByLabel('Text size').fill('52');
+    await page.getByRole('button', { name: 'Save', exact: true }).waitFor();
+    // What was changed by hand is saved before the model reads the page.
+    await composer.fill('make it calmer');
+    await composer.press('Enter');
+    await heading('Calm calculator').waitFor();
+    await answersDone();
+    assert.equal(await heading('Calm calculator').evaluate((node) => node.style.fontSize), '52px');
+    await page.getByRole('button', { name: 'v3', exact: true }).waitFor();
+    await chip.waitFor();
+    await check('studio-changed');
+    await chip.click();
+    await chip.waitFor({ state: 'hidden' });
+    await region.getByRole('button', { name: 'Source text' }).click();
+    const source = page.getByRole('textbox', { name: 'Source text' });
+    await source.getByText('Calm calculator').dblclick();
+    await page.getByText(/^Line \d$/).waitFor();
+    await check('studio-source');
+    await page.getByRole('button', { name: 'Hide the chat' }).click();
+    await composer.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Show the chat' }).click();
+    await region.getByRole('button', { name: 'Edit', exact: true }).click();
+    await heading('Calm calculator').click();
+    await page.getByRole('button', { name: 'Bold' }).click();
+    await page.getByRole('button', { name: 'Back to the chat' }).click();
+    await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
+    await check('leave');
+    await page.getByRole('button', { name: 'Leave', exact: true }).click();
+    await page.waitForURL(chat);
+    await region.getByRole('button', { name: 'Close', exact: true }).waitFor();
+
+    // On a phone the page has the whole screen for itself.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${base}/a/${await uidOf(page, chat)}?edit=true`);
+    await heading('Calm calculator').click();
     await page.getByLabel('Say what to change').fill('say it is for two days');
     await page.getByRole('button', { name: 'Change', exact: true }).click();
-    await frame.getByRole('heading', { name: 'Fair calculator for two days' }).waitFor();
+    await heading('Fair calculator for two days').waitFor();
     await frame.getByRole('button', { name: 'Double' }).waitFor();
     await page.getByRole('button', { name: 'Undo' }).click();
-    await frame.getByRole('heading', { name: 'Fair calculator', exact: true }).waitFor();
+    await heading('Calm calculator').waitFor();
     await page.getByRole('button', { name: 'Redo' }).click();
     await page.getByLabel('Leave a comment here').fill('Shorter, please');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await page.getByRole('button', { name: /Shorter, please/ }).waitFor();
-    await page.getByRole('button', { name: 'Screen' }).click();
-    await page.getByRole('menuitem', { name: 'On a phone' }).click();
-    await check('artifact-changed');
-    await page.getByRole('button', { name: 'Back to the chat' }).click();
-    await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
-    await check('leave');
-    await page.getByRole('button', { name: 'Cancel' }).last().click();
-    await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
+    await check('artifact-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await page.getByText('Saved as version 2.').waitFor();
-    await frame.getByRole('heading', { name: 'Fair calculator for two days' }).waitFor();
+    await page.getByText('Saved as version 4.').waitFor();
+    await heading('Fair calculator for two days').waitFor();
     await frame.getByRole('button', { name: 'Double' }).click();
     await frame.getByText('24 cups').waitFor();
-    await page
-        .getByRole('region', { name: 'Fair calculator' })
-        .getByRole('button', { name: 'Edit', exact: true })
-        .click();
-    await page.getByRole('button', { name: 'Finish editing' }).click();
-    await page.getByRole('button', { name: 'Back to the chat' }).click();
-    await page.waitForURL(chat);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await check('artifact-page');
+});
+
+await step('favorites', async () => {
+    await page.goto(`${base}/library`);
+    await page.getByRole('button', { name: 'Add to favorites' }).first().click();
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await page.waitForURL(/starred=true/);
+    await page.getByRole('button', { name: 'Remove from favorites' }).waitFor();
+    await check('favorites');
+    assert.equal(await page.getByRole('link', { name: 'Favorites' }).getAttribute('aria-current'), 'page');
+    await page.getByRole('button', { name: 'Remove from favorites' }).click();
+    await page.getByText('No favorites yet').waitFor();
 });
 
 await step('sheet', async () => {
@@ -466,18 +522,37 @@ await step('video', async () => {
 
     await page.getByRole('button', { name: 'Cut or join' }).click();
     await page.waitForURL(/\/video\//);
-    const end = page.getByRole('slider', { name: 'End' });
-    await page.waitForFunction(() => document.querySelector('input[type=range]')?.max > 2);
+    const [start, end] = ['Start', 'End'].map((name) => page.getByRole('spinbutton', { name }));
+    await page.waitForFunction(() => Number(document.querySelectorAll('input[type=number]')[1]?.value) > 2);
     await end.fill('2');
     await page.getByRole('button', { name: 'Add a video' }).click();
     await page.getByRole('menuitem', { name: /Cups/ }).first().click();
-    await page.getByRole('listitem').nth(1).getByRole('slider', { name: 'Start' }).fill('2');
+    const clips = page.getByRole('list', { name: 'Clips' }).getByRole('listitem');
+    await clips.nth(1).click();
+    await page.getByRole('button', { name: 'Split', exact: true }).click();
+    await clips.nth(2).waitFor();
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await clips.nth(2).waitFor({ state: 'detached' });
+    await clips.nth(1).click();
+    // The left end of the second clip, dragged with the mouse and set to a number.
+    const grip = await page.locator('[data-end=from]').boundingBox();
+    await page.mouse.move(grip.x + 5, grip.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 60, grip.y + 20, { steps: 5 });
+    await page.mouse.up();
+    assert.ok(Number(await start.inputValue()) > 0);
+    await start.fill('2');
     await check('video-cut');
+    await page.getByRole('button', { name: 'To the beginning' }).click();
+    await page.getByRole('button', { name: 'Play', exact: true }).click();
+    // Both clips play one after another, and it stops by itself.
+    await page.waitForTimeout(1500);
+    await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
     const cut = page.url();
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForURL((url) => /\/video\//.test(url.href) && url.href !== cut);
     await page.waitForFunction(() => {
-        const length = document.querySelector('main video, video[controls]')?.duration;
+        const length = document.querySelector('main video')?.duration;
 
         return length > 2.7 && length < 3.4;
     });

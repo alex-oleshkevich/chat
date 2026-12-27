@@ -11,6 +11,8 @@ interface BackProps {
     /** Without it the way out leads to the page the person came from. */
     to?: { href: string; name: string };
     unsaved?: boolean;
+    /** Leads out without another page, when the editor lies over the chat. */
+    onLeave?: () => void;
 }
 
 function origin() {
@@ -22,7 +24,7 @@ function origin() {
     return { href, name: href.startsWith('/library') ? t('Library') : t('Back') };
 }
 
-export function Back({ to, unsaved = false }: BackProps) {
+export function Back({ to, unsaved = false, onLeave }: BackProps) {
     const [asking, setAsking] = useState(false);
     const { href, name } = to ?? origin();
 
@@ -37,9 +39,13 @@ export function Back({ to, unsaved = false }: BackProps) {
                     <Link
                         href={href}
                         onClick={(event) => {
-                            if (unsaved) {
+                            if (unsaved || onLeave) {
                                 event.preventDefault();
+                            }
+                            if (unsaved) {
                                 setAsking(true);
+                            } else {
+                                onLeave?.();
                             }
                         }}
                     />
@@ -53,7 +59,7 @@ export function Back({ to, unsaved = false }: BackProps) {
                 title={t('Leave without saving?')}
                 action={t('Leave')}
                 onClose={() => setAsking(false)}
-                onConfirm={() => router.visit(href)}
+                onConfirm={onLeave ?? (() => router.visit(href))}
             >
                 {t('What you changed here will be lost.')}
             </Confirm>

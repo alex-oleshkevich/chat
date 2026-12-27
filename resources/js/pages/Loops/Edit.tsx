@@ -110,8 +110,8 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
                     <span className="truncate font-semibold">{title}</span>
                 </h1>
             </Bar>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-16 md:px-6">
-                <div className="flex max-w-2xl flex-col gap-7 pt-2">
+            <div className="min-h-0 flex-1 overflow-y-auto bg-canvas md:p-6">
+                <div className="mx-auto flex max-w-3xl flex-col gap-7 bg-card p-5 max-md:min-h-full md:rounded-2xl md:p-8 md:shadow-hairline">
                     {!item && (
                         <form className="flex flex-col gap-3" onSubmit={understand}>
                             <label htmlFor="words" className="text-base font-semibold tracking-tight">

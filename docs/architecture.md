@@ -53,6 +53,12 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 
 Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
+## Editors
+
+Editors take the whole screen, and their first button leads out. `components/studio.tsx` is their frame: tools to the left, settings to the right, versions or the track below. A page is edited over its chat (`/c/{chat}?artifact={uid}`), so the chat stands beside it and keeps its state; without a wide screen the same view is a page of its own, `/a/{uid}`.
+
+A question asked there carries `pointed`: the open artifact and the selected element, words or lines. The server checks access and keeps it with the message, and the model gets it after the words of the question. What was changed by hand is saved as a version before the question goes, because the model reads the saved version.
+
 ## News
 
 `notices` holds what happened without the person looking: a loop brought news, somebody wrote, a decision is needed. The bell in the menu is there only while such a notice is open. Opening the page a notice leads to reads it; one that needs a decision stays until the decision is made.

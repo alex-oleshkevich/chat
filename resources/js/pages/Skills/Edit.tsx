@@ -90,9 +90,12 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                     </>
                 )}
             </Bar>
-            <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-10 md:px-6 lg:flex-row lg:overflow-hidden lg:pe-3 lg:pb-3">
-                <form className="min-w-0 flex-1 lg:overflow-y-auto lg:pb-10" onSubmit={save}>
-                    <fieldset disabled={busy || !may_change} className="max-w-2xl px-0.5">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-canvas lg:flex-row lg:overflow-hidden">
+                <form className="min-w-0 flex-1 md:p-6 lg:overflow-y-auto" onSubmit={save}>
+                    <fieldset
+                        disabled={busy || !may_change}
+                        className="mx-auto max-w-3xl bg-card p-5 md:rounded-2xl md:p-8 md:shadow-hairline"
+                    >
                         {chat_uid && busy && (
                             <p role="status" className="mb-4 flex items-center gap-2 text-muted-foreground">
                                 <Spinner className="text-brand" />
@@ -143,7 +146,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                     </fieldset>
                 </form>
                 {item && (
-                    <aside className="flex shrink-0 flex-col gap-7 rounded-2xl bg-canvas p-5 lg:w-80 lg:overflow-y-auto">
+                    <aside className="flex shrink-0 flex-col gap-7 bg-background p-5 max-lg:border-t lg:w-80 lg:overflow-y-auto lg:border-s">
                         <section className="flex flex-col items-start gap-2">
                             <h2 className="font-medium">{t('Who sees it')}</h2>
                             {item.mine ? (

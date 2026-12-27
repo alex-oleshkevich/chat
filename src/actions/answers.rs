@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
+use crate::actions::artifacts::Pointed;
 use crate::actions::brands::Brand;
 use crate::actions::budgets;
 use crate::actions::chats::{self, ChatEvent, Step};
@@ -630,6 +631,17 @@ async fn history(
 }
 
 /// The messages up to this one: a summary of the beginning, when there is one, and what was said after it.
+#[derive(db::FromRow)]
+struct Said {
+    id: i64,
+    role: String,
+    content: String,
+    author: String,
+    summary: Option<String>,
+    #[db(json)]
+    pointed: Option<Pointed>,
+}
+
 async fn turns(
     chat_id: i64,
     tip: i64,
@@ -637,34 +649,31 @@ async fn turns(
     with_skills: bool,
 ) -> laravel::Result<(Option<String>, Vec<Turn>)> {
     let room = chats::is_room(chat_id).await?;
-    let mut rows: Vec<(i64, String, String, String, Option<String>)> = db::query!(
+    let mut rows: Vec<Said> = db::query!(
         "WITH RECURSIVE path(id, parent_id, depth) AS (
            SELECT id, parent_id, 0 FROM messages WHERE id = {tip} AND chat_id = {chat_id}
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
-         SELECT m.id, m.role, m.content, coalesce(u.name, '') AS author, s.text AS summary
+         SELECT m.id, m.role, m.content, coalesce(u.name, '') AS author, s.text AS summary, m.pointed
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN summaries s ON s.message_id = m.id ORDER BY p.depth DESC"
     )
-    .select()
-    .await?
-    .iter()
-    .map(|row| {
-        Ok((
-            row.try_get("id")?,
-            row.try_get("role")?,
-            row.try_get("content")?,
-            row.try_get("author")?,
-            row.try_get("summary")?,
-        ))
-    })
-    .collect::<laravel::Result<_>>()?;
-    let folded = rows.iter().rposition(|row| row.4.is_some());
-    let summary = folded.and_then(|last| rows.drain(..=last).next_back()?.4);
+    .select_as()
+    .await?;
+    let folded = rows.iter().rposition(|row| row.summary.is_some());
+    let summary = folded.and_then(|last| rows.drain(..=last).next_back()?.summary);
 
     let mut turns = Vec::with_capacity(rows.len());
-    for (id, role, mut text, author, _) in rows {
+    for said in rows {
+        let Said {
+            id,
+            role,
+            content: mut text,
+            author,
+            pointed,
+            ..
+        } = said;
         let mut pictures = Vec::new();
         if room && role == "user" {
             text = format!("{author}: {text}");
@@ -684,6 +693,9 @@ async fn turns(
                 );
             }
             text.push_str(&describe(&file, role == "user", sees_images));
+        }
+        if let Some(pointed) = pointed {
+            text.push_str(&pointed.told());
         }
         if !text.is_empty() {
             turns.push(Turn {

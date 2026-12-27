@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::prelude::*;
 
 use crate::actions::answers::{self, Terms};
+use crate::actions::artifacts::Pointed;
 use crate::actions::{chats, skills};
 use crate::models::{AiModel, Seat, User};
 
@@ -31,6 +32,8 @@ pub struct NewMessage {
     calls_ai: Option<bool>,
     /// Answers given in a form, as pairs of question and answer.
     form: Option<serde_json::Value>,
+    /// What the person has open beside the chat.
+    pointed: Option<Pointed>,
     /// The edited message: the new text becomes another version next to it.
     replaces: Option<i64>,
 }
@@ -98,6 +101,7 @@ pub async fn store(
                 replaces,
                 calls_ai,
                 form,
+                pointed,
                 aloud,
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
@@ -131,6 +135,16 @@ pub async fn store(
                 let form = form.to_string();
                 laravel::abort_if(form.len() > 40_000, 422)?;
                 db::query!("UPDATE messages SET form = {form} WHERE id = {question_id}")
+                    .update()
+                    .await?;
+            }
+            if let Some(pointed) = pointed {
+                let pointed = serde_json::to_string(&pointed.clone().checked(&user, &seat).await?)?;
+                db::query!("UPDATE messages SET pointed = {pointed} WHERE id = {question_id}")
+                    .update()
+                    .await?;
+            } else if let Some(old) = replaces {
+                db::query!("UPDATE messages SET pointed = (SELECT pointed FROM messages WHERE id = {old}) WHERE id = {question_id}")
                     .update()
                     .await?;
             }

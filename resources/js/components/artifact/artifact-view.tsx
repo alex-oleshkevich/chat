@@ -22,11 +22,22 @@ import {
     type LucideIcon,
 } from 'lucide-react';
 import { Link, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
+import {
+    lazy,
+    Suspense,
+    useEffect,
+    useImperativeHandle,
+    useRef,
+    useState,
+    type MouseEvent,
+    type ReactNode,
+    type Ref,
+} from 'react';
 import { toast } from 'sonner';
 
 import { ArtifactBody } from '@/components/artifact/body';
-import { PageEditor } from '@/components/artifact/editor';
+import type { CodeHandle } from '@/components/artifact/code-editor';
+import { PageEditor, type EditorHandle } from '@/components/artifact/editor';
 import { Confirm } from '@/components/confirm';
 import { CopyLink } from '@/components/copy-link';
 import { IconButton } from '@/components/icon-button';
@@ -42,8 +53,17 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Skeleton } from '@/components/ui/skeleton';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
-import type { Artifact, ArtifactKind, OpenedArtifact } from '@/types';
+import { tellStarred } from '@/lib/starred';
+import type { Artifact, ArtifactKind, OpenedArtifact, Pointed } from '@/types';
 import { cn } from 'cn';
+
+const CodeEditor = lazy(() => import('@/components/artifact/code-editor'));
+
+export interface ArtifactHandle {
+    /** Keeps what was changed by hand. Tells if it is kept. */
+    settle: () => Promise<boolean>;
+    letGo: () => void;
+}
 
 interface ArtifactViewProps {
     uid: string;
@@ -51,10 +71,21 @@ interface ArtifactViewProps {
     newest?: number;
     initial?: OpenedArtifact;
     editing?: boolean;
+    /** The way out. With it the view takes the whole screen, and without it the view is a panel beside the chat. */
+    lead?: ReactNode;
+    /** The chat stands to the left of the view and shares its rows. */
+    beside?: boolean;
+    /** The model works on it now, so hands are off. */
+    busy?: boolean;
+    onWhole?: (editing: boolean) => void;
     onClose?: () => void;
     onAsk?: (text: string) => void;
+    onPoint?: (pointed?: Pointed) => void;
     onUnsaved?: (unsaved: boolean) => void;
+    ref?: Ref<ArtifactHandle>;
 }
+
+type Mode = 'look' | 'edit' | 'code';
 
 const FORMATS: Record<ArtifactKind, Record<string, string>> = {
     page: { html: 'HTML' },
@@ -78,22 +109,68 @@ export function ArtifactView({
     newest = 0,
     initial,
     editing = false,
+    lead,
+    beside = false,
+    busy = false,
+    onWhole,
     onClose,
     onAsk,
+    onPoint,
     onUnsaved,
+    ref,
 }: ArtifactViewProps) {
+    const whole = lead !== undefined;
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
-    const [mode, setMode] = useState<'look' | 'code' | 'edit'>(editing ? 'edit' : 'look');
+    const [mode, setMode] = useState<Mode>(whole && editing ? 'edit' : 'look');
     const [code, setCode] = useState<string>();
     const [removing, setRemoving] = useState(false);
     const [screen, setScreen] = useState<Screen>('computer');
     const [readings, setReadings] = useState(0);
     const [touched, setTouched] = useState(false);
+    const [part, setPart] = useState<Omit<Pointed, 'artifact' | 'title'>>();
+    const [tools, setTools] = useState<HTMLElement | null>(null);
+    const paper = useRef<HTMLDivElement>(null);
+    const editor = useRef<EditorHandle>(null);
+    const source = useRef<CodeHandle>(null);
     const unsaved = mode === 'edit' ? touched : code !== undefined && code !== opened?.artifact.content;
 
+    const [wasWhole, setWasWhole] = useState(whole);
+    if (whole !== wasWhole) {
+        setWasWhole(whole);
+        setMode(whole && editing ? 'edit' : mode === 'edit' ? 'look' : mode);
+        setPart(undefined);
+    }
+
     useEffect(() => onUnsaved?.(unsaved), [onUnsaved, unsaved]);
+
+    const title = opened?.artifact.title;
+    useEffect(() => {
+        if (title === undefined || (!part && !whole)) {
+            onPoint?.();
+        } else {
+            onPoint?.({ artifact: uid, title, name: '', ...part });
+        }
+    }, [onPoint, uid, title, part, whole]);
+    useEffect(() => () => onPoint?.(), [onPoint]);
+
+    const points = onPoint !== undefined;
+    useEffect(() => {
+        if (mode !== 'look' || !points) {
+            return;
+        }
+        const read = () => {
+            const chosen = getSelection();
+            const words = chosen?.toString().trim();
+            if (words && paper.current?.contains(chosen!.anchorNode)) {
+                setPart(quoted(words));
+            }
+        };
+        document.addEventListener('selectionchange', read);
+
+        return () => document.removeEventListener('selectionchange', read);
+    }, [mode, points]);
 
     useEffect(() => {
         const abort = new AbortController();
@@ -108,8 +185,31 @@ export function ArtifactView({
         return () => abort.abort();
     }, [base, version, newest, readings]);
 
+    useImperativeHandle(ref, () => ({
+        settle: async () => {
+            if (!unsaved) {
+                return true;
+            }
+
+            return mode === 'edit'
+                ? (editor.current?.save() ?? true)
+                : change('POST', '/versions', { content: code, note: t('Edited by hand') });
+        },
+        letGo: () => {
+            editor.current?.letGo();
+            source.current?.letGo();
+            getSelection()?.removeAllRanges();
+            setPart(undefined);
+        },
+    }));
+
     if (!opened || opened.artifact.uid !== uid) {
-        return <Skeleton className="m-4 h-full" />;
+        return (
+            <div className={cn('flex h-full flex-col gap-4 p-4', beside && 'col-start-2 row-span-2')}>
+                {lead && <div className="flex">{lead}</div>}
+                <Skeleton className="flex-1" />
+            </div>
+        );
     }
     const { artifact, versions, comments, brand } = opened;
     const last = versions[0]?.number ?? artifact.number;
@@ -130,9 +230,31 @@ export function ArtifactView({
     }
 
     async function save(content: string, note: string) {
-        if (await change('POST', '/versions', { content, note })) {
-            setMode('look');
+        const saved = await change('POST', '/versions', { content, note });
+        if (saved) {
+            if (!beside) {
+                turn('look');
+            }
             toast(t('Saved as version :number.', { number: last + 1 }));
+        }
+
+        return saved;
+    }
+
+    function turn(next: Mode) {
+        setMode(next);
+        setPart(undefined);
+    }
+
+    async function star() {
+        if ((await change('PATCH', '', { starred: !artifact.starred })) && !artifact.starred) {
+            tellStarred();
+        }
+    }
+
+    function release(event: MouseEvent) {
+        if (part && mode === 'look' && getSelection()?.isCollapsed && !(event.target as Element).closest('button')) {
+            setPart(undefined);
         }
     }
 
@@ -151,18 +273,39 @@ export function ArtifactView({
 
     const ScreenIcon = SCREENS[screen].icon;
     const formats = Object.entries(FORMATS[artifact.kind]);
+    const modes = [
+        { item: 'look' as const, name: t('Preview'), Icon: EyeIcon },
+        ...(whole && artifact.kind === 'page'
+            ? [
+                  artifact.mine
+                      ? { item: 'edit' as const, name: t('Edit'), Icon: PencilIcon }
+                      : { item: 'edit' as const, name: t('Comments'), Icon: MessageSquareIcon },
+              ]
+            : []),
+        { item: 'code' as const, name: t('Source text'), Icon: CodeXmlIcon },
+    ];
 
     return (
-        <section aria-label={artifact.title} className="flex h-full min-h-0 min-w-0 flex-col">
-            <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 max-md:*:order-3">
-                <h2 className="min-w-24 flex-1 truncate max-md:order-1! max-md:basis-[calc(100%-6.5rem)] ps-1 text-[15px] font-semibold tracking-tight">
+        <section aria-label={artifact.title} className={beside ? 'contents' : 'flex h-full min-h-0 min-w-0 flex-col'}>
+            <header
+                className={cn(
+                    'flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 max-md:*:order-3',
+                    whole && 'border-b bg-background',
+                    beside && 'col-span-full row-start-1',
+                )}
+            >
+                {lead && <div className="flex shrink-0 items-center gap-1.5 max-md:order-1!">{lead}</div>}
+                <h2
+                    className={cn(
+                        'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
+                        !whole && 'max-md:basis-[calc(100%-6.5rem)]',
+                    )}
+                >
                     {artifact.title}
                 </h2>
+                <div ref={setTools} className="flex items-center gap-1 empty:hidden" />
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
-                    {[
-                        { item: 'look' as const, name: t('Preview'), Icon: EyeIcon },
-                        { item: 'code' as const, name: t('Source text'), Icon: CodeXmlIcon },
-                    ].map(({ item, name, Icon }) => (
+                    {modes.map(({ item, name, Icon }) => (
                         <button
                             key={item}
                             type="button"
@@ -172,7 +315,7 @@ export function ArtifactView({
                                 'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
-                            onClick={() => setMode(item)}
+                            onClick={() => (item === 'edit' && onWhole ? onWhole(true) : turn(item))}
                         >
                             <Icon className="size-4 md:hidden" />
                             <span className="max-md:hidden">{name}</span>
@@ -203,21 +346,22 @@ export function ArtifactView({
                                 })}
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-pressed={mode === 'edit'}
-                            className={mode === 'edit' ? 'bg-brand-soft text-brand' : undefined}
-                            // Beside the chat there is too little room for a page and its tools.
-                            onClick={() =>
-                                onClose
-                                    ? router.visit(`/a/${uid}?edit=true`)
-                                    : setMode(mode === 'edit' ? 'look' : 'edit')
-                            }
-                        >
-                            {artifact.mine ? <PencilIcon /> : <MessageSquareIcon />}
-                            <span className="max-md:sr-only">{artifact.mine ? t('Edit') : t('Comments')}</span>
-                        </Button>
+                        {!whole && (
+                            <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                    if (onWhole) {
+                                        onWhole(true);
+                                    } else {
+                                        router.visit(`/a/${uid}?edit=true`);
+                                    }
+                                }}
+                            >
+                                {artifact.mine ? <PencilIcon /> : <MessageSquareIcon />}
+                                <span className="max-md:sr-only">{artifact.mine ? t('Edit') : t('Comments')}</span>
+                            </Button>
+                        )}
                     </>
                 )}
                 <DropdownMenu>
@@ -290,7 +434,7 @@ export function ArtifactView({
                             }
                         />
                         <DropdownMenuContent align="end" className="w-52">
-                            <DropdownMenuItem onClick={() => change('PATCH', '', { starred: !artifact.starred })}>
+                            <DropdownMenuItem onClick={star}>
                                 <StarIcon className={artifact.starred ? 'fill-current' : undefined} />
                                 {artifact.starred ? t('Remove from favorites') : t('Add to favorites')}
                             </DropdownMenuItem>
@@ -309,8 +453,11 @@ export function ArtifactView({
                                     {t('Make three other looks')}
                                 </DropdownMenuItem>
                             )}
-                            {onClose && (
-                                <DropdownMenuItem render={<Link href={`/a/${uid}`} />}>
+                            {!whole && (
+                                <DropdownMenuItem
+                                    onClick={() => onWhole?.(false)}
+                                    render={onWhole ? undefined : <Link href={`/a/${uid}`} />}
+                                >
                                     <Maximize2Icon />
                                     {t('Open on the whole page')}
                                 </DropdownMenuItem>
@@ -323,63 +470,96 @@ export function ArtifactView({
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
-                {onClose && (
+                {onClose && !whole && (
                     <IconButton label={t('Close')} className="max-md:order-2!" onClick={onClose}>
                         <XIcon />
                     </IconButton>
                 )}
             </header>
-            {artifact.number < last && (
-                <div className="mx-3 mb-2 flex flex-wrap items-center gap-3 rounded-xl bg-muted px-4 py-2">
-                    <p className="flex-1">{t('This is an old version.')}</p>
-                    <Button size="sm" variant="ghost" onClick={() => setVersion(undefined)}>
-                        {t('To the newest')}
-                    </Button>
-                    {artifact.mine && (
-                        <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                                save(artifact.content, t('Back to version :number', { number: artifact.number }))
-                            }
-                        >
-                            {t('Bring it back')}
+            <div
+                className={cn(
+                    'flex min-h-0 min-w-0 flex-1 flex-col',
+                    whole && 'bg-canvas',
+                    beside && 'col-start-2 row-start-2',
+                )}
+            >
+                {artifact.number < last && (
+                    <div className="m-3 mb-0 flex flex-wrap items-center gap-3 rounded-xl bg-attn-soft px-4 py-2">
+                        <p className="flex-1">{t('This is an old version.')}</p>
+                        <Button size="sm" variant="ghost" onClick={() => setVersion(undefined)}>
+                            {t('To the newest')}
                         </Button>
-                    )}
-                </div>
-            )}
-            <div className="flex min-h-0 flex-1 px-3 pb-3">
+                        {artifact.mine && (
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                    save(artifact.content, t('Back to version :number', { number: artifact.number }))
+                                }
+                            >
+                                {t('Bring it back')}
+                            </Button>
+                        )}
+                    </div>
+                )}
                 {mode === 'look' && (
-                    <ArtifactBody
-                        artifact={artifact}
-                        raw={raw}
-                        frameClass={SCREENS[screen].frame}
-                        onChange={artifact.mine ? (content) => save(content, t('Edited by hand')) : undefined}
-                    />
+                    <div
+                        ref={paper}
+                        className={cn('flex min-h-0 flex-1 px-3 pb-3', whole && 'p-3 md:p-5')}
+                        onClick={release}
+                    >
+                        <ArtifactBody
+                            artifact={artifact}
+                            raw={raw}
+                            frameClass={SCREENS[screen].frame}
+                            onChange={
+                                artifact.mine && !busy ? (content) => save(content, t('Edited by hand')) : undefined
+                            }
+                        />
+                    </div>
                 )}
                 {mode === 'edit' && (
                     <PageEditor
+                        ref={editor}
                         artifact={artifact}
                         comments={comments}
                         brand={brand}
                         raw={raw}
                         frameClass={SCREENS[screen].frame}
+                        tools={tools}
+                        withChat={beside}
+                        busy={busy}
                         onSave={(html) => save(html, t('Edited by hand'))}
                         onTouched={setTouched}
-                        onCancel={() => setMode('look')}
+                        onPick={setPart}
+                        onCancel={() => setReadings((count) => count + 1)}
                         onCommentsChange={() => setReadings((count) => count + 1)}
                     />
                 )}
                 {mode === 'code' && (
-                    <div className="flex size-full flex-col gap-2">
-                        <textarea
-                            aria-label={t('Source text')}
-                            spellCheck={false}
-                            readOnly={!artifact.mine}
-                            className="min-h-0 w-full flex-1 resize-none rounded-xl bg-muted p-4 font-mono text-[13px] leading-relaxed outline-none"
-                            value={code ?? artifact.content}
-                            onChange={(event) => setCode(event.target.value)}
-                        />
+                    <div className={cn('flex min-h-0 flex-1 flex-col gap-2 px-3 pb-3', whole && 'p-3 md:p-5')}>
+                        <Suspense fallback={<Skeleton className="flex-1" />}>
+                            <CodeEditor
+                                ref={source}
+                                kind={artifact.kind}
+                                title={artifact.title}
+                                value={code ?? artifact.content}
+                                readOnly={!artifact.mine || busy}
+                                onChange={setCode}
+                                onSelect={(chosen) =>
+                                    setPart(
+                                        chosen && {
+                                            ...quoted(chosen.words),
+                                            name:
+                                                chosen.from === chosen.to
+                                                    ? t('Line :number', { number: chosen.from })
+                                                    : t('Lines :from–:to', { from: chosen.from, to: chosen.to }),
+                                            place: `lines ${chosen.from}-${chosen.to}`,
+                                        },
+                                    )
+                                }
+                            />
+                        </Suspense>
                         {code !== undefined && code !== artifact.content && (
                             <div className="flex justify-end gap-2">
                                 <Button variant="ghost" onClick={() => setCode(undefined)}>
@@ -402,6 +582,12 @@ export function ArtifactView({
             </Confirm>
         </section>
     );
+}
+
+const MOST_WORDS = 4000;
+
+function quoted(words: string) {
+    return { name: `“${words.slice(0, 120)}”`, words: words.slice(0, MOST_WORDS) };
 }
 
 const ACCESS = {

@@ -194,6 +194,7 @@ export interface Message {
     user_id: number | null;
     author: string | null;
     form: { call_id: string; answers: FormAnswer[] } | null;
+    pointed: Pick<Pointed, 'artifact' | 'title' | 'name'> | null;
     screens: ScreenLink[];
     /** Ordered videos that are not here yet. */
     videos: { id: number; title: string; failed: boolean }[];
@@ -201,9 +202,21 @@ export interface Message {
     summary: string | null;
 }
 
+/** The artifact open beside the chat and the part of it the question is about. */
+export interface Pointed {
+    artifact: string;
+    title: string;
+    /** Empty when the whole artifact is meant. */
+    name: string;
+    place?: string;
+    html?: string;
+    words?: string;
+}
+
 export interface Outgoing {
     text: string;
     files: FileCard[];
+    pointed?: Pointed;
     skill?: { uid: string; title: string };
     form?: Message['form'];
     /** False when the words are only for the people in a shared chat. */

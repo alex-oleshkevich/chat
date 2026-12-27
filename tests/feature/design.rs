@@ -183,3 +183,56 @@ async fn a_page_is_seen_while_it_is_written(app: Application) {
         .unwrap();
     assert_eq!(drafts, Some(1));
 }
+
+#[laravel::test]
+async fn a_question_can_point_at_a_part_of_a_page(app: Application) {
+    let user = person("ann@example.com").await;
+    let uid = page(&app, &user).await;
+    let chat = start_chat(&app, &user, "hi").await;
+    let first = settled(&app, &user, &chat).await;
+    let ask = |client_id: &str, more: Value| {
+        let mut body = json!({ "client_id": client_id, "content": "calmer, please" });
+        body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+
+        app.post(format!("/c/{chat}/messages")).json(body)
+    };
+    let heading = json!({ "artifact": uid, "name": "Cups", "place": "body>:nth-child(1)", "html": "<h1>Cups</h1>" });
+
+    ask("client-pointed", json!({ "pointed": heading }))
+        .acting_as(&user)
+        .await
+        .assert_no_content();
+    let talk = settled(&app, &user, &chat).await;
+    assert_eq!(talk[first.len()]["content"], "calmer, please");
+    assert_eq!(
+        talk[first.len()]["pointed"],
+        json!({ "artifact": uid, "title": "Cups", "name": "Cups" })
+    );
+    assert!(
+        talk[first.len() + 1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("sees the heading")
+    );
+
+    ask("client-reworded", json!({ "replaces": talk[first.len()]["id"] }))
+        .acting_as(&user)
+        .await
+        .assert_no_content();
+    let reworded = settled(&app, &user, &chat).await;
+    assert!(
+        reworded[first.len() + 1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("sees the heading")
+    );
+
+    let stranger = person("bob@example.com").await;
+    let own = start_chat(&app, &stranger, "hi").await;
+    settled(&app, &stranger, &own).await;
+    app.post(format!("/c/{own}/messages"))
+        .json(json!({ "client_id": "client-stranger", "content": "read it", "pointed": heading }))
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+}
