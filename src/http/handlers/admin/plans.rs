@@ -116,9 +116,12 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
     db::transaction(async |_| {
         for plan in &form.plans {
             let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
+            if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source='paddle' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
+                laravel::abort!(422, "A hidden plan cannot have a Paddle price or active Paddle subscriptions");
+            }
             let selected = serde_json::from_str::<Vec<i64>>(&plan.model_ids).map_err(|_| laravel::abort_with(422,"Invalid model list"))?;
             let ids = serde_json::to_string(&selected)?;
-            if db::query!("SELECT count(*) FROM ai_models WHERE id IN (SELECT value FROM json_each({ids}))").scalar::<i64>().await? != Some(selected.len() as i64) {
+            if db::query!("SELECT count(*) FROM ai_models WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each({ids}))").scalar::<i64>().await? != Some(selected.len() as i64) {
                 laravel::abort!(422, "Unknown or duplicate model");
             }
             if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {

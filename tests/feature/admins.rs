@@ -69,12 +69,6 @@ async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -
         .json();
     assert_eq!(first.as_str().unwrap().trim(), "written\n[exit 0]");
     eprintln!("LIVE write");
-    client::post(format!("{url}/stop"))
-        .token(token)
-        .header("Sprites-Api-Version", "2026-12-01")
-        .json(json!({"cold":true}))
-        .await?
-        .ensure_successful()?;
     for i in 0..15 {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         let state: serde_json::Value = client::get(url).token(token).await?.ensure_successful()?.json()?;

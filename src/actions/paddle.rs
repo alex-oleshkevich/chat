@@ -95,8 +95,8 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
         .await?
         .is_none()
     {
-        tracing::warn!(paddle_id, "ignored new subscription to hidden plan");
-        return Ok(());
+        tracing::error!(paddle_id, "Paddle subscription to hidden plan needs reconciliation");
+        laravel::abort!(409, "Unexpected subscription to hidden plan");
     }
     let state = match data["status"].as_str().unwrap_or_default() {
         "active" | "trialing" => "active",
@@ -154,6 +154,13 @@ async fn paid(data: &Value) -> laravel::Result<()> {
         return Ok(());
     };
     let plan = plan_of(data).await?;
+    if let Some(hidden) = plan.as_ref().filter(|plan| plan.hidden)
+        && db::query!("SELECT 1 FROM subscriptions WHERE paddle_id={subscription} AND plan_id={hidden.id} AND user_id={user_id} AND state<>'ended'")
+            .scalar::<i64>().await?.is_none()
+    {
+        tracing::error!(paddle_id, "Paddle payment for hidden plan needs reconciliation");
+        laravel::abort!(409, "Unexpected payment for hidden plan");
+    }
     let plan_id = plan.as_ref().map(|plan| plan.id);
     let totals = &data["details"]["payout_totals"];
     let cents = |name: &str| {
