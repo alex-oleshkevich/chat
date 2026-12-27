@@ -3,12 +3,14 @@ import {
     AudioBufferSink,
     AudioBufferSource,
     BufferTarget,
+    canEncodeAudio,
     CanvasSink,
     CanvasSource,
     getFirstEncodableAudioCodec,
     getFirstEncodableVideoCodec,
     Input,
     Mp4OutputFormat,
+    OggOutputFormat,
     Output,
     QUALITY_HIGH,
     UrlSource,
@@ -46,8 +48,17 @@ export async function measure(uid: string) {
 export const lengthOf = (clips: Clip[]) => clips.reduce((sum, clip) => sum + clip.to - clip.from, 0);
 
 /** One track for the whole film, so clips with different sound, or with none, fit together. */
-async function soundOf(clips: Clip[], inputs: Input[]) {
+async function soundOf(clips: Clip[], inputs: Input[], fade = 0) {
     const mix = new OfflineAudioContext(2, Math.ceil(lengthOf(clips) * SOUND_RATE), SOUND_RATE);
+    const whole = lengthOf(clips);
+    const volume = mix.createGain();
+    volume.connect(mix.destination);
+    if (fade > 0) {
+        volume.gain.setValueAtTime(0, 0);
+        volume.gain.linearRampToValueAtTime(1, Math.min(fade, whole / 2));
+        volume.gain.setValueAtTime(1, Math.max(whole - fade, whole / 2));
+        volume.gain.linearRampToValueAtTime(0, whole);
+    }
     let start = 0;
     let heard = false;
     for (const [index, clip] of clips.entries()) {
@@ -57,7 +68,7 @@ async function soundOf(clips: Clip[], inputs: Input[]) {
             for await (const { buffer, timestamp } of new AudioBufferSink(track).buffers(clip.from, clip.to)) {
                 const piece = mix.createBufferSource();
                 piece.buffer = buffer;
-                piece.connect(mix.destination);
+                piece.connect(volume);
                 const skipped = Math.max(0, clip.from - timestamp);
                 const at = Math.max(clip.from, timestamp);
                 piece.start(start + at - clip.from, skipped, Math.max(0, clip.to - at));
@@ -67,6 +78,50 @@ async function soundOf(clips: Clip[], inputs: Input[]) {
     }
 
     return heard ? mix.startRendering() : undefined;
+}
+
+const FADE_SECONDS = 1.5;
+
+/** Cuts the clips and joins them into one recording. */
+export async function joinSound(clips: Clip[], name: string, smooth: boolean) {
+    const inputs = clips.map((clip) => opened(clip.uid));
+    try {
+        const sound = await soundOf(clips, inputs, smooth ? FADE_SECONDS : 0);
+        // Everything plays AAC, but not every browser can make it.
+        const aac = await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: SOUND_RATE });
+        const format = aac ? new Mp4OutputFormat() : new OggOutputFormat();
+        const codec = aac ? 'aac' : await getFirstEncodableAudioCodec(format.getSupportedAudioCodecs());
+        if (!sound || !codec) {
+            throw new Error(t('This browser cannot save sound. Try a newer Chrome, Edge or Safari.'));
+        }
+        const output = new Output({ format, target: new BufferTarget() });
+        const speaker = new AudioBufferSource({ codec, quality: QUALITY_HIGH });
+        output.addAudioTrack(speaker);
+        await output.start();
+        await speaker.add(sound);
+        speaker.close();
+        await output.finalize();
+        const [ending, type] = aac ? ['m4a', 'audio/mp4'] : ['ogg', 'audio/ogg'];
+
+        return new File([output.target.buffer!], `${name}.${ending}`, { type });
+    } finally {
+        inputs.forEach((input) => input.dispose());
+    }
+}
+
+const PEAK_RATE = 8000;
+
+/** How loud the recording is at every one of `count` places, from 0 to 1. */
+export async function peaksOf(uid: string, count: number, signal: AbortSignal) {
+    const bytes = await (await fetch(`/files/${uid}`, { signal })).arrayBuffer();
+    const samples = (await new OfflineAudioContext(1, 1, PEAK_RATE).decodeAudioData(bytes)).getChannelData(0);
+    const step = Math.max(1, Math.floor(samples.length / count));
+    const peaks = Array.from({ length: count }, (_, place) =>
+        samples.subarray(place * step, (place + 1) * step).reduce((most, value) => Math.max(most, Math.abs(value)), 0),
+    );
+    const loudest = Math.max(0.01, ...peaks);
+
+    return peaks.map((peak) => peak / loudest);
 }
 
 /** Cuts the clips and joins them into one MP4. The first clip gives the size of the picture. */

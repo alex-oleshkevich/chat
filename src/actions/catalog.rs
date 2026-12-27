@@ -224,19 +224,30 @@ fn purpose_of(model: &Value, slug: &str) -> Purpose {
         Purpose::Transcription
     } else if gives("embeddings") || slug.contains("embedding") {
         Purpose::Embedding
+    } else if gives("audio") && request_price(model).is_some() {
+        Purpose::Music
     } else {
         Purpose::Chat
     }
 }
 
+fn dollars(value: &Value) -> Option<f64> {
+    value.as_str()?.parse::<f64>().ok().filter(|price| *price > 0.0)
+}
+
+/// Models of music are paid by the song, and talking models that give sound are paid by tokens.
+fn request_price(model: &Value) -> Option<f64> {
+    dollars(&model["pricing"]["request"])
+}
+
 fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
-    let dollars = |value: &Value| value.as_str()?.parse::<f64>().ok().filter(|price| *price > 0.0);
     let pricing = &model["pricing"];
     let price = match purpose {
         Purpose::Image => dollars(&pricing["image_output"])? * PICTURE_TOKENS,
         Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
         Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
         Purpose::Video => second_of_video(&model["pricing_skus"])?,
+        Purpose::Music => request_price(model)?,
         _ => return None,
     };
 
@@ -328,6 +339,11 @@ pub async fn check_all() -> laravel::Result<()> {
         if let Ok(found) = found {
             refresh(id, kind, &found, now).await?;
         }
+        if kind == ProviderKind::Openrouter
+            && let Some(used) = used(&base_url, key.as_deref()).await
+        {
+            count(id, used).await?;
+        }
     }
 
     Ok(())
@@ -383,6 +399,33 @@ async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], n
         Ok(())
     })
     .await
+}
+
+/// Notes what the key has spent by the count of the provider. A smaller number than before is a count begun anew.
+async fn count(provider_id: i64, used_nano: i64) -> laravel::Result<()> {
+    let now = now_ms();
+    db::query!("DELETE FROM provider_counts WHERE provider_id = {provider_id} AND used_nano > {used_nano}")
+        .delete()
+        .await?;
+    db::query!(
+        "INSERT OR REPLACE INTO provider_counts (provider_id, counted_at, used_nano) VALUES ({provider_id}, {now}, {used_nano})"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
+async fn used(base_url: &str, key: Option<&str>) -> Option<i64> {
+    let about = get(&format!("{base_url}/key"), ProviderKind::Openrouter, key)
+        .await
+        .ok()?;
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "nobody spends billions of dollars with one key"
+    )]
+    Some((about["data"]["usage"].as_f64()? * 1e9) as i64)
 }
 
 async fn balance(base_url: &str, key: Option<&str>) -> Option<i64> {
@@ -488,6 +531,14 @@ mod tests {
         assert_eq!(
             read("transcription", json!({ "prompt": "0.0000611111111111" }), json!(null)),
             (Purpose::Transcription, Some(3_666_667), false)
+        );
+        assert_eq!(
+            read("audio", json!({ "prompt": "0", "request": "0.1" }), json!(null)),
+            (Purpose::Music, Some(100_000_000), false)
+        );
+        assert_eq!(
+            read("audio", json!({ "prompt": "0.0000025" }), json!(null)).0,
+            Purpose::Chat
         );
     }
 }

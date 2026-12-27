@@ -42,6 +42,14 @@ pub struct Trouble {
     pub problem: String,
 }
 
+/// What the resellers counted beside what we wrote down for the same time.
+#[derive(Serialize, db::FromRow)]
+pub struct Count {
+    pub since: i64,
+    pub theirs_nano: i64,
+    pub ours_nano: i64,
+}
+
 #[derive(Serialize)]
 pub struct Overview {
     pub totals: Totals,
@@ -51,6 +59,7 @@ pub struct Overview {
     pub kinds: Vec<Share>,
     pub troubles: Vec<Trouble>,
     pub balance_nano: Option<i64>,
+    pub counts: Option<Count>,
 }
 
 pub async fn overview() -> laravel::Result<Overview> {
@@ -116,6 +125,20 @@ pub async fn overview() -> laravel::Result<Overview> {
             .await?
             .flatten();
 
+    let counts = db::query!(
+        "SELECT since, theirs_nano, ours_nano FROM (
+           SELECT min(s.since) AS since, sum(s.theirs) AS theirs_nano, sum((
+             SELECT coalesce(sum(c.cost_nano), 0) FROM usage_calls c
+             WHERE c.provider_kind = p.kind AND c.provider_name = p.name AND c.funding <> 'own_key' AND c.status = 'settled'
+               AND c.finished_at > s.since AND c.finished_at <= s.until)) AS ours_nano
+           FROM (SELECT provider_id, min(counted_at) AS since, max(counted_at) AS until, max(used_nano) - min(used_nano) AS theirs
+                 FROM provider_counts WHERE counted_at >= {thirty} GROUP BY provider_id HAVING count(*) > 1) s
+           JOIN providers p ON p.id = s.provider_id)
+         WHERE since IS NOT NULL"
+    )
+    .select_one_as()
+    .await?;
+
     Ok(Overview {
         totals,
         days,
@@ -124,5 +147,6 @@ pub async fn overview() -> laravel::Result<Overview> {
         kinds,
         troubles,
         balance_nano,
+        counts,
     })
 }

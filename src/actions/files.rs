@@ -227,13 +227,39 @@ pub async fn bytes(file: &StoredFile) -> laravel::Result<Vec<u8>> {
 
 pub async fn erase(uid: &str) -> laravel::Result<()> {
     storage::delete(&path(uid)).await?;
-    storage::delete(&format!("{}.preview", path(uid))).await?;
+    for copy in [Copy::Preview, Copy::Page] {
+        storage::delete(&copy.path(uid)).await?;
+    }
     db::query!("DELETE FROM files WHERE uid = {uid}").delete().await?;
 
     Ok(())
 }
 
-const PREVIEW_SIDE: u32 = 720;
+/// A smaller copy of a picture.
+#[derive(Clone, Copy)]
+enum Copy {
+    Preview,
+    Page,
+}
+
+impl Copy {
+    fn side(self) -> u32 {
+        match self {
+            Self::Preview => 720,
+            Self::Page => 1600,
+        }
+    }
+
+    fn path(self, uid: &str) -> String {
+        let ending = match self {
+            Self::Preview => "preview",
+            Self::Page => "page",
+        };
+
+        format!("{}.{ending}", path(uid))
+    }
+}
+
 const MOST_SIDE: u32 = 16_000;
 
 /// Unpacked pictures are large, so only a few are held in memory at once.
@@ -241,21 +267,36 @@ pub static UNPACKING: Semaphore = Semaphore::const_new(2);
 
 /// The path of a small copy, made at the first request.
 pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
+    smaller(file, Copy::Preview).await
+}
+
+/// A picture to put into a page: its type and bytes.
+pub async fn for_page(file: &StoredFile) -> laravel::Result<(&'static str, Vec<u8>)> {
+    let bytes = storage::get_with_limit(&smaller(file, Copy::Page).await?, MAX_BYTES)
+        .await?
+        .to_vec();
+    let mime = image::guess_format(&bytes).map_or("application/octet-stream", |format| format.to_mime_type());
+
+    Ok((mime, bytes))
+}
+
+async fn smaller(file: &StoredFile, copy: Copy) -> laravel::Result<String> {
+    let most = copy.side();
     let small = [file.width, file.height]
         .into_iter()
         .flatten()
-        .all(|side| side <= i64::from(PREVIEW_SIDE) * 3 / 2);
+        .all(|side| side <= i64::from(most) * 3 / 2);
     if file.kind != FileKind::Image || file.mime == "image/gif" || (small && file.bytes < 400_000) {
         return Ok(file.path());
     }
-    let path = format!("{}.preview", file.path());
+    let path = copy.path(&file.uid);
     if storage::exists(&path).await? {
         return Ok(path);
     }
 
     let _room = UNPACKING.acquire().await?;
     let bytes = bytes(file).await?;
-    let Some(made) = spawn_blocking(move || shrink(&bytes)).await? else {
+    let Some(made) = spawn_blocking(move || shrink(&bytes, most)).await? else {
         return Ok(file.path());
     };
     storage::put(&path, made).await?;
@@ -309,8 +350,8 @@ fn opaque_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(made.into_inner())
 }
 
-fn shrink(bytes: &[u8]) -> Option<Vec<u8>> {
-    let picture = unpack(bytes)?.thumbnail(PREVIEW_SIDE, PREVIEW_SIDE * 2);
+fn shrink(bytes: &[u8], most: u32) -> Option<Vec<u8>> {
+    let picture = unpack(bytes)?.thumbnail(most, most * 2);
 
     let mut made = Cursor::new(Vec::new());
     if picture.color().has_alpha() {

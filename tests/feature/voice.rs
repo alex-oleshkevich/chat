@@ -77,6 +77,10 @@ async fn another_model_answers_for_a_silent_one(app: Application) {
         .insert()
         .await
         .unwrap();
+    db::query!("UPDATE ai_models SET input_pico = 1, output_pico = 1 WHERE id = {chosen}")
+        .update()
+        .await
+        .unwrap();
 
     let uid = start_chat(&app, &user, "broken provider").await;
     let answer = settled(&app, &user, &uid).await[1].clone();
@@ -85,4 +89,63 @@ async fn another_model_answers_for_a_silent_one(app: Application) {
     assert_eq!(answer["model_name"], "spare-model");
     assert_eq!(answer["stands_in_for"], "Test model");
     assert!(bill(&answer).await.0 > 0);
+}
+
+#[laravel::test]
+async fn an_answer_is_heard_while_it_is_written(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("speaker", "speech").await;
+    let asked = json!({ "client_id": "client-aloud", "content": "slow story", "aloud": true });
+    let uid = app
+        .post("/chats")
+        .acting_as(&user)
+        .json(asked)
+        .await
+        .assert_ok()
+        .json()["uid"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let answer = loop {
+        let page: Value = app
+            .get(format!("/c/{uid}/messages"))
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .json();
+        if page["messages"][1]["content"] == "Hello out loud" {
+            break page["messages"][1]["id"].clone();
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    };
+    let voice = format!("/c/{uid}/messages/{answer}/voice");
+    let ask = async || -> Value {
+        app.post(&voice)
+            .acting_as(&user)
+            .json(json!({ "part": 0 }))
+            .await
+            .assert_ok()
+            .json()
+    };
+
+    assert_eq!(ask().await["sound"], Value::Null);
+    app.delete(format!("/c/{uid}/answer")).acting_as(&user).await;
+    settled(&app, &user, &uid).await;
+    assert_eq!(ask().await["parts"], 1);
+}
+
+#[laravel::test]
+async fn a_description_becomes_a_song(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("composer", "music").await;
+
+    let uid = start_chat(&app, &user, "compose a jingle").await;
+    let answer = &settled(&app, &user, &uid).await[1];
+
+    assert_eq!(answer["status"], "done", "{answer}");
+    assert_eq!(answer["files"][0]["name"], "Jingle.mp3");
+    assert_eq!(answer["files"][0]["bytes"], 7);
+    assert_eq!(spent("music").await, Some(100_000_000));
 }

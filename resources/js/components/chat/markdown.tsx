@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent } from 'react';
 
+import { Diagram } from '@/components/artifact/diagram';
 import { highlight } from '@/lib/highlight';
 import { t } from '@/lib/i18n';
 import { GrowingMarkdown, render } from '@/lib/markdown';
@@ -59,7 +60,15 @@ export const Markdown = memo(function Markdown({ text, growing, onCite }: Markdo
         <div className="prose-chat" dir="auto" onClick={click}>
             {blocks.map((block, index) =>
                 block.code ? (
-                    <Code key={index} {...block.code} open={growing && index === blocks.length - 1} />
+                    block.code.language === 'mermaid' && !(growing && index === blocks.length - 1) ? (
+                        <div key={index} className="rounded-2xl p-4 shadow-hairline">
+                            <Diagram source={block.code.text}>
+                                <Code {...block.code} open={false} />
+                            </Diagram>
+                        </div>
+                    ) : (
+                        <Code key={index} {...block.code} open={growing && index === blocks.length - 1} />
+                    )
                 ) : (
                     <Html key={index} html={block.html} />
                 ),

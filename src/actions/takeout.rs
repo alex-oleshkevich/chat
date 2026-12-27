@@ -6,7 +6,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use zip::write::{SimpleFileOptions, StreamWriter, ZipWriter};
 
-use crate::actions::artifacts::ArtifactKind;
+use crate::actions::artifacts::Artifact;
 use crate::actions::files::{self, StoredFile};
 use crate::actions::{exports, facts, skills};
 use crate::models::{Seat, User};
@@ -120,16 +120,17 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
             .await?;
     }
 
-    let made: Vec<(ArtifactKind, String, String)> = db::query!(
-        "SELECT a.kind, a.title, v.content FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+    let made: Vec<Artifact> = db::query!(
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, 1 AS mine,
+           v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL
            AND v.number = (SELECT max(number) FROM artifact_versions WHERE artifact_id = a.id) ORDER BY a.id"
     )
     .select_as()
     .await?;
-    for (kind, title, content) in made {
-        let (bytes, ending) = exports::artifact(kind, &title, content, "", workspace_id).await?;
-        parcel.put("made-here", &title, ending, &bytes).await?;
+    for artifact in made {
+        let (bytes, ending) = exports::artifact(&artifact, "").await?;
+        parcel.put("made-here", &artifact.title, ending, &bytes).await?;
     }
 
     let stored: Vec<StoredFile> = db::query!(

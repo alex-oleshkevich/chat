@@ -5,6 +5,7 @@ import { useRef, useState } from 'react';
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
+import { beginTalk, Talk } from '@/components/chat/talk';
 import { Bubble } from '@/components/chat/bubble';
 import { QuestionFiles, Thinking } from '@/components/chat/message-view';
 import { PlanOver } from '@/components/plan-over';
@@ -40,6 +41,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const [lastModel, setLastModel] = usePreference<string>('model', '');
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
     const [connections, setConnections] = useState<string[] | null>(null);
+    const [talking, setTalking] = useState(false);
     const [asked, setAsked] = useState<Outgoing>();
     const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
@@ -64,20 +66,26 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                 connections,
                 folder_id,
                 model_id: model?.id,
+                aloud: question.aloud,
             });
             questionArrived();
             forgetOver();
             router.visit(`/c/${uid}`);
+
+            return true;
         } catch (error) {
             setAsked(undefined);
             composer.current?.put(question);
             report(error);
+
+            return false;
         }
     }
 
     return (
         <>
             <Head title={t('New chat')} />
+            {talking && <Talk onSay={start} onClose={() => setTalking(false)} />}
             <Bar>
                 {folders.length > 0 && (
                     <DropdownMenu>
@@ -144,6 +152,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                 skill={skill}
                                 listSide={wide ? 'below' : 'above'}
                                 onSend={start}
+                                onTalk={async () => setTalking(await beginTalk())}
                             />
                             {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && (
                                 <div className="mt-4 flex flex-wrap justify-center gap-2 max-md:order-first max-md:mt-0 max-md:mb-4">

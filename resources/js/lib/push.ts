@@ -28,7 +28,12 @@ export async function subscribe(key: string) {
         ),
     });
     const { endpoint, keys } = made.toJSON();
-    await send('POST', '/devices', { endpoint, p256dh: keys?.p256dh, auth: keys?.auth });
+    try {
+        await send('POST', '/devices', { endpoint, p256dh: keys?.p256dh, auth: keys?.auth });
+    } catch (error) {
+        await made.unsubscribe();
+        throw error;
+    }
 }
 
 export async function unsubscribe() {

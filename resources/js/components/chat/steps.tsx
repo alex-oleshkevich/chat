@@ -9,6 +9,7 @@ import {
     GlobeIcon,
     ImageIcon,
     LayersIcon,
+    MusicIcon,
     PencilIcon,
     PlugIcon,
     RepeatIcon,
@@ -30,6 +31,7 @@ const ICONS: Record<string, LucideIcon> = {
     read_file: FileSearchIcon,
     make_image: ImageIcon,
     make_sound: AudioLinesIcon,
+    make_music: MusicIcon,
     make_video: VideoIcon,
     create_artifact: LayersIcon,
     read_artifact: FileSearchIcon,
@@ -56,6 +58,8 @@ function words(step: Step): string {
             return running ? t('Drawing') : t('Drew a picture');
         case 'make_sound':
             return running ? t('Recording') : t('Recorded');
+        case 'make_music':
+            return running ? t('Composing') : t('Composed');
         case 'make_video':
             return running ? t('Ordering a video') : t('Ordered a video');
         case 'create_artifact':

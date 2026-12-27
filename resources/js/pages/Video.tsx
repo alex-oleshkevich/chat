@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { ArrowDownIcon, ArrowUpIcon, DownloadIcon, PlusIcon, UploadIcon, XIcon } from 'lucide-react';
-import { useRef, useState, type ChangeEvent } from 'react';
+import { ArrowDownIcon, ArrowUpIcon, AudioLinesIcon, DownloadIcon, PlusIcon, UploadIcon, XIcon } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
@@ -12,10 +12,11 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Switch } from '@/components/ui/switch';
 import { Spinner } from '@/components/ui/spinner';
 import { reason, upload } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { join, lengthOf, measure, type Clip } from '@/lib/video';
+import { join, joinSound, lengthOf, measure, peaksOf, type Clip } from '@/lib/video';
 import type { FileCard } from '@/types';
 import { cn } from 'cn';
 
@@ -37,15 +38,17 @@ export default function VideoPage(props: VideoProps) {
 }
 
 function Editor({ video, others }: VideoProps) {
+    const isSound = video.kind === 'audio';
+    const [smooth, setSmooth] = useState(false);
     const [clips, setClips] = useState(() => [clipOf(video)]);
     const [open, setOpen] = useState(0);
     const [done, setDone] = useState<number>();
-    const player = useRef<HTMLVideoElement>(null);
+    const player = useRef<HTMLVideoElement & HTMLAudioElement>(null);
     const plays = useRef(false);
     const picker = useRef<HTMLInputElement>(null);
     const shown = clips[Math.min(open, clips.length - 1)];
     const known = clips.every((clip) => clip.length > 0);
-    const touched = clips.length > 1 || clips.some((clip) => clip.from > 0 || clip.to < clip.length);
+    const touched = smooth || clips.length > 1 || clips.some((clip) => clip.from > 0 || clip.to < clip.length);
     const busy = done !== undefined;
 
     const change = (key: string, patch: Partial<Clip>) =>
@@ -60,7 +63,7 @@ function Editor({ video, others }: VideoProps) {
                 const length = Number.isFinite(told) ? told : await measure(clip.uid);
                 change(clip.key, { length, to: length });
             } catch {
-                toast.error(t('This video did not open.'));
+                toast.error(isSound ? t('This recording did not open.') : t('This video did not open.'));
             }
         },
         opened: () => {
@@ -118,10 +121,11 @@ function Editor({ video, others }: VideoProps) {
             setDone(0);
             player.current?.pause();
             try {
-                const name = `${video.name.replace(/\.[^.]+$/, '')}.mp4`;
-                const made = await upload(await join(clips, name, setDone), video.uid);
-                toast.success(t('Saved as a new video'));
-                router.visit(`/video/${made.uid}`);
+                const name = video.name.replace(/\.[^.]+$/, '');
+                const file = isSound ? await joinSound(clips, name, smooth) : await join(clips, `${name}.mp4`, setDone);
+                const made = await upload(file, video.uid);
+                toast.success(isSound ? t('Saved as a new recording') : t('Saved as a new video'));
+                router.visit(`/${isSound ? 'sound' : 'video'}/${made.uid}`);
             } catch (error) {
                 toast.error(reason(error));
                 setDone(undefined);
@@ -151,27 +155,44 @@ function Editor({ video, others }: VideoProps) {
                 </Button>
                 <Button size="sm" disabled={busy || !known || !touched} onClick={handle.save}>
                     {busy && <Spinner />}
-                    {busy ? `${Math.round(done * 100)}%` : t('Save')}
+                    {busy && !isSound ? `${Math.round(done * 100)}%` : t('Save')}
                 </Button>
             </Bar>
             <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-8 md:px-6 lg:flex-row lg:overflow-hidden">
                 <div className="flex min-h-[40dvh] min-w-0 flex-1 items-center justify-center rounded-2xl bg-muted lg:min-h-0">
-                    <video
-                        key={shown.key}
-                        ref={player}
-                        src={`/files/${shown.uid}`}
-                        controls
-                        playsInline
-                        className="max-h-full max-w-full rounded-2xl"
-                        onLoadedMetadata={handle.opened}
-                        onTimeUpdate={handle.played}
-                    />
+                    {isSound ? (
+                        <div className="flex w-full max-w-3xl flex-col gap-8 px-5">
+                            <Waveform key={shown.uid} clip={shown} />
+                            <audio
+                                key={shown.key}
+                                ref={player}
+                                src={`/files/${shown.uid}`}
+                                controls
+                                className="w-full"
+                                onLoadedMetadata={handle.opened}
+                                onTimeUpdate={handle.played}
+                            />
+                        </div>
+                    ) : (
+                        <video
+                            key={shown.key}
+                            ref={player}
+                            src={`/files/${shown.uid}`}
+                            controls
+                            playsInline
+                            className="max-h-full max-w-full rounded-2xl"
+                            onLoadedMetadata={handle.opened}
+                            onTimeUpdate={handle.played}
+                        />
+                    )}
                 </div>
                 <aside className="flex shrink-0 flex-col gap-4 lg:w-88 lg:overflow-y-auto">
                     <div>
                         <h2 className="text-lg font-semibold tracking-tight">{t('Clips')}</h2>
                         <p className="text-muted-foreground">
-                            {t('Drag the ends to cut. Clips play one after another and become one video.')}
+                            {isSound
+                                ? t('Drag the ends to cut. Clips play one after another and become one recording.')
+                                : t('Drag the ends to cut. Clips play one after another and become one video.')}
                         </p>
                     </div>
                     <ol className="flex flex-col gap-3">
@@ -190,10 +211,16 @@ function Editor({ video, others }: VideoProps) {
                                             setOpen(index);
                                         }}
                                     >
+                                        {isSound && (
+                                            <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+                                                <AudioLinesIcon className="size-5" />
+                                            </span>
+                                        )}
                                         <video
                                             src={`/files/${clip.uid}#t=0.1`}
                                             preload="metadata"
                                             muted
+                                            hidden={isSound}
                                             tabIndex={-1}
                                             className="h-10 w-16 shrink-0 rounded-lg bg-muted object-cover"
                                             onLoadedMetadata={(event) =>
@@ -252,7 +279,7 @@ function Editor({ video, others }: VideoProps) {
                         <DropdownMenu>
                             <DropdownMenuTrigger render={<Button variant="outline" disabled={busy} />}>
                                 <PlusIcon />
-                                {t('Add a video')}
+                                {isSound ? t('Add a recording') : t('Add a video')}
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="start" className="max-h-80 w-72">
                                 <DropdownMenuGroup>
@@ -270,17 +297,58 @@ function Editor({ video, others }: VideoProps) {
                         </DropdownMenu>
                         {known && <span className="tabular-nums">{time(lengthOf(clips))}</span>}
                     </div>
+                    {isSound && (
+                        <label className="flex min-h-11 items-center gap-3">
+                            <Switch checked={smooth} onCheckedChange={setSmooth} />
+                            {t('Begin and end quietly')}
+                        </label>
+                    )}
                     <input
                         ref={picker}
                         type="file"
-                        accept="video/*"
-                        aria-label={t('Add a video')}
+                        accept={isSound ? 'audio/*' : 'video/*'}
+                        aria-label={isSound ? t('Add a recording') : t('Add a video')}
                         className="hidden"
                         onChange={handle.pick}
                     />
                 </aside>
             </div>
         </>
+    );
+}
+
+const BARS = 160;
+
+/** The recording as bars, where the part that stays is dark. */
+function Waveform({ clip }: { clip: Clip }) {
+    const [peaks, setPeaks] = useState<number[]>([]);
+    useEffect(() => {
+        const abort = new AbortController();
+        // Without the picture the ends can still be cut by ear.
+        peaksOf(clip.uid, BARS, abort.signal).then(setPeaks, () => undefined);
+
+        return () => abort.abort();
+    }, [clip.uid]);
+
+    return (
+        <svg viewBox={`0 0 ${BARS * 3} 100`} preserveAspectRatio="none" aria-hidden className="h-36 w-full">
+            {peaks.map((peak, index) => {
+                const at = (index / BARS) * clip.length;
+                const height = Math.max(2, peak * 96);
+
+                return (
+                    <rect
+                        key={index}
+                        x={index * 3}
+                        y={50 - height / 2}
+                        width={2}
+                        height={height}
+                        rx={1}
+                        className={at >= clip.from && at <= clip.to ? 'fill-brand' : 'fill-input'}
+                    />
+                );
+            })}
+        </svg>
     );
 }
 

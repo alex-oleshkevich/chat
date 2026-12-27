@@ -211,6 +211,32 @@
     & li > :is(ul, ol, p + p) {
         margin-top: 0.3em;
     }
+    & li.task {
+        position: relative;
+        list-style: none;
+        & input {
+            position: absolute;
+            inset-inline-start: -1.5em;
+            top: 0.36em;
+            width: 1em;
+            height: 1em;
+            appearance: none;
+            border: 1.5px solid var(--input);
+            border-radius: 4px;
+            &:checked {
+                border-color: var(--primary);
+                background: var(--primary);
+                &::after {
+                    content: '';
+                    position: absolute;
+                    inset: 1px 4px 4px;
+                    border: solid var(--primary-foreground);
+                    border-width: 0 1.75px 1.75px 0;
+                    rotate: 45deg;
+                }
+            }
+        }
+    }
     & li::marker {
         color: var(--muted-foreground);
     }
@@ -327,6 +353,26 @@
     background: var(--brand);
     vertical-align: -4px;
     animation: caret 1s steps(2) infinite;
+}
+
+.talk-orb {
+    background: var(--brand);
+    scale: calc(1 + var(--loud, 0) * 0.3);
+    box-shadow: 0 0 0 calc(10px + var(--loud, 0) * 34px) var(--brand-soft);
+    transition:
+        scale 90ms linear,
+        box-shadow 90ms linear,
+        opacity 0.3s;
+    &.talk-orb-busy {
+        animation: talk 1.8s ease-in-out infinite;
+    }
+}
+
+@keyframes talk {
+    50% {
+        scale: 0.9;
+        box-shadow: 0 0 0 26px var(--brand-soft);
+    }
 }
 
 .thinking > i {

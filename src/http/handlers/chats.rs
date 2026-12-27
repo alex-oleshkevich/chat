@@ -41,6 +41,8 @@ pub struct NewChat {
     files: Vec<String>,
     skill: Option<String>,
     web: Option<bool>,
+    #[serde(default)]
+    aloud: bool,
     connections: Option<Vec<String>>,
     folder_id: Option<i64>,
     model_id: Option<i64>,
@@ -124,7 +126,7 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { client_id, content, files, skill, web, connections, folder_id, model_id } = &form;
+            let NewChat { client_id, content, files, skill, web, aloud, connections, folder_id, model_id } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
@@ -155,7 +157,8 @@ pub async fn store(
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
             }
-            let run = answers::begin(&user, &seat, chat_id, question_id, model, Terms::chat(web)).await?;
+            let terms = Terms { aloud: *aloud, ..Terms::chat(web) };
+            let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
             Ok((uid, Some(run)))
         })
@@ -192,11 +195,7 @@ pub async fn show(
     Ok(inertia::render(
         "Chat/Show",
         props! {
-            chat => json!({
-                "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
-                "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
-                "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
-            }),
+            chat => card(&chat, &user).await?,
             page,
             at => query.at,
             share => query.share,
@@ -392,6 +391,14 @@ pub async fn older(
     let seat = Seat::of(&user).await?;
 
     Ok(Json(chats::older(&user, &seat, wanted.folder, wanted.before).await?))
+}
+
+pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json::Value> {
+    Ok(json!({
+        "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
+        "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
+        "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
+    }))
 }
 
 pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Value> {

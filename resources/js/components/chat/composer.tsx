@@ -1,6 +1,7 @@
 import {
     ArrowUpIcon,
     AtSignIcon,
+    AudioLinesIcon,
     GlobeIcon,
     PaperclipIcon,
     PlusIcon,
@@ -8,6 +9,7 @@ import {
     SquareSlashIcon,
     XIcon,
 } from 'lucide-react';
+import { usePage } from '@inertiajs/react';
 import {
     memo,
     useEffect,
@@ -77,6 +79,8 @@ interface ComposerProps {
     onSend: (question: Outgoing) => void;
     answering?: boolean;
     onStop?: () => unknown;
+    /** Begins a conversation by voice. */
+    onTalk?: () => void;
     disabled?: boolean;
     children?: ReactNode;
     ref?: Ref<ComposerHandle>;
@@ -93,6 +97,7 @@ const touch = matchMedia('(pointer: coarse)');
 
 export const Composer = memo(function Composer(props: ComposerProps) {
     const { draftKey, models, modelId, onSend, answering = false, disabled = false } = props;
+    const { voice } = usePage().props;
     // The text lives in the field itself: a letter must not cost a render.
     const [empty, setEmpty] = useState(() => !drafts.read(draftKey).trim());
     const [enterKey] = usePreference<'send' | 'newline'>('enter', 'send');
@@ -112,6 +117,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
     const hasWords = !empty || attached.files.length > 0 || skill !== null;
     const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
+    const talks = !answering && !hasWords && !disabled && props.onTalk !== undefined && voice?.hears && voice.speaks;
     const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
 
     function noteChange() {
@@ -284,107 +290,131 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 onKeyDown={handle.keyDown}
                 onPaste={handle.paste}
             />
-            <div className="flex items-center justify-end gap-1.5 max-sm:gap-0.5">
-                <DropdownMenu>
-                    <DropdownMenuTrigger
-                        render={
-                            <IconButton
-                                type="button"
-                                label={t('Add')}
-                                className="-ms-1.5 rounded-full pointer-coarse:size-11 sm:hidden"
-                            >
-                                <PlusIcon />
-                            </IconButton>
-                        }
-                    />
-                    <DropdownMenuContent side="top" className="w-64">
-                        <DropdownMenuItem onClick={() => picker.current?.open()}>
-                            <PaperclipIcon />
-                            {t('Add files')}
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={handle.callSkill}>
-                            <SquareSlashIcon />
-                            {t('Skills')}
-                        </DropdownMenuItem>
-                        {model?.uses_tools && props.onConnectionsChange && (
-                            <ConnectionItems chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
-                        )}
-                    </DropdownMenuContent>
-                </DropdownMenu>
-                <IconButton
-                    type="button"
-                    label={t('Add files')}
-                    className="-ms-1.5 rounded-full pointer-coarse:size-11 max-sm:hidden"
-                    onClick={() => picker.current?.open()}
-                >
-                    <PlusIcon />
-                </IconButton>
-                <IconButton
-                    type="button"
-                    label={t('Skills')}
-                    className="rounded-full pointer-coarse:size-11 max-sm:hidden"
-                    onClick={handle.callSkill}
-                >
-                    <SquareSlashIcon />
-                </IconButton>
-                {model?.uses_tools && (
-                    <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-pressed={props.web}
-                        aria-label={t('Internet')}
-                        title={props.web ? t('May search the internet') : t('Without the internet')}
-                        className={cn(
-                            'rounded-full pointer-coarse:h-11',
-                            props.web
-                                ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand'
-                                : 'text-muted-foreground',
-                        )}
-                        onClick={() => props.onWebChange(!props.web)}
-                    >
-                        <GlobeIcon />
-                        <span className="hidden sm:inline">{t('Internet')}</span>
-                    </Button>
-                )}
-                {model?.uses_tools && props.onConnectionsChange && (
-                    <ConnectionsButton chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
-                )}
-                {props.room && (
+            <div className="@container">
+                <div className="flex items-center justify-end gap-1.5 @max-lg:gap-0.5">
+                    <DropdownMenu>
+                        <DropdownMenuTrigger
+                            render={
+                                <IconButton
+                                    type="button"
+                                    label={t('Add')}
+                                    className="-ms-1.5 rounded-full pointer-coarse:size-11 @lg:hidden"
+                                >
+                                    <PlusIcon />
+                                </IconButton>
+                            }
+                        />
+                        <DropdownMenuContent side="top" className="w-64">
+                            <DropdownMenuItem onClick={() => picker.current?.open()}>
+                                <PaperclipIcon />
+                                {t('Add files')}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={handle.callSkill}>
+                                <SquareSlashIcon />
+                                {t('Skills')}
+                            </DropdownMenuItem>
+                            {model?.uses_tools && props.onConnectionsChange && (
+                                <ConnectionItems
+                                    chosen={props.connections ?? null}
+                                    onChange={props.onConnectionsChange}
+                                />
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
                     <IconButton
                         type="button"
-                        label={t('Call the AI')}
-                        aria-pressed={callsAi}
-                        className={cn('rounded-full pointer-coarse:size-11', callsAi && 'bg-brand-soft text-brand')}
-                        onClick={handle.callAi}
+                        label={t('Add files')}
+                        className="-ms-1.5 rounded-full pointer-coarse:size-11 @max-lg:hidden"
+                        onClick={() => picker.current?.open()}
                     >
-                        <AtSignIcon />
+                        <PlusIcon />
                     </IconButton>
-                )}
-                {props.children}
-                <span className="flex-1" />
-                <DictateButton onWords={handle.dictate} />
-                <ModelPicker models={models} value={modelId} onChange={props.onModelChange} />
-                {answering && (
-                    <Button type="button" variant="outline" size="sm" className="rounded-full" onClick={props.onStop}>
-                        <SquareIcon className="size-3! fill-current" />
-                        <span className="max-sm:sr-only">{t('Stop')}</span>
-                    </Button>
-                )}
-                {(!answering || canSend) && (
-                    <Button
-                        type="submit"
-                        variant="brand"
-                        size={answering ? 'sm' : 'icon'}
-                        className="rounded-full"
-                        disabled={!canSend}
-                        title={lacks && t('Fill in: :name', { name: lacks.label })}
-                        aria-label={answering ? t('Add to the line') : t('Send')}
+                    <IconButton
+                        type="button"
+                        label={t('Skills')}
+                        className="rounded-full pointer-coarse:size-11 @max-lg:hidden"
+                        onClick={handle.callSkill}
                     >
-                        {answering ? <PlusIcon /> : <ArrowUpIcon />}
-                        {answering && t('In line')}
-                    </Button>
-                )}
+                        <SquareSlashIcon />
+                    </IconButton>
+                    {model?.uses_tools && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-pressed={props.web}
+                            aria-label={t('Internet')}
+                            title={props.web ? t('May search the internet') : t('Without the internet')}
+                            className={cn(
+                                'rounded-full pointer-coarse:h-11',
+                                props.web
+                                    ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand'
+                                    : 'text-muted-foreground',
+                            )}
+                            onClick={() => props.onWebChange(!props.web)}
+                        >
+                            <GlobeIcon />
+                            <span className="hidden @lg:inline">{t('Internet')}</span>
+                        </Button>
+                    )}
+                    {model?.uses_tools && props.onConnectionsChange && (
+                        <ConnectionsButton chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
+                    )}
+                    {props.room && (
+                        <IconButton
+                            type="button"
+                            label={t('Call the AI')}
+                            aria-pressed={callsAi}
+                            className={cn('rounded-full pointer-coarse:size-11', callsAi && 'bg-brand-soft text-brand')}
+                            onClick={handle.callAi}
+                        >
+                            <AtSignIcon />
+                        </IconButton>
+                    )}
+                    {props.children}
+                    <span className="flex-1" />
+                    <DictateButton onWords={handle.dictate} />
+                    <ModelPicker models={models} value={modelId} onChange={props.onModelChange} />
+                    {answering && (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="rounded-full"
+                            onClick={props.onStop}
+                        >
+                            <SquareIcon className="size-3! fill-current" />
+                            <span className="@max-lg:sr-only">{t('Stop')}</span>
+                        </Button>
+                    )}
+                    {talks && (
+                        <Button
+                            type="button"
+                            variant="brand"
+                            size="icon"
+                            className="rounded-full"
+                            aria-label={t('Talk by voice')}
+                            title={t('Talk by voice')}
+                            onClick={props.onTalk}
+                        >
+                            <AudioLinesIcon />
+                        </Button>
+                    )}
+                    {(answering ? canSend : !talks) && (
+                        <Button
+                            type="submit"
+                            variant="brand"
+                            size={answering ? 'sm' : 'icon'}
+                            className="rounded-full"
+                            disabled={!canSend}
+                            title={lacks && t('Fill in: :name', { name: lacks.label })}
+                            aria-label={answering ? t('Add to the line') : t('Send')}
+                        >
+                            {answering ? <PlusIcon /> : <ArrowUpIcon />}
+                            {answering && t('In line')}
+                        </Button>
+                    )}
+                </div>
             </div>
         </form>
     );

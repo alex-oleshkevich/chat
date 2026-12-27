@@ -21,7 +21,11 @@ pub fn configure() -> ApplicationBuilder {
             app.instance(PasswordRule::min(10));
         })
         .with_routing(|routing, _| {
-            routing.web(routes::web::routes).health("/up");
+            routing
+                .web(routes::web::routes)
+                .api(routes::api::routes)
+                .api_prefix("/api/v1")
+                .health("/up");
         })
         .with_middleware(|middleware, config| {
             // Vite serves scripts from its own port in development.

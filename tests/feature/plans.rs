@@ -1,5 +1,5 @@
 use crate::support::{connect_model, person, settled, start_chat};
-use app::actions::{accounts, charges, paddle, plans};
+use app::actions::{accounts, charges, paddle, plans, stats};
 use app::models::User;
 use laravel::db;
 use laravel::http::client;
@@ -237,5 +237,43 @@ async fn a_loop_above_the_plan_does_not_start(app: Application) -> laravel::Resu
     plans::take_back(id).await?;
     assert!(plans::check_loops(id, None).await.is_err());
     app.get("/plans").acting_as(&user).await.assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) -> laravel::Result<()> {
+    let id = person("ann@example.com").await.id;
+    db::query!(
+        "INSERT INTO providers (kind, name, base_url, key_hint, created_at)
+         VALUES ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', '', 1)"
+    )
+    .insert()
+    .await?;
+    db::query!(
+        "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+           model_name, status, hold_nano, cost_nano, created_at, finished_at)
+         SELECT u.workspace_id, u.id, 'chat', c.funding, 'text', 'openrouter', 'OpenRouter', 'm', 'M', 'settled', 0, c.cost,
+           c.finished, c.finished
+         FROM users u, (SELECT 'platform_key' AS funding, 700 AS cost, unixepoch() * 1000 - 500 AS finished
+           UNION ALL SELECT 'own_key', 50, unixepoch() * 1000 - 500
+           UNION ALL SELECT 'platform_key', 9, unixepoch() * 1000 - 5000) c
+         WHERE u.id = {id}"
+    )
+    .insert()
+    .await?;
+    let count = async |used: i64, ago: i64| {
+        db::query!(
+            "INSERT INTO provider_counts (provider_id, counted_at, used_nano)
+             SELECT id, unixepoch() * 1000 - {ago}, {used} FROM providers"
+        )
+        .insert()
+        .await
+    };
+
+    count(1_000, 1_000).await?;
+    assert!(stats::overview().await?.counts.is_none());
+    count(1_800, 0).await?;
+    let counts = stats::overview().await?.counts.unwrap();
+    assert_eq!((counts.theirs_nano, counts.ours_nano), (800, 700));
     Ok(())
 }

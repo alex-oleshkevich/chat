@@ -185,7 +185,7 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
                 {item.start ?? <Icon className="m-auto mt-8 size-8" />}
             </span>
         );
-    const place = `/${item.is_artifact ? 'a' : item.kind === 'video' ? 'video' : 'files'}/${item.uid}`;
+    const place = `/${item.is_artifact ? 'a' : item.kind === 'video' ? 'video' : item.kind === 'audio' ? 'sound' : 'files'}/${item.uid}`;
     const cover = 'block aspect-4/3 w-full overflow-hidden rounded-xl bg-muted shadow-hairline';
 
     return (
@@ -194,7 +194,7 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
                 <button type="button" aria-label={item.name} className={cover} onClick={onOpen}>
                     {face}
                 </button>
-            ) : item.is_artifact || item.kind === 'video' ? (
+            ) : item.is_artifact || item.kind === 'video' || item.kind === 'audio' ? (
                 <Link href={place} aria-hidden tabIndex={-1} className={cover}>
                     {face}
                 </Link>

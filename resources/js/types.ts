@@ -44,7 +44,7 @@ export interface ServiceModel extends Model {
     problem: string | null;
 }
 
-export type Purpose = 'chat' | 'image' | 'video' | 'speech' | 'transcription' | 'embedding';
+export type Purpose = 'chat' | 'image' | 'video' | 'speech' | 'transcription' | 'embedding' | 'music';
 
 export type FileKind = 'image' | 'video' | 'audio' | 'pdf' | 'sheet' | 'document' | 'text' | 'other';
 
@@ -204,6 +204,8 @@ export interface Outgoing {
     form?: Message['form'];
     /** False when the words are only for the people in a shared chat. */
     callsAi?: boolean;
+    /** Said by voice, and the answer will be heard and not read. */
+    aloud?: boolean;
 }
 
 export interface MessagePage {

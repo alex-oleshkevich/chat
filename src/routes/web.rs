@@ -142,6 +142,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/files/{uid}", files::destroy);
 
             route.get("/video/{uid}", videos::show);
+            route.get("/sound/{uid}", videos::show);
             route.get("/photo/{uid}", photos::show);
             route
                 .post("/photo/{uid}", photos::store)

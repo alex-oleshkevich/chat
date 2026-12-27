@@ -14,11 +14,11 @@ struct Other {
 
 pub async fn show(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<Page> {
     let video = files::find(&user, &uid).await?;
-    laravel::abort_if(video.kind != FileKind::Video, 404)?;
-    let (id, user_id) = (video.id, user.id);
+    laravel::abort_unless(matches!(video.kind, FileKind::Video | FileKind::Audio), 404)?;
+    let (id, user_id, kind) = (video.id, user.id, video.kind);
     let others: Vec<Other> = db::query!(
         "SELECT uid, name FROM files
-         WHERE user_id = {user_id} AND kind = 'video' AND deleted_at IS NULL AND id <> {id}
+         WHERE user_id = {user_id} AND kind = {kind} AND deleted_at IS NULL AND id <> {id}
          ORDER BY id DESC LIMIT 30"
     )
     .select_as()

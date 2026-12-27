@@ -130,12 +130,32 @@ pub struct ArtifactLink {
 #[derive(Debug, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ChatEvent {
-    Message { message: Box<MessageCard> },
-    Delta { id: i64, text: String },
-    Thinking { id: i64 },
-    Step { id: i64, step: Step },
-    Head { id: i64 },
-    Title { title: String },
+    Message {
+        message: Box<MessageCard>,
+    },
+    Delta {
+        id: i64,
+        text: String,
+    },
+    Thinking {
+        id: i64,
+    },
+    /// A piece of the arguments, in JSON, of a call that makes an artifact.
+    Draft {
+        id: i64,
+        call_id: String,
+        text: String,
+    },
+    Step {
+        id: i64,
+        step: Step,
+    },
+    Head {
+        id: i64,
+    },
+    Title {
+        title: String,
+    },
 }
 
 #[derive(Debug, Serialize)]

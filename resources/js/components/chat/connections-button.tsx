@@ -52,7 +52,7 @@ function useConnections({ chosen, onChange }: ConnectionsButtonProps) {
     return { items, on, toggle };
 }
 
-/** On a phone the connections are a part of the menu behind the plus. */
+/** Where there is little room the connections are a part of the menu behind the plus. */
 export function ConnectionItems(props: ConnectionsButtonProps) {
     const { items, on, toggle } = useConnections(props);
     if (items.length === 0) {
@@ -98,7 +98,7 @@ export function ConnectionsButton(props: ConnectionsButtonProps) {
                         size="sm"
                         aria-label={t('Connections in this chat')}
                         className={cn(
-                            'max-w-44 rounded-full pointer-coarse:h-11 max-sm:hidden',
+                            'max-w-44 rounded-full pointer-coarse:h-11 @max-lg:hidden',
                             on.length === 0 && 'text-muted-foreground',
                         )}
                     >

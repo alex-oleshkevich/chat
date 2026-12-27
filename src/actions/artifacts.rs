@@ -1,12 +1,41 @@
+use std::collections::BTreeSet;
+
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use laravel::ai::Schema;
 use laravel::prelude::*;
 use laravel::{db, lang, str};
 use serde::{Deserialize, Serialize};
 
+use crate::actions::brands;
+use crate::actions::files::{self, StoredFile};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
 const MAX_CONTENT: usize = 2_000_000;
+/// Stands in a page before the id of a picture, so versions stay small.
+const PICTURE: &str = "file:";
+const MOST_PICTURES: usize = 30;
+const ULID_LEN: usize = 26;
+/// The fonts a page may name, all with Latin and Cyrillic letters. They lie in `public/fonts`.
+const FONTS: [&str; 16] = [
+    "Inter",
+    "Manrope",
+    "Montserrat",
+    "Onest",
+    "Golos Text",
+    "Rubik",
+    "Nunito",
+    "Unbounded",
+    "Oswald",
+    "Playfair Display",
+    "Lora",
+    "Literata",
+    "Cormorant",
+    "Caveat",
+    "JetBrains Mono",
+    "Geist",
+];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum, Schema)]
 #[serde(rename_all = "snake_case")]
@@ -237,4 +266,72 @@ mod tests {
         assert!(apply("a", &[edit("x", "y")]).is_err());
         assert!(apply("a", &[edit("", "y")]).is_err());
     }
+}
+
+pub fn fonts_address() -> String {
+    format!("{}/fonts/", laravel::config().app.url.trim_end_matches('/'))
+}
+
+/// The page as people see it: with the logo, the pictures and the fonts it names.
+pub async fn dressed(artifact: &Artifact) -> laravel::Result<String> {
+    let mut html = brands::put_logo(artifact.content.clone(), artifact.workspace_id).await?;
+    if !matches!(artifact.kind, ArtifactKind::Page | ArtifactKind::Drawing) {
+        return Ok(html);
+    }
+    for (mark, picture) in pictures(artifact).await? {
+        html = html.replace(&mark, &picture);
+    }
+    if FONTS.iter().any(|font| html.contains(font)) {
+        // The editor takes everything marked like this out of the page before it is saved.
+        let link = format!(
+            "<link rel=\"stylesheet\" href=\"{}all.css\" data-inspector>",
+            fonts_address()
+        );
+        match html.find("</head>") {
+            Some(end) => html.insert_str(end, &link),
+            None if artifact.kind == ArtifactKind::Page => html.push_str(&link),
+            None => {}
+        }
+    }
+
+    Ok(html)
+}
+
+/// The way back: what the person edited holds the pictures themselves.
+pub async fn undressed(mut html: String, artifact: &Artifact) -> laravel::Result<String> {
+    for (mark, picture) in pictures(artifact).await? {
+        html = html.replace(&picture, &mark);
+    }
+
+    brands::take_logo(html, artifact.workspace_id).await
+}
+
+async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>> {
+    let id = artifact.id;
+    let named: BTreeSet<&str> = artifact
+        .content
+        .match_indices(PICTURE)
+        .filter_map(|(at, _)| artifact.content.get(at + PICTURE.len()..at + PICTURE.len() + ULID_LEN))
+        .filter(|uid| uid.bytes().all(|letter| letter.is_ascii_alphanumeric()))
+        .take(MOST_PICTURES)
+        .collect();
+    let mut found = Vec::new();
+    for uid in named {
+        let file: Option<StoredFile> = db::query!(
+            "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note
+             FROM files f JOIN artifacts a ON a.user_id = f.user_id AND a.workspace_id = f.workspace_id
+             WHERE a.id = {id} AND f.uid = {uid} AND f.kind = 'image' AND f.deleted_at IS NULL"
+        )
+        .select_one_as()
+        .await?;
+        if let Some(file) = file {
+            let (mime, bytes) = files::for_page(&file).await?;
+            found.push((
+                format!("{PICTURE}{uid}"),
+                format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+            ));
+        }
+    }
+
+    Ok(found)
 }

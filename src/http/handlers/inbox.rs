@@ -10,7 +10,7 @@ use crate::models::User;
 use crate::support::clock::now_ms;
 
 #[derive(Serialize, db::FromRow)]
-struct Item {
+pub struct Item {
     id: i64,
     kind: String,
     title: String,
@@ -57,17 +57,19 @@ pub struct GoneDevice {
     endpoint: String,
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let user_id = user.id;
-
-    let items: Vec<Item> = db::query!(
+pub async fn items(user_id: i64) -> laravel::Result<Vec<Item>> {
+    db::query!(
         "SELECT id, kind, title, body, link, ref AS reference, needs = 1 AND done_at IS NULL AS needs, read_at IS NULL AS is_new,
            created_at
          FROM notices WHERE user_id = {user_id} ORDER BY (needs = 1 AND done_at IS NULL) DESC, created_at DESC LIMIT 100"
     )
     .select_as()
-    .await?;
+    .await
+}
 
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    let user_id = user.id;
+    let items = items(user_id).await?;
     let mailbox = Mailbox::current();
     let key = db::query!("SELECT mail_key FROM users WHERE id = {user_id} AND mail_key IS NOT NULL")
         .scalar::<String>()

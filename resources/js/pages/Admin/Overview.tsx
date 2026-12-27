@@ -5,7 +5,7 @@ import { useState, type ReactNode } from 'react';
 import { AdminHead } from '@/components/admin-layout';
 import { Segments } from '@/components/segments';
 import { kindName } from '@/components/spending-report';
-import { locale, money, t } from '@/lib/i18n';
+import { locale, money, shortDate, t } from '@/lib/i18n';
 import { cn } from 'cn';
 
 interface Share {
@@ -42,6 +42,7 @@ interface OverviewProps {
         kinds: Share[];
         troubles: { name: string; problem: string }[];
         balance_nano: number | null;
+        counts: { since: number; theirs_nano: number; ours_nano: number } | null;
     };
 }
 
@@ -60,7 +61,7 @@ function change(now: number, before: number) {
 }
 
 export default function Overview({ overview }: OverviewProps) {
-    const { totals, days, people, models, kinds, troubles, balance_nano } = overview;
+    const { totals, days, people, models, kinds, troubles, balance_nano, counts } = overview;
 
     return (
         <>
@@ -115,6 +116,7 @@ export default function Overview({ overview }: OverviewProps) {
                     }
                 />
             </dl>
+            {counts && <Counts {...counts} />}
             <Chart days={days} />
             <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-2">
                 <Shares
@@ -140,6 +142,28 @@ function Figure({ name, value, about }: { name: string; value: string; about: st
             <dd className="text-[26px] leading-tight font-semibold tracking-tight tabular-nums">{value}</dd>
             <dd className="text-[13px] text-muted-foreground">{about}</dd>
         </div>
+    );
+}
+
+const FAIR_DIFFERENCE = { part: 0.05, nano: 500_000_000 };
+
+/** The provider counts the money by itself, so a mistake in our count shows up here. */
+function Counts({ since, theirs_nano, ours_nano }: NonNullable<OverviewProps['overview']['counts']>) {
+    const difference = ours_nano - theirs_nano;
+    const wrong =
+        Math.abs(difference) > FAIR_DIFFERENCE.nano && Math.abs(difference) > theirs_nano * FAIR_DIFFERENCE.part;
+
+    return (
+        <p className={cn('mt-4 text-[13px]', wrong ? 'text-destructive' : 'text-muted-foreground')}>
+            {t('Since :date the provider counted :theirs, and we wrote down :ours.', {
+                date: shortDate(since),
+                theirs: money(theirs_nano),
+                ours: money(ours_nano),
+            })}{' '}
+            {wrong
+                ? t('The difference is too large. Check whether the key is used somewhere else.')
+                : t('The counts agree.')}
+        </p>
     );
 }
 

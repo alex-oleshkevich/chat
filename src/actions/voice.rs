@@ -18,6 +18,8 @@ use crate::models::{AiModel, Job, ProviderKind};
 /// What a minute of quiet, well packed speech weighs.
 const MINUTE_BYTES: usize = 240_000;
 const PART_CHARS: usize = 700;
+/// The first part is short, so that the voice begins soon.
+const FIRST_CHARS: usize = 160;
 const FAIR_UNIT_NANO: i64 = 20_000_000;
 
 async fn model_for(work: &Work<'_>, job: Job) -> laravel::Result<AiModel> {
@@ -186,8 +188,9 @@ pub fn parts(markdown: &str) -> Vec<String> {
 
     let mut parts: Vec<String> = Vec::new();
     for sentence in blocks.iter().flat_map(|block| sentences(&without_sources(block))) {
+        let most = if parts.len() == 1 { FIRST_CHARS } else { PART_CHARS };
         match parts.last_mut() {
-            Some(part) if part.chars().count() + sentence.chars().count() < PART_CHARS => {
+            Some(part) if part.chars().count() + sentence.chars().count() < most => {
                 part.push(' ');
                 part.push_str(&sentence);
             }

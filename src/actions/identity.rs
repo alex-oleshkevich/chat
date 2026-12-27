@@ -44,6 +44,19 @@ async fn keys(frontend: &str) -> laravel::Result<JwkSet> {
 
 /// Who the token of the sign-in page belongs to, or nothing when it is not a token made for this site.
 pub async fn verify(token: &str) -> laravel::Result<Option<Claims>> {
+    let ours = laravel::config().app.url.trim_end_matches('/').to_owned();
+
+    Ok(claims(token)
+        .await?
+        .filter(|claims| claims.azp.as_deref() == Some(&ours)))
+}
+
+/// The same for a token of a phone app, which was made for no site at all.
+pub async fn verify_app(token: &str) -> laravel::Result<Option<Claims>> {
+    Ok(claims(token).await?.filter(|claims| claims.azp.is_none()))
+}
+
+async fn claims(token: &str) -> laravel::Result<Option<Claims>> {
     let Some(frontend) = Clerk::current().frontend() else {
         laravel::abort!(503, "{}", laravel::lang::get!("Signing in is not set up yet."));
     };
@@ -67,12 +80,8 @@ pub async fn verify(token: &str) -> laravel::Result<Option<Claims>> {
     let Ok(token) = decode::<Claims>(token, &key, &rules) else {
         return Ok(None);
     };
-    let claims = token.claims;
 
-    let ours = laravel::config().app.url.trim_end_matches('/').to_owned();
-    let made_here = claims.azp.as_deref() == Some(&ours);
-
-    Ok((made_here && claims.sts.as_deref() != Some("pending")).then_some(claims))
+    Ok(Some(token.claims).filter(|claims| claims.sts.as_deref() != Some("pending")))
 }
 
 pub fn read_profile(user: &Value) -> Option<Profile> {

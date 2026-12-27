@@ -69,7 +69,7 @@ pub async fn connect_model() -> i64 {
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
 /// "broken" rejects the key, "cut" hits the output limit, "make a page" and "make a video" call their tools, a "previous_result"
-/// has not changed, and euros in the memory are told. A request without a stream wants a form and gets a plan.
+/// has not changed, euros in the memory are told, and a talk by voice is answered "out loud". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -123,6 +123,14 @@ async fn serve(mut socket: TcpStream) {
         answer_json(&mut socket, &json!({ "id": "film-1", "status": "pending" })).await;
         return;
     }
+    if body["modalities"].is_array() {
+        let song =
+            json!({ "choices": [{ "delta": { "audio": { "data": "SUQzc29uZw==" } } }], "usage": { "cost": 0.1 } });
+        let _ = socket
+            .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: {song}\n\ndata: [DONE]\n\n").as_bytes())
+            .await;
+        return;
+    }
     let messages = body["messages"].as_array().unwrap();
     let after_tool = messages.last().unwrap()["role"] == "tool";
     let question = messages.last().unwrap()["content"]
@@ -160,6 +168,16 @@ async fn serve(mut socket: TcpStream) {
         Some((
             "create_artifact",
             json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>" }),
+        ))
+    } else if question.contains("make a long page") {
+        Some((
+            "create_artifact",
+            json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>".repeat(20) }),
+        ))
+    } else if question.contains("compose a jingle") {
+        Some((
+            "make_music",
+            json!({ "title": "Jingle", "description": "Happy piano, ten seconds" }),
         ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
@@ -209,6 +227,12 @@ async fn serve(mut socket: TcpStream) {
         .is_some_and(|rules| rules.contains("Prices in euros"))
     {
         let _ = send(&mut socket, &delta(" knows euros")).await;
+    }
+    if messages[0]["content"]
+        .as_str()
+        .is_some_and(|rules| rules.contains("conversation by voice"))
+    {
+        let _ = send(&mut socket, &delta(" out loud")).await;
     }
     if question.contains("slow") {
         tokio::time::sleep(Duration::from_secs(30)).await;

@@ -333,6 +333,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
                 web: item.web,
                 most_nano: Some(item.run_limit_nano.min(left) / share),
                 kind: "loop",
+                aloud: false,
                 rehearsal,
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;

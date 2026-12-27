@@ -24,6 +24,9 @@ pub struct NewMessage {
     skill: Option<String>,
     web: Option<bool>,
     model_id: Option<i64>,
+    /// The person speaks and listens instead of typing and reading.
+    #[serde(default)]
+    aloud: bool,
     /// False when the message is only for the people in the chat.
     calls_ai: Option<bool>,
     /// Answers given in a form, as pairs of question and answer.
@@ -95,6 +98,7 @@ pub async fn store(
                 replaces,
                 calls_ai,
                 form,
+                aloud,
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
             let chat_id = chat.id;
@@ -144,7 +148,11 @@ pub async fn store(
                 return Ok((StatusCode::NO_CONTENT, None));
             }
             let seat = chats::payer(&user, &chat).await?;
-            let run = answers::begin(&user, &seat, chat_id, question_id, model, Terms::chat(web)).await?;
+            let terms = Terms {
+                aloud: *aloud,
+                ..Terms::chat(web)
+            };
+            let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
         })

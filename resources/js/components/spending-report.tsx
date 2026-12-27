@@ -41,6 +41,8 @@ export function kindName(kind: string) {
         case 'speech':
         case 'transcription':
             return t('Speech');
+        case 'music':
+            return t('Music');
         case 'loop':
             return t('Loops');
         default:

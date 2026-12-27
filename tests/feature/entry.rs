@@ -191,3 +191,53 @@ async fn the_rules_name_who_runs_the_service(app: Application) {
     }
     app.get("/legal/other").await.assert_not_found();
 }
+
+#[laravel::test]
+async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
+    let _clerk = clerk("ann@example.com", "verified");
+    connect_model().await;
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    let of_site = format!("Bearer {}", token(&json!({})));
+
+    app.get("/api/v1/me").await.assert_unauthorized();
+    app.get("/api/v1/me")
+        .header("authorization", &of_site)
+        .await
+        .assert_unauthorized();
+    let me: Value = app
+        .get("/api/v1/me")
+        .header("authorization", &of_app)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(me["user"]["email"], "ann@example.com");
+    assert_eq!(me["models"][0]["name"], "Test model");
+
+    let made: Value = app
+        .post("/api/v1/chats")
+        .header("authorization", &of_app)
+        .json(json!({ "client_id": "client-app", "content": "Hi" }))
+        .await
+        .assert_ok()
+        .json();
+    let uid = made["uid"].as_str().unwrap();
+    let list: Value = app
+        .get("/api/v1/chats")
+        .header("authorization", &of_app)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(list["chats"][0]["uid"], uid);
+    for path in [
+        "library",
+        "loops",
+        "inbox",
+        &format!("chats/{uid}"),
+        &format!("chats/{uid}/messages"),
+    ] {
+        app.get(format!("/api/v1/{path}"))
+            .header("authorization", &of_app)
+            .await
+            .assert_ok();
+    }
+}

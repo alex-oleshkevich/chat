@@ -20,7 +20,7 @@ pub struct Shelf {
 }
 
 #[derive(Serialize, db::FromRow)]
-struct Item {
+pub struct Item {
     uid: String,
     name: String,
     kind: String,
@@ -35,8 +35,9 @@ struct Item {
     updated_at: i64,
 }
 
-pub async fn index(user: Authenticated<User>, Query(shelf): Query<Shelf>) -> laravel::Result<Page> {
-    let seat = Seat::of(&user).await?;
+/// One page of the library and whether there is another one.
+pub async fn items(user: &User, shelf: &Shelf) -> laravel::Result<(Vec<Item>, bool)> {
+    let seat = Seat::of(user).await?;
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
     let (text, kind, starred) = (shelf.q.trim().to_lowercase(), &shelf.kind, shelf.starred);
     let offset = shelf.page.max(0) * PAGE;
@@ -65,8 +66,14 @@ pub async fn index(user: Authenticated<User>, Query(shelf): Query<Shelf>) -> lar
     let has_more = items.len() > usize::try_from(PAGE)?;
     items.truncate(usize::try_from(PAGE)?);
 
+    Ok((items, has_more))
+}
+
+pub async fn index(user: Authenticated<User>, Query(shelf): Query<Shelf>) -> laravel::Result<Page> {
+    let (items, has_more) = items(&user, &shelf).await?;
+
     Ok(inertia::render(
         "Library",
-        props! { items, has_more, q => shelf.q, kind => shelf.kind, starred, page => shelf.page },
+        props! { items, has_more, q => shelf.q, kind => shelf.kind, starred => shelf.starred, page => shelf.page },
     ))
 }

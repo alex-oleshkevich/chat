@@ -55,7 +55,15 @@ fn site_policy() -> String {
 
 #[middleware]
 pub async fn content_policy(request: Request, next: Next) -> laravel::Result<Response> {
-    let response = next.run(request).await;
+    let font = request.uri().path().starts_with("/fonts/");
+    let mut response = next.run(request).await;
+    if font && response.status().is_success() {
+        // Pages made in a chat have no address of their own, and a browser gives fonts to them only with this permission.
+        response = response.with_headers([
+            ("access-control-allow-origin", "*"),
+            ("cache-control", "public, max-age=2592000"),
+        ]);
+    }
     if response.headers().contains_key("content-security-policy") {
         return Ok(response);
     }

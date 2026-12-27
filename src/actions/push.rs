@@ -11,8 +11,9 @@ use web_push_native::{Auth, WebPushBuilder, p256};
 
 const CONTACT: &str = "https://chat.aresa.me";
 // The address comes from the browser, so only the services of known browsers are written to.
-const SERVICES: [&str; 5] = [
+const SERVICES: [&str; 6] = [
     "fcm.googleapis.com",
+    "jmt17.google.com",
     ".push.services.mozilla.com",
     ".push.apple.com",
     ".notify.windows.com",
@@ -132,6 +133,7 @@ mod tests {
     #[test]
     fn only_browser_services_get_messages() {
         assert!(is_known("https://fcm.googleapis.com/fcm/send/abc"));
+        assert!(is_known("https://jmt17.google.com/fcm/send/abc"));
         assert!(is_known("https://updates.push.services.mozilla.com/wpush/v2/abc"));
         for other in [
             "http://fcm.googleapis.com/a",

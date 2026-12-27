@@ -43,7 +43,18 @@ export function Pictures({ files }: { files: FileCard[] }) {
                         </Button>
                     </div>
                 ) : (
-                    <audio key={file.uid} src={`/files/${file.uid}`} controls className="w-full" />
+                    <div key={file.uid} className="col-span-full flex flex-col items-start gap-2">
+                        <audio src={`/files/${file.uid}`} controls className="w-full" />
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            nativeButton={false}
+                            render={<Link href={`/sound/${file.uid}`} />}
+                        >
+                            <ScissorsIcon />
+                            {t('Cut or join')}
+                        </Button>
+                    </div>
                 ),
             )}
             {shown && <PictureDialog file={shown} onClose={() => setShown(undefined)} />}

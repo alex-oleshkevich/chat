@@ -13,8 +13,7 @@ use tokio::task::spawn_blocking;
 use typst_as_lib::TypstEngine;
 use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 
-use crate::actions::artifacts::ArtifactKind;
-use crate::actions::brands;
+use crate::actions::artifacts::{self, Artifact, ArtifactKind};
 
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
@@ -104,16 +103,10 @@ pub fn file_name(title: &str) -> String {
 }
 
 /// What a made thing becomes on a disk: its bytes and the ending of its name.
-pub async fn artifact(
-    kind: ArtifactKind,
-    title: &str,
-    content: String,
-    format: &str,
-    workspace_id: i64,
-) -> laravel::Result<(Vec<u8>, &'static str)> {
-    let content = brands::put_logo(content, workspace_id).await?;
+pub async fn artifact(artifact: &Artifact, format: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
+    let content = artifacts::dressed(artifact).await?;
 
-    Ok(match (kind, format) {
+    Ok(match (artifact.kind, format) {
         (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
         (ArtifactKind::Sheet, _) => (xlsx(&content)?, "xlsx"),
         (ArtifactKind::Document, "docx") => (docx(&content)?, "docx"),
@@ -122,7 +115,10 @@ pub async fn artifact(
         (ArtifactKind::Page, _) => (content.into_bytes(), "html"),
         (ArtifactKind::Drawing, _) => (content.into_bytes(), "svg"),
         (ArtifactKind::Diagram, _) => (content.into_bytes(), "mmd"),
-        (ArtifactKind::Code, _) => (content.into_bytes(), if title.contains('.') { "" } else { "txt" }),
+        (ArtifactKind::Code, _) => (
+            content.into_bytes(),
+            if artifact.title.contains('.') { "" } else { "txt" },
+        ),
     })
 }
 

@@ -1,3 +1,4 @@
+import { partsOf, type Draft } from '@/lib/draft';
 import type { FileCard, FormAnswer, Message, MessagePage, Step } from '@/types';
 
 export interface Question {
@@ -14,6 +15,7 @@ export interface ChatState {
     head: number | null;
     asking: Question | null;
     thinking: number | null;
+    draft: Draft | null;
     /** The number of the last event already applied. */
     cursor: number;
     /** The events no longer add up to the chat, so the page must be read again. */
@@ -24,6 +26,7 @@ export type ServerEvent =
     | { type: 'message'; message: Message }
     | { type: 'delta'; id: number; text: string }
     | { type: 'thinking'; id: number }
+    | ({ type: 'draft' } & Draft)
     | { type: 'step'; id: number; step: Step }
     | { type: 'head'; id: number }
     | { type: 'title'; title: string };
@@ -45,6 +48,7 @@ export function open(page: MessagePage): ChatState {
         head: last?.id ?? null,
         asking: null,
         thinking: null,
+        draft: null,
         cursor: page.cursor,
         lost: false,
     };
@@ -85,7 +89,7 @@ export function reduce(state: ChatState, action: Action): ChatState {
 
 function applyAll(state: ChatState, events: Numbered[]): ChatState {
     const known = new Map(state.known);
-    let { head, asking, thinking, cursor, lost } = state;
+    let { head, asking, thinking, draft, cursor, lost } = state;
 
     for (const event of events) {
         if (event.seq <= cursor) {
@@ -104,6 +108,9 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
                 }
                 if (thinking === message.id) {
                     thinking = null;
+                }
+                if (draft?.id === message.id && !isMaking(message, draft)) {
+                    draft = null;
                 }
                 break;
             }
@@ -128,6 +135,13 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
             case 'thinking':
                 thinking = event.id;
                 break;
+            case 'draft':
+                draft = {
+                    id: event.id,
+                    call_id: event.call_id,
+                    text: (draft?.call_id === event.call_id ? draft.text : '') + event.text,
+                };
+                break;
             case 'head':
                 lost ||= !known.has(event.id);
                 head = event.id;
@@ -138,7 +152,18 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
         }
     }
 
-    return { known, head, asking, thinking, cursor, lost };
+    const message = draft && known.get(draft.id);
+    if (draft && message && message.steps.some((step) => step.call_id === draft.call_id && !step.title)) {
+        const { title } = partsOf(draft);
+        const steps = message.steps.map((step) => (step.call_id === draft.call_id ? { ...step, title } : step));
+        known.set(message.id, { ...message, steps });
+    }
+
+    return { known, head, asking, thinking, draft, cursor, lost };
+}
+
+function isMaking(message: Message, draft: Draft) {
+    return message.steps.some((step) => step.call_id === draft.call_id && step.status === 'running');
 }
 
 function answers(messages: ReadonlyMap<number, Message>, head: number | null, asking: Question | null) {

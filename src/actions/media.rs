@@ -49,6 +49,10 @@ pub fn nano(usage: &Value) -> Option<i64> {
 }
 
 pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<Value> {
+    Ok(answer_of(model, path, body, wait).await?.json()?)
+}
+
+async fn answer_of(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<client::Response> {
     let response = client::post(format!("{}{path}", model.base_url))
         .token(model.key()?.unwrap_or_default())
         .total_timeout(wait)
@@ -70,7 +74,7 @@ pub async fn call(model: &AiModel, path: &str, body: &Value, wait: Duration) -> 
         );
     }
 
-    Ok(response.json()?)
+    Ok(response)
 }
 
 pub async fn data_url(file: &StoredFile) -> laravel::Result<String> {
@@ -210,6 +214,82 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
         },
     )
     .await
+}
+
+const SONG_WAIT: Duration = Duration::from_secs(5 * 60);
+
+/// Makes a song by its description. Gives the sound with its type.
+pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
+    let model = &own_keys::prefer(work.user.id, AiModel::for_job(Job::Music).await?).await?;
+    let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
+    // Sound comes only in a stream, and nobody can listen to half of a file.
+    let body = json!({
+        "model": model.slug,
+        "messages": [{ "role": "user", "content": about }],
+        "modalities": ["text", "audio"],
+        "audio": { "format": "mp3" },
+        "stream": true,
+        "usage": { "include": true },
+    });
+    let stream = match answer_of(model, "/chat/completions", &body, SONG_WAIT).await {
+        Ok(response) => response.text().into_owned(),
+        Err(error) => {
+            hold.free("error").await?;
+
+            return Err(error);
+        }
+    };
+    let Song { sound, words, cost } = Song::read(&stream);
+    if sound.is_empty() {
+        match cost {
+            Some(_) => hold.paid("song", 0, cost).await.map(drop)?,
+            None => hold.free("refused").await?,
+        }
+        tracing::warn!(model = model.slug, "a song did not come");
+        laravel::abort!(422, "The model made no music. It said: {words}");
+    }
+    hold.paid("song", 1, cost).await?;
+    let mime = if sound.starts_with(b"RIFF") {
+        "audio/wav"
+    } else if sound.starts_with(b"OggS") {
+        "audio/ogg"
+    } else {
+        "audio/mpeg"
+    };
+
+    Ok((sound, mime))
+}
+
+#[derive(Default)]
+struct Song {
+    sound: Vec<u8>,
+    words: String,
+    cost: Option<i64>,
+}
+
+impl Song {
+    fn read(stream: &str) -> Self {
+        let mut song = Self::default();
+        let pieces = stream
+            .lines()
+            .filter_map(|line| line.strip_prefix("data:"))
+            .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok());
+        let mut encoded = String::new();
+        for piece in pieces {
+            let delta = &piece["choices"][0]["delta"];
+            // Some models cut one base64 text anywhere, others encode every piece on its own and end it with a mark.
+            encoded.push_str(delta["audio"]["data"].as_str().unwrap_or_default());
+            if encoded.ends_with('=') {
+                song.sound
+                    .extend(BASE64_STANDARD.decode(encoded.split_off(0)).unwrap_or_default());
+            }
+            song.words.push_str(delta["content"].as_str().unwrap_or_default());
+            song.cost = nano(&piece["usage"]).or(song.cost);
+        }
+        song.sound.extend(BASE64_STANDARD.decode(encoded).unwrap_or_default());
+
+        song
+    }
 }
 
 /// The answer itself is not needed: the plugin puts the pages it found into the annotations.

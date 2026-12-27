@@ -56,6 +56,22 @@ md.renderer.rules.cite = (tokens, index) => {
     return `<button type="button" class="cite" data-source="${number}" aria-label="${escape(t('Source :number', { number }))}">${number}</button>`;
 };
 
+md.core.ruler.after('inline', 'tasks', ({ tokens, Token }) => {
+    tokens.forEach(({ children }, index) => {
+        const item = tokens[index - 2];
+        const first = children?.[0];
+        const box = first?.type === 'text' ? /^\[([ xX])\] /.exec(first.content) : null;
+        if (!children || !first || !box || item?.type !== 'list_item_open') {
+            return;
+        }
+        first.content = first.content.slice(box[0].length);
+        item.attrJoin('class', 'task');
+        const input = new Token('html_inline', '', 0);
+        input.content = `<input type="checkbox" disabled${box[1] === ' ' ? '' : ' checked'}>`;
+        children.unshift(input);
+    });
+});
+
 type Env = { cites: boolean };
 
 function languageOf(token: Token) {

@@ -1,0 +1,82 @@
+use laravel::auth::Authenticate;
+use laravel::http::middleware::{LimitBody, LimitUploads, Throttle, Timeout};
+use laravel::prelude::*;
+
+use crate::http::guards::ClerkTokens;
+use crate::http::handlers::{
+    answers, api, artifacts, chats, connections, files, folders, inbox, loops, messages, screens, search, skills, voice,
+};
+
+pub fn routes(route: &mut Router) {
+    route
+        .middleware(Throttle::per_minute(600).bucket("api"))
+        .middleware(Authenticate::via::<ClerkTokens>())
+        .group(|route| {
+            route.get("/me", api::me);
+
+            route.get("/chats", api::chats);
+            route.get("/chats/older", chats::older);
+            route.get("/chats/{uid}", api::chat);
+            route.patch("/chats/{uid}", chats::update);
+            route.delete("/chats/{uid}", chats::destroy);
+            route.post("/chats/{uid}/restore", chats::restore);
+            route.get("/chats/{uid}/events", chats::events);
+            route.get("/chats/{uid}/messages", messages::index);
+            route.put("/chats/{uid}/messages/{id}/open", messages::open);
+            route.get("/chats/{uid}/messages/{id}/sources/{number}", messages::source);
+            route.put("/chats/{uid}/messages/{id}/steps/{call}", screens::decide);
+            route.delete("/chats/{uid}/answer", answers::destroy);
+            route
+                .middleware(Throttle::per_minute(60).bucket("answers"))
+                .group(|route| {
+                    route.post("/chats", chats::store);
+                    route.post("/chats/{uid}/messages", messages::store);
+                    route.post("/chats/{uid}/messages/{id}/answers", answers::store);
+                });
+            route
+                .middleware(Throttle::per_minute(60).bucket("voice"))
+                .middleware(Timeout::after(2.minutes()))
+                .group(|route| {
+                    route
+                        .post("/voice", voice::store)
+                        .middleware(LimitUploads::megabytes(6));
+                    route.post("/chats/{uid}/messages/{id}/voice", voice::show);
+                });
+
+            route.post("/folders", folders::store);
+            route.put("/folders/{id}", folders::update);
+            route.delete("/folders/{id}", folders::destroy);
+            route
+                .get("/search", search::index)
+                .middleware(Throttle::per_minute(240).bucket("search"));
+
+            route
+                .post("/files", files::store)
+                .middleware(LimitUploads::megabytes(55))
+                .middleware(Throttle::per_minute(120).bucket("uploads"));
+            route.get("/files/{uid}", files::show);
+            route.patch("/files/{uid}", files::update);
+            route.delete("/files/{uid}", files::destroy);
+
+            route.get("/library", api::library);
+            route.get("/artifacts/{uid}", artifacts::show);
+            route.get("/artifacts/{uid}/raw", artifacts::raw);
+            route.get("/artifacts/{uid}/download", artifacts::download);
+            route.patch("/artifacts/{uid}", artifacts::update);
+            route
+                .post("/artifacts/{uid}/versions", artifacts::store)
+                .middleware(LimitBody::megabytes(5));
+            route.delete("/artifacts/{uid}", artifacts::destroy);
+
+            route.get("/loops", api::loops);
+            route.put("/loops/{uid}/state", loops::turn);
+            route.get("/skills", skills::list);
+            route.get("/connections", connections::list);
+
+            route.get("/inbox", api::inbox);
+            route.put("/inbox", inbox::read);
+            route.put("/inbox/{id}", inbox::close);
+            route.post("/devices", inbox::store_device);
+            route.delete("/devices", inbox::destroy_device);
+        });
+}

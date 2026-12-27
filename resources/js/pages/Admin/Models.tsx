@@ -64,7 +64,7 @@ interface CatalogModel {
     unit_nano: number | null;
 }
 
-type Job = 'chat' | 'fast' | 'search' | 'image' | 'image_edit' | 'video' | 'speech' | 'transcription' | 'embedding';
+type Job = 'fast' | 'search' | 'image_edit' | Purpose;
 
 interface ModelRole {
     role: Job;
@@ -139,6 +139,7 @@ const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] 
     { role: 'video', purpose: 'video', name: t('Video'), about: t('Short scenes') },
     { role: 'transcription', purpose: 'transcription', name: t('Speech to text'), about: t('Dictation, recordings') },
     { role: 'speech', purpose: 'speech', name: t('Reading aloud'), about: t('Answers in a voice') },
+    { role: 'music', purpose: 'music', name: t('Music'), about: t('Songs and jingles from words') },
     { role: 'embedding', purpose: 'embedding', name: t('Search by meaning'), about: t('Chats, files, knowledge') },
 ];
 
@@ -155,6 +156,7 @@ function priceOf(model: Model) {
     const price = money(model.unit_nano);
     switch (model.purpose) {
         case 'image':
+        case 'music':
             return t(':price each', { price });
         case 'video':
             return t(':price a second', { price });
@@ -521,6 +523,7 @@ function PurposePicker({ value, onChange }: { value: Purpose; onChange: (purpose
         video: t('Video'),
         speech: t('Voice'),
         transcription: t('Hearing'),
+        music: t('Music'),
         embedding: t('Meaning'),
     };
 
@@ -605,6 +608,7 @@ function PriceForm({ provider, model, onBack, onDone }: PriceFormProps) {
                                 video: t('One second, $'),
                                 speech: t('1000 letters, $'),
                                 transcription: t('One minute, $'),
+                                music: t('One song, $'),
                             }[model.purpose]
                         }
                         defaultValue={model.unit_nano === null ? '' : String(model.unit_nano / 1e9)}

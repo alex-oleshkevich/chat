@@ -5,14 +5,15 @@ use laravel::str as text;
 use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author};
-use crate::actions::brands::{self, Brand};
+use crate::actions::brands::Brand;
 use crate::actions::exports;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
-// The page of a stranger or of a model runs apart from our site: it has no address of ours, no cookies and no network.
+// The page of a stranger or of a model runs apart from our site: it has no address of ours, no cookies and no network
+// but our own fonts.
 const SANDBOX: &str = "sandbox allow-scripts allow-forms allow-modals; default-src 'none'; \
-     script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; \
+     script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline' FONTS; img-src data: blob:; font-src data: FONTS; \
      media-src data: blob:; form-action 'none'; frame-ancestors 'self'";
 const INSPECTOR: &str = include_str!("inspector.html");
 
@@ -97,15 +98,14 @@ pub async fn raw(
 }
 
 pub async fn sandboxed(artifact: Artifact, edit: bool) -> laravel::Result<Response> {
-    let mut html = match artifact.kind {
-        ArtifactKind::Page => artifact.content,
-        _ => format!(
-            "<!doctype html><style>html,body{{margin:0;height:100%}}svg{{display:block;margin:auto;max-width:100%;max-height:100%}}</style>{}",
-            artifact.content
-        ),
-    };
-    html = brands::put_logo(html, artifact.workspace_id).await?;
-    let mut policy = SANDBOX.to_owned();
+    let mut html = artifacts::dressed(&artifact).await?;
+    if artifact.kind != ArtifactKind::Page {
+        html = format!(
+            "<!doctype html><link rel=\"stylesheet\" href=\"{fonts}all.css\"><style>html,body{{margin:0;height:100%}}svg{{display:block;margin:auto;max-width:100%;max-height:100%}}</style>{html}",
+            fonts = artifacts::fonts_address()
+        );
+    }
+    let mut policy = SANDBOX.replace("FONTS", &artifacts::fonts_address());
     if edit {
         // Scripts of the page rest while it is edited, so what they draw is not saved into it.
         let nonce = text::random(24);
@@ -140,16 +140,9 @@ pub async fn download(
 }
 
 pub async fn export(artifact: Artifact, format: &str) -> laravel::Result<Response> {
-    let Artifact {
-        kind,
-        title,
-        content,
-        workspace_id,
-        ..
-    } = artifact;
-    let (bytes, ending) = exports::artifact(kind, &title, content, format, workspace_id).await?;
+    let (bytes, ending) = exports::artifact(&artifact, format).await?;
 
-    Ok(exports::attachment(bytes, &title, ending))
+    Ok(exports::attachment(bytes, &artifact.title, ending))
 }
 
 pub async fn store(
@@ -162,7 +155,7 @@ pub async fn store(
     if found.kind == ArtifactKind::Sheet {
         exports::read_sheets(&form.content)?;
     }
-    let content = brands::take_logo(form.content, found.workspace_id).await?;
+    let content = artifacts::undressed(form.content, &found).await?;
     let author = Author {
         name: &user.name,
         message_id: None,

@@ -1,9 +1,12 @@
 use app::models::User;
+use laravel::db;
+use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 
 use crate::support::{connect_model, person, settled, start_chat};
 
+const PICTURE: &[u8] = b"GIF89a\x01\x00\x01\x00\x00\x00\x00!\xf9\x04\x01\n\x00\x01\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02L\x01\x00;";
 const LOGO: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 fn brand(logo: &str) -> Value {
@@ -112,4 +115,71 @@ async fn comments_stay_at_their_place(app: Application) {
     let one = format!("{comments}/{}", comment["id"]);
     app.delete(&one).acting_as(&stranger).await.assert_not_found();
     app.delete(&one).acting_as(&user).await.assert_no_content();
+}
+
+#[laravel::test]
+async fn a_page_shows_pictures_of_its_author_and_our_fonts(app: Application) {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    let uid = page(&app, &user).await;
+    let upload = async |who: &User| {
+        let made: Value = app
+            .post("/files")
+            .acting_as(who)
+            .attach("file", Attachment::from_data(PICTURE.to_vec(), "cup.gif"))
+            .await
+            .assert_ok()
+            .json();
+
+        made["uid"].as_str().unwrap().to_owned()
+    };
+    let (mine, foreign) = (upload(&user).await, upload(&stranger).await);
+    let html = format!(
+        "<head><style>h1{{font-family:Onest}}</style></head><img src=\"file:{mine}\"><img src=\"file:{foreign}\">"
+    );
+    let save = async |content: String| {
+        app.post(format!("/artifacts/{uid}/versions"))
+            .json(json!({ "content": content }))
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json()["artifact"]["content"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    assert_eq!(save(html.clone()).await, html);
+    let raw = app.get(format!("/artifacts/{uid}/raw")).acting_as(&user).await;
+    let shown = raw.text().to_owned();
+    assert_eq!(shown.matches("data:image/gif;base64,").count(), 1);
+    assert!(shown.contains(&format!("file:{foreign}")));
+    assert!(shown.contains("/fonts/all.css\" data-inspector></head>"));
+    assert!(
+        raw.header("content-security-policy")
+            .unwrap()
+            .contains("/fonts/; img-src")
+    );
+
+    let edited = shown.replace(
+        &format!(
+            "<link rel=\"stylesheet\" href=\"{}/fonts/all.css\" data-inspector>",
+            laravel::config().app.url
+        ),
+        "",
+    );
+    assert_eq!(save(edited).await, html);
+}
+
+#[laravel::test]
+async fn a_page_is_seen_while_it_is_written(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "make a long page").await;
+    settled(&app, &user, &uid).await;
+
+    let drafts = db::query!("SELECT count(*) FROM chat_events WHERE json_extract(payload, '$.type') = 'draft'")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(drafts, Some(1));
 }

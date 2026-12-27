@@ -32,6 +32,7 @@ pub struct Desk {
     pub rehearsal: bool,
     /// Nobody looks at the answer while it is written.
     pub unattended: bool,
+    pub aloud: bool,
     /// Other people are in this chat.
     pub room: bool,
     pub sessions: Arc<Sessions>,
@@ -71,6 +72,9 @@ impl Desk {
         }
         if AiModel::for_job(Job::Speech).await.is_ok() {
             tools = tools.with(make_sound::tool());
+        }
+        if AiModel::for_job(Job::Music).await.is_ok() {
+            tools = tools.with(make_music::tool());
         }
         if !self.rehearsal && videos::model().await?.is_some() {
             tools = tools.with(make_video::tool());
@@ -344,8 +348,8 @@ async fn make_image(
     Ok(json!({ "file": file.uid, "made_by": model.name, "shown_to_person": true }))
 }
 
-/// Record a text read aloud, as a sound file: a voice-over, a greeting, an announcement, a story to listen to. It cannot
-/// make music. The person hears the result at once, so do not repeat the text.
+/// Record a text read aloud, as a sound file: a voice-over, a greeting, an announcement, a story to listen to. The
+/// person hears the result at once, so do not repeat the text.
 #[ai::tool(sequential)]
 async fn make_sound(
     agent: &ChatAgent,
@@ -358,17 +362,53 @@ async fn make_sound(
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     let (sound, mime) = voice::sound(&desk.work("speech"), &text).await?;
-    let ending = if mime == "audio/mpeg" { "mp3" } else { "wav" };
+    let file = keep_sound(desk, &title, text, sound, mime).await?;
+
+    Ok(json!({ "file": file.uid, "shown_to_person": true }))
+}
+
+/// Make a song or music by its description: a jingle, a background for a video, a song with words. The person hears the
+/// result at once. It takes about a minute, so make one at a time and only when the person asks for music.
+#[ai::tool(sequential)]
+async fn make_music(
+    agent: &ChatAgent,
+    /// A short name of the song.
+    #[validate(max_length(100))]
+    title: String,
+    /// The style, mood, tempo, instruments, length and structure. Say whether there is singing, in what language and voice,
+    /// and give the words of the song if there are any. Do not name real artists or existing songs.
+    #[validate(max_length(6000))]
+    description: String,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let (sound, mime) = media::compose(&desk.work("music"), &description).await?;
+    let file = keep_sound(desk, &title, description, sound, mime).await?;
+
+    Ok(json!({ "file": file.uid, "shown_to_person": true }))
+}
+
+async fn keep_sound(
+    desk: &Desk,
+    title: &str,
+    words: String,
+    sound: Vec<u8>,
+    mime: &str,
+) -> laravel::Result<files::StoredFile> {
+    let ending = match mime {
+        "audio/mpeg" => "mp3",
+        "audio/ogg" => "ogg",
+        _ => "wav",
+    };
     let name = format!("{}.{ending}", title.replace(['/', '\\', '\n'], " ").trim());
     let from = files::Origin {
         chat_id: Some(desk.chat_id),
-        prompt: Some(text),
+        prompt: Some(words),
         ..Default::default()
     };
     let file = files::store(&desk.user, &desk.seat, &name, Some(mime), sound, from).await?;
     files::attach(desk.answer_id, file.id).await?;
 
-    Ok(json!({ "file": file.uid, "shown_to_person": true }))
+    Ok(file)
 }
 
 /// Make a short video of 4 to 10 seconds with one scene. It takes a few minutes and then appears in this chat by itself,
@@ -422,13 +462,26 @@ async fn make_video(
 /// Create a file that opens beside the chat, where the person can use, edit, download and share it. Use it for anything
 /// meant to be kept or used on its own: a web page, a small app, a calculator, a letter, a plan, a table, a diagram.
 /// Do not use it for short answers.
+///
+/// A page must look like the work of a good designer made for this very subject. Decide on one clear idea, a palette of a
+/// few colors with one strong accent, a scale of sizes and generous space. Set one or two of these fonts by name, they are
+/// ready to use and need no link: Inter, Manrope, Onest, Golos Text, Rubik, Nunito, Montserrat, Geist, Unbounded, Oswald,
+/// Playfair Display, Lora, Literata, Cormorant, Caveat, JetBrains Mono. Write real, specific texts, never lorem ipsum.
+/// Avoid what looks machine-made: purple gradients, emoji instead of icons, rows of equal cards, a colored strip on the
+/// side of a card, small capital labels above every heading. Draw icons and charts in SVG. The page must fit a phone, be
+/// readable by contrast, and every button and link in it must do something. Invented reviews, clients and numbers must be
+/// marked as examples.
+///
+/// To put a picture into a page write <img src="file:ID" alt="..."> with the id of a picture from this chat. When photos
+/// matter for the page, draw up to three with make_image first, without words in them.
 #[ai::tool(sequential)]
 async fn create_artifact(
     agent: &ChatAgent,
     kind: ArtifactKind,
     #[validate(max_length(120))] title: String,
-    /// The whole file. Page: one HTML file with its styles and scripts inside, no outside addresses, it cannot reach the
-    /// network. Document: Markdown. Drawing: SVG. Diagram: Mermaid. Code: the source. Sheet: JSON like
+    /// The whole file, given last, because the person watches it grow. Page: one HTML file with its styles and scripts inside, no outside addresses, it cannot reach the
+    /// network. Document: Markdown. Drawing: SVG. Diagram: Mermaid with short labels and without colors or styles, the app
+    /// styles it. Code: the source. Sheet: JSON like
     /// {"sheets":[{"name":"Prices","rows":[["Item","Price","Total"],["Mug",12.5,"=B2*10"]]}]}, where numbers are
     /// numbers and formulas start with =.
     content: String,

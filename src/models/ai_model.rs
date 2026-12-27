@@ -60,6 +60,7 @@ pub enum Purpose {
     Speech,
     Transcription,
     Embedding,
+    Music,
 }
 
 /// Work the service gives to a model the operator chose for it.
@@ -75,10 +76,11 @@ pub enum Job {
     Speech,
     Transcription,
     Embedding,
+    Music,
 }
 
 impl Job {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Chat,
         Self::Fast,
         Self::Search,
@@ -88,6 +90,7 @@ impl Job {
         Self::Speech,
         Self::Transcription,
         Self::Embedding,
+        Self::Music,
     ];
 
     pub fn purpose(self) -> Purpose {
@@ -98,6 +101,7 @@ impl Job {
             Self::Speech => Purpose::Speech,
             Self::Transcription => Purpose::Transcription,
             Self::Embedding => Purpose::Embedding,
+            Self::Music => Purpose::Music,
         }
     }
 }
@@ -122,7 +126,8 @@ pub struct AiModel {
     pub purpose: Purpose,
     pub sees_images: bool,
     pub uses_tools: bool,
-    /// The expected price of one picture, one second of video, a minute of listening or a thousand letters read aloud.
+    /// The expected price of one picture, one second of video, a minute of listening, a thousand letters read
+    /// aloud or one song.
     pub unit_nano: Option<i64>,
     pub checked_at: Option<i64>,
     pub problem: Option<String>,

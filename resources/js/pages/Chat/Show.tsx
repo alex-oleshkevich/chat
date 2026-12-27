@@ -5,12 +5,14 @@ import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'reac
 
 import { Bar } from '@/components/app-layout';
 import { ArtifactView } from '@/components/artifact/artifact-view';
+import { DraftView } from '@/components/artifact/draft';
 import { chatMenu } from '@/components/chat/chat-menu';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
 import { Bubble } from '@/components/chat/bubble';
 import { MessageView, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
 import { Answers } from '@/components/chat/drawn-form';
 import { Faces, names } from '@/components/chat/room-panel';
+import { beginTalk, isTalking, Talk } from '@/components/chat/talk';
 import { ShareDialog } from '@/components/chat/share-dialog';
 import { SourceView } from '@/components/chat/source-view';
 import { IconButton } from '@/components/icon-button';
@@ -35,6 +37,7 @@ import {
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { patchChat } from '@/lib/chat-actions';
+import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useChat, type Company } from '@/lib/use-chat';
@@ -73,6 +76,8 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     const [web, setWeb] = useState(chat.web);
     const [connections, setConnections] = useState(chat.connections);
     const [sharing, setSharing] = useState(share);
+    const [goesOn] = useState(isTalking);
+    const [talking, setTalking] = useState(goesOn);
     const reader = chat.role === 'reader';
     const typing = talk.company.filter((person) => person.typing && person.id !== chat.me);
     const [queue, setQueue] = useQueue(chat.uid);
@@ -145,6 +150,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             setAside({ type: 'source', messageId, number, sentence }),
         openArtifact: ({ uid }: ArtifactLink) => setAside({ type: 'artifact', uid }),
         stop: talk.stop,
+        talk: async () => setTalking(await beginTalk()),
         openVersion,
         retry: (id: number) => retry(id, model?.id ?? null),
         retryWith: retry,
@@ -161,27 +167,32 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         [path],
     );
 
+    const { draft } = talk;
+    const [unwatched, setUnwatched] = useState<string>();
+    const watched = wide && draft && draft.call_id !== unwatched && partsOf(draft).kind ? draft : null;
+
     const close = () => setAside(undefined);
     const cited = aside?.type === 'source' ? path.find((message) => message.id === aside.messageId) : undefined;
-    const panel =
-        aside?.type === 'artifact' ? (
-            <ArtifactView
-                key={aside.uid}
-                uid={aside.uid}
-                newest={made?.uid === aside.uid ? made.number : 0}
-                onClose={close}
-                onAsk={(text) => handle.submit({ text, files: [] })}
-            />
-        ) : aside && cited ? (
-            <SourceView
-                chatUid={chat.uid}
-                message={cited}
-                number={aside.number}
-                sentence={aside.sentence}
-                onNumber={(number) => setAside({ ...aside, number, sentence: '' })}
-                onClose={close}
-            />
-        ) : null;
+    const panel = watched ? (
+        <DraftView draft={watched} onClose={() => setUnwatched(watched.call_id)} />
+    ) : aside?.type === 'artifact' ? (
+        <ArtifactView
+            key={aside.uid}
+            uid={aside.uid}
+            newest={made?.uid === aside.uid ? made.number : 0}
+            onClose={close}
+            onAsk={(text) => handle.submit({ text, files: [] })}
+        />
+    ) : aside && cited ? (
+        <SourceView
+            chatUid={chat.uid}
+            message={cited}
+            number={aside.number}
+            sentence={aside.sentence}
+            onNumber={(number) => setAside({ ...aside, number, sentence: '' })}
+            onClose={close}
+        />
+    ) : null;
 
     return (
         <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={48}>
@@ -279,6 +290,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                     onSend={handle.submit}
                                     answering={answering}
                                     onStop={handle.stop}
+                                    onTalk={handle.talk}
                                 />
                             </>
                         )}
@@ -289,7 +301,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                         aria-label={t('Details')}
                         className={cn(
                             'my-2 me-2 shrink-0 overflow-hidden rounded-2xl bg-canvas',
-                            aside?.type === 'artifact' ? 'w-[58%]' : 'w-95',
+                            watched || aside?.type === 'artifact' ? 'w-[58%]' : 'w-95',
                         )}
                     >
                         {panel}
@@ -302,6 +314,17 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     <div className="min-h-0 flex-1">{panel}</div>
                 </SheetContent>
             </Sheet>
+            {talking && (
+                <Talk
+                    chatUid={chat.uid}
+                    answer={path.findLast((message) => message.role === 'assistant')}
+                    answering={answering}
+                    goesOn={goesOn}
+                    onSay={(question) => ask(question, web, model?.id ?? null)}
+                    onStop={talk.stop}
+                    onClose={() => setTalking(false)}
+                />
+            )}
             <RetryMenu models={models} onPick={handle.retryWith} />
             {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={() => setSharing(false)} />}
             {at !== null && <OpenAt id={at} />}

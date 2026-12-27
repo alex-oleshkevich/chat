@@ -15,7 +15,7 @@ use crate::support::clock::now_ms;
 const RUNS: i64 = 14;
 
 #[derive(Serialize, db::FromRow)]
-struct Listed {
+pub struct Listed {
     uid: String,
     title: String,
     prompt: String,
@@ -117,11 +117,11 @@ impl LoopForm {
     }
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let seat = Seat::of(&user).await?;
+pub async fn items(user: &User) -> laravel::Result<Vec<Listed>> {
+    let seat = Seat::of(user).await?;
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
-    let items: Vec<Listed> = db::query!(
+    db::query!(
         "SELECT l.uid, l.title, l.prompt, l.cadence, l.timezone, l.state, l.next_at,
            (SELECT json_group_array(status) FROM (SELECT status FROM (SELECT id, status FROM loop_runs r
               WHERE r.loop_id = l.id AND r.rehearsal = 0 ORDER BY id DESC LIMIT {RUNS}) ORDER BY id)) AS runs
@@ -129,9 +129,11 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
          ORDER BY l.state = 'stopped' DESC, l.created_at DESC"
     )
     .select_as()
-    .await?;
+    .await
+}
 
-    Ok(inertia::render("Loops/Index", props! { items }))
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render("Loops/Index", props! { items => items(&user).await? }))
 }
 
 pub async fn create(user: Authenticated<User>, Query(query): Query<NewLoop>) -> laravel::Result<Page> {

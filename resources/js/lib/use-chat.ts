@@ -163,7 +163,7 @@ export function useChat(uid: string, page: MessagePage) {
     }
 
     async function ask(
-        { text: content, files, skill, form, callsAi = true }: Outgoing,
+        { text: content, files, skill, form, callsAi = true, aloud }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
@@ -191,6 +191,7 @@ export function useChat(uid: string, page: MessagePage) {
                 model_id: modelId,
                 replaces,
                 form,
+                aloud,
                 calls_ai: callsAi,
             }),
         );
@@ -222,6 +223,7 @@ export function useChat(uid: string, page: MessagePage) {
         company,
         asking: state.asking,
         thinking: state.thinking,
+        draft: state.draft,
         answering: state.asking?.calls_ai === true || path.some((message) => message.status === 'streaming'),
         hasMore: path[0] !== undefined && path[0].parent_id !== null,
         ask,

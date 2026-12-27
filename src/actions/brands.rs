@@ -61,10 +61,10 @@ impl Brand {
 
     pub fn for_prompt(&self) -> String {
         let font = match self.font.as_str() {
-            "sans" => "'Helvetica Neue', Arial, sans-serif",
-            "serif" => "Georgia, 'Times New Roman', serif",
-            "rounded" => "ui-rounded, 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Quicksand, Nunito, sans-serif",
-            "mono" => "ui-monospace, 'JetBrains Mono', Consolas, monospace",
+            "sans" => "Inter, 'Helvetica Neue', Arial, sans-serif",
+            "serif" => "Lora, Georgia, serif",
+            "rounded" => "Nunito, ui-rounded, sans-serif",
+            "mono" => "'JetBrains Mono', ui-monospace, monospace",
             _ => "",
         };
         let logo = if self.logo.is_empty() {

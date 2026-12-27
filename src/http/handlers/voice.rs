@@ -52,7 +52,12 @@ pub async fn show(
 ) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
     let chat = chats::find(&user, &seat, &uid).await?;
-    let parts = voice::parts(&chats::message(chat.id, id).await?.content);
+    let answer = chats::message(chat.id, id).await?;
+    let parts = voice::parts(&answer.content);
+    // While the answer is written its last part still grows, so only the parts before it can be read.
+    if answer.status == "streaming" && form.part + 1 >= parts.len() {
+        return Ok(Json(json!({ "sound": null, "parts": parts.len() + 1 })));
+    }
     let text = parts.get(form.part).or_abort(404)?.clone();
     let sound = task::spawn(async move {
         let work = Work {
