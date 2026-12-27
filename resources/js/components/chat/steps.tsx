@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { Spinner } from '@/components/ui/spinner';
 import { t, tn } from '@/lib/i18n';
 import type { Step } from '@/types';
+import { cn } from 'cn';
 
 const ICONS: Record<string, LucideIcon> = {
     web_search: GlobeIcon,
@@ -85,18 +86,35 @@ function words(step: Step): string {
     }
 }
 
+/** What fits in one row on a wide screen. */
+const SHORT_TITLE = 60;
+/** The server keeps no more of a title. */
+const LONGEST_TITLE = 300;
+
+/** Tools answer to the model, mostly in JSON. A person needs only the reason of a failure. */
+function reasonOf(step: Step) {
+    const output = step.status === 'failed' ? (step.detail?.output?.trim() ?? '') : '';
+
+    return /^[[{]/.test(output) ? '' : output;
+}
+
 function StepRow({ step }: { step: Step }) {
     const Icon = ICONS[step.tool] ?? PlugIcon;
     const [open, setOpen] = useState(false);
     const failed = step.status === 'failed';
+    const why = reasonOf(step);
+    const opens = why !== '' || step.title.length > SHORT_TITLE;
 
     return (
         <li>
             <button
                 type="button"
-                disabled={!step.detail}
-                aria-expanded={step.detail ? open : undefined}
-                className="flex min-h-8 w-full items-center gap-2.5 text-start text-muted-foreground enabled:hover:text-foreground"
+                disabled={!opens}
+                aria-expanded={opens ? open : undefined}
+                className={cn(
+                    'flex min-h-8 w-full gap-2.5 text-start text-muted-foreground enabled:hover:text-foreground',
+                    open ? 'items-start py-1.5 [&>svg]:mt-0.5' : 'items-center',
+                )}
                 onClick={() => setOpen(!open)}
             >
                 {step.status === 'running' ? (
@@ -107,15 +125,16 @@ function StepRow({ step }: { step: Step }) {
                     <Icon className="size-4 shrink-0" />
                 )}
                 <span className="shrink-0">{words(step)}</span>
-                {step.title && <span className="truncate text-foreground">{step.title}</span>}
+                {step.title && (
+                    <span className={cn('min-w-0 text-foreground', open ? 'wrap-anywhere' : 'truncate')}>
+                        {step.title}
+                        {step.title.length >= LONGEST_TITLE && '…'}
+                    </span>
+                )}
                 {failed && <span className="shrink-0 text-destructive">{t('did not work')}</span>}
                 {step.status === 'refused' && <span className="shrink-0">{t('you said no')}</span>}
             </button>
-            {open && step.detail && (
-                <pre className="mb-2 max-h-72 overflow-auto rounded-xl bg-muted px-4 py-3 font-mono text-xs leading-relaxed wrap-anywhere whitespace-pre-wrap">
-                    {step.detail.output}
-                </pre>
-            )}
+            {open && why && <p className="mb-2 ps-6.5 text-[13px] wrap-anywhere text-muted-foreground">{why}</p>}
         </li>
     );
 }

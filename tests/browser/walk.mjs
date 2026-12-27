@@ -382,6 +382,8 @@ await step('artifact', async () => {
     await frame.getByText('24 cups').waitFor();
     await answersDone();
     await check('artifact');
+    // What a tool answers to the model is not for people.
+    assert.ok(await page.getByRole('button', { name: /^Made/ }).isDisabled());
     const chat = page.url();
     await page
         .getByRole('region', { name: 'Fair calculator' })
