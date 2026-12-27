@@ -246,11 +246,22 @@ pub async fn begin(
     let input_tokens = estimate_tokens(words + tool_chars) * 3 / 2;
     let markup = charges::markup(terms.kind, &model).await?;
     let room = budgets::room(user, &model, markup).await?;
+    // The rest of the money is for the searches and pictures of this very answer.
+    let share = match terms.most_nano {
+        Some(most) if model.uses_tools => most.min(room.nano / 3),
+        Some(most) => most.min(room.nano),
+        None => room.nano / 3,
+    };
     let affordable = match terms.most_nano {
-        Some(most) => model
-            .price()
-            .affordable_output(input_tokens, room.nano.min(most))
-            .min(u64::from(MAX_ANSWER_TOKENS)),
+        Some(most) => {
+            let all = model.price().affordable_output(input_tokens, room.nano.min(most));
+
+            model
+                .price()
+                .affordable_output(input_tokens, share)
+                .max(all.min(FAIR_ANSWER_TOKENS))
+                .min(u64::from(MAX_ANSWER_TOKENS))
+        }
         None => answer_tokens(model.price().affordable_output(input_tokens, room.nano)),
     };
     if affordable < LEAST_ANSWER_TOKENS {
@@ -282,7 +293,6 @@ pub async fn begin(
     });
     // An answer with tools asks the model several times, so it may use a larger share of the money left.
     let hold = if model.uses_tools {
-        let share = terms.most_nano.unwrap_or(room.nano / 3).min(room.nano);
         once.saturating_mul(4).min(share).max(once)
     } else {
         once

@@ -129,6 +129,33 @@ async fn a_run_whose_tools_had_no_money_says_so(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn a_run_leaves_money_for_its_own_searches(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "slow", false).await;
+    db::query!("UPDATE ai_models SET output_pico = 100000000")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 200000000")
+        .update()
+        .await?;
+    db::query!("UPDATE markups SET permille = 1000").update().await?;
+
+    db::query!("UPDATE loops SET next_at = 1 WHERE uid = {uid}")
+        .update()
+        .await?;
+    loops::tick().await?;
+
+    let held = db::query!("SELECT hold_nano FROM usage_calls WHERE kind = 'loop'")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    assert!(held > 0 && held <= 200_000_000 / 3, "{held}");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_run_does_not_plan_its_task_again(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;

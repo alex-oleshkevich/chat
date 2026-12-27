@@ -443,10 +443,10 @@ async fn close_runs() -> laravel::Result<()> {
 /// Why the tools of a run had no money, in the words they were refused with.
 async fn refused_for_money(user_id: i64, message_id: i64) -> laravel::Result<Option<String>> {
     let user = User::find_or_fail(user_id).await?;
-    let Ok(model) = AiModel::choose(user_id, None).await else {
+    let Ok(model) = AiModel::pick(None).await else {
         return Ok(None);
     };
-    let refusal = budgets::room(&user, &model).await?.refusal;
+    let refusal = budgets::room(&user, &model, 1000).await?.refusal;
     let refused = db::query!(
         "SELECT count(*) FROM message_steps WHERE message_id = {message_id} AND status = 'failed' AND detail ->> 'output' = {refusal}"
     )
