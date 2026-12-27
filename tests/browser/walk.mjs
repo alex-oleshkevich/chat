@@ -773,6 +773,19 @@ await step('language', async () => {
     await shot('russian');
 });
 
+await step('sign-out', async () => {
+    const saved = () => page.evaluate(() => caches.has('pages'));
+    assert.equal(await saved(), true);
+    await page
+        .getByRole('button', { name: email.split('@')[0] })
+        .last()
+        .click();
+    await page.getByRole('menuitem', { name: 'Выйти' }).click();
+    await page.waitForURL(/\/login/);
+    await page.waitForTimeout(1000);
+    assert.equal(await saved(), false, 'the chats of the person must leave the device');
+});
+
 if (process.env.CLERK_SECRET_KEY) {
     const api = 'https://api.clerk.com/v1/users';
     const headers = { authorization: `Bearer ${process.env.CLERK_SECRET_KEY}` };
