@@ -1276,7 +1276,8 @@ fn bill(run: &Run, outcome: &Outcome) -> Option<(&'static str, Vec<Entry>)> {
 async fn made_something(answer_id: i64) -> laravel::Result<bool> {
     let made = db::query!(
         "SELECT count(*) FROM message_steps s WHERE s.message_id = {answer_id} AND s.status = 'done' AND s.tool NOT IN
-           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past')
+           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past',
+            'remember', 'forget')
          AND NOT EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
            JOIN connections n ON n.workspace_id = c.workspace_id JOIN connection_tools t ON t.connection_id = n.id
            WHERE m.id = s.message_id AND t.reads_only AND s.tool = 'service/' || replace(n.name, '/', ' ') || '/' || t.title)"

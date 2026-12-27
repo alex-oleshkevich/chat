@@ -59,10 +59,11 @@ impl Desk {
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact].with(cards::tool(self));
         if !self.rehearsal {
-            tools = tools
-                .with(remember::tool())
-                .with(forget::tool())
-                .with(plan_loop::tool());
+            tools = tools.with(remember::tool()).with(forget::tool());
+        }
+        // A task whose words name a schedule would plan itself again on every run.
+        if !self.unattended {
+            tools = tools.with(plan_loop::tool());
         }
         if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
             tools = tools.with(read_earlier::tool());
