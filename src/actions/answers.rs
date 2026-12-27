@@ -1209,7 +1209,10 @@ fn failure_code(error: &laravel::Error) -> &'static str {
         return "no_credit";
     }
 
-    match error.downcast_ref::<ai::ProviderError>().map(|error| error.status) {
+    let refusal = error.downcast_ref::<ai::ProviderError>();
+    match refusal.map(|error| error.status) {
+        // OpenRouter answers so when the key has spent its own limit, whatever is left on the account.
+        Some(Some(403)) if refusal.is_some_and(|error| error.message.contains("limit exceeded")) => "no_credit",
         Some(Some(401 | 403)) => "key_rejected",
         Some(Some(402)) => "no_credit",
         Some(Some(404)) => "model_missing",
@@ -1425,6 +1428,14 @@ async fn bill_cut(cut: &CutAnswer) -> laravel::Result<Option<(&'static str, Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_key_without_money_is_not_a_wrong_key() {
+        let refused = |message: &str| ai::ProviderError::new("openrouter", Some(403), message, false).into();
+
+        assert_eq!(failure_code(&refused("Key limit exceeded (total limit).")), "no_credit");
+        assert_eq!(failure_code(&refused("This key is disabled.")), "key_rejected");
+    }
 
     #[test]
     fn two_questions_in_a_row_become_one() {
