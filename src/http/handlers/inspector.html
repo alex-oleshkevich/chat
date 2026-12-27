@@ -16,7 +16,8 @@
         const MOST_STEPS = 50;
         const own = ['data-picked', 'data-pointed', 'contenteditable'];
         const clear = (name) => document.querySelectorAll(`[${name}]`).forEach((node) => node.removeAttribute(name));
-        const send = (message) => parent.postMessage(message, '*');
+        const key = location.hash.slice(1);
+        const send = (message) => parent.postMessage({ ...message, key }, '*');
         let picked;
         let past = [];
         let future = [];

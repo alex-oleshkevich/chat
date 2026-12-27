@@ -26,6 +26,7 @@ import {
     lazy,
     Suspense,
     useEffect,
+    useEffectEvent,
     useImperativeHandle,
     useRef,
     useState,
@@ -51,6 +52,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Unsaved, unlessUnsaved } from '@/components/unsaved';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { tellStarred } from '@/lib/starred';
@@ -129,6 +131,9 @@ export function ArtifactView({
     const [screen, setScreen] = useState<Screen>('computer');
     const [readings, setReadings] = useState(0);
     const [touched, setTouched] = useState(false);
+    const [saving, setSaving] = useState(false);
+    /** A version made while the person was changing this one by hand. */
+    const [later, setLater] = useState<OpenedArtifact>();
     const [part, setPart] = useState<Omit<Pointed, 'artifact' | 'title'>>();
     const [tools, setTools] = useState<HTMLElement | null>(null);
     const paper = useRef<HTMLDivElement>(null);
@@ -172,13 +177,17 @@ export function ArtifactView({
         return () => document.removeEventListener('selectionchange', read);
     }, [mode, points]);
 
+    const take = useEffectEvent((next: OpenedArtifact) => {
+        if (unsaved && next.artifact.number !== opened?.artifact.number) {
+            return setLater(next);
+        }
+        setOpened(next);
+        setLater(undefined);
+    });
     useEffect(() => {
         const abort = new AbortController();
         send<OpenedArtifact>('GET', version ? `${base}?version=${version}` : base, undefined, abort.signal).then(
-            (next) => {
-                setOpened(next);
-                setCode(undefined);
-            },
+            take,
             (error: unknown) => !abort.signal.aborted && toast.error(reason(error)),
         );
 
@@ -217,7 +226,15 @@ export function ArtifactView({
 
     async function change(method: 'PATCH' | 'POST', path: string, body: object) {
         try {
-            setOpened(await send<OpenedArtifact>(method, base + path, body));
+            const next = await send<OpenedArtifact>(method, base + path, body);
+            if (path === '' && unsaved) {
+                const { access, token, starred } = next.artifact;
+                setOpened({ ...opened!, artifact: { ...artifact, access, token, starred } });
+
+                return true;
+            }
+            setOpened(next);
+            setLater(undefined);
             setVersion(undefined);
             setCode(undefined);
 
@@ -230,7 +247,9 @@ export function ArtifactView({
     }
 
     async function save(content: string, note: string) {
+        setSaving(true);
         const saved = await change('POST', '/versions', { content, note });
+        setSaving(false);
         if (saved) {
             if (!beside) {
                 turn('look');
@@ -244,6 +263,17 @@ export function ArtifactView({
     function turn(next: Mode) {
         setMode(next);
         setPart(undefined);
+        setCode(undefined);
+        setTouched(false);
+        if (later) {
+            setOpened(later);
+            setLater(undefined);
+        }
+    }
+
+    function open(number?: number) {
+        turn(mode);
+        setVersion(number);
     }
 
     async function star() {
@@ -315,7 +345,10 @@ export function ArtifactView({
                                 'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
-                            onClick={() => (item === 'edit' && onWhole ? onWhole(true) : turn(item))}
+                            onClick={() =>
+                                item !== mode &&
+                                unlessUnsaved(() => (item === 'edit' && onWhole ? onWhole(true) : turn(item)))
+                            }
                         >
                             <Icon className="size-4 md:hidden" />
                             <span className="max-md:hidden">{name}</span>
@@ -350,13 +383,9 @@ export function ArtifactView({
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                onClick={() => {
-                                    if (onWhole) {
-                                        onWhole(true);
-                                    } else {
-                                        router.visit(`/a/${uid}?edit=true`);
-                                    }
-                                }}
+                                onClick={() =>
+                                    onWhole ? unlessUnsaved(() => onWhole(true)) : router.visit(`/a/${uid}?edit=true`)
+                                }
                             >
                                 {artifact.mine ? <PencilIcon /> : <MessageSquareIcon />}
                                 <span className="max-md:sr-only">{artifact.mine ? t('Edit') : t('Comments')}</span>
@@ -365,13 +394,15 @@ export function ArtifactView({
                     </>
                 )}
                 <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="ghost" size="sm" />}>
+                    <DropdownMenuTrigger
+                        render={<Button variant="ghost" size="sm" className={unsaved ? 'max-md:hidden' : undefined} />}
+                    >
                         <HistoryIcon />
                         {t('v:number', { number: artifact.number })}
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="max-h-96 w-80 max-w-[calc(100vw-24px)]">
                         {versions.map((item) => (
-                            <DropdownMenuItem key={item.number} onClick={() => setVersion(item.number)}>
+                            <DropdownMenuItem key={item.number} onClick={() => unlessUnsaved(() => open(item.number))}>
                                 <span className="w-7 shrink-0 font-medium tabular-nums">
                                     {t('v:number', { number: item.number })}
                                 </span>
@@ -455,7 +486,7 @@ export function ArtifactView({
                             )}
                             {!whole && (
                                 <DropdownMenuItem
-                                    onClick={() => onWhole?.(false)}
+                                    onClick={() => onWhole && unlessUnsaved(() => onWhole(false))}
                                     render={onWhole ? undefined : <Link href={`/a/${uid}`} />}
                                 >
                                     <Maximize2Icon />
@@ -471,7 +502,7 @@ export function ArtifactView({
                     </DropdownMenu>
                 )}
                 {onClose && !whole && (
-                    <IconButton label={t('Close')} className="max-md:order-2!" onClick={onClose}>
+                    <IconButton label={t('Close')} className="max-md:order-2!" onClick={() => unlessUnsaved(onClose)}>
                         <XIcon />
                     </IconButton>
                 )}
@@ -486,7 +517,7 @@ export function ArtifactView({
                 {artifact.number < last && (
                     <div className="m-3 mb-0 flex flex-wrap items-center gap-3 rounded-xl bg-attn-soft px-4 py-2">
                         <p className="flex-1">{t('This is an old version.')}</p>
-                        <Button size="sm" variant="ghost" onClick={() => setVersion(undefined)}>
+                        <Button size="sm" variant="ghost" onClick={() => unlessUnsaved(() => open())}>
                             {t('To the newest')}
                         </Button>
                         {artifact.mine && (
@@ -500,6 +531,16 @@ export function ArtifactView({
                                 {t('Bring it back')}
                             </Button>
                         )}
+                    </div>
+                )}
+                {later && (
+                    <div className="m-3 mb-0 flex flex-wrap items-center gap-3 rounded-xl bg-attn-soft px-4 py-2">
+                        <p role="status" className="flex-1">
+                            {t('While you were editing, a new version was made. If you save, yours goes on top of it.')}
+                        </p>
+                        <Button size="sm" variant="outline" onClick={() => turn(mode)}>
+                            {t('Drop mine and show it')}
+                        </Button>
                     </div>
                 )}
                 {mode === 'look' && (
@@ -528,7 +569,7 @@ export function ArtifactView({
                         frameClass={SCREENS[screen].frame}
                         tools={tools}
                         withChat={beside}
-                        busy={busy}
+                        busy={busy || saving}
                         onSave={(html) => save(html, t('Edited by hand'))}
                         onTouched={setTouched}
                         onPick={setPart}
@@ -565,12 +606,15 @@ export function ArtifactView({
                                 <Button variant="ghost" onClick={() => setCode(undefined)}>
                                     {t('Cancel')}
                                 </Button>
-                                <Button onClick={() => save(code, t('Edited by hand'))}>{t('Save')}</Button>
+                                <Button disabled={saving || busy} onClick={() => save(code, t('Edited by hand'))}>
+                                    {t('Save')}
+                                </Button>
                             </div>
                         )}
                     </div>
                 )}
             </div>
+            {!lead && <Unsaved unsaved={unsaved} />}
             <Confirm
                 open={removing}
                 title={t('Delete “:title”?', { title: artifact.title })}

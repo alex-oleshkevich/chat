@@ -59,7 +59,8 @@ async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Res
             .provider(model.target()?)
             .model(model.slug.as_str())
             .timeout(60.seconds())
-            .await?;
+            .await
+            .map_err(|error| media::silent(model, &error))?;
 
         return Ok((transcript.text, None));
     }

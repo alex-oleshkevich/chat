@@ -109,7 +109,10 @@ export default function CodeEditor({ kind, title, value, readOnly, onChange, onS
             doc: start.value,
             extensions: [
                 basicSetup,
-                keymap.of([indentWithTab]),
+                // Where nothing can be typed, Tab goes on to the next control.
+                keymap.of([
+                    { ...indentWithTab, run: (editor) => !editor.state.readOnly && indentWithTab.run!(editor) },
+                ]),
                 EditorView.lineWrapping,
                 EditorView.contentAttributes.of({ 'aria-label': t('Source text') }),
                 EditorState.phrases.of(phrases()),
@@ -141,10 +144,15 @@ export default function CodeEditor({ kind, title, value, readOnly, onChange, onS
         if (kind !== 'page') {
             void languageOf(kind, title)
                 ?.load()
-                .then((language) => editor.dispatch({ effects: speech.reconfigure(language) }));
+                .then(
+                    (language) => view.current === editor && editor.dispatch({ effects: speech.reconfigure(language) }),
+                );
         }
 
-        return () => editor.destroy();
+        return () => {
+            view.current = undefined;
+            editor.destroy();
+        };
     }, [kind, title]);
 
     useEffect(() => {
