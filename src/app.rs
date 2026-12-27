@@ -64,6 +64,8 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(6.hours(), catalog::check_all)
                 .name("check-models")
+                // The wait counts from the start, and a server that is often released would never reach it.
+                .immediately()
                 .when(|host| host.is_server());
             ticks
                 .every(1.hours(), upkeep::copy_database)
