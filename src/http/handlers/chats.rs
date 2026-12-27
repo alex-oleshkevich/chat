@@ -81,7 +81,12 @@ pub struct After {
 #[laravel::auth::page(home)]
 pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
     let Some(user) = auth.user().await? else {
-        let models: Vec<String> = AiModel::for_chat().await?.into_iter().map(|model| model.name).collect();
+        let models: Vec<String> = AiModel::for_chat()
+            .await?
+            .into_iter()
+            .filter(|model| model.featured)
+            .map(|model| model.name)
+            .collect();
         let plans = if Paddle::current().takes_payments() {
             plans::cards().await?
         } else {
@@ -114,7 +119,7 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
 
     Ok(inertia::render(
         "Chat/New",
-        props! { models => AiModel::chat_options(user.id).await?, folder_id => query.folder, files, skill },
+        props! { models => AiModel::for_chat().await?, folder_id => query.folder, files, skill },
     ))
 }
 
@@ -141,7 +146,7 @@ pub async fn store(
                 chats::check_folder(&user, &seat, *folder_id).await?;
             }
 
-            let model = AiModel::choose(user.id, *model_id).await?;
+            let model = AiModel::pick(*model_id).await?;
             let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
             let web = web.unwrap_or(true);
             let chat_id = db::query!(
@@ -199,7 +204,7 @@ pub async fn show(
             page,
             at => query.at,
             share => query.share,
-            models => AiModel::chat_options(user.id).await?,
+            models => AiModel::for_chat().await?,
         },
     ))
 }
@@ -244,7 +249,7 @@ pub async fn update(
                 .await?;
         }
         if let Some(model_id) = patch.model_id {
-            AiModel::choose(user.id, Some(model_id)).await?;
+            AiModel::pick(Some(model_id)).await?;
             db::query!("UPDATE chats SET model_id = {model_id} WHERE id = {chat_id}")
                 .update()
                 .await?;

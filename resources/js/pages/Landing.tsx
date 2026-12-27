@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 
@@ -414,6 +414,7 @@ function Comparison() {
 }
 
 function Plans({ plans }: { plans: PlanCard[] }) {
+    const { own_keys_open } = usePage().props;
     return (
         <section id="plans" className={cn(wide, 'scroll-mt-8 pt-24 sm:pt-36')}>
             <Big>{t('Pay for how much you do')}</Big>
@@ -442,12 +443,14 @@ function Plans({ plans }: { plans: PlanCard[] }) {
                     </li>
                 ))}
             </ul>
-            <p className="mt-6 max-w-[64ch] text-pretty text-muted-foreground">
-                <span className="font-medium text-foreground">
-                    {t('Have your own key from OpenRouter, OpenAI, Anthropic, DeepSeek or xAI?')}
-                </span>{' '}
-                {t('Then you need no plan: the service is free, and you pay the owner of the model directly.')}
-            </p>
+            {own_keys_open && (
+                <p className="mt-6 max-w-[64ch] text-pretty text-muted-foreground">
+                    <span className="font-medium text-foreground">
+                        {t('Have your own key from OpenRouter, OpenAI, Anthropic, DeepSeek or xAI?')}
+                    </span>{' '}
+                    {t('Then you need no plan: the service is free, and you pay the owner of the model directly.')}
+                </p>
+            )}
         </section>
     );
 }

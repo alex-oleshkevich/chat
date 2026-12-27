@@ -169,7 +169,7 @@ pub async fn create(user: Authenticated<User>, Query(query): Query<NewLoop>) -> 
     Ok(inertia::render(
         "Loops/Edit",
         props! {
-            item => None::<Loop>, models => AiModel::chat_options(user.id).await?, text => query.text,
+            item => None::<Loop>, models => AiModel::for_chat().await?, text => query.text,
             skill => skill.map(|skill| json!({ "title": skill.title, "instructions": skill.instructions })),
         },
     ))
@@ -271,7 +271,7 @@ pub async fn edit(user: Authenticated<User>, Params(uid): Params<String>) -> lar
 
     Ok(inertia::render(
         "Loops/Edit",
-        props! { item, models => AiModel::chat_options(user.id).await?, text => None::<String>, skill => None::<Value> },
+        props! { item, models => AiModel::for_chat().await?, text => None::<String>, skill => None::<Value> },
     ))
 }
 

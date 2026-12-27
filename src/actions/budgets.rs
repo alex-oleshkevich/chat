@@ -70,8 +70,9 @@ pub async fn day_is_short() -> laravel::Result<bool> {
     Ok(left_today().await? < limit / 5)
 }
 
-/// What this person may still spend on this model: what their plan has left, but never more than the service has left for the day.
-pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
+/// What this person may still spend on this model, at cost: what their plan has left, but never more than the service
+/// has left for the day.
+pub async fn room(user: &User, model: &AiModel, markup: i64) -> laravel::Result<Room> {
     if model.on_own_key {
         let left = match user.own_month_nano {
             Some(stop) => stop - own_keys::month_cost(user.id).await?,
@@ -90,7 +91,7 @@ pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
     if standing.plan.is_none() {
         day = day.min(left_for_trials().await?);
     }
-    let left = standing.inside_nano - standing.spent_nano;
+    let left = (standing.inside_nano - standing.spent_nano) * 1000 / markup;
     if left > day {
         return Ok(Room {
             nano: day,

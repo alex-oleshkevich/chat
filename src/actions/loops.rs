@@ -338,7 +338,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
             let chat_id = item.chat_id;
             let question_id =
                 chats::ask(user.id, chat_id, None, &format!("run-{run_id}-{}", now_ms()), &question).await?;
-            let model = AiModel::choose(user.id, item.model_id).await?;
+            let model = AiModel::pick(item.model_id).await?;
             // The other half of the run is for pictures, searches and further requests.
             let share = if model.uses_tools { 2 } else { 1 };
             let terms = Terms {

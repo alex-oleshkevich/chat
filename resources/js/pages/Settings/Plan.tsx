@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Confirm } from '@/components/confirm';
 import { Meter } from '@/components/meter';
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { price, shortDate, t } from '@/lib/i18n';
 
@@ -53,7 +53,7 @@ export default function PlanPage(props: PlanProps) {
     return (
         <>
             <Head title={t('Plan')} />
-            <Sectioned title={t('Settings')} sections={mySections()}>
+            <Sectioned title={t('Settings')} sections={useMySections()}>
                 <div className="flex max-w-2xl flex-col gap-10">
                     {unpaid && (
                         <section className="flex gap-3.5 rounded-2xl p-5 shadow-lift" role="alert">

@@ -6,7 +6,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::notices::{self, Kind, Notice};
-use crate::actions::own_keys;
+use crate::actions::{charges, own_keys};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 
@@ -23,7 +23,6 @@ pub struct Plan {
     pub files_bytes: i64,
     pub loops: i64,
     pub hidden: bool,
-    pub model_ids: String,
     pub computer_hours: i64,
     pub paddle_price: Option<String>,
 }
@@ -96,18 +95,6 @@ pub fn percent(part: i64, whole: i64) -> i64 {
     }
 }
 
-pub async fn allowed_models(user_id: i64) -> laravel::Result<String> {
-    let now = now_ms();
-    Ok(db::query!(
-        "SELECT p.model_ids FROM subscriptions s JOIN plans p ON p.id=s.plan_id
-        WHERE s.user_id={user_id} AND s.state <> 'ended' AND (s.source='gift' OR
-        s.period_end + CASE WHEN s.ends THEN 0 ELSE {GRACE_MS} END > {now})"
-    )
-    .scalar::<String>()
-    .await?
-    .unwrap_or_else(|| "[]".into()))
-}
-
 pub async fn all() -> laravel::Result<Vec<Plan>> {
     db::query!("SELECT * FROM plans ORDER BY price_cents").select_as().await
 }
@@ -164,14 +151,14 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         .as_ref()
         .map_or(0, |(_, subscription)| subscription.period_start);
     let spent = db::query!(
-        "SELECT coalesce(sum(nano), 0) FROM spending
+        "SELECT coalesce(sum(charged_nano), 0) FROM spending
          WHERE user_id = {user_id} AND funding = 'platform_key' AND created_at >= {since}"
     )
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
     let settled = db::query!(
-        "SELECT coalesce(sum(cost_nano), 0) FROM usage_calls
+        "SELECT coalesce(sum(cost_nano * markup_permille / 1000), 0) FROM usage_calls
          WHERE user_id = {user_id} AND funding = 'platform_key' AND status = 'settled' AND created_at >= {since}"
     )
     .scalar::<i64>()
@@ -220,14 +207,20 @@ fn about(money: i64, one: i64) -> i64 {
 }
 
 pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
-    let answer = AiModel::pick(None)
-        .await
-        .map(|model| (TYPICAL_QUESTION * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000)
-        .unwrap_or(i64::MAX);
-    let picture = AiModel::for_job(Job::Image)
-        .await
-        .ok()
-        .and_then(|model| model.unit_nano);
+    let answer = match AiModel::pick(None).await {
+        Ok(model) => {
+            let cost = (TYPICAL_QUESTION * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000;
+            cost * charges::markup("text", &model).await? / 1000
+        }
+        Err(_) => i64::MAX,
+    };
+    let picture = match AiModel::for_job(Job::Image).await {
+        Ok(model) => match model.unit_nano {
+            Some(cost) => Some(cost * charges::markup("image", &model).await? / 1000),
+            None => None,
+        },
+        Err(_) => None,
+    };
 
     Ok(all()
         .await?
@@ -428,7 +421,11 @@ pub async fn warn() -> laravel::Result<()> {
             ),
             _ => (
                 lang::get!("Your trial is :percent % used", percent = used),
-                lang::get!("Choose a plan or use your own key, so the work does not stop."),
+                if own_keys::open().await? {
+                    lang::get!("Choose a plan or use your own key, so the work does not stop.")
+                } else {
+                    lang::get!("Choose a plan, so the work does not stop.")
+                },
             ),
         };
         notices::tell(Notice {

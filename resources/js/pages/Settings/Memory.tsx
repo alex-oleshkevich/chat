@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 
 import { IconButton } from '@/components/icon-button';
 import { SectionHead, Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -42,7 +42,7 @@ export default function Memory({ facts, on }: { facts: Fact[]; on: boolean }) {
     }
 
     return (
-        <Sectioned title={t('Settings')} sections={mySections()}>
+        <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Memory')} />
             <div className="max-w-2xl">
                 <SectionHead title={t('Memory')}>

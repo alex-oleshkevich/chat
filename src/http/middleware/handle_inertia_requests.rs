@@ -4,7 +4,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{admins, plans};
+use crate::actions::{admins, own_keys, plans};
 use crate::http::handlers::chats;
 use crate::models::{AiModel, Job, Purpose, Role, Seat, User};
 
@@ -23,6 +23,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             .session()
             .ok()
             .and_then(|session| session.get::<String>("status"));
+        let own_keys_open = own_keys::open().await?;
         if request.uri().path().starts_with("/admin") {
             let admin = match request.session() {
                 Ok(session) => admins::current(session).await?,
@@ -30,14 +31,14 @@ impl inertia::Middleware for HandleInertiaRequests {
             };
 
             return Ok(
-                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, admin, user => None::<User> },
+                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, own_keys_open, admin, user => None::<User> },
             );
         }
         let user: Option<User> = request.user().await?;
 
         let Some(user) = user else {
             return Ok(
-                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, user => None::<User> },
+                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, own_keys_open, user => None::<User> },
             );
         };
 
@@ -45,6 +46,7 @@ impl inertia::Middleware for HandleInertiaRequests {
             name => laravel::config().app.name.clone(),
             locale => lang::locale(),
             status,
+            own_keys_open,
             user => json!({ "name": user.name, "email": user.email, "timezone": user.timezone }),
             workspace => inertia::lazy({
                 let user = user.clone();
@@ -74,12 +76,9 @@ impl inertia::Middleware for HandleInertiaRequests {
                     }))
                 }
             }),
-            voice => inertia::lazy({
-                let user_id=user.id;
-                async move || {
-                let ids=plans::allowed_models(user_id).await?;
+            voice => inertia::lazy(async || {
                 let made_for: Vec<Purpose> =
-                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription') AND ({ids}='[]' OR id IN (SELECT value FROM json_each({ids})))")
+                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
                         .select_as()
                         .await?;
 
@@ -87,10 +86,9 @@ impl inertia::Middleware for HandleInertiaRequests {
                     "hears": made_for.contains(&Purpose::Transcription),
                     "speaks": made_for.contains(&Purpose::Speech),
                 }))
-            }}),
-            internet => inertia::lazy({
-                let user_id = user.id;
-                async move || Ok::<_, laravel::Error>(json!(AiModel::job_for(user_id, Job::Search).await.is_ok()))
+            }),
+            internet => inertia::lazy(async || {
+                Ok::<_, laravel::Error>(json!(AiModel::for_job(Job::Search).await.is_ok()))
             }),
             sidebar => inertia::lazy(async move || chats::sidebar(&user, &Seat::of(&user).await?).await),
         })

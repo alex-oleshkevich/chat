@@ -85,7 +85,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Models",
-        props! { providers, roles, models => AiModel::all().await? },
+        props! { providers, roles, models => AiModel::featured().await? },
     ))
 }
 
@@ -93,19 +93,21 @@ pub async fn store_provider(Valid(form): Valid<ProviderForm>) -> laravel::Result
     let kind = form.kind;
     let base_url = catalog::clean_url(kind, form.base_url.as_deref())?;
     let key = catalog::clean_key(kind, form.key.as_deref())?;
-    catalog::fetch(kind, &base_url, key.as_deref()).await?;
+    let found = catalog::fetch(kind, &base_url, key.as_deref()).await?;
 
     let name = form.name.unwrap_or_else(|| catalog::default_name(kind));
     let hint = key.as_deref().map_or("", catalog::hint);
     let sealed = key.as_deref().map(crypt::encrypt_string).transpose()?;
     let now = now_ms();
 
-    db::query!(
+    let id = db::query!(
         "INSERT INTO providers (kind, name, base_url, key_cipher, key_hint, created_at)
-         VALUES ({kind}, {name}, {base_url}, {sealed}, {hint}, {now})"
+         VALUES ({kind}, {name}, {base_url}, {sealed}, {hint}, {now}) RETURNING id"
     )
-    .insert()
-    .await?;
+    .insert_returning_id()
+    .await?
+    .or_abort(500)?;
+    catalog::refresh(id, kind, &found, now).await?;
 
     Ok(Redirect::back())
 }
@@ -156,11 +158,22 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
         invalid!(input_pico => "Set the price, or the answers of this model would count as free.");
     }
 
-    let known = db::query!("SELECT id FROM available_models WHERE provider_id = {provider_id} AND slug = {slug}")
-        .scalar::<i64>()
+    let known = db::query!("SELECT featured FROM available_models WHERE provider_id = {provider_id} AND slug = {slug}")
+        .scalar::<bool>()
         .await?;
-    if known.is_some() {
+    if known == Some(true) {
         invalid!(slug => "This model is already connected.");
+    }
+    if known.is_some() {
+        db::query!(
+            "UPDATE ai_models SET featured = 1, name = {form.name},
+               is_default = NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL)
+             WHERE provider_id = {provider_id} AND slug = {slug} AND deleted_at IS NULL"
+        )
+        .update()
+        .await?;
+
+        return Ok(Redirect::back());
     }
 
     db::query!(
@@ -227,6 +240,19 @@ pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> 
         Ok(())
     })
     .await?;
+
+    Ok(Redirect::back())
+}
+
+/// Takes the model out of the short list. People still find it under "All models".
+pub async fn unfeature(Params(id): Params<i64>) -> laravel::Result<Redirect> {
+    let done = db::query!(
+        "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL AND kind = 'chat'
+           AND id NOT IN (SELECT value FROM model_roles, json_each(json_array(model_id, spare_id)) WHERE value IS NOT NULL)"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(done == 0, 409)?;
 
     Ok(Redirect::back())
 }

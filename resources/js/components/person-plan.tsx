@@ -59,7 +59,7 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
             </header>
             <div className="flex flex-col gap-2">
                 <p className="flex justify-between gap-4">
-                    <span className="text-muted-foreground">{t('Spent on models')}</span>
+                    <span className="text-muted-foreground">{t('Spent from the quota')}</span>
                     <span className="tabular-nums">
                         {t(':spent of :limit', {
                             spent: money(standing.spent_nano),
@@ -69,7 +69,7 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
                 </p>
                 <Meter
                     share={standing.inside_nano > 0 ? standing.spent_nano / standing.inside_nano : 1}
-                    label={t('Spent on models')}
+                    label={t('Spent from the quota')}
                 />
             </div>
             {standing.source === 'paddle' ? (

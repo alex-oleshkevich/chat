@@ -47,7 +47,7 @@ pub async fn understand() -> laravel::Result<()> {
     forget_other_models(&model.slug).await?;
 
     for _ in 0..ROUNDS {
-        let waiting = waiting(model.id).await?;
+        let waiting = waiting().await?;
         if waiting.is_empty() {
             break;
         }
@@ -83,19 +83,14 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
     .await
 }
 
-async fn waiting(model_id: i64) -> laravel::Result<Vec<Waiting>> {
-    let now = crate::support::clock::now_ms();
-    let grace = crate::actions::plans::GRACE_MS;
+async fn waiting() -> laravel::Result<Vec<Waiting>> {
     db::query!(
-        "WITH denied AS (SELECT s.user_id FROM subscriptions s JOIN plans p ON p.id=s.plan_id
-          WHERE s.state <> 'ended' AND (s.source='gift' OR s.period_end + CASE WHEN s.ends THEN 0 ELSE {grace} END > {now})
-          AND p.model_ids <> '[]' AND {model_id} NOT IN (SELECT value FROM json_each(p.model_ids)))
-         SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
+        "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
            FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
-           WHERE m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND u.blocked_at IS NULL AND u.id NOT IN denied ORDER BY m.id LIMIT 32)
+           WHERE m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY m.id LIMIT 32)
          UNION ALL
          SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
-           JOIN users u ON u.id = f.user_id WHERE f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL AND u.id NOT IN denied ORDER BY f.id LIMIT 4)"
+           JOIN users u ON u.id = f.user_id WHERE f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY f.id LIMIT 4)"
     )
     .select_as()
     .await
@@ -293,10 +288,6 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
     let Some(model) = model().await? else {
         return Ok(Vec::new());
     };
-    let ids = crate::actions::plans::allowed_models(user_id).await?;
-    if ids != "[]" && !serde_json::from_str::<Vec<i64>>(&ids)?.contains(&model.id) {
-        return Ok(Vec::new());
-    }
     // shortcut: a question costs about a ten-millionth of a dollar and is not written down; count it when models get dear.
     let (vectors, _) = embed(&model, &[question]).await?;
     let wanted = pack(&vectors[0]);

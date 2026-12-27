@@ -6,7 +6,7 @@ import { useOver } from '@/lib/plan';
 
 export function PlanOver() {
     const over = useOver();
-    const { plan } = usePage().props;
+    const { plan, own_keys_open } = usePage().props;
     if (over === undefined) {
         return null;
     }
@@ -31,9 +31,11 @@ export function PlanOver() {
                 <Button nativeButton={false} render={<Link href="/plans" />}>
                     {t('Choose a plan')}
                 </Button>
-                <Button variant="outline" nativeButton={false} render={<Link href="/settings/keys" />}>
-                    {t('Use my own key')}
-                </Button>
+                {own_keys_open && (
+                    <Button variant="outline" nativeButton={false} render={<Link href="/settings/keys" />}>
+                        {t('Use my own key')}
+                    </Button>
+                )}
             </div>
         </section>
     );

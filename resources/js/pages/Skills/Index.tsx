@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 
 import { Pill } from '@/components/pill';
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
@@ -28,7 +28,7 @@ export default function Skills({ items, ready }: { items: Skill[]; ready: SkillD
             <Head title={t('Skills')} />
             <Sectioned
                 title={t('Settings')}
-                sections={mySections()}
+                sections={useMySections()}
                 actions={
                     <Button size="sm" nativeButton={false} render={<Link href="/skills/new" />}>
                         <PlusIcon />
