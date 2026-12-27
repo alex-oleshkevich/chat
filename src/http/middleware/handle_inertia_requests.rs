@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::actions::{admins, plans};
 use crate::http::handlers::chats;
-use crate::models::{Purpose, Role, Seat, User};
+use crate::models::{AiModel, Job, Purpose, Role, Seat, User};
 
 #[derive(Serialize, db::FromRow)]
 struct WorkspaceItem {
@@ -88,6 +88,10 @@ impl inertia::Middleware for HandleInertiaRequests {
                     "speaks": made_for.contains(&Purpose::Speech),
                 }))
             }}),
+            internet => inertia::lazy({
+                let user_id = user.id;
+                async move || Ok::<_, laravel::Error>(json!(AiModel::job_for(user_id, Job::Search).await.is_ok()))
+            }),
             sidebar => inertia::lazy(async move || chats::sidebar(&user, &Seat::of(&user).await?).await),
         })
     }

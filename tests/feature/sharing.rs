@@ -28,6 +28,13 @@ async fn a_guest_link_shows_the_chat_until_it_is_closed(app: Application) {
     assert!(page.text().contains("Hello world after 1 turns"));
     assert!(!page.text().contains("ann@example.com"));
 
+    db::query!("UPDATE users SET blocked_at = CURRENT_TIMESTAMP")
+        .update()
+        .await
+        .unwrap();
+    app.get(&address).await.assert_not_found();
+    db::query!("UPDATE users SET blocked_at = NULL").update().await.unwrap();
+
     share(&app, &owner, &uid, "closed").await;
     app.get(&address).await.assert_not_found();
 }

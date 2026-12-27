@@ -196,6 +196,8 @@ export interface Message {
     screens: ScreenLink[];
     /** Ordered videos that are not here yet. */
     videos: { id: number; title: string; failed: boolean }[];
+    /** What the model knows of the chat up to this message, when it no longer reads it whole. */
+    summary: string | null;
 }
 
 export interface Outgoing {
@@ -224,6 +226,8 @@ export interface SharedProps {
     admin?: { id: number; name: string; email: string } | null;
     workspace?: { id: number; name: string; role: Role; all: { id: number; name: string; role: Role }[] };
     voice?: { hears: boolean; speaks: boolean };
+    /** The service has a way to search the internet. */
+    internet?: boolean;
     plan?: { computer: boolean; name: string | null; percent: number; until: number | null; own_keys: boolean };
     sidebar?: {
         chats: ChatItem[];

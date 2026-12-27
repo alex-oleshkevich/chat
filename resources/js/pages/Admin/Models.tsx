@@ -133,10 +133,15 @@ export default function ModelsPage({ providers, models, roles }: ModelsProps) {
 const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] => [
     { role: 'chat', purpose: 'chat', name: t('Usual chat'), about: t('New chats start with it') },
     { role: 'fast', purpose: 'chat', name: t('Small things'), about: t('Titles, summaries, memory') },
-    { role: 'search', purpose: 'chat', name: t('Internet search'), about: t('Finds pages for any model') },
+    {
+        role: 'search',
+        purpose: 'chat',
+        name: t('Internet search'),
+        about: t('Finds pages for any model, works through OpenRouter'),
+    },
     { role: 'image', purpose: 'image', name: t('New picture'), about: t('Drawing from words') },
     { role: 'image_edit', purpose: 'image', name: t('Photo editing'), about: t('Brush and words') },
-    { role: 'video', purpose: 'video', name: t('Video'), about: t('Short scenes') },
+    { role: 'video', purpose: 'video', name: t('Video'), about: t('Short scenes, works through OpenRouter') },
     { role: 'transcription', purpose: 'transcription', name: t('Speech to text'), about: t('Dictation, recordings') },
     { role: 'speech', purpose: 'speech', name: t('Reading aloud'), about: t('Answers in a voice') },
     { role: 'music', purpose: 'music', name: t('Music'), about: t('Songs and jingles from words') },

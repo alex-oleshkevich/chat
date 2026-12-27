@@ -51,6 +51,8 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `reset` | the cursor is too old, read the messages again |
 | `gone` | the person has no access any more |
 
+A message with a `summary` is where a long chat was folded: the model goes on with this text instead of the messages above it.
+
 The types of messages and events are in `resources/js/types.ts` and `resources/js/lib/chat.ts`; the website uses the same ones.
 
 ## Cards
@@ -78,3 +80,7 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 ## The rest
 
 `GET /search?q=`, `GET /skills`, `GET /connections`, `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
+
+## Only on the website for now
+
+Making and editing loops, inviting people and sharing links, memory, photo and video editing, connecting services, plans and own keys, and switching between workspaces. The handlers exist in `src/http/handlers`, so a phone app that needs one of them only needs a line in `src/routes/api.rs`.

@@ -5,7 +5,7 @@ use laravel::ai::{self, ToolContext, Tools};
 use laravel::{db, lang};
 use serde_json::{Value, json};
 
-use crate::actions::answers::ChatAgent;
+use crate::actions::answers::{self, ChatAgent};
 use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
 use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
@@ -62,6 +62,9 @@ impl Desk {
                 .with(remember::tool())
                 .with(forget::tool())
                 .with(plan_loop::tool());
+        }
+        if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
+            tools = tools.with(read_earlier::tool());
         }
         if self.web {
             tools = tools.with(read_page::tool());
@@ -297,6 +300,36 @@ async fn read_page(
     let (text, next) = piece(&page.text, from.unwrap_or(0) as usize);
 
     Ok(json!({ "source": number, "title": page.title, "url": page.url, "text": text, "continue_from": next }))
+}
+
+/// Read the beginning of this chat as it was said, when its summary lacks exact words, numbers or a long pasted text.
+#[ai::tool]
+async fn read_earlier(
+    agent: &ChatAgent,
+    /// A word or a phrase to start from, as it was written in the chat.
+    #[validate(max_length(200))]
+    find: Option<String>,
+    /// The character to start from.
+    from: Option<u32>,
+) -> laravel::Result<Value> {
+    let text = answers::earlier(agent.desk.chat_id, agent.desk.answer_id)
+        .await?
+        .unwrap_or_default();
+    let from = from.unwrap_or(0) as usize;
+    let from = match find.filter(|words| !words.is_empty()) {
+        Some(words) => {
+            let begin = text.char_indices().nth(from).map_or(text.len(), |(place, _)| place);
+            let Some(place) = text[begin..].find(&words) else {
+                laravel::abort!(422, "These words are not there. Try others or read from the start.");
+            };
+
+            text[..begin + place].chars().count().saturating_sub(200)
+        }
+        None => from,
+    };
+    let (text, next) = piece(&text, from);
+
+    Ok(json!({ "text": text, "continue_from": next }))
 }
 
 /// Read more of a file attached to this chat.

@@ -161,7 +161,7 @@ function Reminder() {
                 value: t('Hello Olena! Invoice 214 was due on Friday. Could you check if the payment went out?'),
             },
         ],
-        to: 'Intercom',
+        to: 'PayPal',
         destroys: false,
         seen_by_all: false,
     };

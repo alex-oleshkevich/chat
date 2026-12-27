@@ -93,10 +93,21 @@ pub async fn index(user: Authenticated<User>, Query(opened): Query<Opened>) -> l
         "Connections",
         props! {
             items, open, problem => opened.problem,
-            catalog => serde_json::from_str::<Value>(CATALOG)?,
+            catalog => offers().await?,
             may_share => seat.role != Role::Member,
         },
     ))
+}
+
+/// Some services let in only the apps they know, so they are shown when an admin has added our id there.
+async fn offers() -> laravel::Result<Vec<Value>> {
+    let known = connectors::known_hosts().await?;
+    let mut offers: Vec<Value> = serde_json::from_str(CATALOG)?;
+    offers.retain(|offer| {
+        offer["invited"] != true || known.contains(&connections::host_of(offer["url"].as_str().unwrap_or_default()))
+    });
+
+    Ok(offers)
 }
 
 /// The connections a person can switch in a chat.

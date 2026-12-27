@@ -1,7 +1,7 @@
-use laravel::db;
+use laravel::{db, lang};
 use serde::Serialize;
 
-use crate::actions::budgets::month_start_ms;
+use crate::actions::budgets::{self, month_start_ms};
 use crate::support::clock::{DAY_MS, now_ms};
 
 #[derive(Serialize, db::FromRow)]
@@ -117,12 +117,19 @@ pub async fn overview() -> laravel::Result<Overview> {
     )
     .select_as()
     .await?;
-    let troubles = db::query!(
+    let mut troubles: Vec<Trouble> = db::query!(
         "SELECT name, problem FROM providers WHERE deleted_at IS NULL AND problem IS NOT NULL
          UNION ALL SELECT name, problem FROM available_models WHERE problem IS NOT NULL"
     )
     .select_as()
     .await?;
+    if budgets::day_is_short().await? {
+        troubles.push(Trouble {
+            name: lang::get!("The limit for a day").to_string(),
+            problem: lang::get!("Less than a fifth is left. When it ends, nobody gets answers until tomorrow.")
+                .to_string(),
+        });
+    }
     let balance_nano =
         db::query!("SELECT sum(balance_nano) FROM providers WHERE deleted_at IS NULL AND balance_nano IS NOT NULL")
             .scalar::<Option<i64>>()

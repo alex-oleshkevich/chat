@@ -44,6 +44,32 @@ pub async fn left_for_house() -> laravel::Result<i64> {
     Ok(left.min(left_today().await?))
 }
 
+/// People without a plan share half of the day, so they cannot take it all from those who pay.
+async fn left_for_trials() -> laravel::Result<i64> {
+    let (now, grace) = (now_ms(), plans::GRACE_MS);
+    let since = now - DAY_MS;
+
+    Ok(db::query!(
+        "SELECT day_limit_nano / 2 - (SELECT coalesce(sum(s.nano), 0) FROM spending s
+           WHERE s.funding = 'platform_key' AND s.created_at >= {since}
+             AND NOT EXISTS (SELECT 1 FROM subscriptions p WHERE p.user_id = s.user_id AND p.state <> 'ended'
+               AND (p.source = 'gift' OR p.period_end + CASE WHEN p.ends THEN 0 ELSE {grace} END > {now}))) FROM platform"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0))
+}
+
+/// The day is nearly spent, and then nobody gets answers.
+pub async fn day_is_short() -> laravel::Result<bool> {
+    let limit = db::query!("SELECT day_limit_nano FROM platform")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+
+    Ok(left_today().await? < limit / 5)
+}
+
 /// What this person may still spend on this model: what their plan has left, but never more than the service has left for the day.
 pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
     if model.on_own_key {
@@ -59,8 +85,11 @@ pub async fn room(user: &User, model: &AiModel) -> laravel::Result<Room> {
         });
     }
 
-    let day = left_today().await?;
+    let mut day = left_today().await?;
     let standing = plans::standing(user.id).await?;
+    if standing.plan.is_none() {
+        day = day.min(left_for_trials().await?);
+    }
     let left = standing.inside_nano - standing.spent_nano;
     if left > day {
         return Ok(Room {

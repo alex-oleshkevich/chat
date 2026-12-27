@@ -97,7 +97,7 @@ const touch = matchMedia('(pointer: coarse)');
 
 export const Composer = memo(function Composer(props: ComposerProps) {
     const { draftKey, models, modelId, onSend, answering = false, disabled = false } = props;
-    const { voice } = usePage().props;
+    const { voice, internet } = usePage().props;
     // The text lives in the field itself: a letter must not cost a render.
     const [empty, setEmpty] = useState(() => !drafts.read(draftKey).trim());
     const [enterKey] = usePreference<'send' | 'newline'>('enter', 'send');
@@ -337,7 +337,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     >
                         <SquareSlashIcon />
                     </IconButton>
-                    {model?.uses_tools && (
+                    {model?.uses_tools && internet && (
                         <Button
                             type="button"
                             variant="ghost"

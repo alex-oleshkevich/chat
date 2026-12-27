@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
-import { Head, Link, usePage } from '@inertiajs/react';
-import { EllipsisIcon, ListIcon, ShareIcon, UsersIcon } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { EllipsisIcon, GlobeIcon, ListIcon, ShareIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
@@ -56,6 +56,8 @@ interface ShowProps {
         web: boolean;
         role: 'owner' | 'writer' | 'reader';
         room: boolean;
+        /** Anybody with the link sees every new message. */
+        public: boolean;
         me: number;
         connections: string[] | null;
     };
@@ -144,6 +146,10 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         chooseModel,
         chooseConnections,
         share: () => setSharing(true),
+        shared: () => {
+            setSharing(false);
+            router.reload({ only: ['chat'] });
+        },
         tellTyping: () => send('POST', `/c/${chat.uid}/typing`).catch(() => undefined),
         setWeb,
         openSource: (messageId: number, number: number, sentence: string) =>
@@ -326,7 +332,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                 />
             )}
             <RetryMenu models={models} onPick={handle.retryWith} />
-            {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={() => setSharing(false)} />}
+            {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={handle.shared} />}
             {at !== null && <OpenAt id={at} />}
         </MessageScrollerProvider>
     );
@@ -421,6 +427,17 @@ const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: Cha
             </h1>
             {questions.length >= NAVIGATION_FROM && <Questions questions={questions} />}
             {chat.room && <Faces company={company} me={chat.me} onShare={onShare} />}
+            {chat.public && (
+                <button
+                    type="button"
+                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11"
+                    title={t('Anybody with the link sees every new message')}
+                    onClick={onShare}
+                >
+                    <GlobeIcon className="size-4" />
+                    <span className="max-sm:sr-only">{t('Open by link')}</span>
+                </button>
+            )}
             <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
                 {chat.room ? <UsersIcon /> : <ShareIcon />}
                 <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>

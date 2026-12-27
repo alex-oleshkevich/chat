@@ -12,9 +12,9 @@
     ":count KB": ":count КБ",
     ":count MB": ":count МБ",
     ":count days": {
-        "one": ":count день",
         "few": ":count дня",
         "many": ":count дней",
+        "one": ":count день",
         "other": ":count дня"
     },
     ":count failed": "со сбоем: :count",
@@ -39,9 +39,9 @@
         "other": ":count модели"
     },
     ":count months": {
-        "one": ":count месяц",
         "few": ":count месяца",
         "many": ":count месяцев",
+        "one": ":count месяц",
         "other": ":count месяца"
     },
     ":count new": "Новых: :count",
@@ -52,9 +52,9 @@
         "other": ":count человека"
     },
     ":count portions": {
-        "one": ":count порция",
         "few": ":count порции",
         "many": ":count порций",
+        "one": ":count порция",
         "other": ":count порции"
     },
     ":count runs, :failed failed": "Запусков: :count, сбоев: :failed",
@@ -66,15 +66,15 @@
         "other": ":count источника"
     },
     ":count steps": {
-        "one": ":count шаг",
         "few": ":count шага",
         "many": ":count шагов",
+        "one": ":count шаг",
         "other": ":count шага"
     },
     ":count stops": {
-        "one": ":count пересадка",
         "few": ":count пересадки",
         "many": ":count пересадок",
+        "one": ":count пересадка",
         "other": ":count пересадки"
     },
     ":count subscriptions": {
@@ -84,9 +84,9 @@
         "other": ":count подписки"
     },
     ":count years": {
-        "one": ":count год",
         "few": ":count года",
         "many": ":count лет",
+        "one": ":count год",
         "other": ":count года"
     },
     ":day: received :received, models :models": ":day: поступило :received, модели :models",
@@ -140,6 +140,10 @@
     "A table and an honest advice": "Таблица и честный совет",
     "A trial changes nothing outside and leaves the loop paused.": "Проба ничего не меняет снаружи, лупа останется на паузе.",
     "A workspace has one owner, who cannot be changed or removed.": "У команды один владелец, его нельзя сменить или убрать.",
+    "AI · all keys": "ИИ · все ключи",
+    "AI · all keys this month": "ИИ · все ключи за месяц",
+    "AI · all keys today": "ИИ · все ключи сегодня",
+    "AI · project keys": "ИИ · ключи проекта",
     "About the price": "Примерная цена",
     "About this screen": "Об этом экране",
     "Accent": "Акцент",
@@ -185,6 +189,7 @@
     "Answers in a voice": "Ответы голосом",
     "Answers this month": "Ответов за месяц",
     "Any shape": "Свободно",
+    "Anybody with the link sees every new message": "Каждый, у кого есть ссылка, видит все новые сообщения",
     "Anyone can create an account": "Любой может создать аккаунт",
     "Anyone with the link": "Все, у кого есть ссылка",
     "Archive": "Архив",
@@ -416,6 +421,7 @@
     "Drew a picture": "Нарисована картинка",
     "Drop in a PDF, a Word file, a spreadsheet or a photo and ask about what is inside.": "Бросьте в чат PDF, документ Word, таблицу или фото и спрашивайте о том, что внутри.",
     "Drop the files here": "Бросьте файлы сюда",
+    "Each person works on a plan of their own. Your chats and files stay yours until you share them.": "У каждого свой тариф. Ваши чаты и файлы видны только вам, пока вы ими не поделитесь.",
     "Earlier": "Раньше",
     "Earlier messages": "Более ранние сообщения",
     "Earlier month": "Предыдущий месяц",
@@ -485,11 +491,15 @@
     "Find hotels": "Искать отели",
     "Find, read and write pages": "Искать, читать и писать страницы",
     "Finds pages for any model": "Находит страницы для любой модели",
+    "Finds pages for any model, works through OpenRouter": "Находит страницы для любой модели, работает через OpenRouter",
     "Finish and write it down": "Закончить и записать текстом",
     "First choice": "Основная",
     "First model": "Первая модель",
     "First version": "Первая версия",
     "Floor and splashback": "Пол и фартук",
+    "Fly costs are estimated before credits.": "Расходы на Fly рассчитаны по тарифам без учёта кредитов.",
+    "Fly usage is incomplete.": "Fly пока передал не все данные.",
+    "Fly usage unavailable. Total unknown.": "Нет данных от Fly. Итог неизвестен.",
     "Fog": "Туман",
     "Folder": "Папка",
     "Folder settings": "Настройки папки",
@@ -630,6 +640,7 @@
     "Leave": "Выйти",
     "Leave a comment here": "Комментарий к этому месту",
     "Leave the field empty for no limit.": "Оставьте поле пустым, если лимит не нужен.",
+    "Less than a fifth is left. When it ends, nobody gets answers until tomorrow.": "Осталось меньше пятой части. Когда он закончится, никто не получит ответов до завтра.",
     "Let it repeat without you": "Пусть повторяется без вас",
     "Letter": "Письмо",
     "Letter about new prices": "Письмо о новых ценах",
@@ -659,6 +670,7 @@
     "Loops": "Лупы",
     "Loops without changes do not come here.": "Лупы без изменений сюда не попадают.",
     "Lowest in a year": "Минимум за год",
+    "Machines · Fly": "Машины · Fly",
     "Made": "Сделано",
     "Made by :name": "Автор: :name",
     "Mailings and customers": "Рассылки и клиенты",
@@ -729,6 +741,7 @@
     "Name, email or ID": "Имя, почта или ID",
     "Natural text in another language": "Живой текст на другом языке",
     "Needs you": "Нужны вы",
+    "Needs your attention": "Требует внимания",
     "Never": "Никогда",
     "New accounts are closed for now. Please come back later.": "Новые аккаунты пока закрыты. Загляните позже.",
     "New chat": "Новый чат",
@@ -814,6 +827,7 @@
     "Open again": "Открыть ещё раз",
     "Open another site?": "Открыть другой сайт?",
     "Open as a guest": "Открыть как гость",
+    "Open by link": "Открыт по ссылке",
     "Open in a new tab": "Открыть в новой вкладке",
     "Open in the mail": "Открыть в почте",
     "Open it again": "Открыть ещё раз",
@@ -907,6 +921,7 @@
     "Profile": "Профиль",
     "Profile and look": "Профиль и вид",
     "Profit": "Прибыль",
+    "Project total": "Итого за счёт проекта",
     "Projects and deployments": "Проекты и выкладки",
     "Protein": "Белки",
     "Provider": "Провайдер",
@@ -929,10 +944,12 @@
     "Read and update tables": "Читать и менять таблицы",
     "Read designs": "Читать макеты",
     "Read invoices": "Читать счета",
+    "Read the beginning of the chat": "Прочитано начало чата",
     "Reading a file": "Читает файл",
     "Reading a page": "Читает страницу",
     "Reading aloud": "Чтение вслух",
     "Reading the archive": "Читаем архив",
+    "Reading the beginning of the chat": "Читает начало чата",
     "Reads and writes": "Читает и пишет",
     "Ready to take": "Готовые",
     "Real files": "Настоящие файлы",
@@ -1041,6 +1058,7 @@
     "Shares": "Доли",
     "Shop": "Магазин",
     "Short scenes": "Короткие сцены",
+    "Short scenes, works through OpenRouter": "Короткие сцены, работает через OpenRouter",
     "Short summary": "Краткий пересказ",
     "Show :name": "Показать :name",
     "Show all": "Показать целиком",
@@ -1096,15 +1114,6 @@
     "Speed :speed": "Скорость :speed",
     "Spending": "Расходы",
     "Spent on models": "Потрачено на модели",
-    "AI · project keys": "ИИ · ключи проекта",
-    "Machines · Fly": "Машины · Fly",
-    "Project total": "Итого за счёт проекта",
-    "Fly costs are estimated before credits.": "Расходы на Fly рассчитаны по тарифам без учёта кредитов.",
-    "Fly usage unavailable. Total unknown.": "Нет данных от Fly. Итог неизвестен.",
-    "Fly usage is incomplete.": "Fly пока передал не все данные.",
-    "AI · all keys this month": "ИИ · все ключи за месяц",
-    "AI · all keys today": "ИИ · все ключи сегодня",
-    "AI · all keys": "ИИ · все ключи",
     "Spent this month": "Потрачено за месяц",
     "Spent today": "Потрачено сегодня",
     "Spreadsheet": "Таблица",
@@ -1182,6 +1191,7 @@
     "The key …:hint is not accepted any more": "Ключ …:hint больше не принимают",
     "The key …:hint works": "Ключ …:hint работает",
     "The letter": "Письмо",
+    "The limit for a day": "Дневной лимит",
     "The link comes from the screen of :name. We add nothing to it.": "Ссылка пришла с экрана :name. Мы ничего к ней не добавляем.",
     "The loan: :sum": "Кредит: :sum",
     "The logo must be a PNG, JPEG, WebP or SVG up to 300 KB.": "Логотип должен быть в PNG, JPEG, WebP или SVG и не больше 300 КБ.",
@@ -1269,6 +1279,7 @@
     "This browser cannot save video. Try a newer Chrome, Edge or Safari.": "Этот браузер не умеет сохранять видео. Попробуйте новый Chrome, Edge или Safari.",
     "This browser cannot show notifications. On an iPhone first add the site to the home screen.": "Этот браузер не умеет показывать уведомления. На iPhone сначала добавьте сайт на экран «Домой».",
     "This card could not be shown.": "Эту карточку не удалось показать.",
+    "This chat is long, so the model goes on with a summary of what is above": "Чат длинный, поэтому модель продолжает с кратким пересказом того, что выше",
     "This copy of the page stays here even if the site changes.": "Эта копия страницы останется здесь, даже если сайт изменится.",
     "This device": "Это устройство",
     "This diagram has a mistake, so here is its text.": "В схеме ошибка, поэтому показываем её текст.",
@@ -1524,9 +1535,9 @@
     "checked": "проверена",
     "checked :when": "проверено :when",
     "days": {
-        "one": "день",
         "few": "дня",
         "many": "дней",
+        "one": "день",
         "other": "дня"
     },
     "did not work": "не получилось",
@@ -1550,9 +1561,9 @@
     "guest": "гость",
     "hectares": "гектары",
     "hours": {
-        "one": "час",
         "few": "часа",
         "many": "часов",
+        "one": "час",
         "other": "часа"
     },
     "hours per month": "ч в месяц",
@@ -1576,9 +1587,9 @@
     "milliliters": "миллилитры",
     "millimeters": "миллиметры",
     "minutes": {
-        "one": "минута",
         "few": "минуты",
         "many": "минут",
+        "one": "минута",
         "other": "минуты"
     },
     "most of all": "важнее всего",
@@ -1613,9 +1624,9 @@
     "required": "обязательно",
     "screen of the service": "экран сервиса",
     "seconds": {
-        "one": "секунда",
         "few": "секунды",
         "many": "секунд",
+        "one": "секунда",
         "other": "секунды"
     },
     "some": "немного",

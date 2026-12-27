@@ -164,6 +164,7 @@ pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
     db::query!(
         "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         JOIN users u ON u.id = a.user_id AND u.blocked_at IS NULL
          WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
     )
     .select_one_as()

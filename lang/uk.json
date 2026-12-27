@@ -12,9 +12,9 @@
     ":count KB": ":count КБ",
     ":count MB": ":count МБ",
     ":count days": {
-        "one": ":count день",
         "few": ":count дні",
         "many": ":count днів",
+        "one": ":count день",
         "other": ":count дні"
     },
     ":count failed": "зі збоєм: :count",
@@ -39,9 +39,9 @@
         "other": ":count моделі"
     },
     ":count months": {
-        "one": ":count місяць",
         "few": ":count місяці",
         "many": ":count місяців",
+        "one": ":count місяць",
         "other": ":count місяці"
     },
     ":count new": "Нових: :count",
@@ -52,9 +52,9 @@
         "other": ":count людини"
     },
     ":count portions": {
-        "one": ":count порція",
         "few": ":count порції",
         "many": ":count порцій",
+        "one": ":count порція",
         "other": ":count порції"
     },
     ":count runs, :failed failed": "Запусків: :count, збоїв: :failed",
@@ -66,15 +66,15 @@
         "other": ":count джерела"
     },
     ":count steps": {
-        "one": ":count крок",
         "few": ":count кроки",
         "many": ":count кроків",
+        "one": ":count крок",
         "other": ":count кроки"
     },
     ":count stops": {
-        "one": ":count пересадка",
         "few": ":count пересадки",
         "many": ":count пересадок",
+        "one": ":count пересадка",
         "other": ":count пересадки"
     },
     ":count subscriptions": {
@@ -84,9 +84,9 @@
         "other": ":count підписки"
     },
     ":count years": {
-        "one": ":count рік",
         "few": ":count роки",
         "many": ":count років",
+        "one": ":count рік",
         "other": ":count роки"
     },
     ":day: received :received, models :models": ":day: надійшло :received, моделі :models",
@@ -140,6 +140,10 @@
     "A table and an honest advice": "Таблиця й чесна порада",
     "A trial changes nothing outside and leaves the loop paused.": "Проба нічого не змінює зовні, лупа залишиться на паузі.",
     "A workspace has one owner, who cannot be changed or removed.": "У команди один власник, його не можна змінити чи прибрати.",
+    "AI · all keys": "ШІ · усі ключі",
+    "AI · all keys this month": "ШІ · усі ключі за місяць",
+    "AI · all keys today": "ШІ · усі ключі сьогодні",
+    "AI · project keys": "ШІ · ключі проєкту",
     "About the price": "Приблизна ціна",
     "About this screen": "Про цей екран",
     "Accent": "Акцент",
@@ -185,6 +189,7 @@
     "Answers in a voice": "Відповіді голосом",
     "Answers this month": "Відповідей за місяць",
     "Any shape": "Вільно",
+    "Anybody with the link sees every new message": "Кожен, хто має посилання, бачить усі нові повідомлення",
     "Anyone can create an account": "Будь-хто може створити акаунт",
     "Anyone with the link": "Усі, хто має посилання",
     "Archive": "Архів",
@@ -416,6 +421,7 @@
     "Drew a picture": "Намальовано зображення",
     "Drop in a PDF, a Word file, a spreadsheet or a photo and ask about what is inside.": "Киньте в чат PDF, документ Word, таблицю або фото й питайте про те, що всередині.",
     "Drop the files here": "Киньте файли сюди",
+    "Each person works on a plan of their own. Your chats and files stay yours until you share them.": "У кожного свій тариф. Ваші чати й файли бачите лише ви, доки не поділитеся ними.",
     "Earlier": "Раніше",
     "Earlier messages": "Раніші повідомлення",
     "Earlier month": "Попередній місяць",
@@ -485,11 +491,15 @@
     "Find hotels": "Шукати готелі",
     "Find, read and write pages": "Шукати, читати й писати сторінки",
     "Finds pages for any model": "Знаходить сторінки для будь-якої моделі",
+    "Finds pages for any model, works through OpenRouter": "Знаходить сторінки для будь-якої моделі, працює через OpenRouter",
     "Finish and write it down": "Завершити й записати текстом",
     "First choice": "Основна",
     "First model": "Перша модель",
     "First version": "Перша версія",
     "Floor and splashback": "Підлога й фартух",
+    "Fly costs are estimated before credits.": "Витрати на Fly оцінено за тарифами без урахування кредитів.",
+    "Fly usage is incomplete.": "Дані Fly ще неповні.",
+    "Fly usage unavailable. Total unknown.": "Немає даних від Fly. Підсумок невідомий.",
     "Fog": "Туман",
     "Folder": "Папка",
     "Folder settings": "Налаштування папки",
@@ -630,6 +640,7 @@
     "Leave": "Вийти",
     "Leave a comment here": "Коментар до цього місця",
     "Leave the field empty for no limit.": "Залиште поле порожнім, якщо ліміт не потрібен.",
+    "Less than a fifth is left. When it ends, nobody gets answers until tomorrow.": "Лишилося менше п’ятої частини. Коли він закінчиться, ніхто не отримає відповідей до завтра.",
     "Let it repeat without you": "Хай повторюється без вас",
     "Letter": "Лист",
     "Letter about new prices": "Лист про нові ціни",
@@ -659,6 +670,7 @@
     "Loops": "Лупи",
     "Loops without changes do not come here.": "Лупи без змін сюди не потрапляють.",
     "Lowest in a year": "Мінімум за рік",
+    "Machines · Fly": "Машини · Fly",
     "Made": "Зроблено",
     "Made by :name": "Автор: :name",
     "Mailings and customers": "Розсилки та клієнти",
@@ -729,6 +741,7 @@
     "Name, email or ID": "Ім’я, пошта або ID",
     "Natural text in another language": "Живий текст іншою мовою",
     "Needs you": "Потрібні ви",
+    "Needs your attention": "Потребує уваги",
     "Never": "Ніколи",
     "New accounts are closed for now. Please come back later.": "Нові акаунти поки закриті. Завітайте пізніше.",
     "New chat": "Новий чат",
@@ -814,6 +827,7 @@
     "Open again": "Відкрити ще раз",
     "Open another site?": "Відкрити інший сайт?",
     "Open as a guest": "Відкрити як гість",
+    "Open by link": "Відкритий за посиланням",
     "Open in a new tab": "Відкрити в новій вкладці",
     "Open in the mail": "Відкрити в пошті",
     "Open it again": "Відкрити ще раз",
@@ -907,6 +921,7 @@
     "Profile": "Профіль",
     "Profile and look": "Профіль і вигляд",
     "Profit": "Прибуток",
+    "Project total": "Разом коштом проєкту",
     "Projects and deployments": "Проєкти та розгортання",
     "Protein": "Білки",
     "Provider": "Провайдер",
@@ -929,10 +944,12 @@
     "Read and update tables": "Читати й змінювати таблиці",
     "Read designs": "Читати макети",
     "Read invoices": "Читати рахунки",
+    "Read the beginning of the chat": "Прочитано початок чату",
     "Reading a file": "Читає файл",
     "Reading a page": "Читає сторінку",
     "Reading aloud": "Читання вголос",
     "Reading the archive": "Читаємо архів",
+    "Reading the beginning of the chat": "Читає початок чату",
     "Reads and writes": "Читає й пише",
     "Ready to take": "Готові",
     "Real files": "Справжні файли",
@@ -1041,6 +1058,7 @@
     "Shares": "Частки",
     "Shop": "Магазин",
     "Short scenes": "Короткі сцени",
+    "Short scenes, works through OpenRouter": "Короткі сцени, працює через OpenRouter",
     "Short summary": "Стислий переказ",
     "Show :name": "Показати :name",
     "Show all": "Показати повністю",
@@ -1096,15 +1114,6 @@
     "Speed :speed": "Швидкість :speed",
     "Spending": "Витрати",
     "Spent on models": "Витрачено на моделі",
-    "AI · project keys": "ШІ · ключі проєкту",
-    "Machines · Fly": "Машини · Fly",
-    "Project total": "Разом коштом проєкту",
-    "Fly costs are estimated before credits.": "Витрати на Fly оцінено за тарифами без урахування кредитів.",
-    "Fly usage unavailable. Total unknown.": "Немає даних від Fly. Підсумок невідомий.",
-    "Fly usage is incomplete.": "Дані Fly ще неповні.",
-    "AI · all keys this month": "ШІ · усі ключі за місяць",
-    "AI · all keys today": "ШІ · усі ключі сьогодні",
-    "AI · all keys": "ШІ · усі ключі",
     "Spent this month": "Витрачено за місяць",
     "Spent today": "Витрачено сьогодні",
     "Spreadsheet": "Таблиця",
@@ -1182,6 +1191,7 @@
     "The key …:hint is not accepted any more": "Ключ …:hint більше не приймають",
     "The key …:hint works": "Ключ …:hint працює",
     "The letter": "Лист",
+    "The limit for a day": "Денний ліміт",
     "The link comes from the screen of :name. We add nothing to it.": "Посилання прийшло з екрана :name. Ми нічого до нього не додаємо.",
     "The loan: :sum": "Кредит: :sum",
     "The logo must be a PNG, JPEG, WebP or SVG up to 300 KB.": "Логотип має бути у PNG, JPEG, WebP або SVG і не більший за 300 КБ.",
@@ -1269,6 +1279,7 @@
     "This browser cannot save video. Try a newer Chrome, Edge or Safari.": "Цей браузер не вміє зберігати відео. Спробуйте новий Chrome, Edge або Safari.",
     "This browser cannot show notifications. On an iPhone first add the site to the home screen.": "Цей браузер не вміє показувати сповіщення. На iPhone спершу додайте сайт на початковий екран.",
     "This card could not be shown.": "Цю картку не вдалося показати.",
+    "This chat is long, so the model goes on with a summary of what is above": "Чат довгий, тож модель продовжує з коротким переказом того, що вище",
     "This copy of the page stays here even if the site changes.": "Ця копія сторінки залишиться тут, навіть якщо сайт зміниться.",
     "This device": "Цей пристрій",
     "This diagram has a mistake, so here is its text.": "У схемі помилка, тому показуємо її текст.",
@@ -1524,9 +1535,9 @@
     "checked": "перевірено",
     "checked :when": "перевірено :when",
     "days": {
-        "one": "день",
         "few": "дні",
         "many": "днів",
+        "one": "день",
         "other": "дні"
     },
     "did not work": "не вийшло",
@@ -1550,9 +1561,9 @@
     "guest": "гість",
     "hectares": "гектари",
     "hours": {
-        "one": "година",
         "few": "години",
         "many": "годин",
+        "one": "година",
         "other": "години"
     },
     "hours per month": "год на місяць",
@@ -1576,9 +1587,9 @@
     "milliliters": "мілілітри",
     "millimeters": "міліметри",
     "minutes": {
-        "one": "хвилина",
         "few": "хвилини",
         "many": "хвилин",
+        "one": "хвилина",
         "other": "хвилини"
     },
     "most of all": "найважливіше",
@@ -1613,9 +1624,9 @@
     "required": "обов’язково",
     "screen of the service": "екран сервісу",
     "seconds": {
-        "one": "секунда",
         "few": "секунди",
         "many": "секунд",
+        "one": "секунда",
         "other": "секунди"
     },
     "some": "помірно",

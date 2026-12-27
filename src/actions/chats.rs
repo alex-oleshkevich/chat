@@ -85,6 +85,8 @@ pub struct MessageCard {
     /// Ordered videos that are not here yet.
     #[db(json)]
     pub videos: Vec<VideoLink>,
+    /// What the model knows of the chat up to this message, when it no longer reads it whole.
+    pub summary: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -283,10 +285,13 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
 }
 
 pub async fn message(chat_id: i64, id: i64) -> laravel::Result<MessageCard> {
-    db::query!("SELECT * FROM message_cards WHERE id = {id} AND chat_id = {chat_id}")
-        .select_one_as()
-        .await?
-        .or_abort(404)
+    db::query!(
+        "SELECT c.*, (SELECT text FROM summaries WHERE message_id = c.id) AS summary FROM message_cards c
+         WHERE c.id = {id} AND c.chat_id = {chat_id}"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(404)
 }
 
 pub async fn path(chat_id: i64, from: i64, limit: i64) -> laravel::Result<Vec<MessageCard>> {
@@ -296,7 +301,8 @@ pub async fn path(chat_id: i64, from: i64, limit: i64) -> laravel::Result<Vec<Me
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < {limit}
          )
-         SELECT c.* FROM path p JOIN message_cards c ON c.id = p.id ORDER BY p.depth DESC"
+         SELECT c.*, s.text AS summary FROM path p JOIN message_cards c ON c.id = p.id LEFT JOIN summaries s ON s.message_id = c.id
+         ORDER BY p.depth DESC"
     )
     .select_as()
     .await

@@ -261,6 +261,17 @@ export function Answer(props: MessageViewProps) {
                     </div>
                 </div>
             )}
+            {message.summary && (
+                <details className="group/summary mt-3 border-t pt-1 text-[13px] text-muted-foreground">
+                    <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 hover:text-foreground pointer-coarse:min-h-11">
+                        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open/summary:rotate-90" />
+                        {t('This chat is long, so the model goes on with a summary of what is above')}
+                    </summary>
+                    <div className="ps-5 pb-2">
+                        <Markdown text={message.summary} growing={false} />
+                    </div>
+                </details>
+            )}
         </div>
     );
 }

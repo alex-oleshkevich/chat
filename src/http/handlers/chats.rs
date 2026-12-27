@@ -394,7 +394,15 @@ pub async fn older(
 }
 
 pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json::Value> {
+    let (chat_id, now) = (chat.id, now_ms());
+    let public = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM chat_links WHERE chat_id = {chat_id} AND live AND expires_at > {now})"
+    )
+    .scalar::<bool>()
+    .await?;
+
     Ok(json!({
+        "public": public,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),

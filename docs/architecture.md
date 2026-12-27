@@ -30,6 +30,14 @@ A question sent again after a lost reply keeps its `client_id`, so it is asked a
 
 A message knows its parent. Editing a question or asking again adds a sibling, and `chats.head_id` points at the end of the branch on screen. Nothing is overwritten.
 
+## Long chats
+
+When what the model reads grows over about 48,000 tokens, the small model sums up its beginning after the answer. `summaries` holds the text under the last message it covers, so another branch has its own. The person still sees every message and a line with the summary; the model gets the summary, the last messages, and a tool to read the exact old words. What does not fit the window of the model is left out with a note to it.
+
+## Load
+
+One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop with the fake provider (a word every 6 ms): 40 long answers at once all finished, the first word came after 2.7 s in the middle case and 5 s at worst, against 0.8 s for one answer alone. The next step up is a larger `FLUSH_EVERY`, because every piece of text is a transaction.
+
 ## Money
 
 - Amounts are whole nano-dollars, prices whole pico-dollars per token.

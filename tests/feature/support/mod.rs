@@ -148,6 +148,7 @@ async fn serve(mut socket: TcpStream) {
     if body["stream"] != true {
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
+            "summary": "They compare cups",
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": 0 },
         });
         let answer = json!({

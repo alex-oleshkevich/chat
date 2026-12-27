@@ -81,6 +81,11 @@ export default function Team({ members, invitations, seat }: TeamProps) {
                             </CopyLink>
                         )}
                     </section>
+                    <p className="text-muted-foreground">
+                        {t(
+                            'Each person works on a plan of their own. Your chats and files stay yours until you share them.',
+                        )}
+                    </p>
                     <ul className="divide-y">
                         {members.map((member) => {
                             const locked = member.role !== 'member' && seat.role !== 'owner';

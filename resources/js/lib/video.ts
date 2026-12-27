@@ -124,6 +124,17 @@ export async function peaksOf(uid: string, count: number, signal: AbortSignal) {
     return peaks.map((peak) => peak / loudest);
 }
 
+const cannotSaveVideo = () => t('This browser cannot save video. Try a newer Chrome, Edge or Safari.');
+
+/** Tells before the work starts that this browser cannot finish it. */
+export async function whyNotVideo() {
+    const codec =
+        'VideoEncoder' in window &&
+        (await getFirstEncodableVideoCodec(new Mp4OutputFormat().getSupportedVideoCodecs()));
+
+    return codec ? undefined : cannotSaveVideo();
+}
+
 /** Cuts the clips and joins them into one MP4. The first clip gives the size of the picture. */
 export async function join(clips: Clip[], name: string, onProgress: (part: number) => void) {
     const inputs = clips.map((clip) => opened(clip.uid));
@@ -141,7 +152,7 @@ export async function join(clips: Clip[], name: string, onProgress: (part: numbe
         const output = new Output({ format, target: new BufferTarget() });
         const codec = await getFirstEncodableVideoCodec(format.getSupportedVideoCodecs(), { width, height });
         if (!codec) {
-            throw new Error(t('This browser cannot save video. Try a newer Chrome, Edge or Safari.'));
+            throw new Error(cannotSaveVideo());
         }
         const canvas = new OffscreenCanvas(width, height);
         const context = canvas.getContext('2d')!;

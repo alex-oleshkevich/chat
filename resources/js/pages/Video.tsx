@@ -16,7 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { Spinner } from '@/components/ui/spinner';
 import { reason, upload } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { join, joinSound, lengthOf, measure, peaksOf, type Clip } from '@/lib/video';
+import { join, joinSound, lengthOf, measure, peaksOf, whyNotVideo, type Clip } from '@/lib/video';
 import type { FileCard } from '@/types';
 import { cn } from 'cn';
 
@@ -50,6 +50,13 @@ function Editor({ video, others }: VideoProps) {
     const known = clips.every((clip) => clip.length > 0);
     const touched = smooth || clips.length > 1 || clips.some((clip) => clip.from > 0 || clip.to < clip.length);
     const busy = done !== undefined;
+    const [cannot, setCannot] = useState<string>();
+
+    useEffect(() => {
+        if (!isSound) {
+            void whyNotVideo().then(setCannot);
+        }
+    }, [isSound]);
 
     const change = (key: string, patch: Partial<Clip>) =>
         setClips((all) => all.map((clip) => (clip.key === key ? { ...clip, ...patch } : clip)));
@@ -153,7 +160,7 @@ function Editor({ video, others }: VideoProps) {
                     <DownloadIcon />
                     <span className="max-sm:sr-only">{t('Download')}</span>
                 </Button>
-                <Button size="sm" disabled={busy || !known || !touched} onClick={handle.save}>
+                <Button size="sm" disabled={busy || !known || !touched || !!cannot} onClick={handle.save}>
                     {busy && <Spinner />}
                     {busy && !isSound ? `${Math.round(done * 100)}%` : t('Save')}
                 </Button>
@@ -194,6 +201,11 @@ function Editor({ video, others }: VideoProps) {
                                 ? t('Drag the ends to cut. Clips play one after another and become one recording.')
                                 : t('Drag the ends to cut. Clips play one after another and become one video.')}
                         </p>
+                        {cannot && (
+                            <p role="alert" className="mt-2 text-destructive">
+                                {cannot}
+                            </p>
+                        )}
                     </div>
                     <ol className="flex flex-col gap-3">
                         {clips.map((clip, index) => (

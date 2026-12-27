@@ -81,9 +81,14 @@ impl Trouble {
     pub fn of(error: &(impl std::fmt::Debug + std::fmt::Display)) -> Self {
         // The library wraps the reason in several boxes that differ between the first request and later ones.
         let words = format!("{error:?}");
-        if ["AuthRequired", "AuthorizationRequired", "TokenRefreshRejected"]
-            .iter()
-            .any(|sign| words.contains(sign))
+        if [
+            "AuthRequired",
+            "AuthorizationRequired",
+            "TokenRefreshRejected",
+            "HTTP 401",
+        ]
+        .iter()
+        .any(|sign| words.contains(sign))
         {
             Self::Login(None)
         } else {
@@ -389,6 +394,15 @@ fn takes_identity(metadata: &AuthorizationMetadata) -> bool {
         .get("client_id_metadata_document_supported")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
+}
+
+pub async fn known_hosts() -> laravel::Result<Vec<String>> {
+    db::query!("SELECT host FROM connector_clients")
+        .select()
+        .await?
+        .iter()
+        .map(|row| row.try_get("host"))
+        .collect()
 }
 
 /// Services that know us only by an id the operator got from them.

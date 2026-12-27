@@ -417,3 +417,90 @@ async fn the_last_seven_copies_of_the_database_stay(_app: Application) -> larave
     assert_eq!(kept[0], "2026-12-03.sqlite");
     Ok(())
 }
+
+#[laravel::test]
+async fn the_beginning_of_a_long_chat_becomes_a_summary(app: Application) {
+    let user = person("ann@example.com").await;
+    let model = connect_model().await;
+    let uid = start_chat(&app, &user, "First").await;
+    settled(&app, &user, &uid).await;
+    let ask = async |text: String| {
+        app.post(format!("/c/{uid}/messages"))
+            .acting_as(&user)
+            .json(json!({ "client_id": format!("client-{}", &text[..8]), "content": text, "web": false }))
+            .await
+            .assert_no_content();
+        settled(&app, &user, &uid).await
+    };
+
+    for name in ["second", "third ", "fourth"] {
+        ask(format!("{name}: {}", "cups ".repeat(9_000))).await;
+    }
+    let mut messages = Vec::new();
+    for _ in 0..100 {
+        messages = settled(&app, &user, &uid).await;
+        if messages.iter().any(|message| message["summary"].is_string()) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let summaries: Vec<&Value> = messages.iter().map(|message| &message["summary"]).collect();
+    assert_eq!(summaries.len(), 8);
+    assert_eq!(summaries[5], "They compare cups");
+    assert!(
+        summaries
+            .iter()
+            .enumerate()
+            .all(|(place, text)| place == 5 || text.is_null())
+    );
+
+    let messages = ask("And now?".to_owned()).await;
+    assert_eq!(messages[9]["content"], "Hello world after 3 turns");
+    let tip = messages[9]["id"].as_i64().unwrap();
+    let earlier = answers::earlier(chat_id(&uid).await, tip).await.unwrap().unwrap();
+    assert!(
+        earlier.starts_with("Ann: First\n\nAssistant: Hello"),
+        "{}",
+        &earlier[..80]
+    );
+    assert!(earlier.contains("third") && !earlier.contains("fourth"));
+
+    db::query!("UPDATE ai_models SET context_tokens = 20000 WHERE id = {model}")
+        .update()
+        .await
+        .unwrap();
+    let messages = ask("Is it so?".to_owned()).await;
+    assert_eq!(messages[11]["content"], "Hello world after 3 turns");
+}
+
+#[laravel::test]
+async fn trials_leave_half_of_the_day_to_those_who_pay(app: Application) {
+    let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &ann, "What is new?").await;
+    settled(&app, &ann, &uid).await;
+    for query in [
+        db::query!("UPDATE usage_calls SET cost_nano = 1000000000"),
+        db::query!("UPDATE platform SET day_limit_nano = 2000000000"),
+    ] {
+        query.update().await.unwrap();
+    }
+    let ask = async || {
+        app.post("/chats")
+            .acting_as(&bob)
+            .json(json!({ "client_id": "client-bob", "content": "Hi" }))
+            .await
+    };
+    ask().await.assert_status(409);
+
+    let (bob_id, now) = (bob.id, now_ms());
+    let end = now + 86_400_000;
+    db::query!(
+        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, created_at)
+         SELECT {bob_id}, min(id), 'gift', 'active', {now}, {end}, {now} FROM plans"
+    )
+    .insert()
+    .await
+    .unwrap();
+    ask().await.assert_ok();
+}

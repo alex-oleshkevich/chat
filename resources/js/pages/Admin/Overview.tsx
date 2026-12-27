@@ -74,7 +74,7 @@ export default function Overview({ overview, costs }: OverviewProps) {
                 <section role="alert" className="mb-6 rounded-2xl bg-destructive-soft px-5 py-4 text-destructive">
                     <h2 className="flex items-center gap-2 font-medium">
                         <TriangleAlertIcon className="size-4" />
-                        {t('Some models do not work')}
+                        {t('Needs your attention')}
                     </h2>
                     <ul className="mt-1.5">
                         {troubles.map((trouble) => (

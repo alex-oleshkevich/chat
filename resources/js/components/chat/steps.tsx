@@ -29,6 +29,7 @@ const ICONS: Record<string, LucideIcon> = {
     search_past: HistoryIcon,
     read_page: BookOpenIcon,
     read_file: FileSearchIcon,
+    read_earlier: FileSearchIcon,
     make_image: ImageIcon,
     make_sound: AudioLinesIcon,
     make_music: MusicIcon,
@@ -54,6 +55,8 @@ function words(step: Step): string {
             return running ? t('Reading a page') : t('Read a page');
         case 'read_file':
             return running ? t('Reading a file') : t('Read a file');
+        case 'read_earlier':
+            return running ? t('Reading the beginning of the chat') : t('Read the beginning of the chat');
         case 'make_image':
             return running ? t('Drawing') : t('Drew a picture');
         case 'make_sound':

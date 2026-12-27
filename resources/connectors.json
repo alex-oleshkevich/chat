@@ -81,28 +81,32 @@
         "url": "https://mcp.dropbox.com/mcp",
         "icon": "files",
         "about": "Search and read files",
-        "group": "files"
+        "group": "files",
+        "invited": true
     },
     {
         "name": "Canva",
         "url": "https://mcp.canva.com/mcp",
         "icon": "design",
         "about": "Find and make designs",
-        "group": "files"
+        "group": "files",
+        "invited": true
     },
     {
         "name": "Gamma",
         "url": "https://mcp.gamma.app/mcp",
         "icon": "design",
         "about": "Presentations and pages",
-        "group": "files"
+        "group": "files",
+        "invited": true
     },
     {
         "name": "Figma",
         "url": "https://mcp.figma.com/mcp",
         "icon": "design",
         "about": "Read designs",
-        "group": "files"
+        "group": "files",
+        "invited": true
     },
     {
         "name": "PayPal",
@@ -116,7 +120,8 @@
         "url": "https://mcp.squareup.com/mcp",
         "icon": "money",
         "about": "Sales, goods and customers",
-        "group": "sales"
+        "group": "sales",
+        "invited": true
     },
     {
         "name": "Wix",
@@ -137,7 +142,8 @@
         "url": "https://mcp.intercom.com/mcp",
         "icon": "chat",
         "about": "Conversations with customers",
-        "group": "sales"
+        "group": "sales",
+        "invited": true
     },
     {
         "name": "Attio",

@@ -12,9 +12,9 @@
     ":count KB": ":count KB",
     ":count MB": ":count MB",
     ":count days": {
-        "one": ":count dzień",
         "few": ":count dni",
         "many": ":count dni",
+        "one": ":count dzień",
         "other": ":count dnia"
     },
     ":count failed": "nieudane: :count",
@@ -39,9 +39,9 @@
         "other": ":count modelu"
     },
     ":count months": {
-        "one": ":count miesiąc",
         "few": ":count miesiące",
         "many": ":count miesięcy",
+        "one": ":count miesiąc",
         "other": ":count miesiąca"
     },
     ":count new": "Nowe: :count",
@@ -52,9 +52,9 @@
         "other": ":count osoby"
     },
     ":count portions": {
-        "one": ":count porcja",
         "few": ":count porcje",
         "many": ":count porcji",
+        "one": ":count porcja",
         "other": ":count porcji"
     },
     ":count runs, :failed failed": "Uruchomienia: :count, błędy: :failed",
@@ -66,15 +66,15 @@
         "other": ":count źródła"
     },
     ":count steps": {
-        "one": ":count krok",
         "few": ":count kroki",
         "many": ":count kroków",
+        "one": ":count krok",
         "other": ":count kroku"
     },
     ":count stops": {
-        "one": ":count przesiadka",
         "few": ":count przesiadki",
         "many": ":count przesiadek",
+        "one": ":count przesiadka",
         "other": ":count przesiadki"
     },
     ":count subscriptions": {
@@ -84,9 +84,9 @@
         "other": ":count subskrypcji"
     },
     ":count years": {
-        "one": ":count rok",
         "few": ":count lata",
         "many": ":count lat",
+        "one": ":count rok",
         "other": ":count roku"
     },
     ":day: received :received, models :models": ":day: wpłynęło :received, modele :models",
@@ -140,6 +140,10 @@
     "A table and an honest advice": "Tabela i szczera rada",
     "A trial changes nothing outside and leaves the loop paused.": "Próba niczego nie zmienia na zewnątrz, a pętla pozostaje wstrzymana.",
     "A workspace has one owner, who cannot be changed or removed.": "Zespół ma jednego właściciela, którego nie można zmienić ani usunąć.",
+    "AI · all keys": "AI · wszystkie klucze",
+    "AI · all keys this month": "AI · wszystkie klucze w tym miesiącu",
+    "AI · all keys today": "AI · wszystkie klucze dzisiaj",
+    "AI · project keys": "AI · klucze projektu",
     "About the price": "Orientacyjna cena",
     "About this screen": "O tym ekranie",
     "Accent": "Akcent",
@@ -185,6 +189,7 @@
     "Answers in a voice": "Odpowiedzi głosem",
     "Answers this month": "Odpowiedzi w tym miesiącu",
     "Any shape": "Dowolny",
+    "Anybody with the link sees every new message": "Każdy, kto ma link, widzi wszystkie nowe wiadomości",
     "Anyone can create an account": "Każdy może założyć konto",
     "Anyone with the link": "Każdy, kto ma link",
     "Archive": "Archiwum",
@@ -416,6 +421,7 @@
     "Drew a picture": "Narysowano obraz",
     "Drop in a PDF, a Word file, a spreadsheet or a photo and ask about what is inside.": "Wrzuć PDF, plik Worda, arkusz lub zdjęcie i pytaj o zawartość.",
     "Drop the files here": "Upuść pliki tutaj",
+    "Each person works on a plan of their own. Your chats and files stay yours until you share them.": "Każdy ma własny plan. Twoje czaty i pliki widzisz tylko ty, dopóki ich nie udostępnisz.",
     "Earlier": "Wcześniej",
     "Earlier messages": "Wcześniejsze wiadomości",
     "Earlier month": "Poprzedni miesiąc",
@@ -485,11 +491,15 @@
     "Find hotels": "Wyszukiwanie hoteli",
     "Find, read and write pages": "Wyszukiwanie, czytanie i pisanie stron",
     "Finds pages for any model": "Znajduje strony dla każdego modelu",
+    "Finds pages for any model, works through OpenRouter": "Znajduje strony dla każdego modelu, działa przez OpenRouter",
     "Finish and write it down": "Zakończ i zapisz tekstem",
     "First choice": "Domyślny",
     "First model": "Pierwszy model",
     "First version": "Pierwsza wersja",
     "Floor and splashback": "Podłoga i ściana nad blatem",
+    "Fly costs are estimated before credits.": "Szacunkowy koszt Fly przed odliczeniem środków promocyjnych.",
+    "Fly usage is incomplete.": "Dane Fly są niepełne.",
+    "Fly usage unavailable. Total unknown.": "Brak danych Fly. Suma nieznana.",
     "Fog": "Mgła",
     "Folder": "Folder",
     "Folder settings": "Ustawienia folderu",
@@ -630,6 +640,7 @@
     "Leave": "Opuść",
     "Leave a comment here": "Skomentuj to miejsce",
     "Leave the field empty for no limit.": "Zostaw pole puste, jeśli limit nie jest potrzebny.",
+    "Less than a fifth is left. When it ends, nobody gets answers until tomorrow.": "Została mniej niż jedna piąta. Gdy się skończy, nikt nie dostanie odpowiedzi do jutra.",
     "Let it repeat without you": "Niech powtarza się bez ciebie",
     "Letter": "List",
     "Letter about new prices": "List o nowych cenach",
@@ -659,6 +670,7 @@
     "Loops": "Pętle",
     "Loops without changes do not come here.": "Pętle bez zmian tu nie trafiają.",
     "Lowest in a year": "Najniżej w roku",
+    "Machines · Fly": "Maszyny · Fly",
     "Made": "Utworzono",
     "Made by :name": "Autor: :name",
     "Mailings and customers": "Mailingi i klienci",
@@ -729,6 +741,7 @@
     "Name, email or ID": "Imię, e-mail lub ID",
     "Natural text in another language": "Naturalny tekst w innym języku",
     "Needs you": "Potrzebna decyzja",
+    "Needs your attention": "Wymaga uwagi",
     "Never": "Nigdy",
     "New accounts are closed for now. Please come back later.": "Rejestracja jest na razie zamknięta. Zajrzyj później.",
     "New chat": "Nowy czat",
@@ -814,6 +827,7 @@
     "Open again": "Otwórz ponownie",
     "Open another site?": "Otworzyć inną stronę?",
     "Open as a guest": "Otwórz jako gość",
+    "Open by link": "Otwarty przez link",
     "Open in a new tab": "Otwórz w nowej karcie",
     "Open in the mail": "Otwórz w poczcie",
     "Open it again": "Otwórz ponownie",
@@ -907,6 +921,7 @@
     "Profile": "Profil",
     "Profile and look": "Profil i wygląd",
     "Profit": "Zysk",
+    "Project total": "Łączny koszt projektu",
     "Projects and deployments": "Projekty i wdrożenia",
     "Protein": "Białko",
     "Provider": "Dostawca",
@@ -929,10 +944,12 @@
     "Read and update tables": "Czytanie i zmienianie tabel",
     "Read designs": "Czytanie projektów",
     "Read invoices": "Czytać faktury",
+    "Read the beginning of the chat": "Przeczytano początek czatu",
     "Reading a file": "Czyta plik",
     "Reading a page": "Czyta stronę",
     "Reading aloud": "Czytanie na głos",
     "Reading the archive": "Czytanie archiwum",
+    "Reading the beginning of the chat": "Czyta początek czatu",
     "Reads and writes": "Czyta i pisze",
     "Ready to take": "Gotowe",
     "Real files": "Prawdziwe pliki",
@@ -1041,6 +1058,7 @@
     "Shares": "Udziały",
     "Shop": "Sklep",
     "Short scenes": "Krótkie sceny",
+    "Short scenes, works through OpenRouter": "Krótkie sceny, działa przez OpenRouter",
     "Short summary": "Krótkie streszczenie",
     "Show :name": "Pokaż :name",
     "Show all": "Pokaż całość",
@@ -1096,15 +1114,6 @@
     "Speed :speed": "Prędkość :speed",
     "Spending": "Wydatki",
     "Spent on models": "Wydano na modele",
-    "AI · project keys": "AI · klucze projektu",
-    "Machines · Fly": "Maszyny · Fly",
-    "Project total": "Łączny koszt projektu",
-    "Fly costs are estimated before credits.": "Szacunkowy koszt Fly przed odliczeniem środków promocyjnych.",
-    "Fly usage unavailable. Total unknown.": "Brak danych Fly. Suma nieznana.",
-    "Fly usage is incomplete.": "Dane Fly są niepełne.",
-    "AI · all keys this month": "AI · wszystkie klucze w tym miesiącu",
-    "AI · all keys today": "AI · wszystkie klucze dzisiaj",
-    "AI · all keys": "AI · wszystkie klucze",
     "Spent this month": "Wydano w tym miesiącu",
     "Spent today": "Wydano dzisiaj",
     "Spreadsheet": "Arkusz",
@@ -1182,6 +1191,7 @@
     "The key …:hint is not accepted any more": "Klucz …:hint nie jest już przyjmowany",
     "The key …:hint works": "Klucz …:hint działa",
     "The letter": "Wiadomość",
+    "The limit for a day": "Limit na dzień",
     "The link comes from the screen of :name. We add nothing to it.": "Link pochodzi z ekranu :name. Niczego do niego nie dodajemy.",
     "The loan: :sum": "Kredyt: :sum",
     "The logo must be a PNG, JPEG, WebP or SVG up to 300 KB.": "Logo musi być w formacie PNG, JPEG, WebP lub SVG i mieć do 300 KB.",
@@ -1269,6 +1279,7 @@
     "This browser cannot save video. Try a newer Chrome, Edge or Safari.": "Ta przeglądarka nie potrafi zapisywać filmów. Spróbuj nowszego Chrome, Edge lub Safari.",
     "This browser cannot show notifications. On an iPhone first add the site to the home screen.": "Ta przeglądarka nie obsługuje powiadomień. Na iPhonie najpierw dodaj stronę do ekranu początkowego.",
     "This card could not be shown.": "Nie udało się pokazać tej karty.",
+    "This chat is long, so the model goes on with a summary of what is above": "Czat jest długi, więc model pracuje dalej ze streszczeniem tego, co wyżej",
     "This copy of the page stays here even if the site changes.": "Ta kopia strony zostanie tutaj, nawet jeśli witryna się zmieni.",
     "This device": "To urządzenie",
     "This diagram has a mistake, so here is its text.": "W diagramie jest błąd, więc pokazujemy jego tekst.",
@@ -1524,9 +1535,9 @@
     "checked": "sprawdzony",
     "checked :when": "sprawdzono :when",
     "days": {
-        "one": "dzień",
         "few": "dni",
         "many": "dni",
+        "one": "dzień",
         "other": "dnia"
     },
     "did not work": "nie udało się",
@@ -1550,9 +1561,9 @@
     "guest": "gość",
     "hectares": "hektary",
     "hours": {
-        "one": "godzina",
         "few": "godziny",
         "many": "godzin",
+        "one": "godzina",
         "other": "godziny"
     },
     "hours per month": "godz. miesięcznie",
@@ -1576,9 +1587,9 @@
     "milliliters": "mililitry",
     "millimeters": "milimetry",
     "minutes": {
-        "one": "minuta",
         "few": "minuty",
         "many": "minut",
+        "one": "minuta",
         "other": "minuty"
     },
     "most of all": "najważniejsze",
@@ -1613,9 +1624,9 @@
     "required": "wymagane",
     "screen of the service": "ekran usługi",
     "seconds": {
-        "one": "sekunda",
         "few": "sekundy",
         "many": "sekund",
+        "one": "sekunda",
         "other": "sekundy"
     },
     "some": "średnio",

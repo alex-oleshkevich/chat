@@ -123,14 +123,19 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     let made: Vec<Artifact> = db::query!(
         "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, 1 AS mine,
            v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
-         WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL
-           AND v.number = (SELECT max(number) FROM artifact_versions WHERE artifact_id = a.id) ORDER BY a.id"
+         WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL ORDER BY a.id, v.number DESC"
     )
     .select_as()
     .await?;
+    let mut newest = None;
     for artifact in made {
         let (bytes, ending) = exports::artifact(&artifact, "").await?;
-        parcel.put("made-here", &artifact.title, ending, &bytes).await?;
+        if newest.replace(artifact.id) == Some(artifact.id) {
+            let name = format!("{} v{}", artifact.title, artifact.number);
+            parcel.put("made-here/versions", &name, ending, &bytes).await?;
+        } else {
+            parcel.put("made-here", &artifact.title, ending, &bytes).await?;
+        }
     }
 
     let stored: Vec<StoredFile> = db::query!(
@@ -150,6 +155,15 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     for skill in skills::all(user, seat).await?.into_iter().filter(|skill| skill.mine) {
         let text = format!("# {}\n\n{}\n\n{}\n", skill.title, skill.about, skill.instructions);
         parcel.put("skills", &skill.title, "md", text.as_bytes()).await?;
+    }
+    let loops: Vec<(String, String)> = db::query!(
+        "SELECT title, prompt FROM loops WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL ORDER BY id"
+    )
+    .select_as()
+    .await?;
+    for (title, prompt) in loops {
+        let text = format!("# {title}\n\n{prompt}\n");
+        parcel.put("loops", &title, "md", text.as_bytes()).await?;
     }
     let remembered: String = facts::all(user, seat)
         .await?
