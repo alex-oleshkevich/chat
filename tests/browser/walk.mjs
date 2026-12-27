@@ -29,8 +29,10 @@ await clerkSetup({ dotenv: false });
 await setupClerkTestingToken({ context });
 page.setDefaultTimeout(60_000);
 const problems = [];
+let offline = false;
 page.on('console', (message) => {
     const expected =
+        offline ||
         page.url().endsWith('/nowhere') ||
         / 402 /.test(message.text()) ||
         /^(Executing inline event handler|Blocked script execution)/.test(message.text());
@@ -482,16 +484,21 @@ await step('loop', async () => {
     await check('loops');
 });
 
-await step('inbox', async () => {
+await step('bell', async () => {
     await page.waitForTimeout(12_000);
-    await page.goto(`${base}/inbox`);
-    await page.getByRole('main').getByText('News about fairs').first().waitFor();
-    await page.getByRole('button', { name: 'Get an address' }).click();
-    const address = page.getByRole('status').getByRole('textbox');
-    assert.match(await address.inputValue(), /^[a-z0-9]{12}@in\.test$/);
-    await check('inbox');
-    await page.getByRole('button', { name: 'Turn off' }).click();
-    await page.getByRole('button', { name: 'Get an address' }).waitFor();
+    await page.goto(base);
+    await page.getByRole('link', { name: 'Loops Something new' }).waitFor();
+    const bell = page.getByRole('button', { name: /^\d+ new$/ });
+    await bell.click();
+    const news = page.getByRole('dialog', { name: 'What is new' });
+    await news.getByText('News about fairs').first().waitFor();
+    await check('bell');
+    await news
+        .getByRole('link', { name: /News about fairs/ })
+        .first()
+        .click();
+    await page.waitForURL(/\/loops\//);
+    await page.getByRole('link', { name: 'Loops Something new' }).waitFor({ state: 'hidden' });
 });
 
 await step('skill', async () => {
@@ -701,6 +708,53 @@ await step('dark-and-phone', async () => {
     await shot('phone-new');
 });
 
+await step('installed', async () => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(base);
+    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+    const devtools = await context.newCDPSession(page);
+    const { installabilityErrors } = await devtools.send('Page.getInstallabilityErrors');
+    assert.deepEqual(installabilityErrors, []);
+    const { errors } = await devtools.send('Page.getAppManifest');
+    assert.deepEqual(errors, []);
+
+    await page.goto(fair);
+    await page.getByRole('heading', { level: 1 }).waitFor();
+    const chat = page.url();
+    offline = true;
+    await context.setOffline(true);
+    await page.goto(base);
+    await page.getByText(/Saved copy/).waitFor();
+    await page.goto(chat);
+    await page.getByText('That is all for').first().waitFor();
+    await check('offline-chat');
+    await page.goto(`${base}/settings/brand`);
+    await page.getByText('This page is not saved on the device').waitFor();
+    await check('offline');
+    await page.getByRole('link', { name: 'To the saved chats' }).click();
+    await page.getByText(/Saved copy/).waitFor();
+    await context.setOffline(false);
+    await page.getByText(/Saved copy/).waitFor({ state: 'hidden' });
+    offline = false;
+
+    await page.evaluate(() => {
+        const form = document.createElement('form');
+        Object.assign(form, { method: 'post', action: '/share', enctype: 'multipart/form-data' });
+        form.innerHTML = '<input name="text"><input name="url"><input name="files" type="file">';
+        form.elements.text.value = 'A note from another app';
+        form.elements.url.value = 'https://example.com/note';
+        const files = new DataTransfer();
+        files.items.add(new File(['Forty cups'], 'note.txt', { type: 'text/plain' }));
+        form.elements.files.files = files.files;
+        document.body.append(form);
+        form.submit();
+    });
+    await page.getByText('note.txt').waitFor();
+    assert.equal(await composer.inputValue(), 'A note from another app\nhttps://example.com/note');
+    await shot('shared-into');
+    await composer.fill('');
+});
+
 if (process.env.FRAMES) {
     await step('frames', async () => {
         await page.setViewportSize({ width: 1440, height: 900 });
@@ -717,6 +771,19 @@ await step('language', async () => {
     await page.waitForFunction(() => document.documentElement.lang === 'ru');
     await page.goto(base);
     await shot('russian');
+});
+
+await step('sign-out', async () => {
+    const saved = () => page.evaluate(() => caches.has('pages'));
+    assert.equal(await saved(), true);
+    await page
+        .getByRole('button', { name: email.split('@')[0] })
+        .last()
+        .click();
+    await page.getByRole('menuitem', { name: 'Выйти' }).click();
+    await page.waitForURL(/\/login/);
+    await page.waitForTimeout(1000);
+    assert.equal(await saved(), false, 'the chats of the person must leave the device');
 });
 
 if (process.env.CLERK_SECRET_KEY) {

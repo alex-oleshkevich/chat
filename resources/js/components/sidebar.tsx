@@ -9,7 +9,7 @@ import {
     FolderOpenIcon,
     GaugeIcon,
     TerminalIcon,
-    InboxIcon,
+    DownloadIcon,
     LibraryIcon,
     LogOutIcon,
     MessageSquareIcon,
@@ -23,8 +23,10 @@ import {
 import { memo, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
+import { Bell, NewsDot, useNews } from '@/components/bell';
 import { chatMenu } from '@/components/chat/chat-menu';
 import { IconButton } from '@/components/icon-button';
+import { InstallDialog } from '@/components/install';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -37,6 +39,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { forgetPages, install, useInstall } from '@/lib/installed';
 import { clearDrafts, usePreference } from '@/lib/storage';
 import { cn } from 'cn';
 import type { ChatItem, Folder } from '@/types';
@@ -54,7 +57,6 @@ const row =
 
 function sections() {
     return [
-        { href: '/inbox', icon: InboxIcon, name: t('Inbox') },
         { href: '/loops', icon: RepeatIcon, name: t('Loops') },
         { href: '/library', icon: LibraryIcon, name: t('Library') },
     ];
@@ -62,7 +64,8 @@ function sections() {
 
 export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     const { url, props } = usePage();
-    const { chats, folders, unread } = props.sidebar ?? { chats: [], folders: [], unread: 0 };
+    const { chats, folders } = props.sidebar ?? { chats: [], folders: [] };
+    const { about } = useNews();
     const openUid = /^\/c\/([^/?]+)/.exec(url)?.[1];
 
     const shelves = useMemo(() => {
@@ -77,9 +80,10 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     }, [chats]);
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3.5 px-3 pt-3.5 pb-3">
+        <div className="flex h-full min-h-0 flex-col gap-3.5 ps-[max(0.75rem,env(safe-area-inset-left))] pe-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between gap-2 ps-1">
                 <WorkspaceMenu />
+                <Bell />
                 <Link
                     href="/"
                     aria-label={t('New chat')}
@@ -111,14 +115,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                     >
                         <Icon />
                         <span className="flex-1 truncate">{name}</span>
-                        {href === '/inbox' && unread > 0 && (
-                            <span
-                                aria-label={t(':count new', { count: unread })}
-                                className="grid h-5 min-w-5 place-items-center rounded-full bg-brand px-1.5 text-xs font-medium text-brand-foreground tabular-nums"
-                            >
-                                {unread}
-                            </span>
-                        )}
+                        {href === '/loops' && about('/loops/') && <NewsDot />}
                     </Link>
                 ))}
             </nav>
@@ -171,6 +168,7 @@ interface FolderRowProps {
 
 function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProps) {
     const [state, setState] = usePreference<'open' | 'closed'>(`folder:${folder.id}`, 'closed');
+    const { about } = useNews();
     const open = state === 'open' || chats.some((chat) => chat.uid === openUid);
 
     return (
@@ -188,6 +186,7 @@ function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProp
                         <FolderIcon className="size-4 shrink-0 text-muted-foreground" />
                     )}
                     <span className="truncate">{folder.name}</span>
+                    {!open && chats.some((chat) => about(`/c/${chat.uid}`)) && <NewsDot />}
                 </button>
                 <span className="pe-1.5 text-xs text-muted-foreground tabular-nums group-focus-within/row:hidden group-hover/row:hidden pointer-coarse:hidden">
                     {chats.length || null}
@@ -268,6 +267,8 @@ interface ChatRowProps {
 }
 
 const ChatRow = memo(function ChatRow({ chat, open, nested = false }: ChatRowProps) {
+    const isNew = useNews().about(`/c/${chat.uid}`);
+
     return (
         <div className={cn(row, 'pe-1', nested && 'ps-9', open && 'bg-hover font-medium')}>
             {!nested && (chat.pinned ? <PinIcon /> : <MessageSquareIcon />)}
@@ -278,7 +279,7 @@ const ChatRow = memo(function ChatRow({ chat, open, nested = false }: ChatRowPro
                 aria-current={open ? 'page' : undefined}
                 className="flex min-w-0 flex-1 items-center self-stretch"
             >
-                <span className="truncate">{chat.title}</span>
+                <span className={cn('truncate', isNew && 'font-medium')}>{chat.title}</span>
             </Link>
             {(chat.guests > 0 || !chat.mine) && (
                 <span
@@ -289,6 +290,7 @@ const ChatRow = memo(function ChatRow({ chat, open, nested = false }: ChatRowPro
                     {chat.guests + 1}
                 </span>
             )}
+            {isNew && !chat.answering && <NewsDot className="mx-1" />}
             {chat.answering && <Spinner className="size-3.5! text-brand!" aria-label={t('The answer is coming')} />}
             <Menu.Trigger
                 handle={chatMenu}
@@ -364,58 +366,70 @@ function WorkspaceMenu() {
 
 function AccountMenu() {
     const { user, plan } = usePage().props;
+    const way = useInstall();
+    const [explaining, setExplaining] = useState(false);
     if (!user) {
         return null;
     }
 
     function signOut() {
         clearDrafts();
+        void forgetPages();
         router.post('/logout');
     }
 
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-hover pointer-coarse:h-12">
-                <Monogram name={user.name} round />
-                <span className="min-w-0 flex-1 truncate text-start font-medium">{user.name}</span>
-                {plan && !plan.own_keys && (
-                    <span
-                        className={cn(
-                            'shrink-0 text-xs whitespace-nowrap tabular-nums',
-                            plan.percent >= 80 ? 'font-medium text-attn' : 'text-muted-foreground',
-                        )}
-                        title={t(':percent % of the plan is used', { percent: plan.percent })}
-                    >
-                        {plan.percent} %
-                    </span>
-                )}
-            </DropdownMenuTrigger>
-            <DropdownMenuContent side="top" className="w-60">
-                <DropdownMenuItem render={<Link href="/archive" />}>
-                    <ArchiveIcon />
-                    {t('Archive')}
-                </DropdownMenuItem>
-                {plan?.computer && (
-                    <DropdownMenuItem render={<Link href="/settings/plan#computer" />}>
-                        <TerminalIcon />
-                        {t('My computer')}
+        <>
+            <DropdownMenu>
+                <DropdownMenuTrigger className="flex h-10 shrink-0 items-center gap-2 rounded-lg px-2 hover:bg-hover pointer-coarse:h-12">
+                    <Monogram name={user.name} round />
+                    <span className="min-w-0 flex-1 truncate text-start font-medium">{user.name}</span>
+                    {plan && !plan.own_keys && (
+                        <span
+                            className={cn(
+                                'shrink-0 text-xs whitespace-nowrap tabular-nums',
+                                plan.percent >= 80 ? 'font-medium text-attn' : 'text-muted-foreground',
+                            )}
+                            title={t(':percent % of the plan is used', { percent: plan.percent })}
+                        >
+                            {plan.percent} %
+                        </span>
+                    )}
+                </DropdownMenuTrigger>
+                <DropdownMenuContent side="top" className="w-60">
+                    <DropdownMenuItem render={<Link href="/archive" />}>
+                        <ArchiveIcon />
+                        {t('Archive')}
                     </DropdownMenuItem>
-                )}
-                <DropdownMenuItem render={<Link href="/settings/plan" />}>
-                    <GaugeIcon />
-                    <span className="flex-1">{plan?.name ?? t('Trial')}</span>
-                    <span className="text-muted-foreground">{t('Plan')}</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem render={<Link href="/settings" />}>
-                    <SettingsIcon />
-                    {t('Settings')}
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={signOut}>
-                    <LogOutIcon />
-                    {t('Sign out')}
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+                    {plan?.computer && (
+                        <DropdownMenuItem render={<Link href="/settings/plan#computer" />}>
+                            <TerminalIcon />
+                            {t('My computer')}
+                        </DropdownMenuItem>
+                    )}
+                    <DropdownMenuItem render={<Link href="/settings/plan" />}>
+                        <GaugeIcon />
+                        <span className="flex-1">{plan?.name ?? t('Trial')}</span>
+                        <span className="text-muted-foreground">{t('Plan')}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem render={<Link href="/settings" />}>
+                        <SettingsIcon />
+                        {t('Settings')}
+                    </DropdownMenuItem>
+                    {way && (
+                        <DropdownMenuItem onClick={() => (way === 'ask' ? install() : setExplaining(true))}>
+                            <DownloadIcon />
+                            {t('Install the app')}
+                        </DropdownMenuItem>
+                    )}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={signOut}>
+                        <LogOutIcon />
+                        {t('Sign out')}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
+            <InstallDialog open={explaining} onOpenChange={setExplaining} />
+        </>
     );
 }

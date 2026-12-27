@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { CheckIcon, PauseIcon, PlusIcon, RepeatIcon, TriangleAlertIcon } from 'lucide-react';
 
 import { Bar, Title } from '@/components/app-layout';
+import { NewsDot, useNews } from '@/components/bell';
 import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -66,12 +67,15 @@ export default function Loops({ items }: { items: Item[] }) {
 }
 
 function Row({ item }: { item: Item }) {
+    const isNew = useNews().about(`/loops/${item.uid}`);
+
     return (
         <tr className="relative border-b last:border-0 hover:bg-muted/50 max-md:grid max-md:grid-cols-[1fr_auto] max-md:gap-y-1.5 max-md:py-3 md:[&>td]:py-2.5">
             <td className="pe-6">
                 <Link href={`/loops/${item.uid}`} prefetch className="font-medium after:absolute after:inset-0">
                     {item.title}
                 </Link>
+                {isNew && <NewsDot className="ms-2 inline-block align-middle" />}
                 <p className="line-clamp-1 max-w-md text-[13px] text-muted-foreground">{item.prompt}</p>
             </td>
             <td className="pe-6 text-[14px] max-md:row-start-2">{describe(item.cadence)}</td>
@@ -179,7 +183,9 @@ function Nothing() {
             <RepeatIcon className="size-8 text-muted-foreground" />
             <h2 className="text-lg font-semibold tracking-tight">{t('Let it repeat without you')}</h2>
             <p className="text-muted-foreground">
-                {t('Describe a task once in your own words. The result comes to your inbox by schedule.')}
+                {t(
+                    'Describe a task once in your own words. The result comes by schedule, and a bell tells you about it.',
+                )}
             </p>
             <ul className="mt-3 flex w-full flex-col gap-2">
                 {ideas.map((idea) => (

@@ -3,6 +3,7 @@ import { BellIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
+import { InstallDialog } from '@/components/install';
 import { SectionHead, Sectioned } from '@/components/section-nav';
 import { mySections } from '@/components/sections';
 import { Segments } from '@/components/segments';
@@ -13,6 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { TIMEZONE } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { useInstall } from '@/lib/installed';
 import { canPush, subscribe, subscription, unsubscribe } from '@/lib/push';
 
 interface Wishes {
@@ -109,7 +111,7 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
                             </div>
                         )}
                         <p className="mt-2 text-[13px] text-muted-foreground">
-                            {t('What comes at this time waits in the inbox without a sound.')}
+                            {t('What comes at this time waits under the bell without a sound.')}
                         </p>
                     </section>
                     <section className="flex flex-col items-start gap-2">
@@ -131,6 +133,8 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
 function Device({ pushKey }: { pushKey: string }) {
     const [on, setOn] = useState<boolean>();
     const [busy, setBusy] = useState(false);
+    const [explaining, setExplaining] = useState(false);
+    const byHand = useInstall() === 'iphone';
 
     useEffect(() => {
         void subscription().then((known) => setOn(known !== null));
@@ -178,9 +182,15 @@ function Device({ pushKey }: { pushKey: string }) {
                     )}
                 </>
             ) : (
-                <p className="text-[13.5px] text-muted-foreground">
-                    {t('This browser cannot show notifications. On an iPhone first add the site to the home screen.')}
-                </p>
+                <>
+                    <p className="text-[13.5px] text-muted-foreground">
+                        {byHand
+                            ? t('On an iPhone notifications come only to the installed app.')
+                            : t('This browser cannot show notifications.')}
+                    </p>
+                    {byHand && <Button onClick={() => setExplaining(true)}>{t('Install the app')}</Button>}
+                    <InstallDialog open={explaining} onOpenChange={setExplaining} />
+                </>
             )}
         </aside>
     );

@@ -19,7 +19,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | Request | Gives |
 |---|---|
 | `GET /me` | person, workspace, plan with the used percent, models for the chat |
-| `GET /chats` | chats, folders, number of unread notices |
+| `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 
 ## Chats

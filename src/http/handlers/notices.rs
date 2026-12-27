@@ -2,10 +2,10 @@ use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Serialize;
+use serde_json::json;
 
-use crate::actions::notices::Wishes;
+use crate::actions::notices::{self, Wishes};
 use crate::actions::push;
-use crate::config::mailbox::Mailbox;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -57,28 +57,23 @@ pub struct GoneDevice {
     endpoint: String,
 }
 
-pub async fn items(user_id: i64) -> laravel::Result<Vec<Item>> {
-    db::query!(
+#[laravel::query]
+pub struct Reading {
+    /// The page the notices lead to. Without it everything is read.
+    about: Option<String>,
+}
+
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Json<serde_json::Value>> {
+    let user_id = user.id;
+    let items: Vec<Item> = db::query!(
         "SELECT id, kind, title, body, link, ref AS reference, needs = 1 AND done_at IS NULL AS needs, read_at IS NULL AS is_new,
            created_at
          FROM notices WHERE user_id = {user_id} ORDER BY (needs = 1 AND done_at IS NULL) DESC, created_at DESC LIMIT 100"
     )
     .select_as()
-    .await
-}
+    .await?;
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    let user_id = user.id;
-    let items = items(user_id).await?;
-    let mailbox = Mailbox::current();
-    let key = db::query!("SELECT mail_key FROM users WHERE id = {user_id} AND mail_key IS NOT NULL")
-        .scalar::<String>()
-        .await?;
-
-    Ok(inertia::render(
-        "Inbox",
-        props! { items, takes_mail => mailbox.is_open(), address => key.map(|key| mailbox.address(&key)) },
-    ))
+    Ok(Json(json!({ "items": items })))
 }
 
 pub async fn edit_wishes(user: Authenticated<User>) -> laravel::Result<Page> {
@@ -88,13 +83,16 @@ pub async fn edit_wishes(user: Authenticated<User>) -> laravel::Result<Page> {
     ))
 }
 
-/// Opening the inbox reads everything; what needs a decision stays until it is made.
-pub async fn read(user: Authenticated<User>) -> laravel::Result<StatusCode> {
-    let (user_id, now) = (user.id, now_ms());
+/// What needs a decision stays open until it is made.
+pub async fn read(user: Authenticated<User>, Query(reading): Query<Reading>) -> laravel::Result<StatusCode> {
+    let (user_id, now, about) = (user.id, now_ms(), reading.about);
 
-    db::query!("UPDATE notices SET read_at = {now} WHERE user_id = {user_id} AND read_at IS NULL")
-        .update()
-        .await?;
+    db::query!(
+        "UPDATE notices SET read_at = {now} WHERE user_id = {user_id} AND read_at IS NULL
+           AND ({about} IS NULL OR link = {about} OR substr(link, 1, length({about}) + 1) IN ({about} || '?', {about} || '#'))"
+    )
+    .update()
+    .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -175,7 +173,8 @@ pub async fn try_out(user: Authenticated<User>) -> laravel::Result<StatusCode> {
     let message = push::Message {
         title: laravel::config().app.name.clone(),
         body: laravel::lang::get!("Notifications work.").to_string(),
-        link: "/inbox".to_owned(),
+        link: "/settings/notifications".to_owned(),
+        unread: notices::news(user.id).await?.len(),
     };
     push::send(user.id, &message).await?;
 

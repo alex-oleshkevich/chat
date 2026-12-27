@@ -89,7 +89,7 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
                  WHERE user_id = {user_id}"
             ),
             // The address may later belong to somebody else, who must not get this account with it.
-            db::query!("UPDATE users SET computer_closed=1, mail_key = NULL, email = {gone} WHERE id = {user_id}"),
+            db::query!("UPDATE users SET computer_closed=1, email = {gone} WHERE id = {user_id}"),
             db::query!("UPDATE members SET disabled_at = {now} WHERE user_id = {user_id} AND disabled_at IS NULL"),
             db::query!("DELETE FROM chat_members WHERE user_id = {user_id}"),
             db::query!("UPDATE subscriptions SET cancel_asked = 1 WHERE user_id = {user_id}"),

@@ -271,6 +271,7 @@ pub async fn destroy(
     db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
         .update()
         .await?;
+    notices::forget(&format!("/c/{uid}")).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -413,6 +414,6 @@ pub async fn sidebar(user: &User, seat: &Seat) -> laravel::Result<serde_json::Va
     Ok(json!({
         "chats": chats::list(user, seat, Shelf::Open).await?,
         "folders": chats::folders(user, seat).await?,
-        "unread": notices::unread(user.id).await?,
+        "news": notices::news(user.id).await?,
     }))
 }

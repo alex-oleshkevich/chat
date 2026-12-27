@@ -74,9 +74,6 @@ jobs:
             APP_URL: http://localhost:8000
             APP_DEBUG: 'false'
             MAIL_MAILER: log
-            MAIL_IN_DOMAIN: in.test
-            MAIL_IN_WEBHOOK_SECRET: whsec_bGV0dGVycw==
-            RESEND_API_KEY: re_test
             COMPANY_NAME: Cups Ltd
             COMPANY_ADDRESS: 1 Clay street
             COMPANY_EMAIL: help@cups.test

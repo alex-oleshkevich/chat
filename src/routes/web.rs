@@ -3,10 +3,10 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    addresses, admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports,
-    files, folders, guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages,
-    people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks,
-    workspaces,
+    admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports, files,
+    folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory, messages,
+    notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice,
+    webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -29,12 +29,6 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
 
     route
-        .post("/webhooks/mail", webhooks::mail)
-        .without_middleware::<PreventRequestForgery>()
-        .middleware(Timeout::after(3.minutes()))
-        .middleware(Throttle::per_minute(600).bucket("webhooks"));
-
-    route
         .post("/webhooks/paddle", webhooks::paddle)
         .without_middleware::<PreventRequestForgery>()
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
@@ -54,6 +48,8 @@ pub fn routes(route: &mut Router) {
             route.get("/cards/video/{id}", cards::video_picture);
         });
 
+    route.get("/manifest.webmanifest", installed::manifest);
+    route.get("/offline", installed::offline);
     route.get("/legal/{page}", legal::show);
     route.get("/", chats::create).middleware(refuse_blocked);
 
@@ -201,15 +197,13 @@ pub fn routes(route: &mut Router) {
             route.put("/skills/{uid}/access", skills::share);
             route.delete("/skills/{uid}", skills::destroy);
 
-            route.get("/inbox", inbox::index);
-            route.put("/inbox", inbox::read);
-            route.put("/inbox/address", addresses::store);
-            route.delete("/inbox/address", addresses::destroy);
-            route.put("/inbox/{id}", inbox::close);
-            route.post("/devices", inbox::store_device);
-            route.delete("/devices", inbox::destroy_device);
+            route.get("/notices", notices::index);
+            route.put("/notices", notices::read);
+            route.put("/notices/{id}", notices::close);
+            route.post("/devices", notices::store_device);
+            route.delete("/devices", notices::destroy_device);
             route
-                .post("/devices/test", inbox::try_out)
+                .post("/devices/test", notices::try_out)
                 .middleware(Throttle::per_minute(5).bucket("push-test"));
             route.get("/settings", settings::edit);
             route.put("/settings/profile", settings::update);
@@ -249,8 +243,8 @@ pub fn routes(route: &mut Router) {
             route.put("/settings/memory", memory::turn);
             route.put("/settings/memory/{id}", memory::update);
             route.delete("/settings/memory/{id}", memory::destroy);
-            route.get("/settings/notifications", inbox::edit_wishes);
-            route.put("/settings/notifications", inbox::update_wishes);
+            route.get("/settings/notifications", notices::edit_wishes);
+            route.put("/settings/notifications", notices::update_wishes);
 
             route.put("/workspace", workspaces::update);
             route.post("/workspaces/{id}/open", workspaces::open);

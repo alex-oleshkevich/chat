@@ -143,6 +143,7 @@ pub async fn tell(notice: Notice<'_>) -> laravel::Result<()> {
             },
             body: if wishes.show_text { body } else { locked },
             link: link.to_owned(),
+            unread: news(user_id).await?.len(),
         };
         task::background(async move { push::send(user_id, &message).await })?;
     }
@@ -163,14 +164,28 @@ pub async fn done(reference: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-pub async fn unread(user_id: i64) -> laravel::Result<i64> {
-    let count = db::query!(
-        "SELECT count(*) FROM notices WHERE user_id = {user_id} AND ((needs = 1 AND done_at IS NULL) OR (needs = 0 AND read_at IS NULL))"
+/// The page is gone, so nothing may lead to it.
+pub async fn forget(page: &str) -> laravel::Result<()> {
+    db::query!(
+        "DELETE FROM notices WHERE link = {page} OR substr(link, 1, length({page}) + 1) IN ({page} || '?', {page} || '#')"
     )
-    .scalar::<i64>()
+    .delete()
     .await?;
 
-    Ok(count.unwrap_or(0))
+    Ok(())
+}
+
+/// Where everything leads that the person has not seen or decided yet.
+pub async fn news(user_id: i64) -> laravel::Result<Vec<String>> {
+    db::query!(
+        "SELECT link FROM notices
+         WHERE user_id = {user_id} AND ((needs = 1 AND done_at IS NULL) OR (needs = 0 AND read_at IS NULL))"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| row.try_get("link"))
+    .collect()
 }
 
 #[cfg(test)]

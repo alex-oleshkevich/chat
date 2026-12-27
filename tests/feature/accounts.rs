@@ -10,9 +10,22 @@ async fn a_guest_sees_what_the_service_is(app: Application) {
 
 #[laravel::test]
 async fn guests_are_sent_to_sign_in(app: Application) {
-    for path in ["/inbox", "/settings", "/team", "/archive"] {
+    for path in ["/notices", "/settings", "/team", "/archive"] {
         app.get(path).await.assert_redirect_to("/login");
     }
+}
+
+#[laravel::test]
+async fn the_site_can_be_installed(app: Application) {
+    let manifest: serde_json::Value = app.get("/manifest.webmanifest").await.assert_ok().json();
+    let icons = manifest["icons"].as_array().unwrap().iter();
+    let screens = manifest["screenshots"].as_array().unwrap().iter();
+    for picture in icons.chain(screens) {
+        let path = format!("public{}", picture["src"].as_str().unwrap());
+        assert!(std::path::Path::new(&path).exists(), "{path}");
+    }
+
+    app.get("/offline").await.assert_ok().assert_see("No connection");
 }
 
 #[laravel::test]

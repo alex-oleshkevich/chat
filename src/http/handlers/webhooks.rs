@@ -1,14 +1,12 @@
 use laravel::prelude::*;
 use serde_json::Value;
 
-use crate::actions::{accounts, identity, letters, paddle};
+use crate::actions::{accounts, identity, paddle};
 use crate::config::clerk::Clerk;
-use crate::config::mailbox::Mailbox;
 use crate::config::paddle::Paddle;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
-/// Clerk and Resend sign their calls in the same way.
 fn signed_body<'a>(request: &'a Request, secret: &str) -> laravel::Result<&'a [u8]> {
     let header = |name: &str| request.header(name).unwrap_or_default();
     let body = request.content().or_abort(400)?;
@@ -23,17 +21,6 @@ fn signed_body<'a>(request: &'a Request, secret: &str) -> laravel::Result<&'a [u
     laravel::abort_unless(signed, 401)?;
 
     Ok(body)
-}
-
-pub async fn mail(request: Request) -> laravel::Result<StatusCode> {
-    let mailbox = Mailbox::current();
-    laravel::abort_unless(mailbox.is_open(), 404)?;
-    let event: Value = serde_json::from_slice(signed_body(&request, &mailbox.webhook_secret)?)?;
-    if event["type"] == "email.received" {
-        letters::take(event["data"]["email_id"].as_str().unwrap_or_default()).await?;
-    }
-
-    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn clerk(request: Request) -> laravel::Result<StatusCode> {

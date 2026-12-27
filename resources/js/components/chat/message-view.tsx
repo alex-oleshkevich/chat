@@ -223,7 +223,7 @@ export function Answer(props: MessageViewProps) {
                     <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                         <SparklesIcon className="size-3.5 shrink-0" />
                         <span className="truncate">
-                            {message.stands_in_for
+                            {message.stands_in_for && message.status !== 'failed'
                                 ? t(':model answered, :other was silent', {
                                       model: message.model_name ?? '',
                                       other: message.stands_in_for,

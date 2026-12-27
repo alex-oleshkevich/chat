@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::actions::cadence::Cadence;
 use crate::actions::charges::Work;
 use crate::actions::loops::{self, Loop, Plan};
-use crate::actions::{chats, skills, small};
+use crate::actions::{chats, notices, skills, small};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -275,6 +275,7 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
     db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
         .update()
         .await?;
+    notices::forget(&format!("/loops/{uid}")).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

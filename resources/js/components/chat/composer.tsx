@@ -59,7 +59,8 @@ const DRAFT_DELAY = 300;
 export interface ComposerHandle {
     focus: () => void;
     put: (question: Outgoing) => void;
-    attach: () => void;
+    /** Without files the person chooses them. */
+    attach: (files?: Iterable<File>) => void;
 }
 
 interface ComposerProps {
@@ -146,7 +147,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 
     useImperativeHandle(props.ref, () => ({
         focus: () => input.current?.focus(),
-        attach: () => picker.current?.open(),
+        attach: (files) => (files ? void attached.add(files) : picker.current?.open()),
         put({ text, files }) {
             const field = input.current;
             attached.set((known) => [...known, ...files]);

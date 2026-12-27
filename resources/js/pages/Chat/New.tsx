@@ -1,6 +1,6 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { AppWindowIcon, ChevronDownIcon, FolderIcon, ImageIcon, PaperclipIcon, RepeatIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
@@ -19,6 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { onOpenedFiles, takeShared } from '@/lib/installed';
 import { forgetOver, report } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
 import { useWide } from '@/lib/use-wide';
@@ -49,6 +50,19 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const folders = sidebar?.folders ?? [];
     const folder = folders.find((candidate) => candidate.id === folder_id);
     const model = models.find((candidate) => String(candidate.id) === lastModel) ?? models[0];
+
+    const canAsk = models.length > 0;
+    useEffect(() => {
+        if (canAsk) {
+            void takeShared().then((shared) => {
+                if (shared?.text) {
+                    composer.current?.put({ text: shared.text, files: [] });
+                }
+                composer.current?.attach(shared?.files ?? []);
+            });
+            onOpenedFiles((opened) => composer.current?.attach(opened));
+        }
+    }, [canAsk]);
 
     const begin = (text: string) => () => composer.current?.put({ text: `${text} `, files: [] });
 
@@ -112,7 +126,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                     </DropdownMenu>
                 )}
             </Bar>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 md:px-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
                 {asked !== undefined && (
                     <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-2 pt-2">
                         <div className="flex flex-col items-end gap-1">
