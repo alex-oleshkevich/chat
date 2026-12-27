@@ -5,6 +5,124 @@ use laravel::testing::prelude::*;
 
 const PASSWORD: &str = "a very long password";
 
+#[laravel::test]
+#[ignore = "Requires a temporary, single-Sprite token and incurs charges"]
+async fn live_sprite_round_trip(app: Application) -> laravel::Result<()> {
+    use futures_util::FutureExt;
+    use laravel::http::client;
+    let name = std::env::var("CHAT_TEST_SPRITE").unwrap();
+    assert!(name.starts_with("chat-test-") && name.len() == 22 && name[10..].bytes().all(|b| b.is_ascii_hexdigit()));
+    let token = std::env::var("CHAT_TEST_SPRITE_TOKEN").unwrap();
+    let url = format!("https://api.sprites.dev/v1/sprites/{name}");
+    assert_eq!(client::get(&url).token(&token).await?.status().as_u16(), 404);
+    let result = std::panic::AssertUnwindSafe(exercise_sprite(app, &name, &url, &token))
+        .catch_unwind()
+        .await;
+    if !matches!(result, Ok(Ok(()))) {
+        let response = client::delete(&url).token(&token).await?;
+        if response.status().as_u16() != 404 {
+            response.ensure_successful()?;
+        }
+    }
+    match result {
+        Ok(outcome) => outcome,
+        Err(panic) => std::panic::resume_unwind(panic),
+    }
+}
+
+async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -> laravel::Result<()> {
+    use app::actions::{accounts, computers, plans, reports};
+    use laravel::http::client;
+    hired(&app, "operator@example.com").await;
+    let session = json!({"admin":[1,2,i64::MAX]});
+    let user = person("customer@example.com").await;
+    let id = user.id;
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(403);
+    app.put("/admin/computers")
+        .with_session(session.clone())
+        .json(json!({"enabled":true,"token":token}))
+        .await
+        .assert_redirect();
+    db::query!("UPDATE users SET computer_name={name} WHERE id={id}")
+        .update()
+        .await?;
+    db::query!("UPDATE plans SET computer_hours=1 WHERE id=1")
+        .update()
+        .await?;
+    app.put(&format!("/admin/accounts/{id}/plan"))
+        .with_session(session)
+        .json(json!({"plan_id":1}))
+        .await
+        .assert_redirect();
+    assert_eq!(computers::hours(&plans::standing(id).await?), 1);
+    eprintln!("LIVE plan");
+    let first = app
+        .post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"printf saved > ~/proof && sync && printf written"}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(first.as_str().unwrap().trim(), "written\n[exit 0]");
+    eprintln!("LIVE write");
+    client::post(format!("{url}/stop"))
+        .token(token)
+        .header("Sprites-Api-Version", "2026-12-01")
+        .json(&json!({"cold":true}))
+        .await?
+        .ensure_successful()?;
+    for i in 0..15 {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let state: serde_json::Value = client::get(url).token(token).await?.ensure_successful()?.json()?;
+        if state["status"] == "cold" {
+            break;
+        }
+        assert!(i < 14);
+    }
+    eprintln!("LIVE cold");
+    let second = app
+        .post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"printf %s \"$(< ~/proof)\"; exit 7"}))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(second.as_str().unwrap().trim(), "saved\n[exit 7]");
+    eprintln!("LIVE read");
+    let large = app
+        .post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"seq 1 200000 && touch ~/complete"}))
+        .await
+        .assert_ok()
+        .json();
+    assert!(large.as_str().unwrap().ends_with("[output truncated]\n[exit 0]\n"));
+    eprintln!("LIVE large");
+    let seconds = db::query!("SELECT sum(seconds) FROM computer_runs WHERE user_id={id}")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    assert!((3..=180).contains(&seconds));
+    let usage = reports::costs(Some(id), "").await?.machines;
+    eprintln!("LIVE seconds={seconds} usage={:?}", usage.map(|m| (m.nano, m.partial)));
+    accounts::close(user).await?;
+    computers::remove_closed().await?;
+    for _ in 0..15 {
+        let response = client::get(url).token(token).await?;
+        if response.status().as_u16() == 404 {
+            eprintln!("LIVE deleted");
+            return Ok(());
+        }
+        response.ensure_successful()?;
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    panic!("Fly did not finish deleting the test Sprite");
+}
+
 fn path_of(link: &str) -> String {
     let path = link.split_once("/admin").unwrap().1;
 

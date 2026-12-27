@@ -397,8 +397,10 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
         .await?;
     plans::give(id, &plans::find(1).await?).await?;
     let api = client::fake()
-        .with("https://api.sprites.dev/v1/sprites/*/fs/read*", "saved file")
-        .with("https://api.sprites.dev/v1/sprites/*/exec*", "")
+        .with(
+            "https://api.sprites.dev/v1/sprites/*/exec*",
+            "\x01c2F2\x01ZWQgZmlsZQ==\x03\x07",
+        )
         .with(
             "https://api.sprites.dev/v1/sprites",
             json!({"url_settings":{"auth":"sprite"}}),
@@ -408,7 +410,8 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
             client::sequence()
                 .push(404)
                 .push(json!({"url_settings":{"auth":"sprite"}}))
-                .push(json!({"url_settings":{"auth":"public"}})),
+                .push(json!({"url_settings":{"auth":"public"}}))
+                .push(403),
         );
     let mut names = Vec::new();
     for _ in 0..2 {
@@ -417,7 +420,8 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
             .json(json!({"command":"pwd"}))
             .await
             .assert_ok()
-            .assert_see("saved file");
+            .assert_see("saved file")
+            .assert_see("[exit 7]");
         names.push(
             db::query!("SELECT computer_name FROM users WHERE id={id}")
                 .scalar::<String>()
@@ -431,8 +435,16 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
         .acting_as(&user)
         .json(json!({"command":"pwd"}))
         .await
-        .assert_status(502);
-    api.assert_sent_count(8);
+        .assert_status(502)
+        .assert_see("Fly Sprite must be private");
+    api.assert_sent_count(6);
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(502)
+        .assert_see("Fly Sprites lookup failed (HTTP 403)");
+    api.assert_sent_count(7);
     api.assert_sent(|r| r.url().contains("/exec?") && r.url().contains("stdin=true") && !r.url().contains("pwd"));
     Ok(())
 }

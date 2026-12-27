@@ -1,5 +1,6 @@
 use crate::actions::{budgets::month_start_ms, plans};
 use crate::support::clock::now_ms;
+use base64::prelude::{BASE64_STANDARD, Engine};
 use laravel::http::client;
 use laravel::{crypt, db, str};
 use serde_json::json;
@@ -116,6 +117,18 @@ trait Computer {
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String>;
 }
 
+fn checked(response: client::Response, operation: &str) -> laravel::Result<client::Response> {
+    if !response.successful() {
+        laravel::abort!(
+            502,
+            "Fly Sprites {} failed (HTTP {})",
+            operation,
+            response.status().as_u16()
+        );
+    }
+    Ok(response)
+}
+
 impl Computer for Sprites {
     async fn delete(&self, name: &str) -> laravel::Result<()> {
         let response = client::delete(format!("{API}/{name}"))
@@ -131,45 +144,54 @@ impl Computer for Sprites {
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String> {
         let url = format!("{API}/{name}");
         let limit = Duration::from_secs(10);
-        let status = client::get(&url).token(&self.0).total_timeout(limit).await?;
+        let status = client::get(&url)
+            .token(&self.0)
+            .total_timeout(limit)
+            .await
+            .map_err(|_| laravel::abort_with(502, "Fly Sprites lookup failed"))?;
         let sprite = if status.status().as_u16() == 404 {
             // Scoped tokens reject explicit URL settings. Verify Fly's private default below.
-            client::post(API)
+            let created = client::post(API)
                 .token(&self.0)
                 .total_timeout(limit)
                 .json(&json!({"name":name}))
-                .await?
+                .await
+                .map_err(|_| laravel::abort_with(502, "Fly Sprites creation failed"))?;
+            checked(created, "creation")?
         } else {
-            status
+            checked(status, "lookup")?
         };
-        let details: serde_json::Value = sprite.ensure_successful()?.json()?;
+        let details: serde_json::Value = sprite
+            .json()
+            .map_err(|_| laravel::abort_with(502, "Invalid Fly Sprite metadata"))?;
         if details["url_settings"]["auth"] != "sprite" {
             laravel::abort!(502, "Fly Sprite must be private");
         }
-        // Keep the command out of URLs and read plain output instead of the multiplexed exec stream.
-        let path = format!("/tmp/run-{}", str::ulid());
-        let script = format!(
-            "umask 077; timeout -k 1 25 bash -s 2>&1 | dd bs=32768 count=1 iflag=fullblock status=none > {path}; printf '\\n[exit %s]\\n' \"${{PIPESTATUS[0]}}\" >> {path}"
-        );
-        client::post(format!("{url}/exec"))
+        // Sprites 2 has no /fs/read. Base64 separates arbitrary output from exec's stream bytes.
+        // Drain the remainder so a verbose command can finish without SIGPIPE.
+        let script = r#"umask 077; timeout -k 1 25 bash -s 2>&1 | { dd bs=32769 count=1 iflag=fullblock status=none; dd of=/dev/null status=none; } | base64 -w0; exit "${PIPESTATUS[0]}""#;
+        let execution = client::post(format!("{url}/exec"))
             .token(&self.0)
             .total_timeout(Duration::from_secs(35))
-            .query([
-                ("cmd", "bash"),
-                ("cmd", "-c"),
-                ("cmd", script.as_str()),
-                ("stdin", "true"),
-            ])
+            .query([("cmd", "bash"), ("cmd", "-c"), ("cmd", script), ("stdin", "true")])
             .body(command.to_owned(), "application/octet-stream")
-            .await?
-            .ensure_successful()?;
-        let output = client::get(format!("{url}/fs/read"))
-            .token(&self.0)
-            .query([("path", path.as_str())])
-            .total_timeout(Duration::from_secs(5))
-            .await?
-            .ensure_successful()?;
-        Ok(output.text().into_owned())
+            .await
+            .map_err(|_| laravel::abort_with(502, "Fly Sprites command request failed"))?;
+        let response = checked(execution, "command")?;
+        let [frames @ .., 3, exit] = response.bytes().as_ref() else {
+            laravel::abort!(502, "Incomplete Fly Sprites command response");
+        };
+        let encoded: Vec<_> = frames.iter().copied().filter(|byte| *byte != 1).collect();
+        let output = BASE64_STANDARD
+            .decode(encoded)
+            .map_err(|_| laravel::abort_with(502, "Invalid Fly Sprites output"))?;
+        let text = String::from_utf8_lossy(&output[..output.len().min(32768)]);
+        let truncated = if output.len() > 32768 {
+            "\n[output truncated]"
+        } else {
+            ""
+        };
+        Ok(format!("{text}{truncated}\n[exit {exit}]\n"))
     }
 }
 
@@ -214,7 +236,7 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
     db::query!("UPDATE computer_runs SET seconds={seconds} WHERE id={id}")
         .update()
         .await?;
-    result.map_err(|_| laravel::abort_with(502, "Fly Sprites did not respond"))
+    result
 }
 
 /// Closing an account removes its disk. Cancelling a subscription only suspends access.
