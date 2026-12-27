@@ -427,7 +427,7 @@ async fn close_runs() -> laravel::Result<()> {
                     "refused" => lang::get!("The model declined to answer this."),
                     "used_up" => lang::get!("This answer took all it may spend, so it stopped here."),
                     "empty" => match refused_for_money(run.user_id, run.message_id).await? {
-                        Some(refusal) => refusal.into(),
+                        Some(refusal) => refusal,
                         None => lang::get!("The model returned nothing."),
                     },
                     _ => lang::get!("The model does not respond. Try again or choose another one."),
