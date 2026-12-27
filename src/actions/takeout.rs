@@ -163,7 +163,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     .await?;
     for (title, prompt) in loops {
         let text = format!("# {title}\n\n{prompt}\n");
-        parcel.put("loops", &title, "md", text.as_bytes()).await?;
+        parcel.put("recurring-tasks", &title, "md", text.as_bytes()).await?;
     }
     let remembered: String = facts::all(user, seat)
         .await?

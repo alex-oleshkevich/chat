@@ -111,6 +111,63 @@ async fn a_run_that_only_looked_around_and_wrote_nothing_is_a_failure(app: Appli
 }
 
 #[laravel::test]
+async fn a_run_that_made_a_page_and_wrote_nothing_is_done(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "say nothing and make a page", false).await;
+
+    run_due(&app, &user, &uid).await;
+
+    assert_eq!(runs(&uid).await, ["done"]);
+}
+
+#[laravel::test]
+async fn the_reason_of_a_failure_is_in_the_language_of_the_person(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "say nothing and look into prices", false).await;
+    db::query!("UPDATE loops SET next_at = 1").update().await?;
+    loops::tick().await?;
+    settled(&app, &user, &uid).await;
+    db::query!("UPDATE users SET locale = 'ru'").update().await?;
+
+    loops::tick().await?;
+
+    let reason = db::query!("SELECT reason FROM loop_runs").scalar::<String>().await?;
+    assert_eq!(reason.as_deref(), Some("Модель ничего не ответила."));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_old_result_stays_on_the_page_after_many_runs_without_news(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "tell the price", false).await;
+    run_due(&app, &user, &uid).await;
+    run_due(&app, &user, &uid).await;
+    let ids = db::query!("SELECT id FROM loop_runs ORDER BY id")
+        .select_as::<i64>()
+        .await?;
+    db::query!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 70)
+         INSERT INTO loop_runs (loop_id, due_at, status, created_at) SELECT (SELECT id FROM loops), 1000 + i, 'same', 1000 + i FROM n"
+    )
+    .insert()
+    .await?;
+
+    for (query, run) in [(String::new(), ids[1]), (format!("?run={}", ids[0]), ids[0])] {
+        app.get(format!("/loops/{uid}{query}"))
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("shown.run", run);
+    }
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn starting_a_loop_that_works_leads_to_its_run(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
@@ -128,6 +185,17 @@ async fn starting_a_loop_that_works_leads_to_its_run(app: Application) {
     assert_eq!(first["run"], second["run"]);
     assert_eq!(runs(&uid).await, ["running"]);
     start(true).await.assert_status(409);
+
+    // The schedule does not count a run that is already going as a failure.
+    db::query!("UPDATE loops SET next_at = 1").update().await.unwrap();
+    loops::tick().await.unwrap();
+    assert_eq!(runs(&uid).await, ["running"]);
+    app.get(format!("/loops/{uid}"))
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("work.status", "streaming")
+        .equals("shown", Value::Null);
 }
 
 #[laravel::test]

@@ -1275,8 +1275,11 @@ fn bill(run: &Run, outcome: &Outcome) -> Option<(&'static str, Vec<Entry>)> {
 /// Whether an answer without words left anything else: a picture, a card, a letter sent through a service.
 async fn made_something(answer_id: i64) -> laravel::Result<bool> {
     let made = db::query!(
-        "SELECT count(*) FROM message_steps WHERE message_id = {answer_id} AND status = 'done' AND tool NOT IN
-           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past')"
+        "SELECT count(*) FROM message_steps s WHERE s.message_id = {answer_id} AND s.status = 'done' AND s.tool NOT IN
+           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past')
+         AND NOT EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
+           JOIN connections n ON n.workspace_id = c.workspace_id JOIN connection_tools t ON t.connection_id = n.id
+           WHERE m.id = s.message_id AND t.reads_only AND s.tool = 'service/' || replace(n.name, '/', ' ') || '/' || t.title)"
     )
     .scalar::<i64>()
     .await?;
@@ -1287,9 +1290,9 @@ async fn made_something(answer_id: i64) -> laravel::Result<bool> {
 async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
     let silent = outcome.answer_chars == 0 && !made_something(run.answer_id).await?;
     let (status, error_code, label) = match &outcome.ending {
-        Ending::Finished(FinishReason::Length) => ("truncated", None, "truncated"),
         Ending::Finished(FinishReason::ContentFilter) => ("failed", Some("refused"), "refused"),
         Ending::Finished(_) if silent => ("failed", Some("empty"), "empty"),
+        Ending::Finished(FinishReason::Length) => ("truncated", None, "truncated"),
         Ending::Finished(_) => ("done", None, "ok"),
         Ending::Cancelled => ("stopped", None, "stopped"),
         Ending::Failed(error) => {

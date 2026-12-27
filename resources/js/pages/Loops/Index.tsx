@@ -88,7 +88,7 @@ function Last({ item: { state, last, gist } }: { item: Item }) {
 
     return (
         <p dir="auto" className="line-clamp-2 min-w-0 text-[15px] text-muted-foreground">
-            {gist || t('No results yet')}
+            {gist === null ? t('No results yet') : gist || t('Result')}
         </p>
     );
 }

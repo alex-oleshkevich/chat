@@ -14,6 +14,7 @@ use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
 const RUNS: i64 = 14;
+const HISTORY: i64 = 60;
 const GIST_FROM: i64 = 2_000;
 
 #[derive(Serialize, db::FromRow)]
@@ -214,12 +215,15 @@ pub async fn show(
     Query(opened): Query<Opened>,
 ) -> laravel::Result<Page> {
     let item = loops::find(&user, &uid).await?;
-    let (id, chat_id) = (item.id, item.chat_id);
+    let (id, chat_id, chosen) = (item.id, item.chat_id, opened.run);
 
     let mut runs: Vec<Ran> = db::query!(
         "SELECT r.id, r.status, r.reason, r.rehearsal, r.created_at, r.message_id,
            coalesce(substr(m.content, 1, {GIST_FROM}), '') AS gist
-         FROM loop_runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.loop_id = {id} ORDER BY r.id DESC LIMIT 60"
+         FROM loop_runs r LEFT JOIN messages m ON m.id = r.message_id WHERE r.loop_id = {id} AND (r.id = {chosen}
+           OR r.id IN (SELECT id FROM loop_runs WHERE loop_id = {id} ORDER BY id DESC LIMIT {HISTORY})
+           OR r.id = (SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'done' ORDER BY id DESC LIMIT 1))
+         ORDER BY r.id DESC"
     )
     .select_as()
     .await?;
@@ -231,7 +235,7 @@ pub async fn show(
     let last_result = runs.iter().find(|run| run.status == "done");
     // What happens now and the last result are the page itself; any other run is a look into the past.
     let past = runs.iter().find(|run| {
-        Some(run.id) == opened.run
+        Some(run.id) == chosen
             && [latest, last_result]
                 .into_iter()
                 .flatten()
@@ -298,17 +302,6 @@ pub async fn run(
     Valid(form): Valid<RunForm>,
 ) -> laravel::Result<Json<Value>> {
     let item = loops::find(&user, &uid).await?;
-    let loop_id = item.id;
-    let busy: Option<(i64, bool)> =
-        db::query!("SELECT id, rehearsal FROM loop_runs WHERE loop_id = {loop_id} AND status = 'running'")
-            .select_one_as()
-            .await?;
-    match busy {
-        // The page may not know about the run that goes on, so it is led to it.
-        Some((run, false)) if !form.rehearsal => return Ok(Json(json!({ "run": run }))),
-        Some(_) => laravel::abort!(409, "{}", laravel::lang::get!("It is already running.")),
-        None => {}
-    }
 
     Ok(Json(json!({ "run": loops::run_now(&item, form.rehearsal).await? })))
 }

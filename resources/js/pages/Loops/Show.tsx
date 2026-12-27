@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     EllipsisIcon,
     HistoryIcon,
@@ -15,6 +15,7 @@ import { Bar } from '@/components/app-layout';
 import { Back } from '@/components/back';
 import { Answer } from '@/components/chat/message-view';
 import { SourceView } from '@/components/chat/source-view';
+import { Steps } from '@/components/chat/steps';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
@@ -29,6 +30,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { dayTime, describe, nextTime } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { useVisible } from '@/lib/use-visible';
 import type { Loop, Message, RunStatus } from '@/types';
 import { cn } from 'cn';
 
@@ -69,13 +71,20 @@ async function attempt(work: Promise<unknown>) {
 export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps) {
     const [removing, setRemoving] = useState(false);
     const [looksBack, setLooksBack] = useState(false);
+    const [starting, setStarting] = useState(false);
+    const visible = useVisible();
+    const { url } = usePage();
     const base = `/loops/${item.uid}`;
     const latest = runs.at(0);
     const working = latest?.status === 'running';
     const run = runs.find((candidate) => candidate.id === shown?.run);
 
     // A page from the history or loaded ahead may not know about the last run.
-    useEffect(look, []);
+    useEffect(() => {
+        if (visible) {
+            look();
+        }
+    }, [url, visible]);
 
     useEffect(() => {
         if (!working) {
@@ -87,7 +96,12 @@ export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps
     }, [working]);
 
     const turn = (on: boolean) => attempt(send('PUT', `${base}/state`, { on }).then(look));
-    const start = () => attempt(send('POST', `${base}/runs`, { rehearsal: false }).then(() => router.visit(base)));
+    const start = () => {
+        setStarting(true);
+        void attempt(send('POST', `${base}/runs`, { rehearsal: false }).then(() => router.visit(base))).finally(() =>
+            setStarting(false),
+        );
+    };
     const remove = () => attempt(send('DELETE', base).then(() => router.visit('/loops')));
 
     return (
@@ -96,7 +110,7 @@ export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps
             <Bar>
                 <Back to={{ href: '/loops', name: t('Recurring tasks') }} />
                 <span className="flex-1" />
-                <Button variant="outline" size="sm" disabled={working} onClick={start}>
+                <Button variant="outline" size="sm" disabled={working || starting} onClick={start}>
                     <PlayIcon className="md:hidden" />
                     <span className="max-md:sr-only">{t('Run now')}</span>
                 </Button>
@@ -163,7 +177,13 @@ export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps
                                     failed
                                     title={t('It did not work: :time', { time: dayTime(latest.created_at) })}
                                     action={
-                                        <Button variant="outline" size="sm" className="text-foreground" onClick={start}>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="text-foreground"
+                                            disabled={starting}
+                                            onClick={start}
+                                        >
                                             {t('Try again')}
                                         </Button>
                                     }
@@ -305,7 +325,13 @@ function Result({ uid, run, message }: { uid: string; run: Ran; message: Message
         return <p>{t('Nothing has changed since the previous result.')}</p>;
     }
     if (!message || isEmpty(message)) {
-        return <p>{t('This run left no text.')}</p>;
+        return (
+            <>
+                <p>{t('This run left no text.')}</p>
+                {message && <Steps steps={message.steps} growing={false} />}
+                {message && <AskAbout uid={uid} message={message} />}
+            </>
+        );
     }
 
     return (
@@ -323,15 +349,7 @@ function Result({ uid, run, message }: { uid: string; run: Ran; message: Message
                 onSource={(_, number, sentence) => setSource({ number, sentence })}
                 onArtifact={({ uid: artifact }) => router.visit(`/a/${artifact}`)}
             />
-            <Button
-                variant="outline"
-                className="self-start"
-                nativeButton={false}
-                render={<Link href={`/c/${uid}?at=${message.id}`} />}
-            >
-                <MessageSquareIcon />
-                {t('Ask about this')}
-            </Button>
+            <AskAbout uid={uid} message={message} />
             <Sheet open={source !== undefined} onOpenChange={(open) => !open && setSource(undefined)}>
                 <SheetContent showCloseButton={false} className="bg-canvas p-0">
                     <SheetTitle className="sr-only">{t('Details')}</SheetTitle>
@@ -348,6 +366,20 @@ function Result({ uid, run, message }: { uid: string; run: Ran; message: Message
                 </SheetContent>
             </Sheet>
         </>
+    );
+}
+
+function AskAbout({ uid, message }: { uid: string; message: Message }) {
+    return (
+        <Button
+            variant="outline"
+            className="self-start"
+            nativeButton={false}
+            render={<Link href={`/c/${uid}?at=${message.id}`} />}
+        >
+            <MessageSquareIcon />
+            {t('Ask about this')}
+        </Button>
     );
 }
 

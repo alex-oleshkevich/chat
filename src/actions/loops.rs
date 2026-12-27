@@ -256,7 +256,8 @@ async fn claim_due() -> laravel::Result<()> {
             }
 
             db::query!(
-                "INSERT INTO loop_runs (loop_id, due_at, status, created_at) VALUES ({id}, {due_at}, 'running', {now})
+                "INSERT INTO loop_runs (loop_id, due_at, status, created_at) SELECT {id}, {due_at}, 'running', {now}
+                 WHERE NOT EXISTS (SELECT 1 FROM loop_runs WHERE loop_id = {id} AND status = 'running')
                  ON CONFLICT DO NOTHING RETURNING id"
             )
             .insert_returning_id()
@@ -273,16 +274,27 @@ async fn claim_due() -> laravel::Result<()> {
 
 pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<i64> {
     let (id, now) = (item.id, now_ms());
-    let run_id = db::query!(
-        "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at)
-         VALUES ({id}, {now}, {rehearsal}, 'running', {now}) RETURNING id"
+    let started = db::query!(
+        "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at) SELECT {id}, {now}, {rehearsal}, 'running', {now}
+         WHERE NOT EXISTS (SELECT 1 FROM loop_runs WHERE loop_id = {id} AND status = 'running')
+         ON CONFLICT DO NOTHING RETURNING id"
     )
     .insert_returning_id()
-    .await?
-    .or_abort(500)?;
-    answer(run_id).await?;
+    .await?;
+    if let Some(run_id) = started {
+        answer(run_id).await?;
 
-    Ok(run_id)
+        return Ok(run_id);
+    }
+
+    // The page may not know about the run that goes on, so it is led to it.
+    let real = db::query!("SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'running' AND rehearsal = 0")
+        .scalar::<i64>()
+        .await?;
+    match real {
+        Some(run_id) if !rehearsal => Ok(run_id),
+        _ => laravel::abort!(409, "{}", lang::get!("It is already running.")),
+    }
 }
 
 async fn answer(run_id: i64) -> laravel::Result<()> {
@@ -381,18 +393,21 @@ struct Ended {
     error_code: Option<String>,
     content: String,
     retried: bool,
+    locale: String,
 }
 
 async fn close_runs() -> laravel::Result<()> {
     let ended: Vec<Ended> = db::query!(
-        "SELECT r.id, m.status, m.error_code, m.content, coalesce(r.reason = 'retried', 0) AS retried
-         FROM loop_runs r JOIN messages m ON m.id = r.message_id WHERE r.status = 'running' AND m.status <> 'streaming'"
+        "SELECT r.id, m.status, m.error_code, m.content, coalesce(r.reason = 'retried', 0) AS retried, u.locale
+         FROM loop_runs r JOIN messages m ON m.id = r.message_id JOIN loops l ON l.id = r.loop_id JOIN users u ON u.id = l.user_id
+         WHERE r.status = 'running' AND m.status <> 'streaming'"
     )
     .select_as()
     .await?;
 
     for run in ended {
         let id = run.id;
+        lang::set_locale(&run.locale);
         match run.status.as_str() {
             "done" if run.content.trim().trim_matches(['*', '`', '.']) == NOTHING_NEW => finish(id, "same", "").await?,
             "done" | "truncated" => finish(id, "done", "").await?,
