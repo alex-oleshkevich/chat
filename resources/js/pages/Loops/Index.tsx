@@ -20,7 +20,7 @@ interface Item extends Loop {
 export default function Loops({ items }: { items: Item[] }) {
     return (
         <>
-            <Head title={t('Recurring tasks')} />
+            <Head title={t('Tasks')} />
             <Bar>
                 <span className="flex-1" />
                 <Button size="sm" nativeButton={false} render={<Link href="/loops/new" />}>
@@ -30,7 +30,7 @@ export default function Loops({ items }: { items: Item[] }) {
             </Bar>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
                 <div className="mx-auto max-w-[720px] pt-3 md:pt-5">
-                    <h1 className="text-2xl font-semibold tracking-tight">{t('Recurring tasks')}</h1>
+                    <h1 className="text-2xl font-semibold tracking-tight">{t('Tasks')}</h1>
                     {items.length === 0 ? (
                         <Nothing />
                     ) : (

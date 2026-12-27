@@ -160,7 +160,7 @@ export default function Landing({ models, plans, signup_open, has_rules: hasRule
                         panel={<Consents />}
                         features={[
                             [
-                                t('Recurring tasks'),
+                                t('Tasks'),
                                 t(
                                     'Describe a task and when to do it. It runs by itself and writes to you only when there is something to say.',
                                 ),
@@ -437,7 +437,7 @@ function Plans({ plans }: { plans: PlanCard[] }) {
                                 <li>{t('or :count pictures', { count: count(plan.pictures) })}</li>
                             )}
                             <li>{t(':count GB for files', { count: plan.files_gb })}</li>
-                            <li>{tn(plan.loops, ':count recurring task at once', ':count recurring tasks at once')}</li>
+                            <li>{tn(plan.loops, ':count task on a schedule', ':count tasks on a schedule')}</li>
                         </ul>
                     </li>
                 ))}
