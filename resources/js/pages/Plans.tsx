@@ -84,11 +84,7 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                                     )}
                                     <Item>{t(':count GB for files', { count: plan.files_gb })}</Item>
                                     <Item>
-                                        {tn(
-                                            plan.loops,
-                                            ':count recurring task at once',
-                                            ':count recurring tasks at once',
-                                        )}
+                                        {tn(plan.loops, ':count task on a schedule', ':count tasks on a schedule')}
                                     </Item>
                                 </ul>
                                 {mine ? (

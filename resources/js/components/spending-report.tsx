@@ -75,7 +75,7 @@ export function kindName(kind: string) {
         case 'music':
             return t('Music');
         case 'loop':
-            return t('Recurring tasks');
+            return t('Tasks');
         default:
             return t('Other');
     }

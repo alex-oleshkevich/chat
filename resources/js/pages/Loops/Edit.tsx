@@ -110,7 +110,7 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         <>
             <Head title={title} />
             <Bar>
-                <Back to={{ href: '/loops', name: t('Recurring tasks') }} />
+                <Back to={{ href: '/loops', name: t('Tasks') }} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
                     <span className="truncate font-semibold">{title}</span>
                 </h1>

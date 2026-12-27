@@ -651,7 +651,7 @@ await step('bell', async () => {
     await page.goto(base);
     await page.waitForTimeout(12_000);
     await page.goto(base);
-    await page.getByRole('link', { name: 'Recurring tasks Something new' }).waitFor();
+    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor();
     const bell = page.getByRole('button', { name: /^\d+ new$/ });
     await bell.click();
     const news = page.getByRole('dialog', { name: 'What is new' });
@@ -662,7 +662,7 @@ await step('bell', async () => {
         .first()
         .click();
     await page.waitForURL(/\/loops\//);
-    await page.getByRole('link', { name: 'Recurring tasks Something new' }).waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor({ state: 'hidden' });
 });
 
 await step('skill', async () => {

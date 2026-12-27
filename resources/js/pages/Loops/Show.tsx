@@ -108,7 +108,7 @@ export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps
         <>
             <Head title={item.title} />
             <Bar>
-                <Back to={{ href: '/loops', name: t('Recurring tasks') }} />
+                <Back to={{ href: '/loops', name: t('Tasks') }} />
                 <span className="flex-1" />
                 <Button variant="outline" size="sm" disabled={working || starting} onClick={start}>
                     <PlayIcon className="md:hidden" />
