@@ -1,9 +1,10 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { FlaskConicalIcon, WandSparklesIcon } from 'lucide-react';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
+import { Back } from '@/components/back';
 import { ModelPicker } from '@/components/chat/model-picker';
 import { Choice } from '@/components/choice';
 import { Button } from '@/components/ui/button';
@@ -104,13 +105,8 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         <>
             <Head title={title} />
             <Bar>
+                <Back to={{ href: '/loops', name: t('Loops') }} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
-                    <Link href="/loops" className="text-muted-foreground hover:text-foreground">
-                        {t('Loops')}
-                    </Link>
-                    <span aria-hidden className="text-input">
-                        /
-                    </span>
                     <span className="truncate font-semibold">{title}</span>
                 </h1>
             </Bar>

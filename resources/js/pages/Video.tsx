@@ -1,9 +1,10 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { ArrowDownIcon, ArrowUpIcon, AudioLinesIcon, DownloadIcon, PlusIcon, UploadIcon, XIcon } from 'lucide-react';
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
+import { Back } from '@/components/back';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
@@ -144,13 +145,8 @@ function Editor({ video, others }: VideoProps) {
         <>
             <Head title={video.name} />
             <Bar>
-                <Title>
-                    <Link href="/library" className="font-normal text-muted-foreground hover:text-foreground">
-                        {t('Library')}
-                    </Link>
-                    <span className="mx-2 font-normal text-muted-foreground">/</span>
-                    {video.name}
-                </Title>
+                <Back unsaved={known && touched} />
+                <Title>{video.name}</Title>
                 <Button
                     variant="outline"
                     size="sm"

@@ -9,7 +9,7 @@ import {
     Maximize2Icon,
     MessageSquareIcon,
     MonitorIcon,
-    MousePointerClickIcon,
+    PencilIcon,
     Share2Icon,
     SmartphoneIcon,
     SparklesIcon,
@@ -53,6 +53,7 @@ interface ArtifactViewProps {
     editing?: boolean;
     onClose?: () => void;
     onAsk?: (text: string) => void;
+    onUnsaved?: (unsaved: boolean) => void;
 }
 
 const FORMATS: Record<ArtifactKind, Record<string, string>> = {
@@ -72,7 +73,15 @@ const SCREENS: Record<Screen, { icon: LucideIcon; name: () => string; frame: str
     phone: { icon: SmartphoneIcon, name: () => t('On a phone'), frame: 'mx-auto max-w-[390px]' },
 };
 
-export function ArtifactView({ uid, newest = 0, initial, editing = false, onClose, onAsk }: ArtifactViewProps) {
+export function ArtifactView({
+    uid,
+    newest = 0,
+    initial,
+    editing = false,
+    onClose,
+    onAsk,
+    onUnsaved,
+}: ArtifactViewProps) {
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
@@ -81,6 +90,10 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
     const [removing, setRemoving] = useState(false);
     const [screen, setScreen] = useState<Screen>('computer');
     const [readings, setReadings] = useState(0);
+    const [touched, setTouched] = useState(false);
+    const unsaved = mode === 'edit' ? touched : code !== undefined && code !== opened?.artifact.content;
+
+    useEffect(() => onUnsaved?.(unsaved), [onUnsaved, unsaved]);
 
     useEffect(() => {
         const abort = new AbortController();
@@ -190,8 +203,9 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
                                 })}
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <IconButton
-                            label={artifact.mine ? t('Edit by hand') : t('Comments')}
+                        <Button
+                            variant="ghost"
+                            size="sm"
                             aria-pressed={mode === 'edit'}
                             className={mode === 'edit' ? 'bg-brand-soft text-brand' : undefined}
                             // Beside the chat there is too little room for a page and its tools.
@@ -201,8 +215,9 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
                                     : setMode(mode === 'edit' ? 'look' : 'edit')
                             }
                         >
-                            {artifact.mine ? <MousePointerClickIcon /> : <MessageSquareIcon />}
-                        </IconButton>
+                            {artifact.mine ? <PencilIcon /> : <MessageSquareIcon />}
+                            <span className="max-md:sr-only">{artifact.mine ? t('Edit') : t('Comments')}</span>
+                        </Button>
                     </>
                 )}
                 <DropdownMenu>
@@ -350,6 +365,7 @@ export function ArtifactView({ uid, newest = 0, initial, editing = false, onClos
                         raw={raw}
                         frameClass={SCREENS[screen].frame}
                         onSave={(html) => save(html, t('Edited by hand'))}
+                        onTouched={setTouched}
                         onCancel={() => setMode('look')}
                         onCommentsChange={() => setReadings((count) => count + 1)}
                     />

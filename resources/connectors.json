@@ -4,77 +4,88 @@
         "url": "https://mcp.notion.com/mcp",
         "icon": "notes",
         "about": "Find, read and write pages",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.notion.com.png"
     },
     {
         "name": "Todoist",
         "url": "https://ai.todoist.net/mcp",
         "icon": "tasks",
         "about": "Tasks and projects",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/ai.todoist.net.png"
     },
     {
         "name": "Linear",
         "url": "https://mcp.linear.app/mcp",
         "icon": "tasks",
         "about": "Issues and projects",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.linear.app.png"
     },
     {
         "name": "ClickUp",
         "url": "https://mcp.clickup.com/mcp",
         "icon": "tasks",
         "about": "Tasks, lists and docs",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.clickup.com.png"
     },
     {
         "name": "monday.com",
         "url": "https://mcp.monday.com/mcp",
         "icon": "tasks",
         "about": "Boards and items",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.monday.com.png"
     },
     {
         "name": "Atlassian",
         "url": "https://mcp.atlassian.com/v1/mcp",
         "icon": "tasks",
         "about": "Jira and Confluence",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.atlassian.com.png"
     },
     {
         "name": "Miro",
         "url": "https://mcp.miro.com",
         "icon": "design",
         "about": "Boards and diagrams",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.miro.com.png"
     },
     {
         "name": "Airtable",
         "url": "https://mcp.airtable.com/mcp",
         "icon": "table",
         "about": "Read and update tables",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.airtable.com.png"
     },
     {
         "name": "Calendly",
         "url": "https://mcp.calendly.com",
         "icon": "calendar",
         "about": "Meetings and free time",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.calendly.com.png"
     },
     {
         "name": "Granola",
         "url": "https://mcp.granola.ai/mcp",
         "icon": "voice",
         "about": "Notes from meetings",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/mcp.granola.ai.png"
     },
     {
         "name": "Fireflies",
         "url": "https://api.fireflies.ai/mcp",
         "icon": "voice",
         "about": "Meeting transcripts",
-        "group": "work"
+        "group": "work",
+        "logo": "/services/api.fireflies.ai.png"
     },
     {
         "name": "Dropbox",
@@ -82,7 +93,8 @@
         "icon": "files",
         "about": "Search and read files",
         "group": "files",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.dropbox.com.png"
     },
     {
         "name": "Canva",
@@ -90,7 +102,8 @@
         "icon": "design",
         "about": "Find and make designs",
         "group": "files",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.canva.com.png"
     },
     {
         "name": "Gamma",
@@ -98,7 +111,8 @@
         "icon": "design",
         "about": "Presentations and pages",
         "group": "files",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.gamma.app.png"
     },
     {
         "name": "Figma",
@@ -106,14 +120,16 @@
         "icon": "design",
         "about": "Read designs",
         "group": "files",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.figma.com.png"
     },
     {
         "name": "PayPal",
         "url": "https://mcp.paypal.com/mcp",
         "icon": "money",
         "about": "Invoices and payments",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.paypal.com.png"
     },
     {
         "name": "Square",
@@ -121,21 +137,24 @@
         "icon": "money",
         "about": "Sales, goods and customers",
         "group": "sales",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.squareup.com.png"
     },
     {
         "name": "Wix",
         "url": "https://mcp.wix.com/mcp",
         "icon": "shop",
         "about": "Your site and shop",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.wix.com.png"
     },
     {
         "name": "Webflow",
         "url": "https://mcp.webflow.com/mcp",
         "icon": "shop",
         "about": "Your site and its content",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.webflow.com.png"
     },
     {
         "name": "Intercom",
@@ -143,98 +162,112 @@
         "icon": "chat",
         "about": "Conversations with customers",
         "group": "sales",
-        "invited": true
+        "invited": true,
+        "logo": "/services/mcp.intercom.com.png"
     },
     {
         "name": "Attio",
         "url": "https://mcp.attio.com/mcp",
         "icon": "people",
         "about": "Customers and deals",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.attio.com.png"
     },
     {
         "name": "Close",
         "url": "https://mcp.close.com/mcp",
         "icon": "people",
         "about": "Customers and deals",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.close.com.png"
     },
     {
         "name": "Klaviyo",
         "url": "https://mcp.klaviyo.com/mcp",
         "icon": "mail",
         "about": "Mailings and customers",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.klaviyo.com.png"
     },
     {
         "name": "MailerLite",
         "url": "https://mcp.mailerlite.com/mcp",
         "icon": "mail",
         "about": "Mailings and subscribers",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.mailerlite.com.png"
     },
     {
         "name": "Tally",
         "url": "https://api.tally.so/mcp",
         "icon": "form",
         "about": "Forms and answers",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/api.tally.so.png"
     },
     {
         "name": "Jotform",
         "url": "https://mcp.jotform.com",
         "icon": "form",
         "about": "Forms and answers",
-        "group": "sales"
+        "group": "sales",
+        "logo": "/services/mcp.jotform.com.png"
     },
     {
         "name": "Make",
         "url": "https://mcp.make.com",
         "icon": "robot",
         "about": "Run your scenarios",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.make.com.png"
     },
     {
         "name": "Zapier",
         "url": "https://mcp.zapier.com/api/v1/connect",
         "icon": "robot",
         "about": "Thousands of apps through Zapier",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.zapier.com.png"
     },
     {
         "name": "Excalidraw",
         "url": "https://mcp.excalidraw.com/mcp",
         "icon": "design",
         "about": "Draw diagrams right in the chat",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.excalidraw.com.png"
     },
     {
         "name": "Kiwi.com",
         "url": "https://mcp.kiwi.com",
         "icon": "travel",
         "about": "Find flights",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.kiwi.com.png"
     },
     {
         "name": "trivago",
         "url": "https://mcp.trivago.com/mcp",
         "icon": "travel",
         "about": "Find hotels",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.trivago.com.png"
     },
     {
         "name": "Hugging Face",
         "url": "https://huggingface.co/mcp",
         "icon": "code",
         "about": "Models, datasets and papers",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/huggingface.co.png"
     },
     {
         "name": "Context7",
         "url": "https://mcp.context7.com/mcp",
         "icon": "code",
         "about": "Fresh documentation of libraries",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.context7.com.png"
     },
     {
         "name": "DeepWiki",
@@ -248,41 +281,47 @@
         "url": "https://learn.microsoft.com/api/mcp",
         "icon": "code",
         "about": "Microsoft documentation",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/learn.microsoft.com.png"
     },
     {
         "name": "Cloudflare",
         "url": "https://mcp.cloudflare.com/mcp",
         "icon": "code",
         "about": "Your sites and workers",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.cloudflare.com.png"
     },
     {
         "name": "Vercel",
         "url": "https://mcp.vercel.com",
         "icon": "code",
         "about": "Projects and deployments",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.vercel.com.png"
     },
     {
         "name": "Supabase",
         "url": "https://mcp.supabase.com/mcp",
         "icon": "code",
         "about": "Databases and projects",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.supabase.com.png"
     },
     {
         "name": "Neon",
         "url": "https://mcp.neon.tech/mcp",
         "icon": "code",
         "about": "Postgres databases",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.neon.tech.png"
     },
     {
         "name": "Sentry",
         "url": "https://mcp.sentry.dev/mcp",
         "icon": "code",
         "about": "Errors in your apps",
-        "group": "more"
+        "group": "more",
+        "logo": "/services/mcp.sentry.dev.png"
     }
 ]

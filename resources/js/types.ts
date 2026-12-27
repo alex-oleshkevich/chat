@@ -95,6 +95,7 @@ export interface Connection {
     name: string;
     url: string;
     icon: string;
+    logo: string;
     status: 'ok' | 'login' | 'down';
     problem: string | null;
     shared: boolean;

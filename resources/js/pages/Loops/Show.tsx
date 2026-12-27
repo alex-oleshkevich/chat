@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
+import { Back } from '@/components/back';
 import { Answer } from '@/components/chat/message-view';
 import { SourceView } from '@/components/chat/source-view';
 import { Confirm } from '@/components/confirm';
@@ -75,13 +76,8 @@ export default function ShowLoop({ item, runs, run_id, message }: ShowProps) {
         <>
             <Head title={item.title} />
             <Bar>
+                <Back to={{ href: '/loops', name: t('Loops') }} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
-                    <Link href="/loops" className="text-muted-foreground hover:text-foreground max-md:hidden">
-                        {t('Loops')}
-                    </Link>
-                    <span aria-hidden className="text-input max-md:hidden">
-                        /
-                    </span>
                     <span className="truncate font-semibold">{item.title}</span>
                     <span className="flex shrink-0 max-md:hidden">
                         <LoopState state={item.state} last={last} />

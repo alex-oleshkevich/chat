@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 
 import { Sectioned } from '@/components/section-nav';
 import { mySections } from '@/components/sections';
+import { ServiceLogo } from '@/components/service-logo';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
 import { Pill } from '@/components/pill';
@@ -25,7 +26,6 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/in
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
-import { serviceIcon } from '@/lib/connections';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useWide } from '@/lib/use-wide';
@@ -55,6 +55,7 @@ interface Offer {
     name: string;
     url: string;
     icon: string;
+    logo?: string;
     about: string;
     group: string;
 }
@@ -171,8 +172,6 @@ export default function Connections({ items, open, problem, catalog, may_share }
 }
 
 function Row({ item, onOpen }: { item: Connection; onOpen: () => void }) {
-    const Icon = serviceIcon(item.icon);
-
     return (
         <li className="flex items-center gap-3 py-3">
             <button
@@ -180,9 +179,7 @@ function Row({ item, onOpen }: { item: Connection; onOpen: () => void }) {
                 className="-ms-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-start hover:bg-muted"
                 onClick={onOpen}
             >
-                <span className="grid size-9.5 shrink-0 place-items-center rounded-xl bg-accent">
-                    <Icon className="size-4.5" />
-                </span>
+                <ServiceLogo icon={item.icon} logo={item.logo} />
                 <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{item.name}</span>
                     <span className="block truncate text-[13px] text-muted-foreground">{about(item)}</span>
@@ -285,13 +282,9 @@ function Catalog({ offers, connected, first }: { offers: Offer[]; connected: Con
                             <h3 className="mb-1 text-[13px] text-muted-foreground">{name}</h3>
                             <ul className="grid gap-x-8 sm:grid-cols-2">
                                 {inside.map((offer) => {
-                                    const Icon = serviceIcon(offer.icon);
-
                                     return (
                                         <li key={offer.url} className="flex items-center gap-3 py-2">
-                                            <span className="grid size-9.5 shrink-0 place-items-center rounded-xl bg-accent">
-                                                <Icon className="size-4.5" />
-                                            </span>
+                                            <ServiceLogo icon={offer.icon} logo={offer.logo} />
                                             <span className="min-w-0 flex-1">
                                                 <span className="block truncate font-medium">{offer.name}</span>
                                                 <span className="block truncate text-[13px] text-muted-foreground">
@@ -335,7 +328,8 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
 
     return (
         <div className="flex min-h-full flex-col gap-7 p-6">
-            <header className="flex items-start gap-2">
+            <header className="flex items-start gap-3">
+                <ServiceLogo icon={connection.icon} logo={connection.logo} />
                 <div className="min-w-0 flex-1">
                     <h2 className="truncate text-base font-semibold tracking-tight">{connection.name}</h2>
                     <p className="truncate text-[13px] text-muted-foreground">

@@ -137,7 +137,13 @@ async fn hired(app: &Application, email: &str) -> String {
 async fn a_customer_account_does_not_open_the_admin_area(app: Application) {
     let user = person("ann@example.com").await;
 
-    for path in ["/admin", "/admin/models", "/admin/accounts", "/admin/staff"] {
+    for path in [
+        "/admin",
+        "/admin/models",
+        "/admin/accounts",
+        "/admin/staff",
+        "/admin/cards",
+    ] {
         app.get(path).await.assert_redirect_to("/admin/login");
         app.get(path).acting_as(&user).await.assert_redirect_to("/admin/login");
     }

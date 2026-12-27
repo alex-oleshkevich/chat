@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
+import { Back } from '@/components/back';
 import { Choice } from '@/components/choice';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -67,13 +68,8 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
         <>
             <Head title={title} />
             <Bar>
+                <Back to={{ href: '/skills', name: t('Skills') }} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
-                    <Link href="/skills" className="text-muted-foreground hover:text-foreground">
-                        {t('Skills')}
-                    </Link>
-                    <span aria-hidden className="text-input">
-                        /
-                    </span>
                     <span className="truncate font-semibold">{title}</span>
                     {item && <Pill>{t('Version :number', { number: item.number })}</Pill>}
                 </h1>

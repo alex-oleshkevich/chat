@@ -73,6 +73,7 @@ pub fn routes(route: &mut Router) {
             route.put("/loops/{uid}/state", loops::turn);
             route.get("/skills", skills::list);
             route.get("/connections", connections::list);
+            route.get("/connections/{uid}/logo", connections::logo);
 
             route.get("/inbox", notices::index);
             route.put("/inbox", notices::read);

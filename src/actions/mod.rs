@@ -18,6 +18,7 @@ pub mod facts;
 pub mod files;
 pub mod forms;
 pub mod identity;
+pub mod logos;
 pub mod loops;
 pub mod meanings;
 pub mod media;

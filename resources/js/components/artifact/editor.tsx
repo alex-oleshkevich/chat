@@ -44,6 +44,7 @@ interface PageEditorProps extends Omit<OpenedArtifact, 'versions'> {
     raw: string;
     frameClass: string;
     onSave: (html: string) => void;
+    onTouched: (touched: boolean) => void;
     onCancel: () => void;
     onCommentsChange: () => void;
 }
@@ -63,6 +64,7 @@ export function PageEditor({
     raw,
     frameClass,
     onSave,
+    onTouched,
     onCancel,
     onCommentsChange,
 }: PageEditorProps) {
@@ -87,6 +89,7 @@ export function PageEditor({
         }
         if (told.type === 'steps') {
             setSteps(told);
+            onTouched(told.past > 0);
         }
         if (told.type === 'whole') {
             onSave(told.html);
@@ -151,30 +154,39 @@ export function PageEditor({
                 aria-label={mine ? t('Edit by hand') : t('Comments')}
                 className="flex max-h-[45%] w-full shrink-0 flex-col gap-4 overflow-y-auto rounded-xl bg-card p-4 shadow-hairline lg:max-h-none lg:w-72"
             >
-                {mine && (
-                    <div className="flex items-center gap-1">
-                        <IconButton
-                            label={t('Undo')}
-                            disabled={steps.past === 0 || working}
-                            onClick={() => tell({ type: 'undo' })}
-                        >
-                            <Undo2Icon />
-                        </IconButton>
-                        <IconButton
-                            label={t('Redo')}
-                            disabled={steps.future === 0 || working}
-                            onClick={() => tell({ type: 'redo' })}
-                        >
-                            <Redo2Icon />
-                        </IconButton>
-                        <Button size="sm" variant="ghost" className="ms-auto" onClick={onCancel}>
-                            {t('Cancel')}
-                        </Button>
-                        <Button size="sm" disabled={steps.past === 0 || working} onClick={() => tell({ type: 'save' })}>
+                <div className="flex items-center gap-1">
+                    {mine && (
+                        <>
+                            <IconButton
+                                label={t('Undo')}
+                                disabled={steps.past === 0 || working}
+                                onClick={() => tell({ type: 'undo' })}
+                            >
+                                <Undo2Icon />
+                            </IconButton>
+                            <IconButton
+                                label={t('Redo')}
+                                disabled={steps.future === 0 || working}
+                                onClick={() => tell({ type: 'redo' })}
+                            >
+                                <Redo2Icon />
+                            </IconButton>
+                        </>
+                    )}
+                    <Button
+                        size="sm"
+                        variant={steps.past > 0 ? 'ghost' : 'outline'}
+                        className="ms-auto"
+                        onClick={onCancel}
+                    >
+                        {steps.past > 0 ? t('Cancel') : mine ? t('Finish editing') : t('Close')}
+                    </Button>
+                    {steps.past > 0 && (
+                        <Button size="sm" disabled={working} onClick={() => tell({ type: 'save' })}>
                             {t('Save')}
                         </Button>
-                    </div>
-                )}
+                    )}
+                </div>
                 {picked ? (
                     <header className="flex items-center gap-1">
                         <h2 className="flex-1 truncate font-medium">{picked.text?.trim() || part(picked.tag)}</h2>

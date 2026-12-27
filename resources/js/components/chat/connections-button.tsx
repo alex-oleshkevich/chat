@@ -2,6 +2,7 @@ import { Link } from '@inertiajs/react';
 import { PlugIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { ServiceLogo } from '@/components/service-logo';
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenuCheckboxItem,
@@ -11,7 +12,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Switch } from '@/components/ui/switch';
-import { serviceIcon } from '@/lib/connections';
 import { send } from '@/lib/http';
 import { t, tn } from '@/lib/i18n';
 import type { Connection } from '@/types';
@@ -111,12 +111,10 @@ export function ConnectionsButton(props: ConnectionsButtonProps) {
                 <h2 className="px-2 py-1.5 text-[13px] text-muted-foreground">{t('In this chat')}</h2>
                 <ul className="max-h-72 overflow-y-auto">
                     {items.map((item) => {
-                        const Icon = serviceIcon(item.icon);
-
                         return (
                             <li key={item.uid}>
                                 <label className="flex h-10 items-center gap-2.5 rounded-lg px-2 hover:bg-muted">
-                                    <Icon className="size-4 text-muted-foreground" />
+                                    <ServiceLogo small icon={item.icon} logo={item.logo} />
                                     <span className="min-w-0 flex-1 truncate">{item.name}</span>
                                     <Switch
                                         checked={on.some((other) => other.uid === item.uid)}

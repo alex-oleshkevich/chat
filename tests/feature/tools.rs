@@ -88,7 +88,7 @@ async fn a_card_is_shown_saved_and_remembered(app: Application) {
         messages[3]
     );
 
-    app.get("/cards").acting_as(&user).await.assert_ok();
+    app.get("/cards").acting_as(&user).await.assert_not_found();
     app.get("/cards/video/..%2fsecrets").await.assert_not_found();
 }
 

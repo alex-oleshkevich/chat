@@ -112,6 +112,7 @@ pub fn routes(route: &mut Router) {
 
             route.get("/connections", connections::index);
             route.get("/connections/list", connections::list);
+            route.get("/connections/{uid}/logo", connections::logo);
             route.get("/connect/done", connections::done);
             route
                 .middleware(Throttle::per_minute(20).bucket("connect"))
@@ -185,8 +186,6 @@ pub fn routes(route: &mut Router) {
                     route.post("/loops/{uid}/runs", loops::run);
                     route.post("/c/{uid}/skill", skills::draft);
                 });
-
-            route.get("/cards", cards::index);
 
             route.get("/skills", skills::index);
             route.get("/skills/list", skills::list);
@@ -302,6 +301,8 @@ pub fn routes(route: &mut Router) {
             .post("/check", admin::models::check)
             .middleware(Throttle::per_minute(6).bucket("check"))
             .middleware(Timeout::after(3.minutes()));
+
+        route.get("/cards", cards::index);
 
         route.get("/services", admin::services::index);
         route.post("/services", admin::services::store);

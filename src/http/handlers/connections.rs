@@ -4,12 +4,11 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::actions::connections::{self, Added, Connection, NewConnection};
+use crate::actions::connections::{self, Added, CATALOG, Connection, NewConnection};
 use crate::actions::connectors;
+use crate::actions::logos;
 use crate::models::{Role, Seat, User};
 use crate::support::clock::now_ms;
-
-const CATALOG: &str = include_str!("../../../resources/connectors.json");
 
 #[derive(Serialize, db::FromRow)]
 struct Done {
@@ -115,6 +114,23 @@ pub async fn list(user: Authenticated<User>) -> laravel::Result<Json<Vec<Connect
     let seat = Seat::of(&user).await?;
 
     Ok(Json(connections::all(&user, &seat).await?))
+}
+
+/// Another site drew this picture, so opened by itself it may neither run nor load anything.
+pub async fn logo(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<Response> {
+    let seat = Seat::of(&user).await?;
+    let connection = connections::find(&user, &seat, &uid).await?;
+    let logo = logos::of_site(&connection.url).await?.or_abort(404)?;
+
+    Ok(logo.bytes()?.into_response().with_headers([
+        ("content-type", logo.mime.as_str()),
+        ("x-content-type-options", "nosniff"),
+        (
+            "content-security-policy",
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        ),
+        ("cache-control", "private, max-age=86400"),
+    ]))
 }
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<ConnectionForm>) -> laravel::Result<Json<Value>> {

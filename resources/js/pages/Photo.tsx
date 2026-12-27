@@ -20,6 +20,7 @@ import { centerCrop, makeAspectCrop, ReactCrop, type PercentCrop } from 'react-i
 import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
+import { Back } from '@/components/back';
 import { Segments } from '@/components/segments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -137,13 +138,8 @@ function Editor({ photo, versions, draws }: PhotoProps) {
         <>
             <Head title={photo.name} />
             <Bar>
-                <Title>
-                    <Link href="/library" className="font-normal text-muted-foreground hover:text-foreground">
-                        {t('Library')}
-                    </Link>
-                    <span className="mx-2 font-normal text-muted-foreground">/</span>
-                    {photo.name}
-                </Title>
+                <Back unsaved={touched || strokes.length > 0} />
+                <Title>{photo.name}</Title>
                 {versions.length > 1 && (
                     <Button variant="outline" size="sm" aria-pressed={before} onClick={() => setBefore(!before)}>
                         {before ? t('After') : t('Before')}

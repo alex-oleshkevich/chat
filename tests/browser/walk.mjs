@@ -271,6 +271,9 @@ await step('photo', async () => {
     await check('photo-phone');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.setViewportSize({ width: 1440, height: 900 });
+    // Three versions were opened in between, and one click still leads out.
+    await page.locator('main header').getByRole('button', { name: 'Library' }).click();
+    await page.waitForURL(/\/library/);
     await page.goto(fair);
 });
 
@@ -379,7 +382,11 @@ await step('artifact', async () => {
     await frame.getByText('24 cups').waitFor();
     await answersDone();
     await check('artifact');
-    await page.getByRole('button', { name: 'Edit by hand' }).click();
+    const chat = page.url();
+    await page
+        .getByRole('region', { name: 'Fair calculator' })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click();
     await page.waitForURL(/\/a\//);
     await frame.getByRole('heading', { name: 'Fair calculator' }).click();
     await page.getByText('Text size').waitFor();
@@ -397,11 +404,23 @@ await step('artifact', async () => {
     await page.getByRole('button', { name: 'Screen' }).click();
     await page.getByRole('menuitem', { name: 'On a phone' }).click();
     await check('artifact-changed');
+    await page.getByRole('button', { name: 'Back to the chat' }).click();
+    await page.getByRole('alertdialog', { name: 'Leave without saving?' }).waitFor();
+    await check('leave');
+    await page.getByRole('button', { name: 'Cancel' }).last().click();
+    await page.getByRole('alertdialog').waitFor({ state: 'hidden' });
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.getByText('Saved as version 2.').waitFor();
     await frame.getByRole('heading', { name: 'Fair calculator for two days' }).waitFor();
     await frame.getByRole('button', { name: 'Double' }).click();
     await frame.getByText('24 cups').waitFor();
+    await page
+        .getByRole('region', { name: 'Fair calculator' })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click();
+    await page.getByRole('button', { name: 'Finish editing' }).click();
+    await page.getByRole('button', { name: 'Back to the chat' }).click();
+    await page.waitForURL(chat);
 });
 
 await step('sheet', async () => {
@@ -427,9 +446,9 @@ await step('card', async () => {
     await check('card');
     await page.reload();
     await page.getByRole('checkbox', { name: 'Tomatoes', checked: true }).waitFor();
-    await page.goto(`${base}/cards`);
-    await page.getByText('Work in rounds').waitFor();
-    await check('cards');
+    await office.goto(`${base}/admin/cards`);
+    await office.getByText('Work in rounds').waitFor();
+    await check('admin-cards', office);
 });
 
 await step('video', async () => {
@@ -460,6 +479,8 @@ await step('video', async () => {
 
         return length > 2.7 && length < 3.4;
     });
+    await page.getByRole('button', { name: 'Back to the chat' }).click();
+    await page.waitForURL(/\/c\//);
 });
 
 await step('loop', async () => {

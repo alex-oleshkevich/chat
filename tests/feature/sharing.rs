@@ -5,6 +5,7 @@ use app::models::{Seat, User};
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 async fn share(app: &Application, owner: &User, uid: &str, mode: &str) -> Value {
     app.put(format!("/c/{uid}/link"))
@@ -87,6 +88,57 @@ async fn an_invited_person_writes_and_a_removed_one_sees_nothing(app: Applicatio
     app.get(&base).acting_as(&guest).await.assert_not_found();
     let seat = Seat::of(&guest).await.unwrap();
     assert!(chats::find(&guest, &seat, &uid).await.is_err());
+}
+
+#[laravel::test]
+async fn a_service_added_by_address_shows_the_icon_of_its_site(app: Application) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let site = format!("http://{}/mcp", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let mut request = [0; 1024];
+            let read = socket.read(&mut request).await.unwrap();
+            let body = if request[..read].starts_with(b"GET /brand.svg ") {
+                "<svg xmlns='http://www.w3.org/2000/svg'/>"
+            } else {
+                "<html><head><link rel='icon' href='/brand.svg'></head></html>"
+            };
+            let length = body.len();
+            let answer = format!("HTTP/1.1 200 OK\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}");
+            socket.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    let (owner, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    let (owner_id, workspace_id) = (owner.id, Seat::of(&owner).await.unwrap().workspace_id);
+    for (uid, url) in [("own", site.as_str()), ("known", "https://mcp.notion.com/mcp")] {
+        db::query!(
+            "INSERT INTO connections (uid, workspace_id, user_id, name, url, icon, auth, status, created_at)
+             VALUES ({uid}, {workspace_id}, {owner_id}, {uid}, {url}, '', 'none', 'ok', 0)"
+        )
+        .insert()
+        .await
+        .unwrap();
+    }
+
+    let list: Value = app.get("/connections/list").acting_as(&owner).await.assert_ok().json();
+    let logos: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["logo"].as_str().unwrap())
+        .collect();
+    assert_eq!(logos, ["/connections/own/logo", "/services/mcp.notion.com.png"]);
+
+    app.get(logos[0])
+        .acting_as(&owner)
+        .await
+        .assert_ok()
+        .assert_header("content-type", "image/svg+xml")
+        .assert_header(
+            "content-security-policy",
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        );
+    app.get(logos[0]).acting_as(&stranger).await.assert_not_found();
 }
 
 #[laravel::test]

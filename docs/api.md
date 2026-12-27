@@ -79,7 +79,7 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 
 ## The rest
 
-`GET /search?q=`, `GET /skills`, `GET /connections`, `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
+`GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
 
 ## Only on the website for now
 

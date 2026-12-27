@@ -6,6 +6,7 @@ import { Fragment } from 'react';
 import { AdminLayout } from '@/components/admin-layout';
 import { AppLayout } from '@/components/app-layout';
 import { AuthLayout } from '@/components/auth-layout';
+import { rememberPlaces } from '@/lib/came-from';
 import { loadLanguage } from '@/lib/i18n';
 import { startInstalled } from '@/lib/installed';
 
@@ -13,6 +14,7 @@ const alone = ['Error', 'Invitation', 'ChatInvitation', 'Admin/Login', 'Admin/We
 const bare = ['Shared', 'Guest', 'Landing', 'Legal'];
 
 startInstalled();
+rememberPlaces();
 
 void loadLanguage(document.documentElement.lang).then(() =>
     createInertiaApp({

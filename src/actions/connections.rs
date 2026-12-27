@@ -14,11 +14,14 @@ use crate::actions::answers::ChatAgent;
 use crate::actions::asks::{self, Ask, Decision};
 use crate::actions::connectors::{self, Client, Secret, Trouble};
 use crate::actions::files::{self, Origin};
+use crate::actions::logos;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
+/// What we offer to connect.
+pub const CATALOG: &str = include_str!("../../resources/connectors.json");
 const CALL_IN: std::time::Duration = std::time::Duration::from_secs(150);
 const RESULT_CHARS: usize = 60_000;
 const SCREEN_BYTES: usize = 3_000_000;
@@ -37,7 +40,9 @@ pub struct Connection {
     pub workspace_id: i64,
     pub name: String,
     pub url: String,
+    /// The kind of the service. It is shown while there is no logo.
     pub icon: String,
+    pub logo: String,
     #[serde(skip)]
     pub auth: String,
     pub status: String,
@@ -93,16 +98,21 @@ pub struct Sessions {
 pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Connection>> {
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
-    db::query!(
+    let mut connections: Vec<Connection> = db::query!(
         "SELECT c.id, c.uid, c.user_id, c.workspace_id, c.name, c.url, c.icon, c.auth, c.status, c.problem, c.shared, c.in_chats,
-           c.in_rooms, c.in_loops, c.checked_at, c.user_id = {user_id} AS mine, u.name AS owner
+           c.in_rooms, c.in_loops, c.checked_at, c.user_id = {user_id} AS mine, u.name AS owner, '' AS logo
          FROM connections c JOIN users u ON u.id = c.user_id
          JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
          WHERE c.workspace_id = {workspace_id} AND c.deleted_at IS NULL AND (c.user_id = {user_id} OR c.shared = 1)
          ORDER BY c.shared, c.created_at"
     )
     .select_as()
-    .await
+    .await?;
+    for connection in &mut connections {
+        connection.logo = logos::address(connection);
+    }
+
+    Ok(connections)
 }
 
 pub async fn find(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Connection> {
