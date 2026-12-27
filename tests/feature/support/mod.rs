@@ -188,6 +188,8 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
+    } else if let Some((_, file)) = question.split_once("look into ") {
+        Some(("read_file", json!({ "file": file.trim() })))
     } else if question.contains("record a greeting") {
         Some((
             "make_sound",

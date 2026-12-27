@@ -12,6 +12,7 @@ use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
 use crate::actions::connections::{self, Sessions};
+use crate::actions::files::{FileKind, StoredFile};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
@@ -332,7 +333,7 @@ async fn read_earlier(
     Ok(json!({ "text": text, "continue_from": next }))
 }
 
-/// Read more of a file attached to this chat.
+/// Read more of a file attached to this chat. Pictures, sounds and videos have no text, use them by their id as they are.
 #[ai::tool]
 async fn read_file(
     agent: &ChatAgent,
@@ -343,11 +344,28 @@ async fn read_file(
 ) -> laravel::Result<Value> {
     let file = files::find(&agent.desk.user, &file).await?;
     let Some(text) = &file.text else {
-        laravel::abort!(422, "This file has no text.");
+        let id = file.id;
+        let made_by = db::query!("SELECT prompt FROM files WHERE id = {id}")
+            .scalar::<String>()
+            .await?;
+
+        return Ok(without_text(&file, made_by));
     };
     let (text, next) = piece(text, from.unwrap_or(0) as usize);
 
     Ok(json!({ "name": file.name, "text": text, "continue_from": next }))
+}
+
+/// Models look into their own pictures before they use them. That is not a mistake, so they are told how to go on.
+fn without_text(file: &StoredFile, made_by: Option<String>) -> Value {
+    let hint = match file.kind {
+        FileKind::Image => {
+            "A picture, there is no text in it. Put it into a page as <img src=\"file:ID\"> or give its id to make_image."
+        }
+        _ => "There is no text in this file. Do not guess what is inside.",
+    };
+
+    json!({ "name": file.name, "kind": file.kind, "width": file.width, "height": file.height, "made_by_words": made_by, "hint": hint })
 }
 
 /// Draw a new picture, or change a picture from this chat. The person sees the result at once, so do not describe it

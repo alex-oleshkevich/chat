@@ -1,6 +1,7 @@
 use crate::support::{bill, connect_model, person, settled, start_chat};
 use app::actions::{connectors, web};
-use app::models::User;
+use app::models::{Seat, User};
+use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -49,6 +50,27 @@ async fn the_model_makes_an_artifact_and_then_answers(app: Application) {
     app.get(format!("/s/{link}")).await.assert_ok();
     share(&app, &user, &artifact, "private").await;
     app.get(format!("/s/{link}")).await.assert_not_found();
+}
+
+#[laravel::test]
+async fn a_look_into_a_picture_is_not_a_failure(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let (user_id, workspace_id) = (user.id, Seat::of(&user).await.unwrap().workspace_id);
+    db::query!(
+        "INSERT INTO files (uid, workspace_id, user_id, name, mime, kind, origin, bytes, prompt, created_at)
+         VALUES ('portrait', {workspace_id}, {user_id}, 'Portrait.png', 'image/png', 'image', 'generated', 1, 'A woman in a cafe', 0)"
+    )
+    .insert()
+    .await
+    .unwrap();
+
+    let uid = start_chat(&app, &user, "look into portrait").await;
+    let step = settled(&app, &user, &uid).await[1]["steps"][0].clone();
+
+    assert_eq!(step["tool"], "read_file");
+    assert_eq!(step["status"], "done", "{step}");
+    assert!(step["detail"]["output"].as_str().unwrap().contains("A woman in a cafe"));
 }
 
 #[laravel::test]
