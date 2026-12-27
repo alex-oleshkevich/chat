@@ -70,7 +70,11 @@ async fn a_card_is_shown_saved_and_remembered(app: Application) {
         .get(format!("/c/{uid}/messages/{}/download?format=md", answer["id"]))
         .acting_as(&user)
         .await;
-    assert!(file.text().contains("**Borscht**"), "{}", file.text());
+    assert!(
+        file.text().contains("**Borscht**") && file.text().contains("- Portions: 4"),
+        "{}",
+        file.text()
+    );
 
     app.post(format!("/c/{uid}/messages"))
         .acting_as(&user)

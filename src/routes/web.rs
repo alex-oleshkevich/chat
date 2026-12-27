@@ -3,9 +3,10 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    addresses, admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports, files,
-    folders, guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages, people,
-    photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks, workspaces,
+    addresses, admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports,
+    files, folders, guests, imports, inbox, invitations, legal, library, locales, loops, members, memory, messages,
+    people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, videos, voice, webhooks,
+    workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 

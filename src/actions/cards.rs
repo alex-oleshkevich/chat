@@ -5,7 +5,7 @@ use std::time::Duration;
 use laravel::ai::{Tool, ToolContext, ToolOutput};
 use laravel::http::client;
 use laravel::prelude::*;
-use laravel::{cache, db};
+use laravel::{cache, db, lang};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
@@ -1007,7 +1007,7 @@ async fn about_video(id: &str) -> laravel::Result<(String, String)> {
 pub async fn live_samples() -> Vec<Card> {
     let samples = [
         Card::Weather {
-            place: laravel::lang::get!("Warsaw").to_string(),
+            place: lang::get!("Warsaw").to_string(),
             latitude: 52.23,
             longitude: 21.01,
             timezone: "Europe/Warsaw".to_owned(),
@@ -1091,10 +1091,36 @@ pub fn markdown(card: &Value) -> String {
         if ours || value.as_str().is_some_and(|text| Some(text) == title) {
             continue;
         }
+        if value.is_number() {
+            if let (Some(label), Some(words)) = (label_of(name), plain(value)) {
+                out.push_str(&format!("\n- {label}: {words}"));
+            }
+            continue;
+        }
         outline(value, 0, &mut out);
     }
 
     out
+}
+
+fn label_of(field: &str) -> Option<String> {
+    let label = match field {
+        "portions" => lang::get!("Portions"),
+        "minutes" => lang::get!("Minutes"),
+        "calories" => lang::get!("kcal"),
+        "protein" => lang::get!("Protein"),
+        "fat" => lang::get!("Fat"),
+        "carbs" => lang::get!("Carbs"),
+        "amount" => lang::get!("Amount"),
+        "rate" => lang::get!("Rate a year"),
+        "years" => lang::get!("Years"),
+        "total" => lang::get!("Total"),
+        "people" => lang::get!("People"),
+        "tip" => lang::get!("Tip"),
+        _ => return None,
+    };
+
+    Some(label.to_string())
 }
 
 fn outline(value: &Value, depth: usize, out: &mut String) {
@@ -1207,7 +1233,7 @@ mod tests {
     #[test]
     fn a_file_keeps_the_words_of_a_card() {
         let card = json!({
-            "card": "recipe", "title": "Soup", "portions": 2.0, "minutes": 30.0, "note": null,
+            "card": "recipe", "title": "Soup", "note": null,
             "ingredients": [{ "name": "Beet", "amount": 200.0, "unit": "g" }], "steps": [{ "text": "Boil" }],
         });
         let text = markdown(&card);
