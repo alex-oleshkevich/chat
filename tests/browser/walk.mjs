@@ -560,6 +560,44 @@ await step('video', async () => {
     await page.waitForURL(/\/c\//);
 });
 
+await step('sound', async () => {
+    const rate = 8000;
+    const wav = Buffer.alloc(44 + rate * 4 * 2);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(rate, 24);
+    wav.writeUInt32LE(rate * 2, 28);
+    wav.writeUInt16LE(2, 32);
+    wav.writeUInt16LE(16, 34);
+    wav.write('data', 36);
+    wav.writeUInt32LE(wav.length - 44, 40);
+    for (let at = 0; at < rate * 4; at++) {
+        wav.writeInt16LE(Math.round(Math.sin(at / 6) * 12_000 * Math.abs(Math.sin(at / 5000))), 44 + at * 2);
+    }
+    await page.goto(`${base}/library`);
+    const uploaded = page.waitForResponse(
+        (answer) => answer.url().endsWith('/files') && answer.request().method() === 'POST',
+    );
+    await page.locator('input[type=file]').setInputFiles({ name: 'greeting.wav', mimeType: 'audio/wav', buffer: wav });
+    const { uid } = await (await uploaded).json();
+    await page.goto(`${base}/sound/${uid}`);
+    await page.waitForFunction(() => document.querySelectorAll('input[type=number]')[1]?.value === '4');
+    await page.getByRole('spinbutton', { name: 'End' }).fill('2');
+    await page.getByRole('switch', { name: 'Begin and end quietly' }).click();
+    await check('sound');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.waitForURL((url) => url.pathname.startsWith('/sound/') && !url.pathname.endsWith(uid));
+    await page.waitForFunction(() => {
+        const length = document.querySelector('audio')?.duration;
+
+        return length > 1.8 && length < 2.3;
+    });
+});
+
 await step('loop', async () => {
     await page.goto(`${base}/loops`);
     await check('loops-empty');
