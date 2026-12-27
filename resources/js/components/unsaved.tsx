@@ -11,6 +11,19 @@ let ask: ((way: Way) => void) | undefined;
 /** Goes at once when everything is saved, and asks the person first when something is not. */
 export const unlessUnsaved = (way: Way) => (ask ? ask(way) : way());
 
+// TypeScript does not know the Navigation API yet, and not every browser has it.
+interface NavigateEvent extends Event {
+    navigationType: string;
+    destination: { key: string };
+}
+
+interface Navigation {
+    currentEntry: { index: number } | null;
+    traverseTo: (key: string) => unknown;
+    addEventListener: (type: 'navigate', listener: (event: NavigateEvent) => void) => void;
+    removeEventListener: (type: 'navigate', listener: (event: NavigateEvent) => void) => void;
+}
+
 const { navigation } = window as { navigation?: Navigation };
 const placeInHistory = () => navigation?.currentEntry?.index;
 
