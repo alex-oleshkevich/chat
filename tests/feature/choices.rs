@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use app::actions::{catalog, choices};
+use app::actions::{accounts, catalog, choices};
 use app::models::{AiModel, Job, User};
 use laravel::db;
 use laravel::http::client;
@@ -214,6 +214,10 @@ async fn a_person_keeps_a_short_list_of_models(app: Application) -> laravel::Res
         .json(json!({ "shown": true }))
         .await
         .assert_unauthorized();
+
+    accounts::close(ann).await?;
+    let left = db::query!("SELECT count(*) FROM model_picks").scalar::<i64>().await?;
+    assert_eq!(left, Some(0));
     Ok(())
 }
 
