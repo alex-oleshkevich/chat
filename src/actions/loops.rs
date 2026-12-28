@@ -58,6 +58,8 @@ pub struct Plan {
     pub timezone: String,
     pub only_changes: bool,
     pub on: bool,
+    /// Its words came from a skill of another person.
+    pub strange: bool,
 }
 
 pub async fn find(user: &User, uid: &str) -> laravel::Result<Loop> {
@@ -94,8 +96,9 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
         }
         let client_id = format!("loop-{uid}");
         let chat_id = db::query!(
-            "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, created_at, updated_at)
-             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {plan.title}, {plan.model_id}, {plan.web}, 'loop', {now}, {now})
+            "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, strange, created_at, updated_at)
+             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {plan.title}, {plan.model_id}, {plan.web}, 'loop', {plan.strange},
+               {now}, {now})
              RETURNING id"
         )
         .insert_returning_id()

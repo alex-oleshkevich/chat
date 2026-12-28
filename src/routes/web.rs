@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     admin, answers, artifacts, brand, cards, chats, choices, comments, computers, connections, elements, exports,
     files, folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory, messages,
-    notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, timezones, videos,
-    voice, webhooks, workspaces,
+    notices, open_skills, people, photos, plans, screens, search, sessions, settings, shared, skill_links, skills,
+    takeout, timezones, videos, voice, webhooks, workspaces,
 };
 use crate::http::middleware::{admins_only, refuse_blocked};
 
@@ -44,6 +44,7 @@ pub fn routes(route: &mut Router) {
             route.get("/t/{token}/artifacts/{uid}", guests::artifact);
             route.get("/t/{token}/artifacts/{uid}/raw", guests::raw);
             route.get("/t/{token}/artifacts/{uid}/download", guests::download);
+            route.get("/k/{token}", open_skills::show);
             route.get("/connect/client.json", connections::identity);
             route.get("/cards/video/{id}", cards::video_picture);
         });
@@ -196,6 +197,17 @@ pub fn routes(route: &mut Router) {
             route.put("/skills/{uid}", skills::update);
             route.put("/skills/{uid}/access", skills::share);
             route.delete("/skills/{uid}", skills::destroy);
+            route.get("/skills/{uid}/link", skill_links::show);
+            route.put("/skills/{uid}/link", skill_links::update);
+            route.delete("/skills/{uid}/link", skill_links::destroy);
+            route
+                .post("/skills/{uid}/people", skill_links::store_person)
+                .middleware(Throttle::per_hour(30).bucket("skill-people"));
+            route.delete("/skills/{uid}/people/{id}", skill_links::destroy_person);
+            route.get("/k/{token}/enter", open_skills::enter);
+            route
+                .post("/k/{token}", open_skills::store)
+                .middleware(Throttle::per_minute(20).bucket("take-skill"));
 
             route.get("/notices", notices::index);
             route.put("/notices", notices::read);

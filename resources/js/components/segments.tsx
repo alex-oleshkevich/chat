@@ -2,7 +2,8 @@ import { cn } from 'cn';
 
 interface SegmentsProps<T extends string> {
     label: string;
-    value: T;
+    /** Nothing is pressed until a choice is made. */
+    value: T | undefined;
     options: Record<T, string>;
     onChange: (value: T) => void;
 }

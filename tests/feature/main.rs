@@ -9,6 +9,7 @@ mod photos;
 mod plans;
 mod repeats;
 mod sharing;
+mod skill_links;
 mod support;
 mod takeout;
 mod tools;

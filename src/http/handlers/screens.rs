@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::actions::chats;
 use crate::actions::connections::{self, Action, Connection};
+use crate::actions::skills;
 use crate::models::{Seat, User};
 use crate::support::live::Live;
 
@@ -87,7 +88,8 @@ pub async fn show(
     user: Authenticated<User>,
     Params((uid, id, call_id)): Params<(String, i64, String)>,
 ) -> laravel::Result<Json<Value>> {
-    let (_, screen, connection) = find(&user, &uid, id, &call_id).await?;
+    let (chat_id, screen, connection) = find(&user, &uid, id, &call_id).await?;
+    let strange = skills::is_strange(chat_id).await?;
     let actions: Vec<Action> = connections::actions(connection.id).await?;
 
     Ok(Json(json!({
@@ -95,7 +97,7 @@ pub async fn show(
         "host": connections::host_of(&connection.url), "domains": domains(&screen.meta, "connectDomains"),
         "actions": actions.iter().map(|action| json!({
             "name": action.name, "title": action.title,
-            "when": if action.permission == "never" { "never" } else if action.must_ask() { "ask" } else { "auto" },
+            "when": if action.permission == "never" { "never" } else if action.must_ask(strange) { "ask" } else { "auto" },
         })).collect::<Vec<_>>(),
     })))
 }
@@ -161,7 +163,7 @@ pub async fn call(
         .into_iter()
         .find(|action| action.name == form.tool && action.permission != "never")
         .or_abort(404)?;
-    if action.must_ask() && !form.allowed {
+    if action.must_ask(skills::is_strange(chat_id).await?) && !form.allowed {
         return Ok(Json(
             json!({ "ask": connections::question(&connection, &action, &form.arguments, false) }),
         ));

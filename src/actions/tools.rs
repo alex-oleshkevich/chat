@@ -19,7 +19,7 @@ use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
 use crate::actions::videos::{self, Scene};
-use crate::actions::{facts, files, forms, voice, web};
+use crate::actions::{facts, files, forms, skills, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -137,9 +137,12 @@ impl Desk {
         Ok(json!({ "places": places, "how_to_cite": HOW_TO_CITE }))
     }
 
-    /// True once the chat holds words written by strangers: pages, files or answers of connected services. They must not
-    /// be able to change the memory or spend much, so then the person is asked first.
+    /// True once the chat holds words written by strangers: skills, pages, files or answers of connected services. They
+    /// must not be able to change the memory or spend much, so then the person is asked first.
     async fn has_strange_words(&self) -> laravel::Result<bool> {
+        if skills::is_strange(self.chat_id).await? {
+            return Ok(true);
+        }
         let chat_id = self.chat_id;
         let found = db::query!(
             "SELECT EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id})
@@ -757,6 +760,7 @@ async fn plan_loop(
             .unwrap_or_else(|| "UTC".to_owned()),
         only_changes,
         on: false,
+        strange: skills::is_strange(desk.chat_id).await?,
     };
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;
 

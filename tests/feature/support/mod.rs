@@ -221,6 +221,8 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
+    } else if let Some((_, address)) = question.split_once("open the page ") {
+        Some(("read_page", json!({ "url": address.split_whitespace().next() })))
     } else if let Some((_, artifact)) = question.split_once("make a PDF of ") {
         Some(("make_pdf", json!({ "artifact": artifact.trim() })))
     } else if question.contains("record a greeting") {

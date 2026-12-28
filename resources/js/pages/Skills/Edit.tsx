@@ -1,5 +1,5 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { PlusIcon, RepeatIcon, Trash2Icon, XIcon } from 'lucide-react';
+import { PlusIcon, RepeatIcon, Share2Icon, Trash2Icon, XIcon } from 'lucide-react';
 import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
@@ -10,6 +10,7 @@ import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
 import { Pill } from '@/components/pill';
 import { Segments } from '@/components/segments';
+import { SkillShare } from '@/components/skill-share';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -33,6 +34,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
     const [draft, setDraft] = useState<SkillDraft>(item ?? { title: '', about: '', instructions: '', fields: [] });
     const [busy, setBusy] = useState(chat_uid !== null);
     const [removing, setRemoving] = useState(false);
+    const [sharing, setSharing] = useState(false);
     const base = `/skills/${item?.uid}`;
     const title = item?.title ?? t('New skill');
     const change = (patch: Partial<SkillDraft>) => setDraft((known) => ({ ...known, ...patch }));
@@ -75,6 +77,12 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                 </h1>
                 {item && (
                     <>
+                        {item.mine && (
+                            <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
+                                <Share2Icon />
+                                <span className="max-md:sr-only">{t('Share')}</span>
+                            </Button>
+                        )}
                         <Button
                             variant="outline"
                             size="sm"
@@ -196,6 +204,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                     </aside>
                 )}
             </div>
+            {item && sharing && <SkillShare uid={item.uid} onClose={() => setSharing(false)} />}
             <Confirm
                 open={removing}
                 title={t('Delete “:name”?', { name: title })}

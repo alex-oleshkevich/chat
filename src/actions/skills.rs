@@ -59,6 +59,9 @@ pub struct Skill {
     pub mine: bool,
     pub author: String,
     pub updated_at: i64,
+    /// Another person wrote it, and this is a copy.
+    #[serde(skip)]
+    pub taken: bool,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -91,7 +94,7 @@ pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Skill>> {
 
     db::query!(
         "SELECT s.id, s.uid, v.title, v.about, v.instructions, v.fields, v.number, s.shared, s.user_id = {user_id} AS mine,
-           u.name AS author, s.updated_at
+           u.name AS author, s.updated_at, s.taken_from IS NOT NULL AS taken
          FROM skills s JOIN users u ON u.id = s.user_id JOIN skill_versions v ON v.skill_id = s.id
            AND v.number = (SELECT max(number) FROM skill_versions WHERE skill_id = s.id)
          WHERE s.workspace_id = {workspace_id} AND s.deleted_at IS NULL AND (s.user_id = {user_id} OR s.shared = 1)
@@ -141,7 +144,7 @@ pub async fn save(user: &User, skill: &Skill, draft: &Draft) -> laravel::Result<
     db::transaction(async |_| write(skill.id, draft, &user.name).await).await
 }
 
-async fn write(id: i64, draft: &Draft, author: &str) -> laravel::Result<()> {
+pub async fn write(id: i64, draft: &Draft, author: &str) -> laravel::Result<()> {
     let (now, fields) = (now_ms(), serde_json::to_string(&draft.fields)?);
 
     db::query!(
@@ -173,8 +176,22 @@ pub async fn attach(message_id: i64, skill: &Skill) -> laravel::Result<()> {
     db::query!("INSERT INTO message_skills (message_id, skill_id, number) VALUES ({message_id}, {id}, {number})")
         .insert()
         .await?;
+    if skill.taken {
+        db::query!("UPDATE chats SET strange = 1 WHERE id = (SELECT chat_id FROM messages WHERE id = {message_id})")
+            .update()
+            .await?;
+    }
 
     Ok(())
+}
+
+/// True once the chat has followed a skill that another person wrote.
+pub async fn is_strange(chat_id: i64) -> laravel::Result<bool> {
+    let strange = db::query!("SELECT strange FROM chats WHERE id = {chat_id}")
+        .scalar::<bool>()
+        .await?;
+
+    Ok(strange.unwrap_or(false))
 }
 
 pub async fn of_message(message_id: i64) -> laravel::Result<Option<String>> {
