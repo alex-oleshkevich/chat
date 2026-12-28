@@ -684,6 +684,7 @@ async fn create_artifact(
 
 /// Turn a page or a document into a PDF file. Use it whenever the person asks for a PDF or for something to print, send or
 /// attach. The file appears under the answer by itself, so do not send the person to the print window of the browser.
+/// A second PDF of the same artifact in one answer takes the place of the first.
 ///
 /// A simple engine draws the PDF, not a browser, and you do not see the result. When the page breaks one of these limits,
 /// mend it with edit_artifact first, in @media print if the screen must stay as it is:

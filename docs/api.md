@@ -30,7 +30,8 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `GET /chats/{uid}` | title, model, role of the person |
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
-| `GET /chats/{uid}/messages?before=<id>` | messages of the open branch, `has_more`, `cursor` |
+| `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `has_more`, `cursor`. With `until` it gives everything back to that message at once |
+| `GET /chats/{uid}/search?q=<words>` | the places of the open branch with these words: `id`, `text`, `created_at`. The words in `text` stand between `\u0002` and `\u0003`. Without `q` it gives every question |
 | `POST /chats/{uid}/messages` | asks: the same fields, `replaces` with the id of an edited question, and `pointed` with what the person has open: `{ "artifact", "name", "place", "html", "words" }`, where an empty `name` means the whole artifact |
 | `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question |
 | `PUT /chats/{uid}/messages/{id}/open` | opens another version |
@@ -98,7 +99,7 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 | Request | What it does |
 |---|---|
 | `POST /voice` | form field `audio`, up to 5 MB. Gives `{ "text" }` |
-| `POST /chats/{uid}/messages/{id}/voice` | `{ "part": 0 }`. Gives `{ "sound", "parts" }`, where `sound` is a data address. `null` means the part is still being written, ask again |
+| `POST /chats/{uid}/messages/{id}/voice` | `{ "part": 0 }`. Gives `{ "sound", "parts", "letters" }`, where `sound` is a data address and `letters` says how long every part is. A part that was heard is kept for 30 days and costs nothing again. `null` means the part is still being written, ask again |
 
 ## Files and artifacts
 

@@ -7,13 +7,15 @@ use base64::prelude::BASE64_STANDARD;
 use laravel::ai::{self, Attachment};
 use laravel::http::client;
 use laravel::prelude::*;
-use laravel::{db, lang, task};
+use laravel::{db, lang, storage, str, task};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::charges::{self, Hold, Work};
 use crate::actions::{choices, media, own_keys};
 use crate::models::{AiModel, Job, ProviderKind, Purpose};
+use crate::support::clock::{DAY_MS, now_ms};
 
 /// What a minute of quiet, well packed speech weighs.
 const MINUTE_BYTES: usize = 240_000;
@@ -35,12 +37,12 @@ pub async fn abilities() -> laravel::Result<Value> {
     }))
 }
 
-async fn model_for(work: &Work<'_>, job: Job) -> laravel::Result<AiModel> {
-    own_keys::prefer(work.user.id, choices::model(work.user.id, job).await?).await
+async fn model_for(user_id: i64, job: Job) -> laravel::Result<AiModel> {
+    own_keys::prefer(user_id, choices::model(user_id, job).await?).await
 }
 
 pub async fn hear(work: &Work<'_>, mime: &str, bytes: Vec<u8>) -> laravel::Result<String> {
-    let model = model_for(work, Job::Transcription).await?;
+    let model = model_for(work.user.id, Job::Transcription).await?;
     let minutes = i64::try_from(bytes.len() / MINUTE_BYTES + 1).unwrap_or(i64::MAX);
     let most = model.unit_nano.unwrap_or(FAIR_UNIT_NANO).saturating_mul(minutes);
     let hold = charges::hold(work, &model, most).await?;
@@ -89,19 +91,87 @@ async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Res
     ))
 }
 
-/// Reads one piece of text aloud. Gives the sound as an address the browser can play.
-pub async fn speak(work: &Work<'_>, text: &str) -> laravel::Result<String> {
-    let (sound, mime) = sound(work, text).await?;
+/// How long the sound of an answer is kept, so that hearing it again is free.
+const KEPT_MS: i64 = 30 * DAY_MS;
+const MOST_BYTES: u64 = 20 * 1024 * 1024;
 
-    Ok(format!("data:{mime};base64,{}", BASE64_STANDARD.encode(sound)))
+/// Reads one part of an answer aloud. Gives the sound as an address the browser can play.
+pub async fn speak(work: &Work<'_>, message_id: i64, part: usize, text: &str) -> laravel::Result<String> {
+    let model = model_for(work.user.id, Job::Speech).await?;
+    let manner = manner(work.user.id, &model).await?;
+    let part = i64::try_from(part)?;
+    let known = db::query!(
+        "SELECT uid, mime FROM speeches
+         WHERE message_id = {message_id} AND part = {part} AND model_id = {model.id} AND voice = {manner.voice}"
+    )
+    .select_one()
+    .await?;
+    if let Some(row) = known {
+        let (uid, mime): (String, String) = (row.try_get("uid")?, row.try_get("mime")?);
+        if let Ok(sound) = storage::get_with_limit(&path(&uid), MOST_BYTES).await {
+            return Ok(playable(&sound, &mime));
+        }
+    }
+
+    let (sound, mime) = say(work, &model, &manner, text).await?;
+    let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
+    // The one that is there has lost its sound, or somebody asked for the same part at the same moment. Its address stays,
+    // so that no sound is left without a row.
+    let uid: String = db::query!(
+        "INSERT INTO speeches (uid, message_id, part, model_id, voice, mime, created_at)
+         VALUES ({uid}, {message_id}, {part}, {model.id}, {manner.voice}, {mime}, {now})
+         ON CONFLICT (message_id, part, model_id, voice) DO UPDATE SET mime = excluded.mime, created_at = excluded.created_at
+         RETURNING uid"
+    )
+    .scalar()
+    .await?
+    .or_abort(500)?;
+    storage::put(&path(&uid), sound.clone()).await?;
+
+    Ok(playable(&sound, mime))
+}
+
+fn path(uid: &str) -> String {
+    format!("speech/{}/{uid}", &uid[uid.len() - 2..])
+}
+
+pub fn playable(sound: &[u8], mime: &str) -> String {
+    format!("data:{mime};base64,{}", BASE64_STANDARD.encode(sound))
+}
+
+/// Forgets old sounds and those of answers that are gone.
+pub async fn forget_old() -> laravel::Result<()> {
+    let before = now_ms() - KEPT_MS;
+
+    for row in db::query!("SELECT id, uid FROM speeches WHERE message_id IS NULL OR created_at < {before}")
+        .select()
+        .await?
+    {
+        let (id, uid): (i64, String) = (row.try_get("id")?, row.try_get("uid")?);
+        storage::delete(&path(&uid)).await?;
+        db::query!("DELETE FROM speeches WHERE id = {id}").delete().await?;
+    }
+
+    Ok(())
 }
 
 pub async fn sound(work: &Work<'_>, text: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
-    let model = model_for(work, Job::Speech).await?;
+    let model = model_for(work.user.id, Job::Speech).await?;
+    let manner = manner(work.user.id, &model).await?;
+
+    say(work, &model, &manner, text).await
+}
+
+async fn say(
+    work: &Work<'_>,
+    model: &AiModel,
+    manner: &Manner,
+    text: &str,
+) -> laravel::Result<(Vec<u8>, &'static str)> {
+    let Manner { voice, format } = manner;
     let letters = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
     let most = model.unit_nano.unwrap_or(0).max(FAIR_UNIT_NANO) * letters / 1000;
-    let (voice, format) = manner(&model).await?;
-    let hold = charges::hold(work, &model, most).await?;
+    let hold = charges::hold(work, model, most).await?;
 
     let response = client::post(format!("{}/audio/speech", model.base_url))
         .token(model.key()?.unwrap_or_default())
@@ -124,9 +194,10 @@ pub async fn sound(work: &Work<'_>, text: &str) -> laravel::Result<(Vec<u8>, &'s
     let request_id = response.header("x-generation-id").map(ToOwned::to_owned);
     let sound = response.bytes().to_vec();
     // The price is known only a moment later, and the person should not wait for it.
+    let model = model.clone();
     task::background(async move { settle(hold, &model, request_id, letters).await })?;
 
-    Ok((sound, if format == "mp3" { "audio/mpeg" } else { "audio/wav" }))
+    Ok((sound, if *format == "mp3" { "audio/mpeg" } else { "audio/wav" }))
 }
 
 async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters: i64) -> laravel::Result<()> {
@@ -154,11 +225,83 @@ async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters
     Ok(())
 }
 
-/// The voice and the format of sound. Every model has its own list of voices and refuses the others.
-async fn manner(model: &AiModel) -> laravel::Result<(String, &'static str)> {
-    static KNOWN: LazyLock<Mutex<HashMap<String, (String, &'static str)>>> = LazyLock::new(Mutex::default);
+struct Manner {
+    voice: String,
+    format: &'static str,
+}
+
+/// The voice of this person and the format of sound.
+async fn manner(user_id: i64, model: &AiModel) -> laravel::Result<Manner> {
+    let known = voices_of(model).await?;
+    let voice = match chosen_voice(user_id, model.id).await? {
+        Some(voice) if known.names.contains(&voice) => voice,
+        _ => known.names[0].clone(),
+    };
+
+    Ok(Manner {
+        voice,
+        format: known.format,
+    })
+}
+
+async fn chosen_voice(user_id: i64, model_id: i64) -> laravel::Result<Option<String>> {
+    db::query!("SELECT voice FROM voice_choices WHERE user_id = {user_id} AND model_id = {model_id}")
+        .scalar()
+        .await
+}
+
+/// The voices of the model that reads aloud for this person, and the one they hear now.
+#[derive(Serialize)]
+pub struct Voices {
+    names: Vec<String>,
+    now: String,
+}
+
+pub async fn voices(user_id: i64) -> laravel::Result<Voices> {
+    let model = model_for(user_id, Job::Speech).await?;
+    let now = manner(user_id, &model).await?.voice;
+
+    Ok(Voices {
+        names: voices_of(&model).await?.names,
+        now,
+    })
+}
+
+pub async fn choose_voice(user_id: i64, voice: &str) -> laravel::Result<()> {
+    let model = model_for(user_id, Job::Speech).await?;
+    laravel::abort_unless(voices_of(&model).await?.names.iter().any(|name| name == voice), 422)?;
+    db::query!(
+        "INSERT INTO voice_choices (user_id, model_id, voice) VALUES ({user_id}, {model.id}, {voice})
+         ON CONFLICT (user_id, model_id) DO UPDATE SET voice = excluded.voice"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
+#[derive(Clone)]
+struct KnownVoices {
+    /// Never empty, the first one speaks until the person chooses.
+    names: Vec<String>,
+    format: &'static str,
+}
+
+const OPENAI_VOICES: [&str; 9] = [
+    "alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer",
+];
+
+/// Every model has its own list of voices and refuses the others.
+async fn voices_of(model: &AiModel) -> laravel::Result<KnownVoices> {
+    static KNOWN: LazyLock<Mutex<HashMap<String, KnownVoices>>> = LazyLock::new(Mutex::default);
     if model.kind != ProviderKind::Openrouter {
-        return Ok(("alloy".to_owned(), "mp3"));
+        // Only the first one is sure to be known by a server that just speaks the same language.
+        let most = if model.kind == ProviderKind::Openai { 9 } else { 1 };
+
+        return Ok(KnownVoices {
+            names: OPENAI_VOICES[..most].iter().map(ToString::to_string).collect(),
+            format: "mp3",
+        });
     }
     if let Some(known) = KNOWN.lock().unwrap().get(&model.slug) {
         return Ok(known.clone());
@@ -170,14 +313,25 @@ async fn manner(model: &AiModel) -> laravel::Result<(String, &'static str)> {
         .await?
         .json()?;
     let can = &about["output_modalities"][0]["supported_parameters"];
-    let voice = can["voice"]["values"][0].as_str().unwrap_or("alloy").to_owned();
+    let mut names: Vec<String> = can["voice"]["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|name| name.as_str().map(ToOwned::to_owned))
+        .collect();
+    if names.is_empty() {
+        names.push("alloy".to_owned());
+    }
     let mp3 = can["response_format"]["values"]
         .as_array()
         .is_none_or(|formats| formats.iter().any(|format| format == "mp3"));
-    let manner = (voice, if mp3 { "mp3" } else { "wav" });
-    KNOWN.lock().unwrap().insert(model.slug.clone(), manner.clone());
+    let known = KnownVoices {
+        names,
+        format: if mp3 { "mp3" } else { "wav" },
+    };
+    KNOWN.lock().unwrap().insert(model.slug.clone(), known.clone());
 
-    Ok(manner)
+    Ok(known)
 }
 
 /// What is worth hearing in an answer, cut into parts so that the first one sounds soon.
