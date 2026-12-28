@@ -144,11 +144,9 @@ pub fn attachment(bytes: Vec<u8>, title: &str, ending: &str) -> Response {
 
 /// A page or a document on paper.
 pub async fn on_paper(artifact: &Artifact) -> laravel::Result<Vec<u8>> {
-    let content = artifacts::dressed(artifact).await?;
-
     match artifact.kind {
-        ArtifactKind::Page => paper::of(content).await,
-        ArtifactKind::Document => pdf(content).await,
+        ArtifactKind::Page => paper::of(artifacts::dressed(artifact)).await,
+        ArtifactKind::Document => pdf(artifacts::dressed(artifact).await?).await,
         _ => laravel::abort!(422, "Only a page or a document can become a PDF."),
     }
 }

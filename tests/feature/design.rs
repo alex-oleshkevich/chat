@@ -162,7 +162,7 @@ async fn a_page_shows_pictures_of_its_author_and_our_fonts(app: Application) {
     );
 
     // The editor is served without the script that asks to print.
-    let (shown, _) = shown.split_once("<script>if (parent").unwrap();
+    let (_, shown) = shown.split_once("</script>").unwrap();
     let edited = shown.replace(
         &format!(
             "<link rel=\"stylesheet\" href=\"{}/fonts/all.css\" data-inspector>",
@@ -281,13 +281,19 @@ async fn a_page_becomes_a_pdf(app: Application) {
     let user = person("ann@example.com").await;
     let uid = page(&app, &user).await;
 
-    let chat = start_chat(&app, &user, &format!("make a PDF of {uid}")).await;
-    let answer = &settled(&app, &user, &chat).await[1];
-    assert_eq!(answer["steps"][0]["status"], "done", "{answer}");
-    let file = &answer["files"][0];
-    assert_eq!(file["name"], "Cups.pdf", "{answer}");
+    let other = start_chat(&app, &user, "make a page").await;
+    let other = settled(&app, &user, &other).await;
+    let namesake = other[1]["artifacts"][0]["uid"].as_str().unwrap();
 
-    let made = format!("/files/{}", file["uid"].as_str().unwrap());
+    let chat = start_chat(&app, &user, &format!("make a PDF of {uid}, {uid}, {namesake}")).await;
+    let answer = &settled(&app, &user, &chat).await[1];
+    let steps = answer["steps"].as_array().unwrap();
+    assert!(steps.iter().all(|step| step["status"] == "done"), "{answer}");
+    let files = answer["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "the second PDF of a page replaces the first: {answer}");
+    assert!(files.iter().all(|file| file["name"] == "Cups.pdf"), "{answer}");
+
+    let made = format!("/files/{}", files[0]["uid"].as_str().unwrap());
     let saved = format!("/artifacts/{uid}/download?format=pdf");
     let stranger = person("bob@example.com").await;
     for address in [made, saved] {

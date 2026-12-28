@@ -21,15 +21,11 @@ impl Room {
     /// Why something of this price does not fit. A limit with something left in it is not used up.
     pub fn refusal_of(&self, nano: i64) -> String {
         if self.status == 402 && self.nano > 0 && self.nano < nano {
-            too_dear()
+            lang::get!("This costs more than what is left of your limit.").to_string()
         } else {
             self.refusal.clone()
         }
     }
-}
-
-pub fn too_dear() -> String {
-    lang::get!("This costs more than what is left of your limit.").to_string()
 }
 
 /// What the service may still spend today on everything that goes to its own keys.

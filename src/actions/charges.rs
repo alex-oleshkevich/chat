@@ -34,6 +34,17 @@ pub async fn markup(kind: &str, model: &AiModel) -> laravel::Result<i64> {
 
 /// Refuses what costs more than the person, the service or the run of a task has left.
 pub async fn check(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<()> {
+    let checked = fits(work, model, nano).await;
+    if let (Err(error), Some(answer_id)) = (&checked, work.message_id)
+        && error.status().is_client_error()
+    {
+        loops::keep_reason(answer_id, &error.to_string()).await?;
+    }
+
+    checked
+}
+
+async fn fits(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<()> {
     let room = budgets::room(work.user, model, markup(work.kind, model).await?).await?;
     if room.nano < nano {
         laravel::abort!(room.status, "{}", room.refusal_of(nano));
@@ -64,8 +75,9 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     let funding = model.funding();
     let markup = markup(kind, model).await?;
 
+    check(work, model, nano).await?;
     let call_id = db::transaction(async |_| {
-        check(work, model, nano).await?;
+        fits(work, model, nano).await?;
 
         db::query!(
             "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
