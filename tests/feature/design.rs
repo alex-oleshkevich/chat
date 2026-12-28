@@ -281,7 +281,7 @@ async fn a_page_becomes_a_pdf(app: Application) {
     let user = person("ann@example.com").await;
     let uid = page(&app, &user).await;
 
-    let other = start_chat(&app, &user, "make a page").await;
+    let other = start_chat(&app, &user, "make a page once more").await;
     let other = settled(&app, &user, &other).await;
     let namesake = other[1]["artifacts"][0]["uid"].as_str().unwrap();
 
