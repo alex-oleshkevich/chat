@@ -44,6 +44,7 @@ jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_
 aws-lc-rs = "1"
 fulgur-core = "0.45"
 fulgur-raikiri = "0.45"
+lopdf = "0.45"
 # Only turns on the feature: PDF brings its own fonts, so a build must not need those of the system.
 fontique = { version = "0.11", default-features = false, features = ["fontconfig-dlopen"] }
 skrifa = "0.50"

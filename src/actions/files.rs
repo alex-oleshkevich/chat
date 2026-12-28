@@ -209,6 +209,20 @@ pub async fn attach(message_id: i64, file_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Of the files a model made over and over in one answer, only the last one is wanted.
+pub async fn replace_drafts(message_id: i64, file: &StoredFile) -> laravel::Result<()> {
+    let now = now_ms();
+    db::query!(
+        "UPDATE files SET deleted_at = {now}
+         WHERE id <> {file.id} AND name = {file.name} AND kind = {file.kind} AND origin = 'generated' AND deleted_at IS NULL
+           AND id IN (SELECT file_id FROM message_files WHERE message_id = {message_id})"
+    )
+    .update()
+    .await?;
+
+    Ok(())
+}
+
 pub async fn of_message(message_id: i64) -> laravel::Result<Vec<StoredFile>> {
     db::query!(
         "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note

@@ -6,7 +6,9 @@ use std::{env, fs, io};
 
 use fulgur_core::{AssetBundle, Config, Margin};
 use fulgur_raikiri::{RenderOptions, render_html_with_options};
+use image::codecs::jpeg::JpegEncoder;
 use laravel::lang;
+use lopdf::{Document, Object, Stream};
 use regex::{Captures, Regex};
 use skrifa::{FontRef, MetadataProvider};
 use tokio::io::AsyncWriteExt;
@@ -102,27 +104,80 @@ fn draw() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    Ok(io::stdout().write_all(&paper)?)
+    Ok(io::stdout().write_all(&with_light_pictures(paper))?)
 }
 
-/// The renderer takes every sheet for a phone 480 pixels wide, and does not know the width of the sheet inside of clamp().
+/// The renderer unpacks photographs, so a page with two of them would weigh ten times more than they do.
+fn with_light_pictures(paper: Vec<u8>) -> Vec<u8> {
+    let Ok(mut document) = Document::load_mem(&paper) else {
+        return paper;
+    };
+    for object in document.objects.values_mut() {
+        if let Object::Stream(stream) = object
+            && let Some(photograph) = photograph(stream)
+        {
+            stream.set_content(photograph);
+            stream.dict.set("Filter", "DCTDecode");
+            stream.dict.remove(b"DecodeParms");
+        }
+    }
+    let mut light = Vec::new();
+
+    match document.save_to(&mut light) {
+        Ok(()) if light.len() < paper.len() => light,
+        _ => paper,
+    }
+}
+
+/// The picture as JPEG, when that is smaller. Drawings of few colors are not.
+fn photograph(stream: &Stream) -> Option<Vec<u8>> {
+    let is = |key: &[u8], name: &[u8]| {
+        stream
+            .dict
+            .get(key)
+            .and_then(Object::as_name)
+            .is_ok_and(|found| found == name)
+    };
+    if !is(b"Subtype", b"Image") || !is(b"ColorSpace", b"DeviceRGB") || !is(b"Filter", b"FlateDecode") {
+        return None;
+    }
+    let side = |key: &[u8]| u32::try_from(stream.dict.get(key).ok()?.as_i64().ok()?).ok();
+    let picture = image::RgbImage::from_raw(side(b"Width")?, side(b"Height")?, stream.decompressed_content().ok()?)?;
+    let mut made = Vec::new();
+    picture
+        .write_with_encoder(JpegEncoder::new_with_quality(&mut made, 85))
+        .ok()?;
+
+    (made.len() < stream.content.len()).then_some(made)
+}
+
+/// The renderer takes every sheet for a phone 480 pixels wide, and ignores a clamp() of different units.
 fn with_width_of_paper(html: &str) -> String {
     let lying = Regex::new(r"@page[^{]*\{[^}]*\blandscape\b").unwrap().is_match(html);
-    let width = if lying { 1123.0 } else { 794.0 };
+    let (width, height) = if lying { (1123.0, 794.0) } else { (794.0, 1123.0) };
     let limit = Regex::new(r"\(\s*(min|max)-width\s*:\s*([\d.]+)(px|r?em)\s*\)").unwrap();
-    let share = Regex::new(r"([\d.]+)vw\b").unwrap();
-    let number = |found: &Captures, place: usize| found[place].parse::<f64>().unwrap_or_default();
+    let size = Regex::new(r"([\d.]+)(vw|vh|r?em)\b").unwrap();
+    let pixels = |number: &str, unit: &str| {
+        let one = match unit {
+            "vw" => width / 100.0,
+            "vh" => height / 100.0,
+            "px" => 1.0,
+            _ => 16.0,
+        };
+
+        number.parse::<f64>().unwrap_or_default() * one
+    };
 
     let html = Regex::new(r"@media[^{]*")
         .unwrap()
         .replace_all(html, |rule: &Captures| {
             limit
                 .replace_all(&rule[0], |found: &Captures| {
-                    let pixels = number(found, 2) * if &found[3] == "px" { 1.0 } else { 16.0 };
+                    let edge = pixels(&found[2], &found[3]);
                     let fits = if &found[1] == "min" {
-                        width >= pixels
+                        width >= edge
                     } else {
-                        width <= pixels
+                        width <= edge
                     };
                     if fits { "(min-width:0)" } else { "(max-width:0)" }
                 })
@@ -132,11 +187,10 @@ fn with_width_of_paper(html: &str) -> String {
     Regex::new(r"\b(?:clamp|min|max)\([^;{}]*")
         .unwrap()
         .replace_all(&html, |sizes: &Captures| {
-            share
-                .replace_all(&sizes[0], |found: &Captures| {
-                    format!("{:.2}px", number(found, 1) * width / 100.0)
-                })
-                .into_owned()
+            size.replace_all(&sizes[0], |found: &Captures| {
+                format!("{:.2}px", pixels(&found[1], &found[2]))
+            })
+            .into_owned()
         })
         .into_owned()
 }
@@ -215,9 +269,34 @@ mod tests {
         let table = "@media print and (min-width: 48em) { p { font-size: clamp(1rem, 5vw, 3rem) } }";
         assert_eq!(
             with_width_of_paper(table),
-            "@media print and (min-width:0) { p { font-size: clamp(1rem, 39.70px, 3rem) } }"
+            "@media print and (min-width:0) { p { font-size: clamp(16.00px, 39.70px, 48.00px) } }"
         );
         let wide = "@page { size: A4 landscape } @media (min-width: 1000px) { p { max-width: 50vw } }";
         assert!(with_width_of_paper(wide).ends_with("@media (min-width:0) { p { max-width: 50vw } }"));
+    }
+
+    #[test]
+    fn photographs_stay_light() {
+        let mut noise = 1_u32;
+        let grain = image::RgbImage::from_fn(300, 300, |x, _| {
+            noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            image::Rgb([(x / 2) as u8 + (noise >> 28) as u8; 3])
+        });
+        let mut picture = Stream::new(
+            lopdf::Dictionary::from_iter([
+                ("Subtype", Object::from("Image")),
+                ("ColorSpace", Object::from("DeviceRGB")),
+                ("Width", Object::from(300)),
+                ("Height", Object::from(300)),
+            ]),
+            grain.into_raw(),
+        );
+        picture.compress().unwrap();
+        let mut document = Document::with_version("1.7");
+        document.add_object(picture);
+        let mut paper = Vec::new();
+        document.save_to(&mut paper).unwrap();
+
+        assert!(with_light_pictures(paper.clone()).len() < paper.len() / 2);
     }
 }

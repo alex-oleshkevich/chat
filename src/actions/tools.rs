@@ -593,9 +593,12 @@ async fn create_artifact(
 /// mend it with edit_artifact first, in @media print if the screen must stay as it is:
 /// - Scripts do not run and canvas stays empty. All texts and numbers must be in the HTML, and charts in SVG.
 /// - Animations do not play. What waits for one with opacity: 0 or waits for a click stays hidden, closed details too.
-/// - Not drawn at all: position: fixed, ::before and ::after with position: absolute, foreignObject in SVG. Use elements in
-///   the usual flow.
+/// - ::before and ::after appear only as text in a line: not with position: absolute and not inside of flex or grid. Make
+///   dots, ticks and lines of elements.
+/// - position: fixed may vanish, and foreignObject in SVG always does. Use elements in the usual flow.
 /// - The background belongs to the element with the text. Text over a separate positioned layer can vanish.
+/// - A colored background ends where the margin of @page begins. Make it white in print, or set that margin to 0 and give
+///   each sheet its own padding.
 /// - Without effect: filter, clip-path, mask, line-clamp, outline, writing-mode.
 /// - Only Latin, Greek and Cyrillic letters. Words in any other script, such as Arabic, Hebrew, Georgian, Chinese or
 ///   Japanese, leave no PDF at all. Emoji are black and white.
@@ -607,7 +610,11 @@ async fn create_artifact(
 /// When something of the page cannot be in the PDF, tell the person what. When no PDF comes out after one repair, do not
 /// try again: say so and name Print in the download menu of the page, which uses the browser of the person.
 #[ai::tool(sequential)]
-async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
+async fn make_pdf(
+    agent: &ChatAgent,
+    /// The id that create_artifact gave, not the title.
+    artifact: String,
+) -> laravel::Result<Value> {
     let desk = &agent.desk;
     let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
     let paper = exports::on_paper(&found).await?;
@@ -622,6 +629,7 @@ async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value>
     };
     let file = files::store(&desk.user, &desk.seat, &name, Some("application/pdf"), paper, origin).await?;
     files::attach(desk.answer_id, file.id).await?;
+    files::replace_drafts(desk.answer_id, &file).await?;
 
     Ok(json!({ "file": file.uid, "note": file.note, "shown_to_person": true }))
 }

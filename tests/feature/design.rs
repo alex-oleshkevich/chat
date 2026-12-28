@@ -1,5 +1,6 @@
 use app::actions::artifacts::Pointed;
-use app::models::User;
+use app::actions::files::{self, Origin};
+use app::models::{Seat, User};
 use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
@@ -287,7 +288,31 @@ async fn a_page_becomes_a_pdf(app: Application) {
     let file = &answer["files"][0];
     assert_eq!(file["name"], "Cups.pdf", "{answer}");
 
-    let made = format!("/files/{}", file["uid"].as_str().unwrap());
+    let id = answer["id"].as_i64().unwrap();
+    let seat = Seat::of(&user).await.unwrap();
+    let origin = Origin {
+        chat_id: None,
+        parent_id: None,
+        prompt: Some("Cups".to_owned()),
+        model_name: None,
+        edited: false,
+    };
+    let better = files::store(
+        &user,
+        &seat,
+        "Cups.pdf",
+        Some("application/pdf"),
+        b"%PDF-1.7".to_vec(),
+        origin,
+    )
+    .await
+    .unwrap();
+    files::attach(id, better.id).await.unwrap();
+    files::replace_drafts(id, &better).await.unwrap();
+    let left = files::of_message(id).await.unwrap();
+    assert_eq!(left.iter().map(|file| file.id).collect::<Vec<_>>(), [better.id]);
+
+    let made = format!("/files/{}", better.uid);
     let saved = format!("/artifacts/{uid}/download?format=pdf");
     let stranger = person("bob@example.com").await;
     for address in [made, saved] {
