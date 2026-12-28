@@ -162,7 +162,7 @@ async fn a_page_shows_pictures_of_its_author_and_our_fonts(app: Application) {
     );
 
     // The editor is served without the script that asks to print.
-    let (shown, _) = shown.split_once("<script>if (parent").unwrap();
+    let (_, shown) = shown.split_once("</script>").unwrap();
     let edited = shown.replace(
         &format!(
             "<link rel=\"stylesheet\" href=\"{}/fonts/all.css\" data-inspector>",
@@ -281,7 +281,9 @@ async fn a_page_becomes_a_pdf(app: Application) {
     let user = person("ann@example.com").await;
     let uid = page(&app, &user).await;
 
-    let namesake = page(&app, &user).await;
+    let other = start_chat(&app, &user, "make a page").await;
+    let other = settled(&app, &user, &other).await;
+    let namesake = other[1]["artifacts"][0]["uid"].as_str().unwrap();
 
     let chat = start_chat(&app, &user, &format!("make a PDF of {uid}, {uid}, {namesake}")).await;
     let answer = &settled(&app, &user, &chat).await[1];
