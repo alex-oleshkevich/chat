@@ -7,7 +7,12 @@ import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useFree, useOver } from '@/lib/plan';
 
-export function PlanOver({ room }: { room?: boolean }) {
+interface PlanOverProps {
+    room?: boolean;
+    onAgree?: () => void;
+}
+
+export function PlanOver({ room, onAgree }: PlanOverProps) {
     const over = useOver();
     const free = useFree(room);
     const { plan, own_keys_open } = usePage().props;
@@ -25,7 +30,7 @@ export function PlanOver({ room }: { room?: boolean }) {
                 title={t('Go on for free with :model?', { model: free.model.name })}
                 actions={
                     <>
-                        <Agree />
+                        <Agree onAgree={onAgree} />
                         <ChoosePlan />
                     </>
                 }
@@ -65,13 +70,14 @@ export function PlanOver({ room }: { room?: boolean }) {
     );
 }
 
-function Agree() {
+function Agree({ onAgree }: Pick<PlanOverProps, 'onAgree'>) {
     const [agreeing, setAgreeing] = useState(false);
 
     async function agree() {
         setAgreeing(true);
         try {
             await send('PUT', '/settings/consent', { free: true });
+            onAgree?.();
             router.reload({ only: ['plan'] });
         } catch (error) {
             toast.error(reason(error));

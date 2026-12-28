@@ -38,6 +38,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { copyAnswer } from '@/lib/copy';
 import { shortDate, t, tn } from '@/lib/i18n';
 import { problemWords } from '@/lib/steps';
+import { useFree } from '@/lib/plan';
 import type { ArtifactLink, FileCard, FormAnswer, Message, Outgoing } from '@/types';
 
 const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
@@ -259,7 +260,7 @@ export function Answer(props: MessageViewProps) {
                     (step) => step.status === 'asking' && <AskCard key={step.call_id} step={step} base={base} />,
                 )}
             {growing && !working && (message.content === '' || thinking || formComes) && <Thinking deep={thinking} />}
-            {!growing && <Ending message={message} busy={busy} reader={reader} onRetry={onRetry} />}
+            {!growing && <Ending message={message} busy={busy} reader={reader} room={props.room} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
                     {!plain && (
@@ -359,8 +360,11 @@ export function Thinking({ deep = false }: { deep?: boolean }) {
     );
 }
 
-function Ending({ message, busy, reader, onRetry }: Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'onRetry'>) {
-    const text = problemWords(message);
+type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'onRetry'>;
+
+function Ending({ message, busy, reader, room, onRetry }: EndingProps) {
+    const alone = useFree(room)?.ready;
+    const text = problemWords(message, alone);
     if (!text) {
         return null;
     }
@@ -382,14 +386,16 @@ function Ending({ message, busy, reader, onRetry }: Pick<MessageViewProps, 'mess
                     <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(message.id)}>
                         {t('Try again')}
                     </Button>
-                    <Menu.Trigger
-                        handle={retryMenu}
-                        payload={{ id: message.id, except: message.model_name }}
-                        disabled={busy}
-                        render={<Button variant="outline" size="sm" />}
-                    >
-                        {t('Ask another model')}
-                    </Menu.Trigger>
+                    {!alone && (
+                        <Menu.Trigger
+                            handle={retryMenu}
+                            payload={{ id: message.id, except: message.model_name }}
+                            disabled={busy}
+                            render={<Button variant="outline" size="sm" />}
+                        >
+                            {t('Ask another model')}
+                        </Menu.Trigger>
+                    )}
                 </div>
             )}
         </div>

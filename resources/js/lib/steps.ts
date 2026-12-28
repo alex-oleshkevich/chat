@@ -64,7 +64,8 @@ export function stepWords(step: Step): string {
 }
 
 /** Why the answer ended as it did, or nothing when it is whole. */
-export function problemWords(message: Message) {
+/** `alone`: there is no other model to choose. */
+export function problemWords(message: Message, alone = false) {
     switch (message.status) {
         case 'stopped':
             return t('Stopped.');
@@ -78,7 +79,12 @@ export function problemWords(message: Message) {
             return null;
     }
 
-    switch (message.error_code) {
+    const kind = message.error_code ?? '';
+    if (alone && !['refused', 'empty', 'request_rejected', 'used_up', 'no_credit'].includes(kind)) {
+        return t('Try again in a minute.');
+    }
+
+    switch (kind) {
         case 'rate_limited':
             return t('This model is busy right now. Try again in a minute or choose another one.');
         case 'refused':

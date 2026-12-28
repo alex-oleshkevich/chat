@@ -85,9 +85,9 @@ export function useLine(uid: string, free = false) {
         return true;
     }
 
-    async function resume(web: boolean, modelId: number | null) {
+    async function resume(web: boolean, modelId: number | null, agreed = free) {
         try {
-            setLine(await send<Line>('PUT', url, { web, model_id: modelId, free }));
+            setLine(await send<Line>('PUT', url, { web, model_id: modelId, free: agreed }));
         } catch (error) {
             report(error);
         }

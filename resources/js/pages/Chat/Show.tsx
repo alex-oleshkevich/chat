@@ -390,7 +390,10 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                             </p>
                         ) : (
                             <>
-                                <PlanOver room={chat.room} />
+                                <PlanOver
+                                    room={chat.room}
+                                    onAgree={() => line.paused && void line.resume(web, model?.id ?? null, true)}
+                                />
                                 <Composer
                                     ref={composer}
                                     draftKey={chat.temporary ? `temporary:${chat.uid}` : chat.uid}
