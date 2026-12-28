@@ -22,6 +22,7 @@ pub struct CatalogModel {
     pub purpose: Purpose,
     pub sees_images: bool,
     pub uses_tools: bool,
+    pub thinks: bool,
     pub unit_nano: Option<i64>,
     /// The lengths of video people may ask for, as a JSON list.
     #[serde(skip)]
@@ -235,6 +236,7 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
         purpose,
         sees_images: holds(&model["architecture"]["input_modalities"], "image"),
         uses_tools: holds(&model["supported_parameters"], "tools"),
+        thinks: model["supported_parameters"].is_array() && holds(&model["supported_parameters"], "reasoning"),
         unit_nano: unit_price(model, purpose),
         context_tokens: model["max_input_tokens"].as_i64().or(model["context_length"].as_i64()),
         max_output_tokens: model["max_tokens"]
@@ -477,13 +479,14 @@ pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel
                     purpose,
                     sees_images,
                     uses_tools,
+                    thinks,
                     unit_nano,
                     lengths,
                     ..
                 } = model;
                 db::query!(
                     "UPDATE ai_models SET kind = {purpose}, sees_images = {sees_images}, uses_tools = {uses_tools},
-                       unit_nano = {unit_nano}, lengths = {lengths} WHERE id = {id}"
+                       thinks = {thinks}, unit_nano = {unit_nano}, lengths = {lengths} WHERE id = {id}"
                 )
                 .update()
                 .await?;
@@ -546,17 +549,18 @@ async fn open_to_all(provider_id: i64, found: &[CatalogModel], now: i64) -> lara
             purpose,
             sees_images,
             uses_tools,
+            thinks,
             unit_nano,
             lengths,
             ..
         } = model;
         db::query!(
             "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
-               long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools,
+               long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools, thinks,
                unit_nano, lengths, featured, created_at)
              VALUES ({provider_id}, {slug}, {name}, {price.input_pico}, {price.output_pico}, {price.cache_read_pico},
                {price.cache_write_pico}, {price.long_after_tokens}, {price.long_multiplier}, {context_tokens},
-               {max_output_tokens}, {purpose}, {sees_images}, {uses_tools}, {unit_nano}, {lengths}, 0, {now})"
+               {max_output_tokens}, {purpose}, {sees_images}, {uses_tools}, {thinks}, {unit_nano}, {lengths}, 0, {now})"
         )
         .insert()
         .await?;

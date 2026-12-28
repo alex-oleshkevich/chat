@@ -10,16 +10,42 @@ import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { Sound } from '@/components/cards';
+import { FileChip } from '@/components/chat/attachments';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ARTIFACT_ICONS, artifactName } from '@/lib/files';
 import { t } from '@/lib/i18n';
-import type { ArtifactLink, FileCard, Message } from '@/types';
+import type { ArtifactLink, FileCard, FileKind, Message } from '@/types';
 import { cn } from 'cn';
 
-export function Pictures({ files }: { files: FileCard[] }) {
+const SHOWN: FileKind[] = ['image', 'video', 'audio'];
+
+/** Tables and documents a program of the model has made. */
+export function MadeFiles({ files }: { files: FileCard[] }) {
+    const made = files.filter((file) => !SHOWN.includes(file.kind));
+
+    return (
+        made.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+                {made.map((file) => (
+                    <a
+                        key={file.uid}
+                        href={`/files/${file.uid}?download=true`}
+                        download
+                        title={t('Download :name', { name: file.name })}
+                    >
+                        <FileChip file={file} />
+                    </a>
+                ))}
+            </div>
+        )
+    );
+}
+
+export function Pictures({ files: all }: { files: FileCard[] }) {
     const [shown, setShown] = useState<FileCard>();
+    const files = all.filter((file) => SHOWN.includes(file.kind));
     if (files.length === 0) {
         return null;
     }

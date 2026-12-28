@@ -1,13 +1,15 @@
-use crate::actions::{budgets::month_start_ms, plans};
+use crate::actions::{budgets::month_start_ms, code, plans};
 use crate::support::clock::now_ms;
 use base64::prelude::{BASE64_STANDARD, Engine};
 use laravel::http::client;
-use laravel::{crypt, db, str};
+use laravel::{crypt, db, lang, str, task};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
 const API: &str = "https://api.sprites.dev/v1/sprites";
 const RESERVE: i64 = 60;
+/// The first program also waits while its libraries are installed.
+const CODE_RESERVE: i64 = 300;
 
 struct Sprites(String);
 
@@ -130,6 +132,7 @@ trait Computer {
     async fn delete(&self, name: &str) -> laravel::Result<()>;
     async fn prepare(&self, name: &str) -> laravel::Result<()>;
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String>;
+    async fn run_code(&self, name: &str, parcel: Vec<u8>) -> laravel::Result<Vec<u8>>;
 }
 
 fn checked(response: client::Response, operation: &str) -> laravel::Result<client::Response> {
@@ -200,15 +203,40 @@ impl Computer for Sprites {
     }
 
     async fn execute(&self, name: &str, command: &str) -> laravel::Result<String> {
-        let url = format!("{API}/{name}");
         // Sprites 2 has no /fs/read. Base64 separates arbitrary output from exec's stream bytes.
         // Drain the remainder so a verbose command can finish without SIGPIPE.
         let script = r#"umask 077; timeout -k 1 25 bash -s 2>&1 | { dd bs=32769 count=1 iflag=fullblock status=none; dd of=/dev/null status=none; } | base64 -w0; exit "${PIPESTATUS[0]}""#;
-        let execution = client::post(format!("{url}/exec"))
+        let limit = Duration::from_secs(35);
+        let (output, exit) = self.shell(name, script, command.as_bytes().to_vec(), limit).await?;
+        let text = String::from_utf8_lossy(&output[..output.len().min(32768)]);
+        let truncated = if output.len() > 32768 {
+            "\n[output truncated]"
+        } else {
+            ""
+        };
+        Ok(format!("{text}{truncated}\n[exit {exit}]\n"))
+    }
+
+    async fn run_code(&self, name: &str, parcel: Vec<u8>) -> laravel::Result<Vec<u8>> {
+        let limit = Duration::from_secs(CODE_RESERVE.unsigned_abs() - 10);
+        let (output, exit) = self.shell(name, code::UNPACK, parcel, limit).await?;
+        if exit != 0 {
+            tracing::warn!(exit, "a program could not be started on a computer");
+            laravel::abort!(502, "{}", lang::get!("The computer could not run the program"));
+        }
+
+        Ok(output)
+    }
+}
+
+impl Sprites {
+    /// Runs a script that prints base64 and gives back what it meant and its exit code.
+    async fn shell(&self, name: &str, script: &str, input: Vec<u8>, limit: Duration) -> laravel::Result<(Vec<u8>, u8)> {
+        let execution = client::post(format!("{API}/{name}/exec"))
             .token(&self.0)
-            .total_timeout(Duration::from_secs(35))
+            .total_timeout(limit)
             .query([("cmd", "bash"), ("cmd", "-c"), ("cmd", script), ("stdin", "true")])
-            .body(command.to_owned(), "application/octet-stream")
+            .body(input, "application/octet-stream")
             .await
             .map_err(|_| laravel::abort_with(502, "Fly Sprites command request failed"))?;
         let response = checked(execution, "command")?;
@@ -219,13 +247,8 @@ impl Computer for Sprites {
         let output = BASE64_STANDARD
             .decode(encoded)
             .map_err(|_| laravel::abort_with(502, "Invalid Fly Sprites output"))?;
-        let text = String::from_utf8_lossy(&output[..output.len().min(32768)]);
-        let truncated = if output.len() > 32768 {
-            "\n[output truncated]"
-        } else {
-            ""
-        };
-        Ok(format!("{text}{truncated}\n[exit {exit}]\n"))
+
+        Ok((output, *exit))
     }
 }
 
@@ -237,7 +260,40 @@ pub fn hours(standing: &plans::Standing) -> i64 {
     standing.plan.as_ref().map_or(0, |p| p.computer_hours)
 }
 
+/// Whether the person has a computer the model may count on.
+pub async fn available(user_id: i64) -> laravel::Result<bool> {
+    let connected =
+        db::query!("SELECT EXISTS (SELECT 1 FROM platform WHERE computers_enabled AND sprites_token IS NOT NULL)")
+            .scalar::<bool>()
+            .await?;
+
+    Ok(connected.unwrap_or(false) && hours(&plans::standing(user_id).await?) > 0)
+}
+
 pub async fn run(user_id: i64, command: &str) -> laravel::Result<String> {
+    let (provider, budget) = provider(user_id).await?;
+
+    on_computer(&provider, user_id, budget, RESERVE, async |name| {
+        provider.execute(name, command).await
+    })
+    .await
+}
+
+/// Runs a program packed by `code` and gives back its packed results.
+pub async fn run_code(user_id: i64, parcel: Vec<u8>) -> laravel::Result<Vec<u8>> {
+    let (provider, budget) = provider(user_id).await?;
+
+    // A person who stops the answer must not leave the computer awake and pay for the whole reserve.
+    task::spawn(async move {
+        on_computer(&provider, user_id, budget, CODE_RESERVE, async |name| {
+            provider.run_code(name, parcel).await
+        })
+        .await
+    })
+    .await?
+}
+
+async fn provider(user_id: i64) -> laravel::Result<(Sprites, i64)> {
     let budget = hours(&plans::standing(user_id).await?) * 3600;
     if budget == 0 {
         laravel::abort!(403, "Computer access is disabled");
@@ -246,11 +302,18 @@ pub async fn run(user_id: i64, command: &str) -> laravel::Result<String> {
         .scalar::<String>()
         .await?
         .ok_or_else(|| laravel::abort_with(403, "Computers disabled"))?;
-    let provider = Sprites(crypt::decrypt_string(&sealed)?);
-    execute(&provider, user_id, budget, command).await
+
+    Ok((Sprites(crypt::decrypt_string(&sealed)?), budget))
 }
 
-async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &str) -> laravel::Result<String> {
+/// Wakes the computer, does the work and puts it to sleep. No more than `reserve` seconds are taken from the plan.
+async fn on_computer<T>(
+    provider: &impl Computer,
+    user_id: i64,
+    budget: i64,
+    reserve: i64,
+    work: impl AsyncFnOnce(&str) -> laravel::Result<T>,
+) -> laravel::Result<T> {
     let generated = format!("chat-{}", str::ulid().to_string().to_lowercase());
     let name = db::query!(
         "UPDATE users SET computer_name=coalesce(computer_name,{generated}) WHERE id={user_id} AND blocked_at IS NULL AND computer_closed=0 RETURNING computer_name"
@@ -260,7 +323,7 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
     let id = db::query!(
         "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending)
         SELECT {user_id},{now},0,{name},1 WHERE
-        (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={start})+{RESERVE}<={budget}
+        (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={start})+{reserve}<={budget}
         AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending=1)
         RETURNING id"
     ).insert_returning_id().await?.ok_or_else(||laravel::abort_with(409,"Computer busy or monthly limit reached"))?;
@@ -271,12 +334,12 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
         return Err(error);
     }
     // Reserve only at dispatch. A disconnected request must not refund a command already sent.
-    db::query!("UPDATE computer_runs SET seconds={RESERVE} WHERE id={id}")
+    db::query!("UPDATE computer_runs SET seconds={reserve} WHERE id={id}")
         .update()
         .await?;
     let began = Instant::now();
-    let result = provider.execute(&name, command).await;
-    let seconds = (began.elapsed().as_secs() as i64 + 1).min(RESERVE);
+    let result = work(&name).await;
+    let seconds = (began.elapsed().as_secs() as i64 + 1).min(reserve);
     let shutdown = provider.stop(&name).await;
     let pending = shutdown.is_err();
     db::query!("UPDATE computer_runs SET seconds={seconds},pending={pending} WHERE id={id}")
@@ -289,10 +352,12 @@ async fn execute(provider: &impl Computer, user_id: i64, budget: i64, command: &
 
 // A disconnected client or a failed stop must not leave a running Sprite unaccounted for.
 pub async fn stop_abandoned() -> laravel::Result<()> {
-    let cutoff = now_ms() - 90_000;
-    let names = db::query!("SELECT sprite FROM computer_runs WHERE pending=1 AND started_at<{cutoff}")
-        .select_as::<String>()
-        .await?;
+    let cutoff = now_ms() - 30_000;
+    let names = db::query!(
+        "SELECT sprite FROM computer_runs WHERE pending=1 AND started_at+max(seconds,{RESERVE})*1000<{cutoff}"
+    )
+    .select_as::<String>()
+    .await?;
     if names.is_empty() {
         return Ok(());
     }
@@ -308,7 +373,7 @@ pub async fn stop_abandoned() -> laravel::Result<()> {
             tracing::warn!("Failed to stop an abandoned Sprite");
             continue;
         }
-        db::query!("UPDATE computer_runs SET pending=0 WHERE sprite={name} AND pending=1 AND started_at<{cutoff}")
+        db::query!("UPDATE computer_runs SET pending=0 WHERE sprite={name} AND pending=1 AND started_at+max(seconds,{RESERVE})*1000<{cutoff}")
             .update()
             .await?;
     }

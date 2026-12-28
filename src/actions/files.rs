@@ -85,6 +85,8 @@ pub struct Origin {
     pub prompt: Option<String>,
     pub model_name: Option<String>,
     pub edited: bool,
+    /// It was put into a question at once and never into the library.
+    pub with_question: bool,
 }
 
 fn path(uid: &str) -> String {
@@ -152,9 +154,10 @@ pub async fn store(
 
         db::query!(
         "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
-           prompt, model_name, text, note, created_at)
-         VALUES ({uid}, {workspace_id}, {user_id}, {from.chat_id}, {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
-           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {now}) RETURNING id"
+           prompt, model_name, text, note, with_question, created_at)
+         VALUES ({uid}, {workspace_id}, {user_id}, coalesce({from.chat_id}, (SELECT p.chat_id FROM files p
+             JOIN chats c ON c.id = p.chat_id AND c.temporary WHERE p.id = {from.parent_id})), {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
+           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {from.with_question}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?

@@ -8,7 +8,8 @@ use zip::write::{SimpleFileOptions, StreamWriter, ZipWriter};
 
 use crate::actions::artifacts::Artifact;
 use crate::actions::files::{self, StoredFile};
-use crate::actions::{exports, facts, skills};
+use crate::actions::memory::Memory;
+use crate::actions::{exports, skills};
 use crate::models::{Seat, User};
 
 const LONGEST_NAME: usize = 80;
@@ -95,7 +96,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
 
     let chats: Vec<(i64, String, Option<i64>, i64)> = db::query!(
         "SELECT id, title, head_id, created_at FROM chats
-         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL ORDER BY created_at"
+         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL AND NOT temporary ORDER BY created_at"
     )
     .select_as()
     .await?;
@@ -123,7 +124,8 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     let made: Vec<Artifact> = db::query!(
         "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, 1 AS mine,
            v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
-         WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL ORDER BY a.id, v.number DESC"
+         WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL
+           AND coalesce(a.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY a.id, v.number DESC"
     )
     .select_as()
     .await?;
@@ -140,7 +142,8 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
 
     let stored: Vec<StoredFile> = db::query!(
         "SELECT id, uid, name, mime, kind, bytes, width, height, origin, NULL AS text, note FROM files
-         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL ORDER BY id"
+         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL
+           AND coalesce(chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY id"
     )
     .select_as()
     .await?;
@@ -165,14 +168,14 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
         let text = format!("# {title}\n\n{prompt}\n");
         parcel.put("tasks", &title, "md", text.as_bytes()).await?;
     }
-    let remembered: String = facts::all(user, seat)
-        .await?
-        .iter()
-        .map(|fact| format!("- {}\n", fact.text))
-        .collect();
-    if !remembered.is_empty() {
-        let name = format!("{}.md", lang::get!("Memory"));
-        parcel.add(&name, remembered.as_bytes()).await?;
+    let memory = Memory::of(user, seat).await?;
+    for (name, text) in [
+        (lang::get!("Memory"), memory.text),
+        (lang::get!("How to answer you"), memory.instructions),
+    ] {
+        if !text.is_empty() {
+            parcel.add(&format!("{name}.md"), text.as_bytes()).await?;
+        }
     }
 
     let Parcel { zip, pipe, sender, .. } = parcel;

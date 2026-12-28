@@ -126,6 +126,8 @@ pub struct AiModel {
     pub purpose: Purpose,
     pub sees_images: bool,
     pub uses_tools: bool,
+    /// Can be asked to think longer before it answers.
+    pub thinks: bool,
     /// The expected price of one picture, one second of video, a minute of listening, a thousand letters read
     /// aloud or one song.
     pub unit_nano: Option<i64>,
@@ -149,6 +151,7 @@ pub struct ModelCard {
     pub name: String,
     pub sees_images: bool,
     pub uses_tools: bool,
+    pub thinks: bool,
     pub maker: String,
     /// Stands in the short list. The rest is found under "All models".
     pub featured: bool,
@@ -179,7 +182,7 @@ impl AiModel {
         db::query!(
             "WITH chat AS (SELECT *, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer FROM available_models WHERE purpose = 'chat')
              SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
-               featured, sees_images, uses_tools,
+               featured, sees_images, uses_tools, thinks,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
              FROM chat
              WHERE featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured))

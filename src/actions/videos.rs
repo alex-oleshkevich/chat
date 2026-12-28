@@ -291,10 +291,9 @@ async fn keep(video: &Ordered, bytes: Vec<u8>, cost: Option<i64>, model: String)
     let name = format!("{}.mp4", short.replace(['/', '\\', '\n'], " ").trim());
     let origin = Origin {
         chat_id: Some(video.chat_id),
-        parent_id: None,
         prompt: Some(video.prompt.clone()),
         model_name: Some(model),
-        edited: false,
+        ..Default::default()
     };
     match files::store(&user, &seat, &name, Some("video/mp4"), bytes, origin).await {
         Ok(file) => files::attach(video.message_id, file.id).await?,
