@@ -2,6 +2,7 @@ use laravel::prelude::*;
 use laravel::{db, lang};
 
 use crate::actions::chats;
+use crate::actions::drafts;
 use crate::actions::files::{self, FileCard, StoredFile};
 use crate::http::handlers;
 use crate::models::{Seat, User};
@@ -74,7 +75,13 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     let seat = Seat::of(&user).await?;
     chats::check_folder(&user, &seat, id).await?;
 
-    db::query!("DELETE FROM folders WHERE id = {id}").delete().await?;
+    db::transaction(async |_| {
+        drafts::leave_folder(user.id, id).await?;
+        db::query!("DELETE FROM folders WHERE id = {id}").delete().await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(redirect!(handlers::chats::create))
 }

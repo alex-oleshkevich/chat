@@ -6,15 +6,33 @@ const MAX_UPLOAD = 50 * 1024 * 1024;
 /** The plan or the monthly stop of an own key is used up. */
 export class OverError extends Error {}
 
+/** The server heard the request and said no. */
+export class RefusedError extends Error {
+    constructor(
+        message: string,
+        readonly status: number,
+    ) {
+        super(message);
+    }
+}
+
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-export async function send<T = void>(method: Method, url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+/** With `keepalive` the request outlives the page, for bodies up to 64 KB. */
+export async function send<T = void>(
+    method: Method,
+    url: string,
+    body?: unknown,
+    signal?: AbortSignal,
+    keepalive = false,
+): Promise<T> {
     const json = body !== undefined && !(body instanceof FormData);
     const token = /(?:^|; )XSRF-TOKEN=([^;]*)/.exec(document.cookie)?.[1] ?? '';
 
     const response = await fetch(url, {
         method,
         signal,
+        keepalive,
         headers: {
             Accept: 'application/json',
             'X-XSRF-TOKEN': decodeURIComponent(token),
@@ -34,7 +52,7 @@ export async function send<T = void>(method: Method, url: string, body?: unknown
     if (!response.ok) {
         const problem = (await response.json().catch(() => null)) as { message?: string } | null;
         const message = problem?.message ?? t('Something went wrong. Please try again.');
-        throw response.status === 402 ? new OverError(message) : new Error(message);
+        throw response.status === 402 ? new OverError(message) : new RefusedError(message, response.status);
     }
 
     return (response.status === 204 ? undefined : await response.json()) as T;

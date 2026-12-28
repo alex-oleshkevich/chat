@@ -161,6 +161,8 @@ pub enum ChatEvent {
     Title {
         title: String,
     },
+    /// The questions in line have changed. Each reader gets their own ones in an event `queue` instead of this.
+    Queue,
 }
 
 #[derive(Debug, Serialize)]

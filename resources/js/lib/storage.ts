@@ -25,22 +25,3 @@ export function usePreference<T extends string>(key: string, fallback: T) {
 
     return [value, set] as const;
 }
-
-export const drafts = {
-    read: (key: string) => localStorage.getItem(`draft:${key}`) ?? '',
-    write(key: string, text: string) {
-        if (text.trim()) {
-            localStorage.setItem(`draft:${key}`, text);
-        } else {
-            localStorage.removeItem(`draft:${key}`);
-        }
-    },
-};
-
-export function clearDrafts() {
-    for (const key of Object.keys(localStorage)) {
-        if (['draft:', 'queue:', 'card:'].some((kind) => key.startsWith(kind))) {
-            localStorage.removeItem(key);
-        }
-    }
-}

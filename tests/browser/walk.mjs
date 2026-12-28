@@ -340,6 +340,56 @@ await step('queue', async () => {
     await shot('code');
 });
 
+// The page that asked is gone, and another device takes over.
+await step('devices', async () => {
+    const chat = page.url();
+    const accepted = () => page.waitForResponse((answer) => answer.url().endsWith('/queue') && answer.ok());
+    await composer.fill('A long answer please');
+    await composer.press('Enter');
+    await page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
+    for (const question of ['Asked and left', 'Asked and left again']) {
+        await composer.fill(question);
+        await Promise.all([accepted(), composer.press('Enter')]);
+    }
+    await page.goto('about:blank');
+
+    const { cookies } = await context.storageState();
+    const phone = await browser.newContext({
+        storageState: { cookies, origins: [] },
+        viewport: { width: 390, height: 844 },
+    });
+    const other = await phone.newPage();
+    other.setDefaultTimeout(90_000);
+    await other.goto(chat);
+    await other.getByText('Next in line').waitFor();
+    await check('queue-phone', other);
+    await other.getByText('That is all for “Asked and left again”').waitFor();
+    assert.equal(await other.getByText('That is all for “Asked and left”').count(), 1);
+
+    const kept = (on) =>
+        on.waitForResponse((answer) => answer.url().includes('/drafts/') && answer.request().method() === 'PUT');
+    const field = other.getByRole('textbox', { name: 'Message', exact: true });
+    await Promise.all([kept(other), field.pressSequentially('Begun on the phone')]);
+    await page.goto(chat);
+    await page.waitForFunction(() => document.querySelector('textarea').value === 'Begun on the phone');
+
+    // Both devices type at once, and neither loses a word.
+    await phone.setOffline(true);
+    await field.pressSequentially(', offline');
+    await Promise.all([kept(page), composer.fill('Changed on the computer')]);
+    await phone.setOffline(false);
+    await other.waitForFunction(() => {
+        const text = document.querySelector('textarea').value;
+
+        return text.includes('Changed on the computer') && text.includes('Begun on the phone, offline');
+    });
+    await shot('draft-phone', other);
+    await Promise.all([kept(other), field.fill('')]);
+    await phone.close();
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('textarea').value === '');
+});
+
 await step('stop', async () => {
     await composer.fill('A long answer please');
     await composer.press('Enter');

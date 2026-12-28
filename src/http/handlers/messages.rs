@@ -1,8 +1,10 @@
 use laravel::db;
 use laravel::prelude::*;
+use serde::Serialize;
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::artifacts::Pointed;
+use crate::actions::queue::{self, Queued};
 use crate::actions::{chats, skills};
 use crate::models::{AiModel, Seat, User};
 
@@ -12,6 +14,7 @@ pub struct Older {
 }
 
 #[laravel::input]
+#[derive(Serialize)]
 #[validate(authenticated)]
 pub struct NewMessage {
     #[validate(required, min_length(8), max_length(64))]
@@ -36,6 +39,18 @@ pub struct NewMessage {
     pointed: Option<Pointed>,
     /// The edited message: the new text becomes another version next to it.
     replaces: Option<i64>,
+}
+
+impl NewMessage {
+    /// The message as it waits in the line. An edited message cannot wait: what it replaces may change meanwhile.
+    pub async fn waiting(mut self, user: &User, seat: &Seat) -> laravel::Result<serde_json::Value> {
+        laravel::abort_if(self.replaces.is_some(), 422)?;
+        if let Some(pointed) = self.pointed {
+            self.pointed = Some(pointed.checked(user, seat).await?);
+        }
+
+        Ok(serde_json::to_value(self)?)
+    }
 }
 
 pub async fn index(
@@ -88,6 +103,16 @@ pub async fn store(
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
 
+    ask(user, seat, uid, form, None).await
+}
+
+pub async fn ask(
+    user: User,
+    seat: Seat,
+    uid: String,
+    form: NewMessage,
+    queued: Option<Queued>,
+) -> laravel::Result<StatusCode> {
     answers::launch(async move {
         db::transaction(async |_| {
             let chat = chats::to_write(&user, &seat, &uid).await?;
@@ -106,6 +131,11 @@ pub async fn store(
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
             let chat_id = chat.id;
+            if let Some(queued) = queued
+                && !queue::take(chat_id, queued.id).await?
+            {
+                return Ok((StatusCode::NO_CONTENT, None));
+            }
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
 
             let known = db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND client_id = {client_id}")
@@ -168,7 +198,7 @@ pub async fn store(
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
-            Ok((StatusCode::NO_CONTENT, Some(run)))
+            Ok((StatusCode::NO_CONTENT, Some(run.asked_at(queued.map(|queued| queued.asked_at)))))
         })
         .await
     })

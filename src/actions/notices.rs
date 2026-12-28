@@ -19,6 +19,7 @@ pub struct Notice<'a> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
+    Answer,
     Ask,
     Loop,
     Money,
@@ -28,6 +29,7 @@ pub enum Kind {
 impl Kind {
     fn as_str(self) -> &'static str {
         match self {
+            Self::Answer => "answer",
             Self::Ask => "ask",
             Self::Loop => "loop",
             Self::Money => "money",
@@ -40,6 +42,7 @@ impl Kind {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Wishes {
+    pub answer: bool,
     pub ask: bool,
     #[serde(rename = "loop")]
     pub loops: bool,
@@ -56,6 +59,7 @@ pub struct Wishes {
 impl Default for Wishes {
     fn default() -> Self {
         Self {
+            answer: true,
             ask: true,
             loops: true,
             money: true,
@@ -80,6 +84,7 @@ impl Wishes {
 
     fn wants(&self, kind: Kind) -> bool {
         match kind {
+            Kind::Answer => self.answer,
             Kind::Ask => self.ask,
             Kind::Loop => self.loops,
             Kind::Money => self.money,

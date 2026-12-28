@@ -46,6 +46,7 @@ import { send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useShortList } from '@/lib/models';
 import { savePage } from '@/lib/installed';
+import { useLine } from '@/lib/line';
 import { useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
 import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing, Pointed } from '@/types';
@@ -78,7 +79,8 @@ type Aside =
     | { type: 'artifact'; uid: string };
 
 export default function Show({ chat, page, at, share, models }: ShowProps) {
-    const talk = useChat(chat.uid, page);
+    const line = useLine(chat.uid);
+    const talk = useChat(chat.uid, page, line.set);
     const { path, asking, answering, ask, retry, openVersion } = talk;
     const [modelId, setModelId] = useState(chat.model_id);
     const [web, setWeb] = useState(chat.web);
@@ -88,7 +90,6 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     const [talking, setTalking] = useState(goesOn);
     const reader = chat.role === 'reader';
     const typing = talk.company.filter((person) => person.typing && person.id !== chat.me);
-    const [queue, setQueue] = useQueue(chat.uid);
     const wide = useWide();
     const params = new URLSearchParams(usePage().url.split('?')[1]);
     const asked = params.get('artifact');
@@ -102,8 +103,6 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     const composer = useRef<ComposerHandle>(null);
 
     const model = models.find((candidate) => candidate.id === modelId) ?? models[0];
-    const lastStatus = path.at(-1)?.status;
-    const paused = queue.length > 0 && !answering && lastStatus !== 'done';
 
     // A new artifact opens by itself, as the person asked for it a moment ago.
     const made = path.at(-1)?.artifacts.at(-1);
@@ -133,39 +132,26 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         const part = pointed;
         // The model reads the saved version, so what was changed by hand goes first.
         if (work.current && !(await work.current.settle())) {
-            return putBack(question);
+            putBack(question);
+
+            return false;
         }
         if (part && part.name && !part.html) {
             work.current?.letGo();
         }
-        await submit({ ...question, pointed: part });
+
+        return submit({ ...question, pointed: part });
     }
 
     async function submit(question: Outgoing) {
-        if (answering && question.callsAi !== false) {
-            setQueue([...queue, question]);
-
-            return;
-        }
-        if (!(await ask(question, web, model?.id ?? null))) {
+        const waits = answering || (line.questions.length > 0 && !line.paused);
+        const taken = await (waits && question.callsAi !== false ? line.add : ask)(question, web, model?.id ?? null);
+        if (!taken) {
             putBack(question);
         }
-    }
 
-    function next() {
-        const [first, ...rest] = queue;
-        if (first !== undefined) {
-            setQueue(rest);
-            void submit(first);
-        }
+        return taken;
     }
-
-    const askNext = useEffectEvent(next);
-    useEffect(() => {
-        if (!answering && lastStatus === 'done') {
-            askNext();
-        }
-    }, [answering, lastStatus]);
 
     useEffect(() => (answering ? savePage : undefined), [answering]);
     useEffect(loadCards, []);
@@ -363,13 +349,15 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     </MessageScroller>
                     <div className="mx-auto w-full max-w-[752px] px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
                         <Queue
-                            questions={queue}
-                            paused={paused}
-                            onResume={next}
-                            onRemove={(index) => setQueue(queue.filter((_, position) => position !== index))}
-                            onEdit={(index) => {
-                                putBack(queue[index]);
-                                setQueue(queue.filter((_, position) => position !== index));
+                            questions={line.questions}
+                            paused={line.paused}
+                            reason={line.reason}
+                            onResume={() => line.resume(web, model?.id ?? null)}
+                            onRemove={line.remove}
+                            onEdit={async (question) => {
+                                if (await line.remove(question.id)) {
+                                    putBack(question);
+                                }
                             }}
                         />
                         {typing.length > 0 && (
@@ -478,26 +466,6 @@ function useQuestions(path: Message[]) {
     // Questions never change after they are sent, so their numbers are enough to compare.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     return useMemo(() => path.filter((message) => message.role === 'user'), [key.join()]);
-}
-
-function useQueue(uid: string) {
-    const key = `queue:${uid}`;
-    const [queue, setQueue] = useState<Outgoing[]>(() =>
-        (JSON.parse(localStorage.getItem(key) ?? '[]') as (Outgoing | string)[]).map((item) =>
-            typeof item === 'string' ? { text: item, files: [] } : item,
-        ),
-    );
-
-    function change(next: Outgoing[]) {
-        setQueue(next);
-        if (next.length > 0) {
-            localStorage.setItem(key, JSON.stringify(next));
-        } else {
-            localStorage.removeItem(key);
-        }
-    }
-
-    return [queue, change] as const;
 }
 
 /** What is open beside the chat. After a release the page loads itself again, and the panel must still be there. */

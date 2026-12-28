@@ -19,6 +19,8 @@ use crate::actions::brands::Brand;
 use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::files::{self, FileKind, StoredFile};
 use crate::actions::loops;
+use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::queue;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels};
 use crate::actions::{asks, cards, connections, facts, forms, own_keys, skills};
@@ -63,6 +65,8 @@ const THINKING_TOKENS_PER_SECOND: u64 = 60;
 const ATTEMPTS: u32 = 3;
 const MAX_STEPS: usize = 16;
 const FILE_CHARS: usize = 60_000;
+/// People who wait longer than this go and do something else.
+const LONG_WAIT_MS: i64 = 30_000;
 const PICTURE_CHARS: usize = 4_000;
 /// A chat longer than this goes to the model as a summary of its beginning and the last messages as they are.
 const FOLD_OVER_CHARS: usize = 120_000;
@@ -111,11 +115,20 @@ pub struct Run {
     tool_chars: usize,
     hold_nano: Arc<AtomicI64>,
     desk: Desk,
+    asked_at: i64,
 }
 
 impl Run {
     pub fn answer_id(&self) -> i64 {
         self.answer_id
+    }
+
+    /// The person has waited since this moment when the question stood in a line first.
+    pub fn asked_at(self, moment: Option<i64>) -> Self {
+        Self {
+            asked_at: moment.unwrap_or(self.asked_at),
+            ..self
+        }
     }
 
     // Such servers refuse a request whose limit does not fit the model, and their models do not tell their size.
@@ -336,6 +349,7 @@ pub async fn begin(
     chats::publish_message(chat_id, question_id).await?;
     chats::publish_message(chat_id, answer_id).await?;
     chats::publish(chat_id, &ChatEvent::Head { id: answer_id }).await?;
+    queue::turned(chat_id).await?;
 
     Ok(Run {
         chat_id,
@@ -348,6 +362,7 @@ pub async fn begin(
         tool_chars,
         hold_nano: Arc::new(AtomicI64::new(hold)),
         desk: Desk { answer_id, ..desk },
+        asked_at: now,
     })
 }
 
@@ -395,7 +410,13 @@ where
                 }
                 let settled = settle(&run, outcome).await;
                 live.finished(run.answer_id);
+                if let Err(error) = queue::go_on(run.chat_id, None).await {
+                    tracing::error!(%error, chat_id = run.chat_id, "the questions in line do not go on");
+                }
                 name_chat(&run).await?;
+                if let Err(error) = call_back(&run).await {
+                    tracing::error!(%error, chat_id = run.chat_id, "the person is not told about the answer");
+                }
                 if let Err(error) = fold(&run).await {
                     tracing::info!(%error, chat_id = run.chat_id, "a long chat goes on without a summary");
                 }
@@ -407,6 +428,43 @@ where
         Ok(value)
     })
     .await?
+}
+
+/// Tells a person who has gone away that an answer they waited for is ready.
+async fn call_back(run: &Run) -> laravel::Result<()> {
+    let (chat_id, answer_id, user) = (run.chat_id, run.answer_id, &run.desk.user);
+    let live: Inject<Live> = laravel::resolve().await?;
+    // A scheduled task tells about itself.
+    if run.desk.unattended
+        || run.desk.rehearsal
+        || now_ms() - run.asked_at < LONG_WAIT_MS
+        || live.is_seen(chat_id, user.id)
+        || queue::is_busy(chat_id, user.id).await?
+    {
+        return Ok(());
+    }
+    let ready: Option<(String, String)> = db::query!(
+        "SELECT c.uid, c.title FROM chats c JOIN messages m ON m.id = {answer_id}
+         WHERE c.id = {chat_id} AND c.deleted_at IS NULL AND m.status IN ('done', 'truncated')"
+    )
+    .select_one_as()
+    .await?;
+    let Some((uid, title)) = ready else {
+        return Ok(());
+    };
+    lang::set_locale(&user.locale);
+
+    notices::tell(Notice {
+        workspace_id: run.desk.seat.workspace_id,
+        user_id: user.id,
+        kind: Kind::Answer,
+        title: &lang::get!("The answer is ready"),
+        body: &title,
+        link: &format!("/c/{uid}?at={answer_id}"),
+        reference: Some(format!("answer:{chat_id}")),
+        needs: false,
+    })
+    .await
 }
 
 /// The same answer given to another model, when the chosen one fell silent before its first word.
@@ -1362,7 +1420,9 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
             .update()
             .await?;
 
-        chats::publish_message(chat_id, answer_id).await
+        chats::publish_message(chat_id, answer_id).await?;
+
+        queue::turned(chat_id).await
     })
     .await
 }
@@ -1454,7 +1514,9 @@ pub async fn recover(live: Inject<Live>) -> laravel::Result<()> {
                 charge(call_id, "interrupted", bill).await?;
             }
 
-            chats::publish_message(cut.chat_id, id).await
+            chats::publish_message(cut.chat_id, id).await?;
+
+            queue::turned(cut.chat_id).await
         })
         .await?;
     }

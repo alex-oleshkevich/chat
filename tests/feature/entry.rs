@@ -234,10 +234,38 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
         "inbox",
         &format!("chats/{uid}"),
         &format!("chats/{uid}/messages"),
+        &format!("chats/{uid}/queue"),
     ] {
         app.get(format!("/api/v1/{path}"))
             .header("authorization", &of_app)
             .await
             .assert_ok();
+    }
+
+    let draft: Value = app
+        .put(format!("/api/v1/drafts/{uid}"))
+        .header("authorization", &of_app)
+        .json(json!({ "content": "Half a question", "version": 0 }))
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(draft["content"], "Half a question");
+    let mut wishes: Value = app
+        .get("/api/v1/wishes")
+        .header("authorization", &of_app)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(wishes["answer"], true);
+    // A page opened before this wish appeared says nothing about it.
+    for (sent, kept) in [(json!(false), false), (Value::Null, false), (json!(true), true)] {
+        wishes["answer"] = sent;
+        app.put("/api/v1/wishes")
+            .header("authorization", &of_app)
+            .json(wishes.clone())
+            .await
+            .assert_no_content();
+        let now: Value = app.get("/api/v1/wishes").header("authorization", &of_app).await.json();
+        assert_eq!(now["answer"], kept);
     }
 }
