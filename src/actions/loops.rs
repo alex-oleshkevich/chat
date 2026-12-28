@@ -425,10 +425,10 @@ async fn close_runs() -> laravel::Result<()> {
                 let reason = match code.as_str() {
                     "refused" => lang::get!("The model declined to answer this."),
                     "used_up" => lang::get!("This answer took all it may spend, so it stopped here."),
-                    "empty" => match run.reason.filter(|_| !run.retried) {
-                        Some(refusal) => refusal.into(),
-                        None => lang::get!("The model returned nothing."),
-                    },
+                    "empty" => run
+                        .reason
+                        .filter(|_| !run.retried)
+                        .unwrap_or_else(|| lang::get!("The model returned nothing.")),
                     _ => lang::get!("The model does not respond. Try again or choose another one."),
                 };
                 finish(id, "failed", &reason).await?;
