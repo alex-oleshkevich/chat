@@ -18,9 +18,11 @@
 /.vscode
 /.zed
 /bootstrap/ssr
+apm_modules/
 /node_modules
 /public/build
 /public/hot
 /storage/framework/sessions/
+/dogfood-output
 /target
 Thumbs.db

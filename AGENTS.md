@@ -25,6 +25,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Typecheck frontend: `npm run types:check`
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
+- Add or update a third-party skill: pin it in `apm.yml`, then `just install-skills`; never copy it in by hand
 
 ## Conventions
 
@@ -45,6 +46,7 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `queues-and-workflows` — Queued jobs, durable workflows, events, listeners, and scheduled tasks.
 - `ai-sdk` — AI agents, tools, structured output, streaming chat, conversations, embeddings, media generation, classification, and AI fakes.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
+- `dogfood` — Exploratory testing of the running app in a real browser with `agent-browser`: bugs with screenshots and repro videos. Load it before a feature a person sees is merged. Clerk stops sign-up in `agent-browser`: sign up with Playwright and `setupClerkTestingToken` as in `tests/browser/walk.mjs`, save `storageState`, then `agent-browser state load`.
 - `designing-screens` — What may stand on a screen, dialog or mockup, and what is clutter. Load it before any change a person sees.
 - `web-style`, `admin-style`, `mobile-style` — How the website, the admin area and the app look: colors, text, sizes, parts. Load the one you are changing, together with `designing-screens`.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.

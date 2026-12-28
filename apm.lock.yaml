@@ -1,0 +1,76 @@
+lockfile_version: '4'
+apm_version: 0.40.2
+manifest_targets:
+- agent-skills
+dependencies:
+- repo_url: vercel-labs/agent-browser
+  name: dogfood
+  host: github.com
+  resolved_commit: e461e8e92fc8b90d1952259f52b0351045ee6594
+  resolved_ref: e461e8e92fc8b90d1952259f52b0351045ee6594
+  version: unknown
+  virtual_path: skill-data/dogfood
+  is_virtual: true
+  package_type: claude_skill
+  deployed_files:
+  - .agents/skills/dogfood
+  - .agents/skills/dogfood/LICENSE
+  - .agents/skills/dogfood/SKILL.md
+  - .agents/skills/dogfood/references/issue-taxonomy.md
+  - .agents/skills/dogfood/templates/dogfood-report-template.md
+  deployed_file_hashes:
+    .agents/skills/dogfood/LICENSE: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+    .agents/skills/dogfood/SKILL.md: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+    .agents/skills/dogfood/references/issue-taxonomy.md: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+    .agents/skills/dogfood/templates/dogfood-report-template.md: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
+  content_hash: sha256:54f85c3761e50ac8c15f182f829793d0b4f813240a11f9d7dedd7bd9a28b1f1b
+  carried_licenses:
+  - path: LICENSE
+    source: LICENSE
+    hash: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+deployments:
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: null
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/LICENSE
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/SKILL.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:83afc0f6ce5598ae56ab06c7e18090d6769ec0a9a2abb3a12df240a81c77ed02
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/references/issue-taxonomy.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:dee7e925f7fe001903de6cc14f9656bcda90d069bbf65a2273f22202efebba09
+- kind: project-relative
+  target: agent-skills
+  value: .agents/skills/dogfood/templates/dogfood-report-template.md
+  runtime: null
+  scope: project
+  owners:
+  - vercel-labs/agent-browser/skill-data/dogfood
+  active_owner: vercel-labs/agent-browser/skill-data/dogfood
+  content_hash: sha256:55eef9286e32e595dcfca30db76352e9f1d149a78b60b54644eb701072364f35
