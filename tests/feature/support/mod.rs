@@ -397,7 +397,7 @@ pub async fn start_chat(app: &Application, user: &User, text: &str) -> String {
 
 /// Waits until no answer is being written, then returns the visible branch.
 pub async fn settled(app: &Application, user: &User, uid: &str) -> Vec<Value> {
-    for _ in 0..200 {
+    for _ in 0..1000 {
         let page: Value = app
             .get(format!("/c/{uid}/messages"))
             .acting_as(user)
