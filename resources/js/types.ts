@@ -37,6 +37,10 @@ export interface Model {
     maker: string;
     /** In the short list for everybody. The rest stands under "All models". */
     featured: boolean;
+    /** In the short list of this person. */
+    shown: boolean;
+    /** New chats of this person start with it. */
+    main: boolean;
     /** How many times more an answer takes from the plan than one of the first model. */
     weight: number;
 }

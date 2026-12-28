@@ -256,7 +256,7 @@ async fn the_spare_free_model_stands_in_openly(app: Application) -> laravel::Res
 async fn a_free_model_is_not_chosen_like_the_others(app: Application) -> laravel::Result<()> {
     let (user, gemma) = guest_of_gemma().await;
 
-    assert!(AiModel::for_chat().await?.iter().all(|model| model.id != gemma));
+    assert!(AiModel::for_chat(None).await?.iter().all(|model| model.id != gemma));
     app.post("/chats")
         .acting_as(&user)
         .json(json!({ "client_id": "client-sly", "content": "Hi", "model_id": gemma }))

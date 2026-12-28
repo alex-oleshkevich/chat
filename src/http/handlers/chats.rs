@@ -13,10 +13,10 @@ use tokio::time::{Instant, timeout_at};
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
-use crate::actions::{accounts, files, notices, plans, skills};
+use crate::actions::{accounts, choices, files, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
-use crate::models::{AiModel, Seat, User};
+use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::{Live, TYPING};
 
@@ -94,7 +94,7 @@ pub struct After {
 #[laravel::auth::page(home)]
 pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> laravel::Result<Page> {
     let Some(user) = auth.user().await? else {
-        let models: Vec<String> = AiModel::for_chat()
+        let models: Vec<String> = AiModel::for_chat(None)
             .await?
             .into_iter()
             .filter(|model| model.featured)
@@ -132,7 +132,7 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
 
     Ok(inertia::render(
         "Chat/New",
-        props! { models => AiModel::for_chat().await?, folder_id => query.folder, files, skill },
+        props! { models => AiModel::for_chat(Some(user.id)).await?, folder_id => query.folder, files, skill },
     ))
 }
 
@@ -160,7 +160,10 @@ pub async fn store(
                 chats::check_folder(&user, &seat, folder_id).await?;
             }
 
-            let model = AiModel::pick(*model_id).await?;
+            let model = match model_id {
+                Some(id) => AiModel::pick(Some(*id)).await?,
+                None => choices::model(user.id, Job::Chat).await?,
+            };
             let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
             let web = web.unwrap_or(true);
             let chat_id = db::query!(
@@ -221,7 +224,7 @@ pub async fn show(
             page,
             at => query.at,
             share => query.share,
-            models => AiModel::for_chat().await?,
+            models => AiModel::for_chat(Some(user.id)).await?,
         },
     ))
 }

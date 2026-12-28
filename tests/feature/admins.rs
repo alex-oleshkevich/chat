@@ -272,7 +272,7 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }))
         .with("https://models.dev/*", prices);
     let names = async || {
-        AiModel::for_chat().await.map(|models| {
+        AiModel::for_chat(None).await.map(|models| {
             models
                 .into_iter()
                 .map(|model| (model.name, model.featured))
@@ -306,7 +306,7 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         .json(form)
         .await
         .assert_redirect();
-    let models = AiModel::for_chat().await?;
+    let models = AiModel::for_chat(None).await?;
     assert_eq!(
         (models[0].name.as_str(), models[0].featured, models[0].weight),
         ("Small", true, 1.0)

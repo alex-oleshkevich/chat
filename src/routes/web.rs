@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     admin, answers, artifacts, brand, cards, chats, choices, comments, computers, connections, consents, elements,
     exports, files, folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory,
-    messages, notices, open_skills, people, photos, plans, screens, search, sessions, settings, shared, skill_links,
-    skills, takeout, timezones, videos, voice, webhooks, workspaces,
+    messages, notices, open_skills, people, photos, picks, plans, screens, search, sessions, settings, shared,
+    skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
 };
 use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
@@ -278,6 +278,7 @@ pub fn routes(route: &mut Router) {
             route.put("/settings/voice", voice::update);
             route.get("/settings/models", choices::index);
             route.put("/settings/models/{role}", choices::update);
+            route.put("/settings/picker/{id}", picks::update);
             route.get("/settings/notifications", notices::edit_wishes);
             route.put("/settings/notifications", notices::update_wishes);
 

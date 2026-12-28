@@ -31,6 +31,7 @@ pub mod notices;
 pub mod open_skills;
 pub mod people;
 pub mod photos;
+pub mod picks;
 pub mod plans;
 pub mod queue;
 pub mod screens;

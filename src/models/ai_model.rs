@@ -72,6 +72,8 @@ pub enum Job {
     /// Answers those whose plan is used up.
     Free,
     Search,
+    /// Searches and reads for a deep research. The report is written by the model of the chat.
+    Research,
     Image,
     ImageEdit,
     Video,
@@ -82,11 +84,12 @@ pub enum Job {
 }
 
 impl Job {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Chat,
         Self::Fast,
         Self::Free,
         Self::Search,
+        Self::Research,
         Self::Image,
         Self::ImageEdit,
         Self::Video,
@@ -98,7 +101,7 @@ impl Job {
 
     pub fn purpose(self) -> Purpose {
         match self {
-            Self::Chat | Self::Fast | Self::Free | Self::Search => Purpose::Chat,
+            Self::Chat | Self::Fast | Self::Free | Self::Search | Self::Research => Purpose::Chat,
             Self::Image | Self::ImageEdit => Purpose::Image,
             Self::Video => Purpose::Video,
             Self::Speech => Purpose::Speech,
@@ -158,9 +161,16 @@ pub struct ModelCard {
     pub maker: String,
     /// Stands in the short list. The rest is found under "All models".
     pub featured: bool,
+    /// Stands in the short list of this person.
+    pub shown: bool,
+    /// New chats of this person start with it.
+    pub main: bool,
     /// How many times more an ordinary answer takes from the plan than one of the first model.
     pub weight: f64,
 }
+
+/// The pages of a research do not fit into less.
+pub const RESEARCH_CONTEXT: i64 = 100_000;
 
 /// Tokens of an ordinary answer, as measured on real chats in December 2026. The question holds the instructions,
 /// the tools and the talk so far, with what comes from the cache counted at its lower price.
@@ -181,11 +191,16 @@ impl AiModel {
     }
 
     /// Every model a person may chat with: the ones of the operator's choice first, then the rest by name.
-    pub async fn for_chat() -> laravel::Result<Vec<ModelCard>> {
+    pub async fn for_chat(user_id: Option<i64>) -> laravel::Result<Vec<ModelCard>> {
         db::query!(
-            "WITH chat AS (SELECT *, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer FROM available_models WHERE purpose = 'chat')
+            "WITH chat AS (SELECT m.*, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer,
+                 c.model_id IS NOT NULL AS main, coalesce(p.shown, m.featured) OR c.model_id IS NOT NULL AS shown
+               FROM available_models m
+               LEFT JOIN model_picks p ON p.user_id = {user_id} AND p.model_id = m.id
+               LEFT JOIN model_choices c ON c.user_id = {user_id} AND c.role = 'chat' AND c.model_id = m.id
+               WHERE m.purpose = 'chat')
              SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
-               featured, sees_images, uses_tools, thinks,
+               featured, shown, main, sees_images, uses_tools, thinks,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
              FROM chat
              WHERE (featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured)))
@@ -235,6 +250,16 @@ impl AiModel {
             Job::Search => {
                 db::query!(
                     "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' AND featured AND input_pico > 0 ORDER BY input_pico LIMIT 1"
+                )
+                .select_one_as()
+                .await?
+            }
+            // A research reads a great deal, so it never falls to the usual model, which may be dear.
+            Job::Research => {
+                db::query!(
+                    "SELECT * FROM available_models WHERE purpose = 'chat' AND featured AND problem IS NULL AND uses_tools
+                       AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT LIKE '%:free'
+                     ORDER BY id IN (SELECT model_id FROM model_roles WHERE role = 'fast') DESC, input_pico, id LIMIT 1"
                 )
                 .select_one_as()
                 .await?
