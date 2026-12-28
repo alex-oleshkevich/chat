@@ -149,7 +149,7 @@ export function Line({ inset = 16 }: { inset?: number }) {
 
 interface RowProps extends Omit<PressableProps, 'style' | 'children'> {
     icon?: LucideIcon;
-    title: string;
+    title: ReactNode;
     detail?: ReactNode;
     tone?: keyof Colors;
     end?: ReactNode;

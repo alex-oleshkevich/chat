@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
     ArchiveIcon,
+    BookmarkIcon,
     CheckIcon,
     EllipsisIcon,
     FolderIcon,
@@ -34,7 +35,8 @@ import { FolderSheet } from '@/components/folder-sheet';
 import { attempt, toast } from '@/components/toast';
 import { Button, Card, IconButton, Line, Nothing, Row, Sheet, Txt, Waiting } from '@/components/ui';
 import { reason, send } from '@/lib/api';
-import { t } from '@/lib/i18n';
+import { drafts } from '@/lib/drafts';
+import { t, tn } from '@/lib/i18n';
 import { useChats, useNews, useNewsRefresh } from '@/lib/session';
 import { useKept } from '@/lib/storage';
 import { FONTS, useColors } from '@/lib/theme';
@@ -45,6 +47,8 @@ interface Found {
     title: string;
     snippet?: string | null;
     message_id?: number | null;
+    /** In how many more messages of the chat the words are. */
+    more: number;
 }
 
 /** The server puts the found words between two control characters. */
@@ -62,6 +66,29 @@ function Marked({ text }: { text: string }) {
             </Text>
         );
     });
+}
+
+/** Pinned chats first, then by the days a person remembers. */
+function byAge(lines: Line[]): Line[] {
+    const today = new Date().setHours(0, 0, 0, 0);
+    const before = (days: number) => new Date(today).setDate(new Date(today).getDate() - days);
+    const ages: [string, (chat: ChatItem) => boolean][] = [
+        [t('Pinned'), (chat) => chat.pinned],
+        [t('Today'), (chat) => chat.updated_at >= today],
+        [t('Yesterday'), (chat) => chat.updated_at >= before(1)],
+        [t('Last 7 days'), (chat) => chat.updated_at >= before(7)],
+        [t('Earlier'), () => true],
+    ];
+    const ageOf = (chat: ChatItem) => ages.find(([, fits]) => fits(chat))![0];
+
+    return [
+        ...ages.flatMap(([age]): Line[] => {
+            const some = lines.filter((line) => line.type === 'chat' && ageOf(line.chat) === age);
+
+            return some.length > 0 ? [{ type: 'title', text: age }, ...some] : [];
+        }),
+        ...lines.filter((line) => line.type === 'older'),
+    ];
 }
 
 interface ChatListProps {
@@ -126,7 +153,6 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
     }
 
     const folders = data?.folders ?? [];
-    const loose = shelf(null);
     const lines: Line[] = !data
         ? []
         : [
@@ -140,15 +166,7 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
 
                   return [{ type: 'folder', folder, open, isNew }, ...(open ? inside : [])];
               }),
-              ...(loose.length > 0
-                  ? [
-                        {
-                            type: 'title' as const,
-                            text: folders.length > 0 ? t('Chats without a folder') : t('Chats'),
-                        },
-                        ...loose,
-                    ]
-                  : []),
+              ...byAge(shelf(null)),
           ];
 
     async function readOlder({ folder_id: folder, updated_at: before }: ChatItem) {
@@ -244,7 +262,7 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
             {query !== '' ? (
                 <FlatList
                     data={found.data ?? []}
-                    keyExtractor={(hit, index) => `${hit.uid}-${index}`}
+                    keyExtractor={(hit) => hit.uid}
                     keyboardShouldPersistTaps="handled"
                     contentContainerStyle={{ paddingBottom: bottom }}
                     ListEmptyComponent={
@@ -257,8 +275,17 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
                     renderItem={({ item }) => (
                         <Row
                             icon={MessageSquareIcon}
-                            title={item.title}
-                            detail={item.message_id && item.snippet ? <Marked text={item.snippet} /> : undefined}
+                            title={<Marked text={item.title} />}
+                            detail={
+                                item.message_id !== null &&
+                                item.snippet && (
+                                    <>
+                                        <Marked text={item.snippet} />
+                                        {item.more > 0 &&
+                                            `\n${tn(item.more, 'and in :count more message', 'and in :count more messages')}`}
+                                    </>
+                                )
+                            }
                             onPress={() => open(item.uid)}
                         />
                     )}
@@ -384,7 +411,7 @@ function ChatRow({ chat, nested, isNew, selected, onPress, onMenu }: ChatRowProp
     );
 }
 
-type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' | 'mine'>;
+type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' | 'mine'> & { temporary?: boolean };
 
 interface ChatMenuProps {
     chat: MenuChat | undefined;
@@ -428,6 +455,36 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
     }
     const base = `/chats/${chat.uid}`;
 
+    if (chat.temporary) {
+        return (
+            <Sheet open title={t('Temporary chat')} onClose={close}>
+                <Card>
+                    <Row
+                        icon={BookmarkIcon}
+                        title={t('Keep the chat')}
+                        onPress={() =>
+                            void patch({ temporary: false }).then((kept) => kept && toast(t('The chat is kept.')))
+                        }
+                    />
+                    <Line inset={48} />
+                    <Row
+                        icon={Trash2Icon}
+                        tone="bad"
+                        title={t('Delete now')}
+                        onPress={() =>
+                            void change(send('DELETE', base)).then((gone) => {
+                                if (gone) {
+                                    drafts.delete(chat.uid);
+                                    onAway?.();
+                                    toast(t('The chat is deleted for good.'));
+                                }
+                            })
+                        }
+                    />
+                </Card>
+            </Sheet>
+        );
+    }
     if (part === 'rename') {
         return (
             <Sheet

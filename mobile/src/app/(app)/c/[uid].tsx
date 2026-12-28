@@ -32,6 +32,7 @@ interface Card {
     web: boolean;
     role: 'owner' | 'writer' | 'reader';
     room: boolean;
+    temporary: boolean;
     me: number;
 }
 
@@ -143,6 +144,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
         return chat.ask(question, web, modelId, editing?.id);
     };
     const answer = path.at(-1)?.role === 'assistant' ? path.at(-1) : undefined;
+    const lastDepth = path.filter((message) => message.role === 'user').at(-1)?.depth;
     const source = cited && (
         <SourceView
             chatUid={uid}
@@ -157,7 +159,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
             <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: colors.background }}>
                 <Header
                     title={title}
-                    detail={model?.name}
+                    detail={card.temporary ? t('Temporary') : model?.name}
                     end={
                         <IconButton
                             raised={!wide}
@@ -183,7 +185,12 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                     ListHeaderComponent={
                         asking ? (
                             <View style={{ gap: 18, paddingTop: 22, alignItems: 'flex-end' }}>
-                                <Asked text={asking.content} files={asking.files} answers={asking.answers} />
+                                <Asked
+                                    text={asking.content}
+                                    files={asking.files}
+                                    answers={asking.answers}
+                                    depth={asking.depth}
+                                />
                                 <View style={{ alignSelf: 'flex-start' }}>
                                     <Thinking />
                                 </View>
@@ -227,6 +234,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                             web={web}
                             onWeb={setWeb}
                             answering={answering}
+                            depth={lastDepth === 'research' ? 'usual' : lastDepth}
                             editing={editing}
                             onEditEnd={() => setEditing(undefined)}
                             onAsk={ask}
@@ -265,6 +273,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                               folder_id: listed?.folder_id ?? card.folder_id,
                               pinned: listed?.pinned ?? false,
                               mine: card.role === 'owner',
+                              temporary: card.temporary,
                           }
                         : undefined
                 }

@@ -169,7 +169,7 @@ export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, onG
     }
 
     async function ask(
-        { text: content, files, form, aloud }: Outgoing,
+        { text: content, files, form, aloud, depth }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
@@ -181,6 +181,7 @@ export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, onG
             files,
             parent_id: replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null),
             answers: form?.answers,
+            depth,
             calls_ai: true,
         };
         dispatch({ type: 'asked', question });
@@ -194,6 +195,7 @@ export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, onG
                 replaces,
                 form,
                 aloud,
+                depth,
             }),
         );
         if (accepted) {

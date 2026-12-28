@@ -81,7 +81,7 @@ export function ModelList({ title, models, value, withMedia, onChoose, onClose }
                         <View style={{ flex: 1 }}>
                             <Row
                                 title={model.name}
-                                detail={all ? model.maker : undefined}
+                                detail={[all && model.maker, ...goodFor(model)].filter(Boolean).join(' · ')}
                                 accessibilityState={{ selected: model.id === value }}
                                 end={
                                     <>
@@ -129,6 +129,15 @@ export function ModelList({ title, models, value, withMedia, onChoose, onClose }
             </Card>
         </Sheet>
     );
+}
+
+/** What to choose the model for. The price tells how strong it is, the rest is known from its maker. */
+function goodFor({ weight, uses_tools, sees_images }: Model) {
+    return [
+        weight >= 2 ? t('for hard tasks') : weight <= 0.5 ? t('for simple questions') : t('for everyday tasks'),
+        !uses_tools && t('only talks, without the internet and files'),
+        !sees_images && t('does not see pictures'),
+    ];
 }
 
 /** How fast the model uses up the plan beside the first one of the list. */

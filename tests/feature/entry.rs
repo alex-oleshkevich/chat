@@ -215,6 +215,7 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
     assert_eq!(me["user"]["email"], "ann@example.com");
     assert_eq!(me["models"][0]["name"], "Test model");
     assert_eq!(me["voice"], json!({ "hears": false, "speaks": false }));
+    assert_eq!(me["internet"], false);
 
     let made: Value = app
         .post("/api/v1/chats")
