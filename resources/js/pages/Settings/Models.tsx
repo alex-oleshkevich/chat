@@ -88,6 +88,7 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
     const [name, about] = jobs()[choice.role];
     const [open, setOpen] = useState(false);
     const current = choice.offers.find((offer) => offer.id === choice.chosen);
+    const now = current?.name ?? t('Auto · :name', { name: choice.auto });
     const auto = choice.offers.find((offer) => offer.name === choice.auto);
     const groups = [
         { title: t('We recommend'), offers: choice.offers.filter((offer) => offer.featured) },
@@ -112,12 +113,12 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
             <Popover open={open} onOpenChange={setOpen}>
                 <PopoverTrigger
                     render={<Button variant="outline" className="w-64 justify-between max-sm:w-full" />}
-                    aria-label={`${name}: ${current?.name ?? t('Auto')}`}
+                    aria-label={`${name}: ${now}`}
                 >
-                    <span className="truncate">{current?.name ?? t('Auto · :name', { name: choice.auto })}</span>
+                    <span className="truncate">{now}</span>
                     <ChevronDownIcon className="text-muted-foreground" />
                 </PopoverTrigger>
-                <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] p-0">
+                <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] p-0" aria-label={name}>
                     <Command defaultValue={String(choice.chosen ?? AUTO)}>
                         <CommandInput placeholder={t('Find a model')} />
                         <CommandList className="max-h-96 p-1">
@@ -131,7 +132,7 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
                                 <Name name={t('Auto')} about={t('Now it is :name', { name: choice.auto })} />
                             </CommandItem>
                             {groups.map(({ title, offers }) => (
-                                <CommandGroup key={title} heading={title}>
+                                <CommandGroup key={title} heading={title} className="p-0">
                                     {offers.map((offer) => (
                                         <CommandItem
                                             key={offer.id}

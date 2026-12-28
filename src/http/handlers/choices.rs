@@ -24,8 +24,8 @@ pub async fn update(
     user: Authenticated<User>,
     Params(role): Params<Job>,
     Valid(form): Valid<ChoiceForm>,
-) -> laravel::Result<Redirect> {
+) -> laravel::Result<StatusCode> {
     choices::choose(user.id, role, form.model_id).await?;
 
-    Ok(Redirect::back())
+    Ok(StatusCode::NO_CONTENT)
 }

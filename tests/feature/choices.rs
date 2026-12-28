@@ -23,7 +23,7 @@ async fn a_person_chooses_who_draws_for_them(app: Application) -> laravel::Resul
             .await
     };
 
-    choose("image", Some(mine)).await.assert_redirect();
+    choose("image", Some(mine)).await.assert_status(204);
     assert_eq!(choices::model(ann.id, Job::Image).await?.id, mine);
     assert_eq!(choices::model(bob.id, Job::Image).await?.id, usual);
 
@@ -48,7 +48,7 @@ async fn a_person_chooses_who_draws_for_them(app: Application) -> laravel::Resul
     db::query!("UPDATE ai_models SET problem = NULL WHERE id = {mine}")
         .update()
         .await?;
-    choose("image", None).await.assert_redirect();
+    choose("image", None).await.assert_status(204);
     assert_eq!(choices::model(ann.id, Job::Image).await?.id, usual);
     Ok(())
 }
