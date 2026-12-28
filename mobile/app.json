@@ -1,0 +1,54 @@
+{
+    "expo": {
+        "name": "Chat",
+        "slug": "chat",
+        "scheme": "chat",
+        "version": "1.0.0",
+        "orientation": "default",
+        "icon": "./assets/icon.png",
+        "userInterfaceStyle": "automatic",
+        "ios": {
+            "supportsTablet": true,
+            "bundleIdentifier": "me.aresa.chat",
+            "infoPlist": { "ITSAppUsesNonExemptEncryption": false }
+        },
+        "android": {
+            "package": "me.aresa.chat",
+            "adaptiveIcon": {
+                "backgroundColor": "#18181c",
+                "foregroundImage": "./assets/icon-foreground.png",
+                "monochromeImage": "./assets/icon-foreground.png"
+            }
+        },
+        "plugins": [
+            "expo-router",
+            "expo-secure-store",
+            "expo-image",
+            "expo-sharing",
+            "expo-web-browser",
+            "expo-font",
+            "expo-localization",
+            "@clerk/expo",
+            [
+                "expo-splash-screen",
+                {
+                    "image": "./assets/icon-foreground.png",
+                    "imageWidth": 160,
+                    "backgroundColor": "#f3f3f5",
+                    "dark": { "image": "./assets/icon-foreground.png", "backgroundColor": "#0c0c0e" }
+                }
+            ],
+            ["expo-audio", { "microphonePermission": "The microphone is used to write down what you say." }],
+            [
+                "expo-image-picker",
+                {
+                    "photosPermission": "Pictures you choose are added to your question.",
+                    "cameraPermission": "The camera takes a picture for your question."
+                }
+            ],
+            ["expo-notifications", { "color": "#2b59f5" }],
+            ["expo-build-properties", { "ios": { "deploymentTarget": "17.0" } }]
+        ],
+        "experiments": { "typedRoutes": true }
+    }
+}

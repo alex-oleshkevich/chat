@@ -1,4 +1,6 @@
 use crate::support::{connect_model, person, start_chat};
+use app::actions::phones;
+use app::actions::push::Message;
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -212,6 +214,7 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
         .json();
     assert_eq!(me["user"]["email"], "ann@example.com");
     assert_eq!(me["models"][0]["name"], "Test model");
+    assert_eq!(me["voice"], json!({ "hears": false, "speaks": false }));
 
     let made: Value = app
         .post("/api/v1/chats")
@@ -234,10 +237,87 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
         "inbox",
         &format!("chats/{uid}"),
         &format!("chats/{uid}/messages"),
+        &format!("chats/{uid}/messages/1/download?format=md"),
     ] {
         app.get(format!("/api/v1/{path}"))
             .header("authorization", &of_app)
             .await
             .assert_ok();
     }
+}
+
+#[laravel::test]
+async fn an_app_makes_changes_and_removes_a_folder(app: Application) {
+    let _service = clerk("ann@example.com", "verified");
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+
+    let made: Value = app
+        .post("/api/v1/folders")
+        .header("authorization", &of_app)
+        .json(json!({ "name": "Trips" }))
+        .await
+        .assert_ok()
+        .json();
+    let folder = format!("/api/v1/folders/{}", made["id"]);
+    app.put(&folder)
+        .header("authorization", &of_app)
+        .json(json!({ "name": "Trips", "instructions": "Be brief" }))
+        .await
+        .assert_no_content();
+    let list: Value = app
+        .get("/api/v1/chats")
+        .header("authorization", &of_app)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(list["folders"][0]["instructions"], "Be brief");
+
+    app.delete(&folder)
+        .header("authorization", &of_app)
+        .await
+        .assert_no_content();
+    app.get(format!("{folder}/files"))
+        .header("authorization", &of_app)
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Result<()> {
+    let service = clerk("ann@example.com", "verified").with(
+        "https://exp.host/*",
+        json!({ "data": [{ "status": "error", "details": { "error": "DeviceNotRegistered" } }] }),
+    );
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    for (token, status) in [("ExponentPushToken[abc-1]", 204), ("https://evil.example", 422)] {
+        app.post("/api/v1/phones")
+            .header("authorization", &of_app)
+            .json(json!({ "token": token }))
+            .await
+            .assert_status(status);
+    }
+    let user_id = User::all().await?[0].id;
+    let message = |answers| Message {
+        title: "May I?".to_owned(),
+        body: "To: Olena".to_owned(),
+        link: "/c/abc?at=5".to_owned(),
+        unread: 3,
+        reference: Some("step:5:call".to_owned()),
+        answers,
+    };
+
+    phones::send(user_id, &message(true)).await?;
+    phones::send(user_id, &message(true)).await?;
+
+    service.assert_sent(|request| {
+        request.url().starts_with("https://exp.host/")
+            && request.json::<Value>().is_ok_and(|sent| {
+                sent[0]["to"] == "ExponentPushToken[abc-1]"
+                    && sent[0]["categoryId"] == "ask"
+                    && sent[0]["data"] == json!({ "link": "/c/abc?at=5", "reference": "step:5:call" })
+            })
+    });
+    let left = db::query!("SELECT count(*) FROM phones").scalar::<i64>().await?;
+    assert_eq!(left, Some(0));
+    Ok(())
 }

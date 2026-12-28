@@ -1754,5 +1754,21 @@
     "you dictate, it reads aloud": "ви диктуєте, він читає вголос",
     "you said no": "ви відмовили",
     "“:title” did not work this time": "«:title»: цього разу не вийшло",
-    "“:title” is stopped after two failures": "«:title» зупинено після двох збоїв"
+    "“:title” is stopped after two failures": "«:title» зупинено після двох збоїв",
+    "Allow notifications in the settings of the phone.": "Дозвольте сповіщення в налаштуваннях телефону.",
+    "Allow the camera for this app in the settings of the phone.": "Дозвольте застосунку камеру в налаштуваннях телефону.",
+    "Allow the microphone for this app in the settings of the phone.": "Дозвольте застосунку мікрофон у налаштуваннях телефону.",
+    "Camera": "Камера",
+    "Clear": "Очистити",
+    "Continue on the site": "Продовжити на сайті",
+    "Hold for more": "Утримуйте, щоб побачити дії",
+    "Notify me on this phone": "Надсилати сповіщення сюди",
+    "Search the internet": "Шукати в інтернеті",
+    "Team": "Команда",
+    "The page did not open.": "Сторінка не відкрилася.",
+    "The recording is long enough. Finish it.": "Запис уже довгий, завершіть його.",
+    "This chat is not available any more.": "Цей чат більше недоступний.",
+    "To the newest message": "До останнього повідомлення",
+    "Tomorrow": "Завтра",
+    "Yesterday": "Учора"
 }

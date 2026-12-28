@@ -29,6 +29,8 @@ Without a provider key, run a stand-in and connect it as "OpenAI compatible" wit
 node tests/browser/provider.mjs
 ```
 
+The app for phones and tablets has its own instructions: [mobile/README.md](mobile/README.md).
+
 ## Check it
 
 ```shell

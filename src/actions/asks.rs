@@ -125,11 +125,18 @@ async fn tell(desk: &Desk, call_id: &str, ask: &Ask) -> laravel::Result<()> {
     .scalar::<String>()
     .await?
     .or_abort(404)?;
-    let words: Vec<String> = ask
+    let mut words: Vec<String> = ask
         .rows
         .iter()
         .map(|row| format!("{}: {}", row.label, row.value))
         .collect();
+    words.push(format!("{}: {}", lang::get!("Where it goes"), ask.to));
+    if ask.destroys {
+        words.push(lang::get!("This may change or delete something for good.").to_string());
+    }
+    if ask.seen_by_all {
+        words.push(lang::get!("Everyone in this chat will see what comes back.").to_string());
+    }
 
     notices::tell(Notice {
         workspace_id: desk.seat.workspace_id,

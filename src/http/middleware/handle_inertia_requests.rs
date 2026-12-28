@@ -4,9 +4,9 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{admins, own_keys, plans};
+use crate::actions::{admins, own_keys, plans, voice};
 use crate::http::handlers::chats;
-use crate::models::{AiModel, Job, Purpose, Role, Seat, User};
+use crate::models::{AiModel, Job, Role, Seat, User};
 
 #[derive(Serialize, db::FromRow)]
 struct WorkspaceItem {
@@ -76,17 +76,7 @@ impl inertia::Middleware for HandleInertiaRequests {
                     }))
                 }
             }),
-            voice => inertia::lazy(async || {
-                let made_for: Vec<Purpose> =
-                    db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
-                        .select_as()
-                        .await?;
-
-                Ok::<_, laravel::Error>(json!({
-                    "hears": made_for.contains(&Purpose::Transcription),
-                    "speaks": made_for.contains(&Purpose::Speech),
-                }))
-            }),
+            voice => inertia::lazy(async || voice::abilities().await),
             internet => inertia::lazy(async || {
                 Ok::<_, laravel::Error>(json!(AiModel::for_job(Job::Search).await.is_ok()))
             }),

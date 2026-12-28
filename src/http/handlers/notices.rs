@@ -5,7 +5,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::actions::notices::{self, Wishes};
-use crate::actions::push;
+use crate::actions::{phones, push};
 use crate::models::User;
 use crate::support::clock::now_ms;
 
@@ -55,6 +55,13 @@ pub struct Device {
 pub struct GoneDevice {
     #[validate(required, max_length(1000))]
     endpoint: String,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct Phone {
+    #[validate(required, max_length(200))]
+    token: String,
 }
 
 #[laravel::query]
@@ -169,12 +176,27 @@ pub async fn destroy_device(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn store_phone(user: Authenticated<User>, Valid(phone): Valid<Phone>) -> laravel::Result<StatusCode> {
+    laravel::abort_unless(phones::is_token(&phone.token), 422)?;
+    phones::add(user.id, &phone.token).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn destroy_phone(user: Authenticated<User>, Valid(phone): Valid<Phone>) -> laravel::Result<StatusCode> {
+    phones::remove(user.id, &phone.token).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn try_out(user: Authenticated<User>) -> laravel::Result<StatusCode> {
     let message = push::Message {
         title: laravel::config().app.name.clone(),
         body: laravel::lang::get!("Notifications work.").to_string(),
         link: "/settings/notifications".to_owned(),
         unread: notices::news(user.id).await?.len(),
+        reference: None,
+        answers: false,
     };
     push::send(user.id, &message).await?;
 

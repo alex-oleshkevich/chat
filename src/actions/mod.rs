@@ -27,6 +27,7 @@ pub mod notices;
 pub mod own_keys;
 pub mod paddle;
 pub mod pages;
+pub mod phones;
 pub mod photos;
 pub mod plans;
 pub mod profit;

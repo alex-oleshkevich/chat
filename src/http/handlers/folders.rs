@@ -18,16 +18,16 @@ pub struct FolderForm {
     chat: Option<String>,
 }
 
-pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Redirect> {
-    let seat = Seat::of(&user).await?;
+pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
+    let seat = Seat::of(user).await?;
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
-    let (name, instructions) = (&form.name, form.instructions.unwrap_or_default());
+    let (name, instructions) = (&form.name, form.instructions.as_deref().unwrap_or_default());
     let chat_id = match &form.chat {
-        Some(uid) => Some(chats::own(&user, &seat, uid).await?.id),
+        Some(uid) => Some(chats::own(user, &seat, uid).await?.id),
         None => None,
     };
 
-    let id = db::transaction(async |_| {
+    db::transaction(async |_| {
         let id = db::query!(
             "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
              VALUES ({workspace_id}, {user_id}, {name}, {instructions}, {now}) RETURNING id"
@@ -43,8 +43,12 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) ->
 
         Ok(id)
     })
-    .await?;
-    if chat_id.is_some() {
+    .await
+}
+
+pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Redirect> {
+    let id = make(&user, &form).await?;
+    if form.chat.is_some() {
         return Ok(Redirect::back());
     }
 

@@ -9,6 +9,8 @@ use serde::Serialize;
 use web_push_native::jwt_simple::algorithms::{ECDSAP256PublicKeyLike, ES256KeyPair};
 use web_push_native::{Auth, WebPushBuilder, p256};
 
+use crate::actions::phones;
+
 const CONTACT: &str = "https://chat.aresa.me";
 // The address comes from the browser, so only the services of known browsers are written to.
 const SERVICES: [&str; 6] = [
@@ -27,6 +29,10 @@ pub struct Message {
     pub link: String,
     /// Shown on the icon of the installed app.
     pub unread: usize,
+    /// The step that waits for a decision.
+    pub reference: Option<String>,
+    /// The whole question is in the body, so a phone may offer yes and no right under it.
+    pub answers: bool,
 }
 
 #[derive(db::FromRow)]
@@ -81,6 +87,12 @@ fn parse(p256dh: &str, auth: &str) -> Option<(p256::PublicKey, Auth)> {
 }
 
 pub async fn send(user_id: i64, message: &Message) -> laravel::Result<()> {
+    let (phones, browsers) = tokio::join!(phones::send(user_id, message), send_to_browsers(user_id, message));
+
+    phones.and(browsers)
+}
+
+async fn send_to_browsers(user_id: i64, message: &Message) -> laravel::Result<()> {
     let devices: Vec<Subscription> =
         db::query!("SELECT id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = {user_id}")
             .select_as()
