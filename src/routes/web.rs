@@ -250,11 +250,9 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(20).bucket("import"))
                 .middleware(LimitBody::megabytes(20))
                 .middleware(Timeout::after(2.minutes()));
-            route.get("/settings/memory", memory::index);
-            route.post("/settings/memory", memory::store);
-            route.put("/settings/memory", memory::turn);
-            route.put("/settings/memory/{id}", memory::update);
-            route.delete("/settings/memory/{id}", memory::destroy);
+            route.get("/settings/memory", memory::edit);
+            route.put("/settings/memory", memory::update);
+            route.put("/settings/memory/on", memory::turn);
             route.get("/settings/models", choices::index);
             route.put("/settings/models/{role}", choices::update);
             route.get("/settings/notifications", notices::edit_wishes);

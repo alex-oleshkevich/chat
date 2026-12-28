@@ -1,15 +1,20 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use serde_json::{Value, json};
 
-use crate::actions::facts;
+use crate::actions::memory::{MOST, MOST_INSTRUCTIONS, Memory};
 use crate::models::{Seat, User};
 
 #[laravel::input]
 #[validate(authenticated)]
-pub struct FactForm {
-    #[validate(required, max_length(300))]
-    text: String,
+pub struct MemoryForm {
+    #[validate(max_length(20_000))]
+    text: Option<String>,
+    #[validate(max_length(6_000))]
+    instructions: Option<String>,
+    /// Of the memory the person has edited.
+    updated_at: i64,
 }
 
 #[laravel::input]
@@ -18,7 +23,7 @@ pub struct Switch {
     on: bool,
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+pub async fn edit(user: Authenticated<User>) -> laravel::Result<Page> {
     let seat = Seat::of(&user).await?;
     let user_id = user.id;
     let on = db::query!("SELECT memory_on FROM users WHERE id = {user_id}")
@@ -27,31 +32,24 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Settings/Memory",
-        props! { facts => facts::all(&user, &seat).await?, on => on.unwrap_or(true) },
+        props! {
+            memory => Memory::of(&user, &seat).await?,
+            on => on.unwrap_or(true),
+            most => MOST,
+            most_instructions => MOST_INSTRUCTIONS,
+        },
     ))
 }
 
-pub async fn store(user: Authenticated<User>, Valid(form): Valid<FactForm>) -> laravel::Result<StatusCode> {
+pub async fn update(user: Authenticated<User>, Valid(form): Valid<MemoryForm>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
-    facts::add(&user, &seat, &form.text, None).await?;
+    let memory = Memory {
+        text: form.text.unwrap_or_default(),
+        instructions: form.instructions.unwrap_or_default(),
+        updated_at: form.updated_at,
+    };
 
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub async fn update(
-    user: Authenticated<User>,
-    Params(id): Params<i64>,
-    Valid(form): Valid<FactForm>,
-) -> laravel::Result<StatusCode> {
-    facts::change(&user, id, &form.text).await?;
-
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<StatusCode> {
-    facts::forget(&user, id).await?;
-
-    Ok(StatusCode::NO_CONTENT)
+    Ok(Json(json!({ "updated_at": memory.save(&user, &seat).await? })))
 }
 
 pub async fn turn(user: Authenticated<User>, Valid(form): Valid<Switch>) -> laravel::Result<StatusCode> {

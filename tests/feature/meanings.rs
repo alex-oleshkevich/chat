@@ -79,3 +79,36 @@ async fn files_of_a_folder_belong_to_its_owner(app: Application) -> laravel::Res
     assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
     Ok(())
 }
+
+#[laravel::test]
+async fn a_file_of_a_temporary_chat_is_not_found(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("meaner", "embedding").await;
+    let file: Value = app
+        .post("/files")
+        .acting_as(&user)
+        .form([("with_question", "true")])
+        .attach(
+            "file",
+            Attachment::from_data(b"No discount on mugs".to_vec(), "prices.txt"),
+        )
+        .await
+        .assert_ok()
+        .json();
+    // The file is understood before the question is sent, when nobody knows yet whose it will be.
+    meanings::understand().await?;
+    assert_eq!(look(&app, &user, "cheaper").await.len(), 1);
+
+    let chat: Value = app
+        .post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-one", "content": "Read it", "files": [file["uid"]], "temporary": true }))
+        .await
+        .assert_ok()
+        .json();
+    settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+
+    assert!(look(&app, &user, "cheaper").await.is_empty());
+    Ok(())
+}

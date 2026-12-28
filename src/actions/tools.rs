@@ -11,6 +11,7 @@ use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
+use crate::actions::chats::Depth;
 use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::exports;
@@ -19,11 +20,12 @@ use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
 use crate::actions::videos::{self, Scene};
-use crate::actions::{facts, files, forms, skills, voice, web};
+use crate::actions::{code, computers, files, forms, memory, skills, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
 const PAGE_CHARS: usize = 24_000;
+pub const RUN_CODE: &str = "run_code";
 /// A video that takes this part of the plan is made only after a yes.
 const MUCH_PERCENT: i64 = 10;
 
@@ -35,6 +37,9 @@ pub struct Desk {
     pub chat_id: i64,
     pub answer_id: i64,
     pub web: bool,
+    pub depth: Depth,
+    /// The chat leaves no trace, so the memory, other chats and tasks are out of reach.
+    pub temporary: bool,
     pub rehearsal: bool,
     /// Nobody looks at the answer while it is written.
     pub unattended: bool,
@@ -63,11 +68,11 @@ impl Desk {
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         let mut tools =
             ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf].with(cards::tool(self));
-        if !self.rehearsal {
+        if !self.rehearsal && !self.temporary {
             tools = tools.with(remember::tool()).with(forget::tool());
         }
         // A task whose words name a schedule would plan itself again on every run.
-        if !self.unattended {
+        if !self.unattended && !self.temporary {
             tools = tools.with(plan_loop::tool());
         }
         if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
@@ -78,6 +83,12 @@ impl Desk {
             if AiModel::for_job(Job::Search).await.is_ok() {
                 tools = tools.with(web_search::tool());
             }
+        }
+        if self.depth == Depth::Research {
+            tools = tools.with(keep_finding::tool());
+        }
+        if !self.rehearsal && computers::available(self.user.id).await? {
+            tools = tools.with(run_code::tool());
         }
         if AiModel::for_job(Job::Image).await.is_ok() {
             tools = tools.with(make_image::tool());
@@ -92,7 +103,7 @@ impl Desk {
             tools = tools.with(make_video::tool());
         }
         // In a chat with several people the finds would be shown to all of them.
-        if !self.room && meanings::model().await?.is_some() {
+        if !self.room && !self.temporary && meanings::model().await?.is_some() {
             tools = tools.with(search_past::tool());
             if self.knowledge().await?.is_some() {
                 tools = tools.with(search_folder::tool());
@@ -179,7 +190,7 @@ impl Desk {
     }
 
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
-    /// only addresses that were written somewhere are opened.
+    /// only addresses that were written somewhere are opened. A file of its own program is not such a place.
     async fn may_open(&self, url: &str) -> laravel::Result<bool> {
         if !self.has_strange_words().await? {
             return Ok(true);
@@ -189,7 +200,7 @@ impl Desk {
             "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND role = 'user' AND instr(content, {url}) > 0)
                OR EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id}
                  AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0))
-               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND instr(text, {url}) > 0)
+               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND origin = 'upload' AND instr(text, {url}) > 0)
                OR EXISTS (SELECT 1 FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0)"
         )
         .scalar::<bool>()
@@ -307,6 +318,60 @@ async fn read_page(
     let (text, next) = piece(&page.text, from.unwrap_or(0) as usize);
 
     Ok(json!({ "source": number, "title": page.title, "url": page.url, "text": text, "continue_from": next }))
+}
+
+/// Keep what one part of the research has shown. Pages read long ago are taken away from you, and these notes stay.
+#[ai::tool]
+async fn keep_finding(
+    /// The part of the question, in a few words, in the person's language.
+    #[validate(max_length(120))]
+    title: String,
+    /// Facts, numbers, dates and disagreements that the report needs, each with its source number like [3].
+    #[validate(max_length(6000))]
+    finding: String,
+) -> laravel::Result<Value> {
+    Ok(json!({ "kept": title, "letters": finding.chars().count() }))
+}
+
+/// Run a Python program to count, analyse files of this chat and make files: tables, charts, documents. Prefer it to
+/// counting in your head. There is no network. Libraries: pandas, openpyxl, xlsxwriter, matplotlib, python-docx, pypdf.
+/// The files you name lie in the working folder under their names. Print what you need to know. What the program saves
+/// into the folder "out" is given to the person at once, so do not repeat it or link to it. Every run starts anew.
+#[ai::tool(sequential)]
+async fn run_code(
+    agent: &ChatAgent,
+    /// What it does, in a few words, in the person's language.
+    #[validate(max_length(120))]
+    title: String,
+    #[validate(max_length(60000))] code: String,
+    /// Ids of files from this chat the program reads.
+    #[validate(max_items(10))]
+    files: Option<Vec<String>>,
+) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let mut inputs = Vec::new();
+    for uid in files.unwrap_or_default() {
+        inputs.push(files::find(&desk.user, &uid).await?);
+    }
+    let made = code::run(desk.user.id, &code, &inputs).await?;
+
+    let mut given = Vec::new();
+    for (name, bytes) in made.files {
+        let mime = infer::get(&bytes).map(|kind| kind.mime_type());
+        let from = files::Origin {
+            chat_id: Some(desk.chat_id),
+            prompt: Some(title.clone()),
+            ..Default::default()
+        };
+        let file = files::store(&desk.user, &desk.seat, &name, mime, bytes, from).await?;
+        files::attach(desk.answer_id, file.id).await?;
+        given.push(json!({ "file": file.uid, "name": file.name }));
+    }
+
+    Ok(json!({
+        "printed": made.printed, "exit": made.exit, "files_read": made.read, "given_to_person": given,
+        "some_files_were_left_out": made.left_out,
+    }))
 }
 
 /// Read the beginning of this chat as it was said, when its summary lacks exact words, numbers or a long pasted text.
@@ -618,10 +683,8 @@ async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value>
     let name = format!("{}.pdf", exports::file_name(&found.title).trim());
     let origin = files::Origin {
         chat_id: Some(desk.chat_id),
-        parent_id: None,
         prompt: Some(found.title),
-        model_name: None,
-        edited: false,
+        ..Default::default()
     };
     let file = files::store(&desk.user, &desk.seat, &name, Some("application/pdf"), paper, origin).await?;
     files::attach(desk.answer_id, file.id).await?;
@@ -694,24 +757,26 @@ async fn remember(
         )
         .await?;
     }
-    let id = facts::add(&desk.user, &desk.seat, &text, Some(desk.chat_id)).await?;
+    memory::add(&desk.user, &desk.seat, &text).await?;
 
-    Ok(json!({ "remembered": id }))
+    Ok(json!({ "remembered": text }))
 }
 
-/// Remove a fact from the memory when the person asks to forget it or says it is no longer true.
+/// Take words out of the memory when the person asks to forget them or says they are no longer true.
 #[ai::tool(sequential)]
 async fn forget(
     agent: &ChatAgent,
     ctx: ToolContext,
-    /// The number after # in the memory.
-    fact: i64,
+    /// Only what the person named, exactly as it stands in the memory. Leave the rest of the line there.
+    #[validate(max_length(2000))]
+    text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
+    memory::ensure_holds(&desk.user, &desk.seat, &text).await?;
     if desk.has_strange_words().await? {
         let what = Row {
             label: lang::get!("What").to_string(),
-            value: facts::text(&desk.user, fact).await?,
+            value: text.clone(),
         };
         desk.confirm(
             &ctx,
@@ -723,9 +788,9 @@ async fn forget(
         )
         .await?;
     }
-    facts::forget(&desk.user, fact).await?;
+    memory::forget(&desk.user, &desk.seat, &text).await?;
 
-    Ok(json!({ "forgotten": fact }))
+    Ok(json!({ "forgotten": text }))
 }
 
 /// Prepare a task that repeats by itself. It stays off until the person looks at it and turns it on, so give them the

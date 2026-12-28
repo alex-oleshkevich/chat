@@ -10,6 +10,7 @@ type Patch = Partial<{
     pinned: boolean;
     archived: boolean;
     folder_id: number;
+    temporary: false;
     model_id: number;
     connections: string[];
 }>;

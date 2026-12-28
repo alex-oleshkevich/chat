@@ -71,8 +71,9 @@ pub async fn connect_model() -> i64 {
 
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
-/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video" and "every morning" call their tools, a "previous_result"
-/// has not changed, euros in the memory are told, and a talk by voice is answered "out loud". A request without a stream wants a form and gets a plan.
+/// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
+/// has not changed, euros in the memory are told, a talk by voice is answered "out loud", and
+/// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -214,6 +215,11 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
+    } else if question.contains("count the prices") {
+        Some((
+            "run_code",
+            json!({ "title": "Adds the prices", "code": "print(2 + 3)", "files": null }),
+        ))
     } else if question.contains("every morning") {
         Some((
             "plan_loop",
@@ -300,6 +306,9 @@ async fn serve(mut socket: TcpStream) {
     }
     if question.contains("<open_artifact") && question.contains(r"<h1>Cups<\/h1>") {
         let _ = send(&mut socket, &delta(" sees the heading")).await;
+    }
+    if body["reasoning_effort"] == "high" {
+        let _ = send(&mut socket, &delta(" with effort")).await;
     }
     if question.contains("slow") {
         tokio::time::sleep(Duration::from_secs(30)).await;

@@ -76,6 +76,10 @@ pub fn configure() -> ApplicationBuilder {
                 .name("empty-trash")
                 .when(|host| host.is_server());
             ticks
+                .every(1.minutes(), upkeep::forget_temporary)
+                .name("forget-temporary-chats")
+                .when(|host| host.is_server());
+            ticks
                 .every(10.minutes(), charges::release_abandoned)
                 .name("release-abandoned")
                 .when(|host| host.is_server());
