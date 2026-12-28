@@ -10,6 +10,7 @@ use crate::actions::charges::{self, Hold};
 use crate::actions::chats;
 use crate::actions::choices;
 use crate::actions::files::{self, Origin, StoredFile};
+use crate::actions::loops;
 use crate::actions::media::{self, nano};
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::own_keys;
@@ -100,14 +101,12 @@ pub async fn check_room(desk: &Desk, model: &AiModel, seconds: u32) -> laravel::
         && room.nano < price
         && let Some(shorter) = shorter(&model, seconds, room.nano)
     {
-        laravel::abort!(
-            402,
-            "{}",
-            lang::get!(
-                "What is left of your limit is enough for a video of :seconds seconds.",
-                seconds = shorter
-            )
+        let refusal = lang::get!(
+            "What is left of your limit is enough for a video of :seconds seconds.",
+            seconds = shorter
         );
+        loops::keep_reason(desk.answer_id, &refusal).await?;
+        laravel::abort!(402, "{refusal}");
     }
 
     charges::check(&work, &model, price).await

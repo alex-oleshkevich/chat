@@ -2,6 +2,7 @@ use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use laravel::str as text;
+use regex::Regex;
 use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author};
@@ -147,8 +148,8 @@ pub async fn sandboxed(artifact: Artifact, purpose: Purpose) -> laravel::Result<
                 &format!("script-src 'nonce-{nonce}'"),
             );
         }
-        Purpose::Print => html.push_str(PRINTER),
-        Purpose::Look => html.push_str(ASKS_TO_PRINT),
+        Purpose::Print => put_first(&mut html, PRINTER),
+        Purpose::Look => put_first(&mut html, ASKS_TO_PRINT),
     }
 
     Ok(html.into_response().with_headers([
@@ -158,6 +159,13 @@ pub async fn sandboxed(artifact: Artifact, purpose: Purpose) -> laravel::Result<
         ("referrer-policy", "no-referrer"),
         ("cache-control", "private, no-store"),
     ]))
+}
+
+/// Before the scripts of the page, which may print or keep the button for it at once.
+fn put_first(html: &mut String, script: &str) {
+    let doctype = Regex::new(r"(?i)<!doctype[^>]*>").unwrap();
+    let start = doctype.find(html).map_or(0, |found| found.end());
+    html.insert_str(start, script);
 }
 
 pub async fn download(
