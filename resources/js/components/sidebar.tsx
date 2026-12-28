@@ -42,7 +42,8 @@ import { moveChat } from '@/lib/chat-actions';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { forgetPages, install, useInstall } from '@/lib/installed';
-import { clearDrafts, usePreference } from '@/lib/storage';
+import { closeDrafts, saveDrafts } from '@/lib/drafts';
+import { usePreference } from '@/lib/storage';
 import { cn } from 'cn';
 import type { ChatItem, Folder } from '@/types';
 
@@ -458,6 +459,8 @@ function WorkspaceMenu() {
     );
 }
 
+const SAVING_MS = 3000;
+
 function AccountMenu() {
     const { user, plan } = usePage().props;
     const way = useInstall();
@@ -466,10 +469,11 @@ function AccountMenu() {
         return null;
     }
 
-    function signOut() {
-        clearDrafts();
+    async function signOut() {
+        // Words typed a moment ago must reach the server first, as nothing of them stays here.
+        await Promise.race([saveDrafts(), new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
         void forgetPages();
-        router.post('/logout');
+        router.post('/logout', {}, { onSuccess: closeDrafts });
     }
 
     return (

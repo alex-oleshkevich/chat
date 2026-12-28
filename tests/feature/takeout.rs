@@ -46,6 +46,16 @@ async fn everything_leaves_in_one_archive(app: Application) {
     settled(&app, &user, &uid).await;
     let stranger = person("bob@example.com").await;
     start_chat(&app, &stranger, "secret of bob").await;
+    app.put(format!("/drafts/{uid}"))
+        .acting_as(&user)
+        .json(json!({ "content": "Half a question", "version": 0 }))
+        .await
+        .assert_ok();
+    app.post(format!("/c/{uid}/queue?paused=true"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-later", "content": "Ask later" }))
+        .await
+        .assert_ok();
 
     let response = app.get("/export").acting_as(&user).await;
     response.assert_ok();
@@ -57,7 +67,8 @@ async fn everything_leaves_in_one_archive(app: Application) {
         [
             "chats/0001 make a page.md",
             "chats-json/0002 make a page.json",
-            "made-here/0003 Cups.html"
+            "made-here/0003 Cups.html",
+            "Not sent yet.md"
         ]
     );
     let mut page = String::new();
@@ -67,4 +78,14 @@ async fn everything_leaves_in_one_archive(app: Application) {
         .read_to_string(&mut page)
         .unwrap();
     assert_eq!(page, "<h1>Cups</h1>");
+    let mut unsent = String::new();
+    archive
+        .by_name("Not sent yet.md")
+        .unwrap()
+        .read_to_string(&mut unsent)
+        .unwrap();
+    assert_eq!(
+        unsent,
+        "# make a page\n\nAsk later\n\n# make a page\n\nHalf a question\n\n"
+    );
 }

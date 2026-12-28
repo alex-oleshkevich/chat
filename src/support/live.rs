@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,10 +18,16 @@ pub struct Live {
     answers: Mutex<HashMap<i64, CancellationToken>>,
     asks: Mutex<HashMap<(i64, String), Asked>>,
     company: Arc<Mutex<HashMap<i64, Vec<Visit>>>>,
+    visits: AtomicU64,
 }
 
 struct Visit {
+    id: u64,
     user_id: i64,
+    /// The page as it calls itself.
+    tab: Option<String>,
+    /// The page is open, and the person looks at something else.
+    away: bool,
     name: String,
     typed_at: Option<Instant>,
 }
@@ -35,7 +42,7 @@ pub struct Person {
 /// A person looks at a chat while this value lives.
 pub struct Presence {
     chat_id: i64,
-    user_id: i64,
+    visit: u64,
     company: Arc<Mutex<HashMap<i64, Vec<Visit>>>>,
     wake: Option<watch::Sender<()>>,
 }
@@ -64,9 +71,7 @@ impl Drop for Presence {
     fn drop(&mut self) {
         let mut company = self.company.lock().unwrap();
         if let Some(visits) = company.get_mut(&self.chat_id) {
-            if let Some(at) = visits.iter().position(|visit| visit.user_id == self.user_id) {
-                visits.swap_remove(at);
-            }
+            visits.retain(|visit| visit.id != self.visit);
             if visits.is_empty() {
                 company.remove(&self.chat_id);
             }
@@ -144,9 +149,13 @@ impl Live {
             .is_some_and(|asked| asked.decision.send(allowed).is_ok())
     }
 
-    pub fn enter(&self, chat_id: i64, user_id: i64, name: &str) -> Presence {
+    pub fn enter(&self, chat_id: i64, user_id: i64, name: &str, tab: Option<String>) -> Presence {
+        let id = self.visits.fetch_add(1, Ordering::Relaxed);
         self.company.lock().unwrap().entry(chat_id).or_default().push(Visit {
+            id,
             user_id,
+            tab,
+            away: false,
             name: name.to_owned(),
             typed_at: None,
         });
@@ -157,10 +166,28 @@ impl Live {
 
         Presence {
             chat_id,
-            user_id,
+            visit: id,
             company: Arc::clone(&self.company),
             wake,
         }
+    }
+
+    /// The person has turned to this page or away from it.
+    pub fn turn(&self, chat_id: i64, user_id: i64, tab: &str, away: bool) {
+        for visit in self.company.lock().unwrap().get_mut(&chat_id).into_iter().flatten() {
+            if visit.user_id == user_id && visit.tab.as_deref() == Some(tab) {
+                visit.away = away;
+            }
+        }
+    }
+
+    /// True while the chat is on a screen of this person.
+    pub fn is_seen(&self, chat_id: i64, user_id: i64) -> bool {
+        self.company
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .is_some_and(|visits| visits.iter().any(|visit| visit.user_id == user_id && !visit.away))
     }
 
     pub fn typing(&self, chat_id: i64, user_id: i64) {

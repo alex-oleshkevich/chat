@@ -3,6 +3,7 @@ use laravel::validation::InvalidInput;
 use laravel::{db, lang};
 
 use crate::actions::chats;
+use crate::actions::drafts;
 use crate::actions::files::{self, FileCard, StoredFile};
 use crate::actions::folders::{self, FolderMemory};
 use crate::http::handlers;
@@ -113,7 +114,12 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     if folders::is_answering(id).await? {
         return Err(refusal("folder", lang::get!("Wait for the answer or stop it.")));
     }
-    folders::delete(id).await?;
+    db::transaction(async |_| {
+        drafts::leave_folder(user.id, id).await?;
+
+        folders::delete(id).await
+    })
+    .await?;
 
     Ok(redirect!(handlers::chats::create))
 }

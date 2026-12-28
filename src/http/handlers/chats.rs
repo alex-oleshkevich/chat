@@ -12,6 +12,7 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Depth, Shelf};
+use crate::actions::queue;
 use crate::actions::{accounts, files, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
@@ -83,6 +84,8 @@ pub struct ShowPage {
 pub struct After {
     #[serde(default)]
     after: i64,
+    /// How the page calls itself when it tells that the person looked away.
+    tab: Option<String>,
 }
 
 #[laravel::auth::page(home)]
@@ -340,13 +343,16 @@ pub async fn events(
     let chat_id = chat.id;
     let mut changes = live.subscribe(chat_id);
     let (user_id, guest) = (user.id, chat.role != "owner");
-    let presence = live.enter(chat_id, user_id, &user.name);
+    let presence = live.enter(chat_id, user_id, &user.name, query.tab.filter(|tab| tab.len() <= 64));
+    let line_changed = serde_json::to_string(&chats::ChatEvent::Queue)?;
 
     // The browser reconnects by itself, and each new connection checks the session and access again.
     let until = Instant::now() + Duration::from_secs(300);
 
     Ok(EventStream::channel(async move |sender| {
         let mut company = String::new();
+        let mut line = String::new();
+        let mut new_line = true;
         loop {
             if Instant::now() >= until {
                 return Ok(());
@@ -379,8 +385,19 @@ pub async fn events(
 
             let full = events.len() == 500;
             for (seq, payload) in events {
-                sender.send(sse::Event::new("chat", payload).id(seq.to_string())).await?;
+                if payload == line_changed {
+                    new_line = true;
+                } else {
+                    sender.send(sse::Event::new("chat", payload).id(seq.to_string())).await?;
+                }
                 cursor = seq;
+            }
+            if std::mem::take(&mut new_line) {
+                let now = serde_json::to_string(&queue::line(chat_id, &user, &seat).await?)?;
+                if now != line {
+                    sender.send(sse::Event::new("queue", now.clone())).await?;
+                    line = now;
+                }
             }
 
             if full {
