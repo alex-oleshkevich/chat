@@ -18,7 +18,9 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | Gives |
 |---|---|
-| `GET /me` | person, workspace, plan with the used percent, models for the chat, whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
+| `GET /me` | person, workspace, plan with the used percent, models for the chat (`shown` stands in the short list of the person, `main` is the one new chats start with), whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
+| `PUT /picker/{model id}` | `{ "shown": true }` puts a model into the short list, `false` takes it out |
+| `PUT /choices/chat` | `{ "model_id": 5 }` makes a model the main one, `null` leaves none |
 | `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 

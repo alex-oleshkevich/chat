@@ -1,15 +1,20 @@
-import { usePreference } from '@/lib/storage';
-import type { Model } from '@/types';
+import { router } from '@inertiajs/react';
+import { toast } from 'sonner';
 
-/** The models of the short list: chosen by the service, added by the person in this browser, and the one in use. */
-export function useShortList(models: Model[], current: number | null = null) {
-    const [saved, save] = usePreference<string>('models', '');
-    const added = new Set(saved.split(',').filter(Boolean).map(Number));
+import { reason, send } from '@/lib/http';
 
-    return {
-        short: models.filter((model) => model.featured || added.has(model.id) || model.id === current),
-        isAdded: (model: Model) => !model.featured && added.has(model.id),
-        add: (model: Model) => !model.featured && save([...added.add(model.id)].join()),
-        drop: (model: Model) => save([...added].filter((id) => id !== model.id).join()),
-    };
+async function save(url: string, body: unknown, props: string[]) {
+    try {
+        await send('PUT', url, body);
+        router.reload({ only: props });
+    } catch (error) {
+        toast.error(reason(error));
+    }
 }
+
+/** Puts a model into the short list of this person or takes it out. */
+export const showModel = (id: number, shown: boolean) => save(`/settings/picker/${id}`, { shown }, ['models']);
+
+/** Without a model the choice is left to the service. */
+export const chooseModel = (role: string, model_id: number | null) =>
+    save(`/settings/models/${role}`, { model_id }, ['models', 'choices']);

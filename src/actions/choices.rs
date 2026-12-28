@@ -83,7 +83,7 @@ pub async fn model(user_id: i64, job: Job) -> laravel::Result<AiModel> {
 }
 
 pub async fn choose(user_id: i64, job: Job, model_id: Option<i64>) -> laravel::Result<()> {
-    laravel::abort_unless(JOBS.contains(&job), 404)?;
+    laravel::abort_unless(job == Job::Chat || JOBS.contains(&job), 404)?;
     let Some(model_id) = model_id else {
         db::query!("DELETE FROM model_choices WHERE user_id = {user_id} AND role = {job}")
             .delete()
@@ -106,6 +106,19 @@ pub async fn choose(user_id: i64, job: Job, model_id: Option<i64>) -> laravel::R
     .await?;
 
     Ok(())
+}
+
+/// Puts a model into the short list of this person or takes it out.
+pub async fn show(user_id: i64, model_id: i64, shown: bool) -> laravel::Result<()> {
+    let done = db::query!(
+        "INSERT INTO model_picks (user_id, model_id, shown)
+         SELECT {user_id}, id, {shown} FROM available_models WHERE id = {model_id} AND purpose = 'chat'
+         ON CONFLICT (user_id, model_id) DO UPDATE SET shown = excluded.shown"
+    )
+    .update()
+    .await?;
+
+    laravel::abort_if(done == 0, 404)
 }
 
 /// The model a person asked for in their own words, like "Veo" or "google veo 3.1".

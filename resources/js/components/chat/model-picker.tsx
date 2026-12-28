@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { t } from '@/lib/i18n';
-import { useShortList } from '@/lib/models';
+import { showModel } from '@/lib/models';
 import type { Model } from '@/types';
 
 const SEARCH_FROM = 8;
@@ -16,17 +16,17 @@ interface ModelPickerProps {
     models: Model[];
     value: number | null;
     onChange: (id: number) => void;
-    /** Shows the way to the models of pictures, video and sound. */
-    withMedia?: boolean;
+    /** Shows the way to the settings of models. */
+    withSettings?: boolean;
 }
 
-export const ModelPicker = memo(function ModelPicker({ models, value, onChange, withMedia }: ModelPickerProps) {
+export const ModelPicker = memo(function ModelPicker({ models, value, onChange, withSettings }: ModelPickerProps) {
     const [open, setOpen] = useState(false);
     const [all, setAll] = useState(false);
     const list = useRef<HTMLDivElement>(null);
-    const { short, isAdded, add, drop } = useShortList(models, value);
+    const short = models.filter((model) => model.shown || model.id === value);
     const current = models.find((model) => model.id === value);
-    const more = models.some((model) => !model.featured);
+    const more = short.length < models.length;
     const searchable = all || short.length >= SEARCH_FROM;
 
     function toggle(next: boolean) {
@@ -37,8 +37,8 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
     }
 
     function choose(model: Model) {
-        if (all) {
-            add(model);
+        if (all && !model.shown) {
+            void showModel(model.id, true);
         }
         onChange(model.id);
         setOpen(false);
@@ -57,6 +57,7 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
             <PopoverContent
                 align="end"
                 className="w-80 max-w-[calc(100vw-24px)] p-0"
+                aria-label={t('Choose a model')}
                 initialFocus={searchable ? true : list}
             >
                 <Command ref={list} key={all ? 'all' : 'short'} defaultValue={String(value)}>
@@ -88,13 +89,13 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
                                 <span className="shrink-0 grow self-start pt-0.5 text-end text-xs text-muted-foreground">
                                     {weightOf(model)}
                                 </span>
-                                {!all && isAdded(model) && (
+                                {!all && !model.featured && model.shown && !model.main && (
                                     <IconButton
                                         label={t('Remove :name from the list', { name: model.name })}
                                         className="-my-1"
                                         onClick={(event) => {
                                             event.stopPropagation();
-                                            drop(model);
+                                            void showModel(model.id, false);
                                         }}
                                     >
                                         <XIcon />
@@ -108,13 +109,13 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
                                 <ChevronRightIcon className="text-muted-foreground" />
                             </CommandItem>
                         )}
-                        {!all && withMedia && (
+                        {!all && withSettings && (
                             <CommandItem
-                                value="media"
-                                keywords={[t('Models for pictures, video and sound')]}
+                                value="settings"
+                                keywords={[t('Set up models')]}
                                 onSelect={() => router.visit('/settings/models')}
                             >
-                                <span className="grow">{t('Models for pictures, video and sound')}</span>
+                                <span className="grow">{t('Set up models')}</span>
                                 <ChevronRightIcon className="text-muted-foreground" />
                             </CommandItem>
                         )}
