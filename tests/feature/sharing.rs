@@ -165,6 +165,7 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
             web: false,
             rehearsal: false,
             drawn: Default::default(),
+            papers: Default::default(),
             unattended: false,
             aloud: false,
             room,
