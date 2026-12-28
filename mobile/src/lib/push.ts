@@ -29,10 +29,16 @@ Notifications.setNotificationHandler({
         }),
 });
 
-let registered: string | undefined;
+let registering: Promise<boolean> | undefined;
 
 /** Tells the server where to send notices, if the person has allowed them. */
-export async function register(ask: boolean) {
+export function register(ask: boolean) {
+    registering = subscribe(ask);
+
+    return registering;
+}
+
+async function subscribe(ask: boolean) {
     if (!Device.isDevice || !project) {
         return false;
     }
@@ -56,16 +62,17 @@ export async function register(ask: boolean) {
     ]);
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: project });
     await send('POST', '/phones', { token });
-    registered = token;
 
     return true;
 }
 
 /** This phone must not get the notices of a person who has left it. */
 export async function unregister() {
-    if (registered) {
-        await send('DELETE', '/phones', { token: registered });
-        registered = undefined;
+    // One that is still on its way would bring the phone back.
+    await registering?.catch(() => undefined);
+    if (canPush && (await Notifications.getPermissionsAsync()).granted) {
+        const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: project });
+        await send('DELETE', '/phones', { token });
     }
 }
 

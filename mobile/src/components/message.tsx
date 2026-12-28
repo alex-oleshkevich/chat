@@ -228,7 +228,6 @@ function Answer({
                         key={file.uid}
                         icon={file.kind === 'video' ? VideoIcon : FileTextIcon}
                         title={file.name}
-                        detail={file.kind === 'video' ? t('Open') : t('Download')}
                         onPress={() =>
                             file.kind === 'video'
                                 ? visit(`/video/${file.uid}`, file.name)
@@ -242,11 +241,6 @@ function Answer({
                     key={video.id}
                     icon={VideoIcon}
                     title={video.failed ? t('The video did not work out') : t('The video is being made')}
-                    detail={
-                        video.failed
-                            ? t('Ask for it again in other words.')
-                            : t('It takes a few minutes. You can close the page, it will be here.')
-                    }
                 />
             ))}
             {artifacts.map((link) => (
@@ -254,7 +248,7 @@ function Answer({
                     key={link.uid}
                     icon={LayersIcon}
                     title={link.title}
-                    detail={link.number > 1 ? t('version :number', { number: link.number }) : t('Open')}
+                    detail={link.number > 1 ? t('version :number', { number: link.number }) : undefined}
                     onPress={() => visit(`/a/${link.uid}`, link.title)}
                 />
             ))}
@@ -397,7 +391,7 @@ function Save({ chatUid, id }: { chatUid: string; id: number }) {
 interface MadeProps {
     icon: LucideIcon;
     title: string;
-    detail: string;
+    detail?: string;
     onPress?: () => void;
 }
 
@@ -418,9 +412,11 @@ function Made({ icon: Icon, title, detail, onPress }: MadeProps) {
                 <Txt weight="medium" numberOfLines={1}>
                     {title}
                 </Txt>
-                <Txt size="small" tone="muted" numberOfLines={1}>
-                    {detail}
-                </Txt>
+                {detail && (
+                    <Txt size="small" tone="muted" numberOfLines={1}>
+                        {detail}
+                    </Txt>
+                )}
             </View>
         </Pressable>
     );

@@ -188,13 +188,7 @@ export default function Library() {
                                         ? t('No favorites yet')
                                         : t('Everything you make is kept here')
                             }
-                        >
-                            {error
-                                ? undefined
-                                : starred
-                                  ? t('Put a star on anything in the library or on a page, and it will be here.')
-                                  : t('Pictures, documents, tables and pages from chats, and the files you add.')}
-                        </Nothing>
+                        />
                     ) : (
                         <Waiting />
                     )

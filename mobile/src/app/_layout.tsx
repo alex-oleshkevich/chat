@@ -15,6 +15,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { Toasts } from '@/components/toast';
 import { GoneError, OverError } from '@/lib/api';
 import { speak } from '@/lib/i18n';
+import { forgetPerson } from '@/lib/leave';
 import { useColors } from '@/lib/theme';
 
 void SplashScreen.preventAutoHideAsync();
@@ -73,9 +74,9 @@ function Screens() {
         }
     }, [ready]);
     useEffect(() => {
-        // What one person has read must not greet the next one.
         if (isLoaded && !isSignedIn) {
             queries.clear();
+            forgetPerson();
         }
     }, [isLoaded, isSignedIn]);
 

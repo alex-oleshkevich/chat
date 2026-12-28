@@ -130,9 +130,11 @@ function Last({ item: { state, last, gist } }: { item: Task }) {
     }
 
     return (
-        <Txt tone="muted" numberOfLines={2}>
-            {gist === null ? t('No results yet') : gist || t('Result')}
-        </Txt>
+        gist && (
+            <Txt tone="muted" numberOfLines={2}>
+                {gist}
+            </Txt>
+        )
     );
 }
 
@@ -146,11 +148,7 @@ function NoTasks() {
 
     return (
         <View style={{ gap: 8 }}>
-            <Nothing icon={RepeatIcon} title={t('Let it repeat without you')}>
-                {t(
-                    'Describe a task once in your own words. The result comes by schedule, and a bell tells you about it.',
-                )}
-            </Nothing>
+            <Nothing icon={RepeatIcon} title={t('Let it repeat without you')} />
             {ideas.map((idea) => (
                 <Card key={idea}>
                     <Pressable

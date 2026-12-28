@@ -5,10 +5,11 @@ import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Sidebar } from '@/components/sidebar';
+import { attempt } from '@/components/toast';
 import { Button, Nothing, Waiting } from '@/components/ui';
 import { reason } from '@/lib/api';
 import { speak, t } from '@/lib/i18n';
-import { usePush } from '@/lib/push';
+import { unregister, usePush } from '@/lib/push';
 import { useMe, useUpkeep } from '@/lib/session';
 import { useColors, useWide } from '@/lib/theme';
 
@@ -32,7 +33,14 @@ export default function AppLayout() {
                         action={
                             <>
                                 <Button onPress={() => void refetch()}>{t('Try again')}</Button>
-                                <Button kind="plain" onPress={() => void signOut()}>
+                                <Button
+                                    kind="plain"
+                                    onPress={() =>
+                                        void unregister()
+                                            .catch(() => undefined)
+                                            .then(() => attempt(signOut()))
+                                    }
+                                >
                                     {t('Sign out')}
                                 </Button>
                             </>

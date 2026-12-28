@@ -28,7 +28,6 @@ import { Card, Line, Row, Txt } from '@/components/ui';
 import { t } from '@/lib/i18n';
 import { canPush, register, unregister } from '@/lib/push';
 import { useMe } from '@/lib/session';
-import { forgetKept } from '@/lib/storage';
 import { useColors } from '@/lib/theme';
 import { go } from '@/lib/visit';
 
@@ -75,9 +74,7 @@ export default function Account() {
     async function leave() {
         setLeaving(true);
         await unregister().catch(() => undefined);
-        if (await attempt(signOut())) {
-            forgetKept();
-        }
+        await attempt(signOut());
         setLeaving(false);
     }
 

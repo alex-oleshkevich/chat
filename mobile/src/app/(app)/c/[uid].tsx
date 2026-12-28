@@ -41,6 +41,8 @@ export default function ChatScreen() {
     const { data: me } = useMe();
     const { data, error, refetch } = useQuery({
         queryKey: ['chat', uid],
+        // The next visit begins with the newest messages.
+        gcTime: 0,
         queryFn: async () => {
             const [card, page] = await Promise.all([
                 send<Card>('GET', `/chats/${uid}`),
@@ -118,14 +120,6 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
         router.replace('/');
     });
     const { path, asking, answering, thinking } = chat;
-
-    useEffect(
-        () => () => {
-            // The next visit begins with the newest messages.
-            void queries.invalidateQueries({ queryKey: ['chat', uid] });
-        },
-        [queries, uid],
-    );
 
     // Rows are drawn again only when their message changes, so what they call must stay the same.
     const latest = useRef({ ...chat, modelId: model?.id ?? null });

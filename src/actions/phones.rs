@@ -29,6 +29,7 @@ struct Details {
 pub fn is_token(token: &str) -> bool {
     token
         .strip_prefix("ExponentPushToken[")
+        .or_else(|| token.strip_prefix("ExpoPushToken["))
         .and_then(|rest| rest.strip_suffix(']'))
         .is_some_and(|id| {
             !id.is_empty()
@@ -38,13 +39,13 @@ pub fn is_token(token: &str) -> bool {
         })
 }
 
-/// A phone belongs to the person who signed in on it last.
-pub async fn add(user_id: i64, token: &str) -> laravel::Result<()> {
+/// A phone belongs to the person who signed in on it last, and only until that sign-in ends.
+pub async fn add(user_id: i64, token: &str, session_id: &str) -> laravel::Result<()> {
     let now = now_ms();
 
     db::query!(
-        "INSERT INTO phones (user_id, token, created_at) VALUES ({user_id}, {token}, {now})
-         ON CONFLICT (token) DO UPDATE SET user_id = excluded.user_id"
+        "INSERT INTO phones (user_id, token, session_id, created_at) VALUES ({user_id}, {token}, {session_id}, {now})
+         ON CONFLICT (token) DO UPDATE SET user_id = excluded.user_id, session_id = excluded.session_id"
     )
     .insert()
     .await?;
@@ -102,7 +103,15 @@ pub async fn send(user_id: i64, message: &Message) -> laravel::Result<()> {
         }
     };
 
-    for (token, receipt) in tokens.iter().zip(answer.json::<Receipts>()?.data) {
+    let receipts = match answer.json::<Receipts>() {
+        Ok(receipts) => receipts.data,
+        Err(error) => {
+            tracing::warn!(%error, "the service for phones answered in another form");
+            return Ok(());
+        }
+    };
+
+    for (token, receipt) in tokens.iter().zip(receipts) {
         match receipt.details.and_then(|details| details.error).as_deref() {
             Some("DeviceNotRegistered") => remove(user_id, token).await?,
             Some(error) => tracing::warn!(error, "a phone did not get a message"),

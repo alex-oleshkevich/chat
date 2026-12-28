@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { toast } from '@/components/toast';
 import { Button, Card, Txt } from '@/components/ui';
 import { OverError, reason } from '@/lib/api';
-import { shortDate, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import type { Me } from '@/lib/session';
 import { float } from '@/lib/theme';
 import { go } from '@/lib/visit';
@@ -39,16 +39,9 @@ export function PlanOver({ me, words }: { me: Me; words: string }) {
 
     return (
         <Card style={[float, { padding: 16, gap: 12, marginBottom: 8 }]}>
-            <View accessibilityRole="alert">
-                <Txt weight="bold">{words}</Txt>
-                <Txt tone="muted">
-                    {me.plan.until
-                        ? t('Your question is kept below. The plan renews on :date, or go on right now.', {
-                              date: shortDate(me.plan.until),
-                          })
-                        : t('Your question is kept below. Choose how to go on, then send it.')}
-                </Txt>
-            </View>
+            <Txt weight="bold" accessibilityRole="alert">
+                {words}
+            </Txt>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 <Button small onPress={() => go(router, '/plans', t('Choose a plan'))}>
                     {t('Choose a plan')}

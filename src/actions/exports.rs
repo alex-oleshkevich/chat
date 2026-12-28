@@ -112,7 +112,7 @@ pub async fn artifact(artifact: &Artifact, format: &str) -> laravel::Result<(Vec
     Ok(match (artifact.kind, format) {
         (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
         (ArtifactKind::Sheet, _) => (xlsx(&content)?, "xlsx"),
-        (ArtifactKind::Document, "docx") => (docx(&content)?, "docx"),
+        (ArtifactKind::Document, "docx") => (docx(content).await?, "docx"),
         (ArtifactKind::Document, "pdf") => (pdf(content).await?, "pdf"),
         (ArtifactKind::Document, _) => (content.into_bytes(), "md"),
         (ArtifactKind::Page, _) => (content.into_bytes(), "html"),
@@ -248,7 +248,11 @@ fn typst(markdown: &str) -> String {
     out
 }
 
-pub fn docx(markdown: &str) -> laravel::Result<Vec<u8>> {
+pub async fn docx(markdown: String) -> laravel::Result<Vec<u8>> {
+    spawn_blocking(move || word(&markdown)).await?
+}
+
+fn word(markdown: &str) -> laravel::Result<Vec<u8>> {
     let mut document = Docx::new()
         .default_fonts(RunFonts::new().ascii("Calibri").hi_ansi("Calibri").cs("Calibri"))
         .default_size(22)
@@ -542,7 +546,7 @@ mod tests {
 
     #[test]
     fn a_document_keeps_its_headings_lists_and_tables() {
-        let bytes = docx("# План\n\nТекст **жирный**\n\n1. раз\n2. два\n\n| A | B |\n|---|---|\n| 1 | 2 |\n").unwrap();
+        let bytes = word("# План\n\nТекст **жирный**\n\n1. раз\n2. два\n\n| A | B |\n|---|---|\n| 1 | 2 |\n").unwrap();
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let mut xml = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml).unwrap();

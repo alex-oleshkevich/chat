@@ -108,11 +108,6 @@ export function NewChat({ me, folderId = null, file }: NewChatProps) {
                           ? t('What shall we do, :name?', { name })
                           : t('What shall we do?')}
                 </Txt>
-                {me.models.length === 0 && (
-                    <Txt tone="muted" style={{ textAlign: 'center' }}>
-                        {t('No models are connected yet, so chats cannot start.')}
-                    </Txt>
-                )}
                 {data !== undefined && data.folders.length > 0 && (
                     <FolderChoice folders={data.folders} value={folder} onChange={setFolder} />
                 )}

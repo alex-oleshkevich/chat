@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { attempt } from '@/components/toast';
-import { Button, Card, Line, Pill, Txt } from '@/components/ui';
+import { Button, Card, Line, Txt } from '@/components/ui';
 import { send } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { useColors } from '@/lib/theme';
@@ -46,7 +46,6 @@ export function AskCard({ chatUid, messageId, step, onDecided }: AskCardProps) {
 
     return (
         <Card style={{ padding: 16, gap: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.line }}>
-            <Pill tone="attn">{t('Needs you')}</Pill>
             <Txt size="title" weight="bold" accessibilityRole="header">
                 {ask.title.charAt(0).toUpperCase() + ask.title.slice(1)}
             </Txt>

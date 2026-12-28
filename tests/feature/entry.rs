@@ -1,6 +1,6 @@
 use crate::support::{connect_model, person, start_chat};
 use app::actions::phones;
-use app::actions::push::Message;
+use app::actions::push::{self, Message};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -306,6 +306,13 @@ async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Res
         answers,
     };
 
+    db::query!("UPDATE users SET blocked_at = CURRENT_TIMESTAMP")
+        .update()
+        .await?;
+    push::send(user_id, &message(true)).await?;
+    service.assert_not_sent(|request| request.url().starts_with("https://exp.host/"));
+    db::query!("UPDATE users SET blocked_at = NULL").update().await?;
+
     phones::send(user_id, &message(true)).await?;
     phones::send(user_id, &message(true)).await?;
 
@@ -319,5 +326,29 @@ async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Res
     });
     let left = db::query!("SELECT count(*) FROM phones").scalar::<i64>().await?;
     assert_eq!(left, Some(0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_phone_is_let_go_with_its_sign_in(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified");
+    for (sid, phone) in [("sess_1", "ExponentPushToken[one]"), ("sess_2", "ExpoPushToken[two]")] {
+        app.post("/api/v1/phones")
+            .header(
+                "authorization",
+                format!("Bearer {}", token(&json!({ "azp": null, "sid": sid }))),
+            )
+            .json(json!({ "token": phone }))
+            .await
+            .assert_no_content();
+    }
+
+    let event = json!({ "type": "session.revoked", "data": { "id": "sess_1", "user_id": "user_1" } });
+    tell(&app, &event, b"secret").await.assert_no_content();
+
+    let left = db::query!("SELECT group_concat(token) FROM phones")
+        .scalar::<String>()
+        .await?;
+    assert_eq!(left.as_deref(), Some("ExpoPushToken[two]"));
     Ok(())
 }

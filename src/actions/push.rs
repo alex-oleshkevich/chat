@@ -87,6 +87,12 @@ fn parse(p256dh: &str, auth: &str) -> Option<(p256::PublicKey, Auth)> {
 }
 
 pub async fn send(user_id: i64, message: &Message) -> laravel::Result<()> {
+    let blocked = db::query!("SELECT blocked_at IS NOT NULL FROM users WHERE id = {user_id}")
+        .scalar::<bool>()
+        .await?;
+    if blocked == Some(true) {
+        return Ok(());
+    }
     let (phones, browsers) = tokio::join!(phones::send(user_id, message), send_to_browsers(user_id, message));
 
     phones.and(browsers)

@@ -7,9 +7,10 @@ import {
     type AudioPlayer,
     type AudioRecorder,
 } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 
 import { hear, send } from '@/lib/api';
+import { copyAt } from '@/lib/copies';
 import { t } from '@/lib/i18n';
 
 const OPTIONS = {
@@ -161,7 +162,7 @@ export async function readAloud(path: string, onSound: () => void = () => undefi
 function keep(sound: string, part: number) {
     const [head, data] = sound.split(',');
     const ending = head.includes('wav') ? 'wav' : head.includes('ogg') ? 'ogg' : 'mp3';
-    const file = new File(Paths.cache, `answer-${part % 2}.${ending}`);
+    const file = copyAt('voice', `answer-${part % 2}.${ending}`);
     file.create({ overwrite: true });
     file.writeSync(data, { encoding: 'base64' });
 

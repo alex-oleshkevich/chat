@@ -1,5 +1,5 @@
 import { useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { PauseIcon, PlayIcon, ScissorsIcon, ShareIcon } from 'lucide-react-native';
@@ -13,6 +13,7 @@ import { attempt } from '@/components/toast';
 import { IconButton, Txt } from '@/components/ui';
 import { shareFile } from '@/components/viewer';
 import { API, bearer, SITE } from '@/lib/api';
+import { copyAt } from '@/lib/copies';
 import { t } from '@/lib/i18n';
 import { clockText, num } from '@/lib/numbers';
 import { useColors } from '@/lib/theme';
@@ -133,6 +134,8 @@ export function BeforeAfter({ title, before, after }: Cards['before_after']) {
                 style={{ width: '100%', aspectRatio: Math.max(0.7, shape), overflow: 'hidden' }}
                 onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
                 onStartShouldSetResponder={() => true}
+                onMoveShouldSetResponder={() => true}
+                onResponderTerminationRequest={() => false}
                 onResponderGrant={({ nativeEvent }) => point(nativeEvent.locationX)}
                 onResponderMove={({ nativeEvent }) => point(nativeEvent.locationX)}
             >
@@ -179,7 +182,7 @@ export function Sound({ uid, name }: { uid: string; name: string }) {
 
     async function load() {
         const ending = /\.\w+$/.exec(name)?.[0] ?? '.mp3';
-        const copy = new File(Paths.cache, `sound-${uid}${ending}`);
+        const copy = copyAt(uid, `sound${ending}`);
         if (!copy.exists) {
             await File.downloadFileAsync(`${API}/files/${uid}`, copy, { headers: await bearer(), idempotent: true });
         }

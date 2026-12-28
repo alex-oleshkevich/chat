@@ -4,6 +4,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::identity::Claims;
 use crate::actions::notices::{self, Wishes};
 use crate::actions::{phones, push};
 use crate::models::User;
@@ -176,9 +177,14 @@ pub async fn destroy_device(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn store_phone(user: Authenticated<User>, Valid(phone): Valid<Phone>) -> laravel::Result<StatusCode> {
+pub async fn store_phone(
+    user: Authenticated<User>,
+    request: Request,
+    Valid(phone): Valid<Phone>,
+) -> laravel::Result<StatusCode> {
     laravel::abort_unless(phones::is_token(&phone.token), 422)?;
-    phones::add(user.id, &phone.token).await?;
+    let claims = request.extensions().get::<Claims>().or_abort(401)?;
+    phones::add(user.id, &phone.token, &claims.sid).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

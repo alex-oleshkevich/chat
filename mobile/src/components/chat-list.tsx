@@ -527,10 +527,8 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
                         tone="bad"
                         title={t('Delete')}
                         onPress={() =>
-                            void putAway(
-                                t('Chat deleted. It stays in the archive for 30 days.'),
-                                send('DELETE', base),
-                                () => send('POST', `${base}/restore`),
+                            void putAway(t('Chat deleted.'), send('DELETE', base), () =>
+                                send('POST', `${base}/restore`),
                             )
                         }
                     />

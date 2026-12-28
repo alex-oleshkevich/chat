@@ -86,43 +86,36 @@ export function FolderSheet({ folder, chatUid, onClose }: FolderSheetProps) {
                 </View>
             }
         >
-            <Labeled autoFocus={!existing} label={t('Name')} value={name} maxLength={80} onChangeText={setName} />
-            <Labeled
-                multiline
-                label={t('Rules for answers')}
-                hint={t('Every chat in this folder follows them.')}
-                placeholder={t('For example: answer briefly and in a friendly tone')}
-                value={instructions}
-                maxLength={20_000}
-                style={{ minHeight: 100, maxHeight: 220, textAlignVertical: 'top' }}
-                onChangeText={setInstructions}
-            />
-            {existing && <Knowledge folderId={existing.id} />}
+            <Field autoFocus={!existing} label={t('Name')} value={name} maxLength={80} onChangeText={setName} />
+            {existing && (
+                <>
+                    <Field
+                        multiline
+                        label={t('Rules for answers')}
+                        value={instructions}
+                        maxLength={20_000}
+                        style={{ minHeight: 100, maxHeight: 220, textAlignVertical: 'top' }}
+                        onChangeText={setInstructions}
+                    />
+                    <Knowledge folderId={existing.id} />
+                </>
+            )}
         </Sheet>
     );
 }
 
-function Labeled({ label, hint, style, ...rest }: TextInputProps & { label: string; hint?: string }) {
+function Field({ label, style, ...rest }: TextInputProps & { label: string }) {
     const colors = useColors();
 
     return (
-        <View style={{ gap: 6 }}>
-            <Txt size="small" weight="medium">
-                {label}
-            </Txt>
-            <TextInput
-                accessibilityLabel={label}
-                placeholderTextColor={colors.muted}
-                selectionColor={colors.brand}
-                {...rest}
-                style={[styles.field, { color: colors.text, backgroundColor: colors.card }, style]}
-            />
-            {hint && (
-                <Txt size="small" tone="muted">
-                    {hint}
-                </Txt>
-            )}
-        </View>
+        <TextInput
+            placeholder={label}
+            accessibilityLabel={label}
+            placeholderTextColor={colors.muted}
+            selectionColor={colors.brand}
+            {...rest}
+            style={[styles.field, { color: colors.text, backgroundColor: colors.card }, style]}
+        />
     );
 }
 
@@ -152,9 +145,6 @@ function Knowledge({ folderId }: { folderId: number }) {
 
     return (
         <View style={{ gap: 8 }}>
-            <Txt size="small" weight="medium">
-                {t('Files for answers')}
-            </Txt>
             {files !== undefined && files.length > 0 && (
                 <Card style={{ paddingLeft: 14, paddingRight: 4 }}>
                     {files.map((file) => (
@@ -186,9 +176,6 @@ function Knowledge({ folderId }: { folderId: number }) {
             >
                 {t('Add files')}
             </Button>
-            <Txt size="small" tone="muted">
-                {t('Price lists, contracts, rules. Answers in this folder look there and name the file.')}
-            </Txt>
         </View>
     );
 }

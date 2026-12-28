@@ -68,7 +68,7 @@ export const capital = (text: string) => text.charAt(0).toUpperCase() + text.sli
 
 /** The date and the hour of a moment on the clocks of a time zone. */
 export function clockIn(at: number, timeZone: string) {
-    const [date, time] = new Intl.DateTimeFormat('en-GB', {
+    const parts = new Intl.DateTimeFormat('en-GB', {
         timeZone,
         day: '2-digit',
         month: '2-digit',
@@ -76,18 +76,18 @@ export function clockIn(at: number, timeZone: string) {
         hour: '2-digit',
         minute: '2-digit',
         hour12: false,
-    })
-        .format(at)
-        .split(',');
-    const [hour, minute] = time.split(':').map(Number);
+    }).formatToParts(at);
+    const part = (name: string) => parts.find(({ type }) => type === name)?.value ?? '';
 
-    return { day: date.trim().split('/').reverse().join('-'), hour: (hour % 24) + minute / 60 };
+    return {
+        day: [part('year'), part('month'), part('day')].join('-'),
+        hour: (Number(part('hour')) % 24) + Number(part('minute')) / 60,
+    };
 }
 
+/** A day by how far it is from today. Farther ones are called by the day of the week. */
 export function dayWords(days: number) {
-    if (days === 0) {
-        return t('Today');
-    }
+    const near: Record<number, string> = { [-1]: t('Yesterday'), 0: t('Today'), 1: t('Tomorrow') };
 
-    return days === 1 ? t('Tomorrow') : t('Yesterday');
+    return near[days] ?? new Date(Date.now() + days * 86_400_000).toLocaleDateString(locale(), { weekday: 'long' });
 }

@@ -1,3 +1,4 @@
+import { getClerkInstance } from '@clerk/expo';
 import { useQueryClient } from '@tanstack/react-query';
 import { fetch } from 'expo/fetch';
 import { randomUUID } from 'expo-crypto';
@@ -50,6 +51,9 @@ async function listen(base: string, from: number, signal: AbortSignal, { onEvent
                 signal,
                 headers: { ...(await bearer()), Accept: 'text/event-stream' },
             });
+            if (response.status === 401) {
+                return void getClerkInstance().signOut();
+            }
             if (response.status === 403 || response.status === 404) {
                 return onGone();
             }

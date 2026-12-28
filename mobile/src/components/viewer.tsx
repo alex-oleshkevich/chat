@@ -1,4 +1,4 @@
-import { File, Paths } from 'expo-file-system';
+import { File } from 'expo-file-system';
 import { useRouter } from 'expo-router';
 import { shareAsync } from 'expo-sharing';
 import { MessageSquarePlusIcon, PencilIcon, ShareIcon, XIcon } from 'lucide-react-native';
@@ -10,20 +10,21 @@ import { Picture } from '@/components/picture';
 import { attempt, Toasts } from '@/components/toast';
 import { Button, IconButton, Txt } from '@/components/ui';
 import { API, bearer } from '@/lib/api';
+import { copyAt } from '@/lib/copies';
 import { t } from '@/lib/i18n';
 import { useColors } from '@/lib/theme';
 
 type Shown = { uid: string; name: string };
 
 export async function shareFile({ uid, name }: Shown) {
-    const copy = new File(Paths.cache, name.replace(/[/\\]/g, ' '));
+    const copy = copyAt(uid, name);
     const options = { headers: await bearer(), idempotent: true };
     const file = await File.downloadFileAsync(`${API}/files/${uid}?download=true`, copy, options);
     await shareAsync(file.uri);
 }
 
 export async function shareAnswer(chatUid: string, id: number, format: string) {
-    const copy = new File(Paths.cache, `answer-${id}.${format}`);
+    const copy = copyAt(chatUid, `answer-${id}.${format}`);
     const options = { headers: await bearer(), idempotent: true };
     const address = `${API}/chats/${chatUid}/messages/${id}/download?format=${format}`;
     await shareAsync((await File.downloadFileAsync(address, copy, options)).uri);

@@ -75,6 +75,20 @@ async fn files_of_a_folder_belong_to_its_owner(app: Application) -> laravel::Res
         "prices.txt"
     );
     assert!(meanings::find(stranger.id, &shelf, "cheap", 5).await?.is_empty());
+
+    // The file came from a chat of another person, and that chat is closed to this one now.
+    let owner_id = stranger.id;
+    db::query!("UPDATE files SET user_id = {owner_id}").update().await?;
+    assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
+    let left: Value = app
+        .get(format!("/folders/{folder}/files"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(left, json!([]));
+    db::query!("UPDATE files SET user_id = {user.id}").update().await?;
+
     app.delete(&address).acting_as(&user).await.assert_status(204);
     assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
     Ok(())

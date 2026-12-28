@@ -24,13 +24,15 @@ function all() {
 function save() {
     listeners.forEach((listener) => listener());
     clearTimeout(timer);
-    timer = setTimeout(() => {
-        try {
-            place().writeSync(JSON.stringify(known));
-        } catch {
-            // Without a place on the device the choice lives until the app is closed.
-        }
-    }, WRITE_AFTER);
+    timer = setTimeout(write, WRITE_AFTER);
+}
+
+function write() {
+    try {
+        place().writeSync(JSON.stringify(known));
+    } catch {
+        // Without a place on the device the choice lives until the app is closed.
+    }
 }
 
 function listen(listener: () => void) {
@@ -44,7 +46,9 @@ function listen(listener: () => void) {
 /** What one person has chosen and ticked must not wait for the next one. */
 export function forgetKept() {
     known = {};
-    save();
+    listeners.forEach((listener) => listener());
+    clearTimeout(timer);
+    write();
 }
 
 /** A state that is still there after the app is opened again. */

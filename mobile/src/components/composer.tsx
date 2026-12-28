@@ -32,6 +32,7 @@ import { Picture } from '@/components/picture';
 import { attempt, toast } from '@/components/toast';
 import { Card, IconButton, Line, Row, Sheet, Txt } from '@/components/ui';
 import { reason, upload, type Picked } from '@/lib/api';
+import { drafts } from '@/lib/drafts';
 import { t } from '@/lib/i18n';
 import type { Me } from '@/lib/session';
 import { float, FONTS, useColors } from '@/lib/theme';
@@ -45,8 +46,6 @@ interface Attached {
     name: string;
     card?: FileCard;
 }
-
-const drafts = new Map<string, string>();
 
 export interface ComposerHandle {
     /** Begins the question for the person. */
@@ -76,6 +75,8 @@ export function Composer(props: ComposerProps) {
     const colors = useColors();
     const input = useRef<TextInputInstance>(null);
     const [text, setText] = useState(drafts.get(draftKey) ?? '');
+    // The words that a dictation is added to when it is ready.
+    const typed = useRef(text);
     const [files, setFiles] = useState<Attached[]>(
         (props.files ?? []).map((card) => ({ key: card.uid, name: card.name, card })),
     );
@@ -87,6 +88,7 @@ export function Composer(props: ComposerProps) {
 
     useEffect(() => {
         if (editing) {
+            typed.current = editing.content;
             setText(editing.content);
             input.current?.focus();
         }
@@ -96,6 +98,7 @@ export function Composer(props: ComposerProps) {
     const uploading = files.some((file) => !file.card);
     const ready = (text.trim() !== '' || files.length > 0) && !uploading && !sending && !answering;
     const change = (next: string) => {
+        typed.current = next;
         setText(next);
         if (!editing) {
             drafts.set(draftKey, next);
@@ -180,7 +183,7 @@ export function Composer(props: ComposerProps) {
             try {
                 const words = await dictation.finish();
                 if (words) {
-                    setText((known) => [known.trim(), words].filter(Boolean).join(' '));
+                    change([typed.current.trim(), words].filter(Boolean).join(' '));
                 } else {
                     toast(t('Nothing was heard.'));
                 }
@@ -215,7 +218,8 @@ export function Composer(props: ComposerProps) {
                         label={t('Cancel')}
                         onPress={() => {
                             onEditEnd?.();
-                            setText(drafts.get(draftKey) ?? '');
+                            typed.current = drafts.get(draftKey) ?? '';
+                            setText(typed.current);
                         }}
                     />
                 </View>

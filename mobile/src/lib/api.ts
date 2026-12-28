@@ -19,7 +19,11 @@ type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** The token lives for a minute, so every request takes a fresh one. */
 export async function bearer(): Promise<Record<string, string>> {
-    const token = await getClerkInstance().session?.getToken();
+    const token = await getClerkInstance()
+        .session?.getToken()
+        .catch(() => {
+            throw offline();
+        });
 
     return token ? { Authorization: `Bearer ${token}` } : {};
 }

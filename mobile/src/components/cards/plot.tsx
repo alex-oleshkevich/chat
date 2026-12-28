@@ -81,6 +81,7 @@ export function Plot({ label, labels, series, look, colors: places, format, form
                     style={{ flex: 1, height: HEIGHT }}
                     onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
                     onStartShouldSetResponder={() => true}
+                    onResponderTerminationRequest={() => false}
                     onResponderGrant={point}
                     onResponderMove={point}
                     onResponderRelease={() => setAt(undefined)}

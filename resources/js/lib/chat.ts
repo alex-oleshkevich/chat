@@ -175,7 +175,8 @@ function answers(messages: ReadonlyMap<number, Message>, head: number | null, as
 }
 
 function arrived(state: ChatState, question: Question) {
-    return state.known.values().some((message) => message.client_id === question.client_id);
+    // Phones have no helpers on iterators.
+    return [...state.known.values()].some((message) => message.client_id === question.client_id);
 }
 
 /** The visible branch: from the newest message up through its parents. */
