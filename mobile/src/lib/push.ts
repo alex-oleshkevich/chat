@@ -30,6 +30,8 @@ Notifications.setNotificationHandler({
 });
 
 let registering: Promise<boolean> | undefined;
+/** Grows when the person leaves, so a registration begun before that stops. */
+let leaves = 0;
 
 /** Tells the server where to send notices, if the person has allowed them. */
 export function register(ask: boolean) {
@@ -39,6 +41,7 @@ export function register(ask: boolean) {
 }
 
 async function subscribe(ask: boolean) {
+    const begun = leaves;
     if (!Device.isDevice || !project) {
         return false;
     }
@@ -61,6 +64,9 @@ async function subscribe(ask: boolean) {
         { identifier: 'no', buttonTitle: t('No'), options: { opensAppToForeground: true } },
     ]);
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: project });
+    if (begun !== leaves) {
+        return false;
+    }
     await send('POST', '/phones', { token });
 
     return true;
@@ -68,6 +74,7 @@ async function subscribe(ask: boolean) {
 
 /** This phone must not get the notices of a person who has left it. */
 export async function unregister() {
+    leaves += 1;
     // One that is still on its way would bring the phone back.
     await registering?.catch(() => undefined);
     if (canPush && (await Notifications.getPermissionsAsync()).granted) {

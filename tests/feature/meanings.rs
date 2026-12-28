@@ -80,14 +80,25 @@ async fn files_of_a_folder_belong_to_its_owner(app: Application) -> laravel::Res
     let owner_id = stranger.id;
     db::query!("UPDATE files SET user_id = {owner_id}").update().await?;
     assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
-    let left: Value = app
-        .get(format!("/folders/{folder}/files"))
+    app.get(format!("/folders/{folder}/files"))
         .acting_as(&user)
         .await
         .assert_ok()
-        .json();
-    assert_eq!(left, json!([]));
+        .assert_exact_json(json!([]));
     db::query!("UPDATE files SET user_id = {user.id}").update().await?;
+
+    // The file belongs to a team the person is not in any more.
+    let own = db::query!("SELECT workspace_id FROM files").scalar::<i64>().await?;
+    db::query!("UPDATE files SET workspace_id = (SELECT workspace_id FROM members WHERE user_id = {owner_id})")
+        .update()
+        .await?;
+    assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());
+    app.get(format!("/folders/{folder}/files"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!([]));
+    db::query!("UPDATE files SET workspace_id = {own}").update().await?;
 
     app.delete(&address).acting_as(&user).await.assert_status(204);
     assert!(meanings::find(user.id, &shelf, "cheap", 5).await?.is_empty());

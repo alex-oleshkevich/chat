@@ -320,7 +320,8 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
                 "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                    JOIN folder_files k ON k.file_id = f.id JOIN folders o ON o.id = k.folder_id
                  WHERE k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL
-                   AND (f.user_id = {user_id} OR EXISTS (
+                   AND ((f.user_id = {user_id} AND EXISTS (SELECT 1 FROM members w
+                     WHERE w.workspace_id = f.workspace_id AND w.user_id = {user_id} AND w.disabled_at IS NULL)) OR EXISTS (
                      SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id
                        JOIN chat_access a ON a.chat_id = m.chat_id WHERE mf.file_id = f.id AND a.user_id = {user_id}))"
             )

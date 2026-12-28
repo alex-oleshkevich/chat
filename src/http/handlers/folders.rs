@@ -93,12 +93,13 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
 pub async fn files(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Json<Vec<FileCard>>> {
     chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
 
-    // A file of another person stays only while their chat is open to this one.
+    // Only what the person may still open: they could have left the team or the chat the file is from.
     let user_id = user.id;
     let known: Vec<StoredFile> = db::query!(
         "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, NULL AS text, f.note
          FROM folder_files k JOIN files f ON f.id = k.file_id
-         WHERE k.folder_id = {id} AND f.deleted_at IS NULL AND (f.user_id = {user_id} OR EXISTS (
+         WHERE k.folder_id = {id} AND f.deleted_at IS NULL AND ((f.user_id = {user_id} AND EXISTS (SELECT 1 FROM members s
+             WHERE s.workspace_id = f.workspace_id AND s.user_id = {user_id} AND s.disabled_at IS NULL)) OR EXISTS (
            SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id
              JOIN chat_access a ON a.chat_id = m.chat_id WHERE mf.file_id = f.id AND a.user_id = {user_id}))
          ORDER BY f.name"

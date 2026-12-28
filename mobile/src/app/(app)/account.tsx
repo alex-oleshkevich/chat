@@ -74,7 +74,9 @@ export default function Account() {
     async function leave() {
         setLeaving(true);
         await unregister().catch(() => undefined);
-        await attempt(signOut());
+        if (!(await attempt(signOut()))) {
+            register(false).catch(() => undefined);
+        }
         setLeaving(false);
     }
 

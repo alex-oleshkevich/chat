@@ -1,6 +1,7 @@
 import { useAuth } from '@clerk/expo';
 import { Stack } from 'expo-router';
 import { CloudOffIcon } from 'lucide-react-native';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -20,7 +21,8 @@ export default function AppLayout() {
     const wide = useWide();
     const { signOut } = useAuth();
     const { data: me, error, refetch } = useMe();
-    usePush(me !== undefined);
+    const [leaving, setLeaving] = useState(false);
+    usePush(me !== undefined && !leaving);
     useUpkeep(me);
 
     if (!me) {
@@ -35,11 +37,14 @@ export default function AppLayout() {
                                 <Button onPress={() => void refetch()}>{t('Try again')}</Button>
                                 <Button
                                     kind="plain"
-                                    onPress={() =>
+                                    busy={leaving}
+                                    onPress={() => {
+                                        setLeaving(true);
                                         void unregister()
                                             .catch(() => undefined)
                                             .then(() => attempt(signOut()))
-                                    }
+                                            .then(() => setLeaving(false));
+                                    }}
                                 >
                                     {t('Sign out')}
                                 </Button>

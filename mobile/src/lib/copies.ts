@@ -17,8 +17,12 @@ export function dropCopies() {
         place(),
         ...['DocumentPicker', 'ImagePicker', 'Audio', 'ExpoAudio'].map((name) => new Directory(Paths.cache, name)),
     ]) {
-        if (folder.exists) {
-            folder.delete();
+        try {
+            if (folder.exists) {
+                folder.delete();
+            }
+        } catch {
+            // One that is in use must not keep the others.
         }
     }
 }

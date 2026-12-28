@@ -129,13 +129,11 @@ function Last({ item: { state, last, gist } }: { item: Task }) {
         );
     }
 
-    return (
-        gist && (
-            <Txt tone="muted" numberOfLines={2}>
-                {gist}
-            </Txt>
-        )
-    );
+    return gist ? (
+        <Txt tone="muted" numberOfLines={2}>
+            {gist}
+        </Txt>
+    ) : null;
 }
 
 function NoTasks() {

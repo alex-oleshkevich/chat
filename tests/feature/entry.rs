@@ -372,7 +372,8 @@ async fn a_phone_is_let_go_with_its_sign_in(app: Application) -> laravel::Result
             .assert_no_content();
     }
 
-    let event = json!({ "type": "session.revoked", "data": { "id": "sess_1", "user_id": "user_1" } });
+    // Clerk says so when the time of a session is over.
+    let event = json!({ "type": "session.ended", "data": { "id": "sess_1", "user_id": "user_1" } });
     tell(&app, &event, b"secret").await.assert_no_content();
 
     let left = db::query!("SELECT group_concat(token) FROM phones")

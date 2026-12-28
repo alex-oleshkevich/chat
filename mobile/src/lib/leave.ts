@@ -18,6 +18,7 @@ export function forgetPerson() {
         () => Image.clearMemoryCache(),
         () => Image.clearDiskCache(),
         () => Notifications.setBadgeCountAsync(0),
+        () => Notifications.clearLastNotificationResponse(),
         () => Notifications.dismissAllNotificationsAsync(),
     ];
     for (const chore of chores) {
