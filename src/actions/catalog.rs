@@ -683,7 +683,7 @@ mod tests {
     fn models_are_told_apart_by_what_they_give() {
         let read = |gives: &str, pricing: Value, skus: Value| {
             let model = json!({ "id": "a/b", "architecture": { "input_modalities": ["text"], "output_modalities": [gives] },
-                "supported_parameters": [], "pricing": pricing, "pricing_skus": skus });
+                "supported_parameters": [], "pricing": pricing, "videos": { "pricing_skus": skus } });
             let model = read_model(&model).unwrap();
 
             (model.purpose, model.unit_nano, model.sees_images || model.uses_tools)

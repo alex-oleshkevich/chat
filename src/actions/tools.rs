@@ -506,7 +506,7 @@ async fn make_video(
             value: prompt.clone(),
         };
         let price = Row {
-            label: model.name.clone(),
+            label: lang::get!("Price").to_string(),
             value: lang::get!("about :share % of your plan", share = share.max(1)).to_string(),
         };
         desk.confirm(
@@ -514,7 +514,7 @@ async fn make_video(
             "make_video",
             &lang::get!("Make a video"),
             vec![what, price],
-            &lang::get!("Your plan"),
+            &model.name,
             false,
         )
         .await?;
