@@ -8,6 +8,7 @@ use laravel::{crypt, db, lang};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::actions::price_list::{self, PriceList, plain};
 use crate::models::{ProviderKind, Purpose};
 use crate::support::clock::now_ms;
 use crate::support::price::Price;
@@ -94,9 +95,22 @@ pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> lar
         .collect())
 }
 
-/// The models with prices and abilities. Makers do not publish those, so they are taken from the public list of the
-/// reseller, which sells at the price of the maker.
+/// The models with their abilities and the prices of models.dev. What it does not know keeps the price of the provider.
 pub async fn offers(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
+    let mut models = able(kind, base_url, key).await?;
+    let prices = PriceList::of(kind).await;
+    for model in &mut models {
+        let Some(cost) = prices.cost(&model.slug) else { continue };
+        let unit = price_list::unit(cost, model.purpose, picture_tokens(&model.slug));
+        model.price = price_list::price(cost).or(model.price.take());
+        model.unit_nano = unit.map(unit_nano).or(model.unit_nano);
+    }
+
+    Ok(models)
+}
+
+/// Makers do not publish the abilities of their models, so those are taken from the public list of the reseller.
+async fn able(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
     let mut models = fetch(kind, base_url, key).await?;
     if kind == ProviderKind::Deepseek {
         models.iter_mut().for_each(price_of_deepseek);
@@ -136,28 +150,7 @@ pub async fn offers(kind: ProviderKind, base_url: &str, key: Option<&str>) -> la
         .collect())
 }
 
-/// One spelling for `claude-opus-5.6`, `claude-opus-5-6` and `claude-opus-5-6-20261221`.
-fn plain(slug: &str) -> String {
-    let slug = slug.replace('.', "-");
-    let digits = |text: &str| text.chars().all(|sign| sign.is_ascii_digit());
-    if let Some((name, date)) = slug.rsplit_once('-')
-        && date.len() == 8
-        && digits(date)
-    {
-        return name.to_owned();
-    }
-    if let Some((at, date)) = slug.len().checked_sub(11).and_then(|at| Some((at, slug.get(at..)?)))
-        && date.starts_with("-20")
-        && date.split('-').skip(1).all(digits)
-        && date.matches('-').count() == 3
-    {
-        return slug[..at].to_owned();
-    }
-
-    slug
-}
-
-// DeepSeek charges twice as much in its busy hours, and the bill must never be below the cost. Checked 2026-12-26.
+// Its abilities, and its prices of the busy hours for when models.dev is silent. Checked 2026-12-26.
 // https://api-docs.deepseek.com/quick_start/pricing
 fn price_of_deepseek(model: &mut CatalogModel) {
     let (input, output, cache_read, sees_images) = match model.slug.as_str() {
@@ -337,11 +330,7 @@ fn request_price(model: &Value) -> Option<f64> {
 fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
     let pricing = &model["pricing"];
     let price = match purpose {
-        Purpose::Image => {
-            let google = model["id"].as_str().is_some_and(|slug| slug.starts_with("google/"));
-
-            dollars(&pricing["image_output"])? * if google { GOOGLE_PICTURE_TOKENS } else { PICTURE_TOKENS }
-        }
+        Purpose::Image => dollars(&pricing["image_output"])? * picture_tokens(model["id"].as_str()?),
         Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
         Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
         Purpose::Video => second_of_video(&model["videos"]["pricing_skus"])?,
@@ -349,11 +338,23 @@ fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
         _ => return None,
     };
 
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a price of one unit is a few dollars at most"
-    )]
-    Some((price * 1e9).round() as i64)
+    Some(unit_nano(price))
+}
+
+fn picture_tokens(slug: &str) -> f64 {
+    if slug.starts_with("google/") {
+        GOOGLE_PICTURE_TOKENS
+    } else {
+        PICTURE_TOKENS
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a price of one unit is a few dollars at most"
+)]
+fn unit_nano(usd: f64) -> i64 {
+    (usd * 1e9).round() as i64
 }
 
 // Every family names its price differently, so the most usual size is looked for first.
@@ -676,13 +677,6 @@ mod tests {
             Some(3_000_000_000)
         );
         assert_eq!(left(&Value::Null, &Value::Null), None);
-    }
-
-    #[test]
-    fn makers_and_the_reseller_spell_a_model_differently() {
-        assert_eq!(plain("claude-opus-5.6"), plain("claude-opus-5-6-20261221"));
-        assert_eq!(plain("gpt-5.5"), plain("gpt-5.5-2026-04-23"));
-        assert_ne!(plain("gpt-5.4"), plain("gpt-5.4-mini"));
     }
 
     #[test]
