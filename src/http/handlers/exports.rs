@@ -11,7 +11,7 @@ pub struct Format {
 
 async fn render(markdown: String, title: &str, format: &str) -> laravel::Result<Response> {
     let (bytes, ending) = match format {
-        "docx" => (exports::docx(&markdown)?, "docx"),
+        "docx" => (exports::docx(markdown).await?, "docx"),
         "pdf" => (exports::pdf(markdown).await?, "pdf"),
         _ => (markdown.into_bytes(), "md"),
     };

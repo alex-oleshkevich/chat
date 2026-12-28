@@ -5,6 +5,7 @@ mod choices;
 mod design;
 mod drafts;
 mod entry;
+mod folders;
 mod meanings;
 mod photos;
 mod plans;

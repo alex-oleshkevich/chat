@@ -20,6 +20,13 @@ export interface Folder {
     instructions: string;
 }
 
+export interface FolderMemory {
+    text: string;
+    /** The chats of the folder also know the memory for all chats. */
+    sees_common: boolean;
+    updated_at: number;
+}
+
 export interface Model {
     id: number;
     name: string;
@@ -303,13 +310,6 @@ export interface Skill extends SkillDraft {
     mine: boolean;
     author: string;
     updated_at: number;
-}
-
-declare module '@inertiajs/core' {
-    export interface InertiaConfig {
-        sharedPageProps: SharedProps;
-        flashDataType: { toast?: string; invite_link?: string };
-    }
 }
 
 export interface PlanCard {

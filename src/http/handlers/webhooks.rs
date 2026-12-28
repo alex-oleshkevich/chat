@@ -30,7 +30,7 @@ pub async fn clerk(request: Request) -> laravel::Result<StatusCode> {
     let found = async |clerk_id: String| User::first_where(User::clerk_id.eq(&clerk_id)).await;
 
     match event["type"].as_str().unwrap_or_default() {
-        "session.revoked" | "session.removed" => {
+        "session.ended" | "session.revoked" | "session.removed" => {
             if let Some(user) = found(person("user_id")).await? {
                 identity::sign_out(user.id, data["id"].as_str()).await?;
             }

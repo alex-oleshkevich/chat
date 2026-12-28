@@ -147,6 +147,7 @@ pub fn routes(route: &mut Router) {
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
             route.delete("/folders/{id}", folders::destroy);
+            route.get("/folders/{id}/memory", folders::memory);
             route.get("/folders/{id}/files", folders::files);
             route.put("/folders/{id}/files/{uid}", folders::add_file);
             route.delete("/folders/{id}/files/{uid}", folders::remove_file);

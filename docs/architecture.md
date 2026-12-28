@@ -64,6 +64,18 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 
 Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
+## The border of a folder
+
+What a model learns in a folder stays there. `actions/folders.rs` holds the rules, and `docs/research/08-folder-memory.md` the reasons.
+
+- A folder has its own memory, `folders.memory`. "Remember this" in its chats writes there and nowhere else. The memory for all chats is also seen inside unless `sees_common` is off.
+- A model finds past chats and files only on its own side: `Shelf::Inside` in a folder, `Shelf::Common` outside of any. The person's own search is `Shelf::Everything`.
+- The address of a file or an artifact does not open the border. Tools take both through `Desk::file` and `Desk::artifact`, never straight from the library.
+- `apart` marks chats, files and artifacts that came from a folder which is gone or which they were taken out of. Other chats do not look into them until the person moves the chat by hand.
+- A task ordered in a folder works in that folder. A guest of a shared chat neither sees the memory of its folder nor carries anything into their own.
+
+A new tool that reads something of the person has to ask the same question: from which side of the border does it look?
+
 ## Editors
 
 Editors take the whole screen, and their first button leads out. `components/studio.tsx` is their frame: tools to the left, settings to the right, versions or the track below. A page is edited over its chat (`/c/{chat}?artifact={uid}`), so the chat stands beside it and keeps its state; without a wide screen the same view is a page of its own, `/a/{uid}`.

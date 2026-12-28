@@ -16,6 +16,7 @@ type Patch = Partial<{
 }>;
 
 type Target = Pick<ChatItem, 'uid'>;
+type Movable = Pick<ChatItem, 'uid' | 'folder_id'>;
 
 async function change(work: Promise<unknown>) {
     try {
@@ -32,6 +33,20 @@ async function change(work: Promise<unknown>) {
 
 export function patchChat(chat: Target, patch: Patch) {
     return change(send('PATCH', `/c/${chat.uid}`, patch));
+}
+
+/** Takes the chat to another folder, or out of its folder when that is null. */
+export async function moveChat(chat: Movable, folderId: number | null) {
+    if ((await patchChat(chat, { folder_id: folderId ?? 0 })) && chat.folder_id !== null) {
+        tellMoved(chat);
+    }
+}
+
+/** The chat was seen only by its old folder, so the person hears about that and can take it back. */
+export function tellMoved(chat: Movable) {
+    toast(t('Chat moved.'), {
+        action: { label: t('Undo'), onClick: () => void patchChat(chat, { folder_id: chat.folder_id ?? 0 }) },
+    });
 }
 
 export function restoreChat(chat: Target) {

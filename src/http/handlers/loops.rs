@@ -131,6 +131,7 @@ impl LoopForm {
             only_changes: self.only_changes,
             on: self.on,
             strange,
+            from_chat: None,
         })
     }
 }
@@ -264,11 +265,14 @@ pub async fn show(
         None => None,
     };
     let is_past = past.is_some();
+    let folder = db::query!("SELECT f.name FROM chats c JOIN folders f ON f.id = c.folder_id WHERE c.id = {chat_id}")
+        .scalar::<String>()
+        .await?;
 
     Ok(inertia::render(
         "Loops/Show",
         props! {
-            item, runs, shown, work, is_past,
+            item, runs, shown, work, is_past, folder,
         },
     ))
 }

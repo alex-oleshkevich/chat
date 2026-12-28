@@ -15,7 +15,7 @@ const API: &str = "https://api.clerk.com/v1";
 const KEYS: &str = "clerk-keys";
 const SKEW_SECONDS: i64 = 300;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 pub struct Claims {
     pub sub: String,
     pub sid: String,
@@ -133,6 +133,9 @@ pub async fn end_session(sid: &str) {
 pub async fn sign_out(user_id: i64, sid: Option<&str>) -> laravel::Result<()> {
     let sid = sid.unwrap_or_default();
     db::query!("DELETE FROM sessions WHERE user_id = {user_id} AND instr(payload, {sid}) > 0")
+        .delete()
+        .await?;
+    db::query!("DELETE FROM phones WHERE user_id = {user_id} AND ({sid} = '' OR session_id = {sid})")
         .delete()
         .await?;
 
