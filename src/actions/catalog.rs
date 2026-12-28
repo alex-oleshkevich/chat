@@ -60,6 +60,8 @@ impl CatalogModel {
 
 // The provider sizes a picture in tokens; one of about a megapixel takes this many.
 pub const PICTURE_TOKENS: f64 = 4175.0;
+// Google counts its own tokens, and far fewer of them.
+const GOOGLE_PICTURE_TOKENS: f64 = 1290.0;
 
 pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
     let listing = match kind {
@@ -335,7 +337,11 @@ fn request_price(model: &Value) -> Option<f64> {
 fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
     let pricing = &model["pricing"];
     let price = match purpose {
-        Purpose::Image => dollars(&pricing["image_output"])? * PICTURE_TOKENS,
+        Purpose::Image => {
+            let google = model["id"].as_str().is_some_and(|slug| slug.starts_with("google/"));
+
+            dollars(&pricing["image_output"])? * if google { GOOGLE_PICTURE_TOKENS } else { PICTURE_TOKENS }
+        }
         Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
         Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
         Purpose::Video => second_of_video(&model["videos"]["pricing_skus"])?,

@@ -817,7 +817,7 @@ await step('pages', async () => {
 await step('plan', async () => {
     async function trial(dollars) {
         await office.goto(`${base}/admin/plans`);
-        await office.getByLabel('Models, $, once').fill(dollars);
+        await office.getByLabel('Quota, $, once').fill(dollars);
         await office.getByRole('button', { name: 'Save', exact: true }).click();
         await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
     }
