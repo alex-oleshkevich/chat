@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { reason } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { player } from '@/lib/player';
 import { Conversation, hush, readAloud } from '@/lib/voice';
 import type { Message, Outgoing } from '@/types';
 import { cn } from 'cn';
@@ -18,6 +19,7 @@ let conversation: Conversation | undefined;
 export const isTalking = () => conversation !== undefined;
 
 export async function beginTalk() {
+    player.close();
     try {
         conversation ??= await Conversation.open();
 

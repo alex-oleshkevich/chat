@@ -1,6 +1,6 @@
 import { Head, router } from '@inertiajs/react';
-import { ChevronDownIcon } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronDownIcon, LoaderCircleIcon, Volume2Icon } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { SectionHead, Sectioned } from '@/components/section-nav';
@@ -8,8 +8,10 @@ import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { playSample } from '@/lib/player';
 
 type Role = 'image' | 'image_edit' | 'video' | 'music' | 'speech';
 
@@ -71,7 +73,10 @@ export default function Models({ choices, trial }: { choices: Choice[]; trial: b
                 </p>
                 <ul className="divide-y border-y">
                     {choices.map((choice) => (
-                        <Row key={choice.role} choice={choice} onChoose={(id) => choose(choice.role, id)} />
+                        <Fragment key={choice.role}>
+                            <Row choice={choice} onChoose={(id) => choose(choice.role, id)} />
+                            {choice.role === 'speech' && <VoiceRow key={choice.chosen ?? choice.auto} />}
+                        </Fragment>
                     ))}
                 </ul>
                 <p className="mt-3 text-[13px] text-muted-foreground">
@@ -153,6 +158,76 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
                     </Command>
                 </PopoverContent>
             </Popover>
+        </li>
+    );
+}
+
+/** Every model that reads aloud has voices of its own. */
+function VoiceRow() {
+    const [voices, setVoices] = useState<{ names: string[]; now: string }>();
+    const [asking, setAsking] = useState(false);
+
+    useEffect(() => {
+        const abort = new AbortController();
+        // Without a list the model goes on in its usual voice.
+        send<{ names: string[]; now: string }>('GET', '/settings/voice', undefined, abort.signal).then(
+            setVoices,
+            () => undefined,
+        );
+
+        return () => abort.abort();
+    }, []);
+
+    if (!voices) {
+        return null;
+    }
+
+    async function choose(voice: string | null) {
+        if (!voices || !voice) {
+            return;
+        }
+        setVoices({ ...voices, now: voice });
+        try {
+            await send('PUT', '/settings/voice', { voice });
+        } catch (error) {
+            setVoices(voices);
+            toast.error(reason(error));
+        }
+    }
+
+    async function listen() {
+        setAsking(true);
+        try {
+            await playSample('/settings/voice/sample');
+        } catch (error) {
+            toast.error(reason(error));
+        }
+        setAsking(false);
+    }
+
+    return (
+        <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3.5">
+            <div>
+                <h3 className="font-medium">{t('Voice')}</h3>
+                <p className="text-[13px] text-muted-foreground">{t('It reads the answers and talks with you.')}</p>
+            </div>
+            <div className="flex w-64 gap-2 max-sm:w-full">
+                <Button variant="outline" size="icon" aria-label={t('Listen')} disabled={asking} onClick={listen}>
+                    {asking ? <LoaderCircleIcon className="animate-spin" /> : <Volume2Icon />}
+                </Button>
+                <Select value={voices.now} onValueChange={choose}>
+                    <SelectTrigger className="min-w-0 flex-1" aria-label={t('Voice')}>
+                        <SelectValue className="truncate" />
+                    </SelectTrigger>
+                    <SelectContent alignItemWithTrigger={false} className="max-h-80">
+                        {voices.names.map((name) => (
+                            <SelectItem key={name} value={name}>
+                                {name}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+            </div>
         </li>
     );
 }

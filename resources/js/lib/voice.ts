@@ -2,10 +2,11 @@ import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 
 const LONGEST_MS = 10 * 60_000;
+/** How much of a recording a closed page may lose. */
+const PIECE_MS = 10_000;
 
 export interface Recording {
-    /** Ends the recording and gives its words. */
-    finish: () => Promise<string>;
+    finish: () => Promise<File>;
     drop: () => void;
 }
 
@@ -17,9 +18,9 @@ function microphone() {
     });
 }
 
-export async function record(onLimit: () => void): Promise<Recording> {
+export async function record(onLimit: () => void, onPiece: (soFar: File) => void): Promise<Recording> {
     const stream = await microphone();
-    const recording = capture(stream);
+    const recording = capture(stream, onPiece);
     const limit = setTimeout(onLimit, LONGEST_MS);
     const release = () => {
         clearTimeout(limit);
@@ -35,12 +36,23 @@ export async function record(onLimit: () => void): Promise<Recording> {
     };
 }
 
-function capture(stream: MediaStream): Recording {
+function capture(stream: MediaStream, onPiece?: (soFar: File) => void): Recording {
     const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32_000 });
     const pieces: Blob[] = [];
-    recorder.ondataavailable = ({ data }) => pieces.push(data);
+    recorder.ondataavailable = ({ data }) => {
+        pieces.push(data);
+        if (recorder.state !== 'inactive') {
+            onPiece?.(whole());
+        }
+    };
     const ended = new Promise((resolve) => (recorder.onstop = resolve));
-    recorder.start();
+    recorder.start(onPiece && PIECE_MS);
+
+    function whole() {
+        const type = recorder.mimeType.split(';')[0];
+
+        return new File(pieces, `voice.${type.split('/')[1] ?? 'webm'}`, { type });
+    }
 
     async function stop() {
         if (recorder.state !== 'inactive') {
@@ -53,19 +65,24 @@ function capture(stream: MediaStream): Recording {
         drop: () => void stop(),
         async finish() {
             await stop();
-            const type = recorder.mimeType.split(';')[0];
-            const form = new FormData();
-            form.set('audio', new File(pieces, `voice.${type.split('/')[1] ?? 'webm'}`, { type }));
 
-            return (await send<{ text: string }>('POST', '/voice', form)).text;
+            return whole();
         },
     };
+}
+
+export async function wordsOf(recording: File) {
+    const form = new FormData();
+    form.set('audio', recording);
+
+    return (await send<{ text: string }>('POST', '/voice', form)).text.trim();
 }
 
 interface Piece {
     /** Nothing while this part of the answer is still being written. */
     sound: string | null;
     parts: number;
+    letters: number[];
 }
 
 const WAIT_MS = 300;
@@ -84,28 +101,26 @@ function pause(ms: number, signal: AbortSignal) {
     });
 }
 
-const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+export const SILENCE = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+
+/** One part of an answer, as soon as it is written and said. */
+export async function loadPart(url: string, part: number, signal: AbortSignal): Promise<Piece & { sound: string }> {
+    for (;;) {
+        const { sound, ...piece } = await send<Piece>('POST', url, { part }, signal);
+        if (sound !== null) {
+            return { sound, ...piece };
+        }
+        await pause(WAIT_MS, signal);
+    }
+}
 
 let playing: AbortController | undefined;
 
-/** Reads an answer aloud part by part. Only one answer sounds at a time. */
-export async function readAloud(
-    url: string,
-    onSound: () => void,
-    // Phones let only a player started by a tap make a sound, so one player starts at once and says every part.
-    player = new Audio(SILENCE),
-): Promise<void> {
+/** Reads an answer in a conversation, also while it is still being written. */
+export async function readAloud(url: string, onSound: () => void, player: HTMLAudioElement): Promise<void> {
     playing?.abort();
     const { signal } = (playing = new AbortController());
-    const load = async (part: number): Promise<Piece & { sound: string }> => {
-        for (;;) {
-            const { sound, parts } = await send<Piece>('POST', url, { part }, signal);
-            if (sound !== null) {
-                return { sound, parts };
-            }
-            await pause(WAIT_MS, signal);
-        }
-    };
+    const load = (part: number) => loadPart(url, part, signal);
     player.play().catch(() => undefined);
 
     try {
@@ -203,7 +218,7 @@ export class Conversation {
             try {
                 if (await this.utterance(signal)) {
                     onEnd();
-                    const words = (await recording.finish()).trim();
+                    const words = await wordsOf(await recording.finish());
                     signal.throwIfAborted();
                     if (words) {
                         return words;

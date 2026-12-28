@@ -1,4 +1,5 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
+use app::actions::{upkeep, voice};
 use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
@@ -49,9 +50,95 @@ async fn an_answer_is_read_aloud_to_those_who_see_it(app: Application) {
     };
 
     let said: Value = ask(&user, 0).await.assert_ok().json();
-    assert_eq!(said, json!({ "sound": "data:audio/mpeg;base64,c291bmQ=", "parts": 1 }));
+    let letters = said["letters"][0].clone();
+    assert!(letters.as_i64().unwrap() > 0);
+    assert_eq!(
+        said,
+        json!({ "sound": "data:audio/mpeg;base64,c291bmQ=", "parts": 1, "letters": [letters] })
+    );
     ask(&user, 1).await.assert_not_found();
     ask(&stranger, 0).await.assert_not_found();
+
+    assert_eq!(ask(&user, 0).await.assert_ok().json(), said);
+    assert_eq!(calls("speech").await, 1, "hearing it again is free");
+}
+
+async fn calls(kind: &str) -> i64 {
+    db::query!("SELECT count(*) FROM usage_calls WHERE kind = {kind}")
+        .scalar::<i64>()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+#[laravel::test]
+async fn another_voice_reads_the_answer_anew(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("speaker", "speech").await;
+    let uid = start_chat(&app, &user, "What is new?").await;
+    let answer = settled(&app, &user, &uid).await[1]["id"].clone();
+    db::query!("UPDATE providers SET kind = 'openai'")
+        .update()
+        .await
+        .unwrap();
+    let read = async || {
+        app.post(format!("/c/{uid}/messages/{answer}/voice"))
+            .acting_as(&user)
+            .json(json!({ "part": 0 }))
+            .await
+            .assert_ok();
+    };
+    let choose = |voice: &str| {
+        app.put("/settings/voice")
+            .acting_as(&user)
+            .json(json!({ "voice": voice }))
+    };
+    let voices = async || -> Value {
+        app.get("/settings/voice")
+            .acting_as(&user)
+            .json(json!({}))
+            .await
+            .assert_ok()
+            .json()
+    };
+
+    assert_eq!(voices().await["now"], "alloy");
+    read().await;
+    choose("nobody").await.assert_unprocessable();
+    choose("nova").await.assert_no_content();
+    assert_eq!(voices().await["now"], "nova");
+    read().await;
+    read().await;
+
+    assert_eq!(calls("speech").await, 2);
+}
+
+#[laravel::test]
+async fn sounds_of_deleted_answers_are_forgotten(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("speaker", "speech").await;
+    let uid = start_chat(&app, &user, "What is new?").await;
+    let answer = settled(&app, &user, &uid).await[1]["id"].clone();
+    app.post(format!("/c/{uid}/messages/{answer}/voice"))
+        .acting_as(&user)
+        .json(json!({ "part": 0 }))
+        .await
+        .assert_ok();
+    let kept = async || {
+        db::query!("SELECT count(*) FROM speeches")
+            .scalar::<i64>()
+            .await
+            .unwrap()
+    };
+
+    voice::forget_old().await.unwrap();
+    assert_eq!(kept().await, Some(1));
+    db::query!("UPDATE chats SET deleted_at = 1").update().await.unwrap();
+    upkeep::empty_trash().await.unwrap();
+    voice::forget_old().await.unwrap();
+    assert_eq!(kept().await, Some(0));
 }
 
 #[laravel::test]

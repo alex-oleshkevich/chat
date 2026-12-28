@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, upkeep, videos};
+use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, upkeep, videos, voice};
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
@@ -74,6 +74,10 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(1.hours(), upkeep::empty_trash)
                 .name("empty-trash")
+                .when(|host| host.is_server());
+            ticks
+                .every(1.hours(), voice::forget_old)
+                .name("forget-old-speech")
                 .when(|host| host.is_server());
             ticks
                 .every(10.minutes(), charges::release_abandoned)
