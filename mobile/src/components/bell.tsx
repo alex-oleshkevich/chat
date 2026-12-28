@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import {
     BellIcon,
+    CheckCheckIcon,
     CircleQuestionMarkIcon,
     RepeatIcon,
     UsersIcon,
@@ -23,6 +24,7 @@ import { go } from '@/lib/visit';
 import type { MessagePage } from '@/types';
 
 const ICONS: Record<Notice['kind'], LucideIcon> = {
+    answer: CheckCheckIcon,
     ask: CircleQuestionMarkIcon,
     loop: RepeatIcon,
     money: WalletIcon,

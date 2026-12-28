@@ -52,6 +52,8 @@ export interface ComposerHandle {
     /** Begins the question for the person. */
     begin: (text: string) => void;
     pickFiles: () => void;
+    /** Gives a question back to be changed. */
+    put: (question: Outgoing) => void;
 }
 
 interface ComposerProps {
@@ -104,7 +106,7 @@ export function Composer(props: ComposerProps) {
     useEffect(() => () => dictating.current?.drop(), []);
 
     const uploading = files.some((file) => !file.card);
-    const ready = (text.trim() !== '' || files.length > 0) && !uploading && !sending && !answering;
+    const ready = (text.trim() !== '' || files.length > 0) && !uploading && !sending;
     const change = (next: string) => {
         typed.current = next;
         setText(next);
@@ -119,6 +121,15 @@ export function Composer(props: ComposerProps) {
             input.current?.focus();
         },
         pickFiles: () => void attempt(documents()),
+        put: (question) => {
+            change([question.text, text.trim()].filter(Boolean).join('\n\n'));
+            setFiles((known) => [
+                ...known,
+                ...question.files.map((card) => ({ key: card.uid, name: card.name, card })),
+            ]);
+            setDepth(question.depth ?? 'usual');
+            input.current?.focus();
+        },
     }));
 
     async function add(picked: Picked[]) {
@@ -289,7 +300,7 @@ export function Composer(props: ComposerProps) {
                         onPress={() => void dictateOrFinish()}
                     />
                 )}
-                {answering ? (
+                {answering && !ready && !sending ? (
                     <IconButton
                         icon={SquareIcon}
                         tone="onPrimary"

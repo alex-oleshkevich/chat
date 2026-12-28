@@ -8,6 +8,7 @@ import { AppState } from 'react-native';
 import { attempt } from '@/components/toast';
 import { API, bearer, GoneError, send } from '@/lib/api';
 import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
+import type { Line } from '@/lib/line';
 import { EventReader } from '@/lib/sse';
 import type { MessagePage, Outgoing } from '@/types';
 
@@ -38,11 +39,12 @@ const pause = (ms: number, signal: AbortSignal) =>
 
 interface Listener {
     onEvent: (event: Numbered) => void;
+    onLine: (line: Line) => void;
     onReset: () => void;
     onGone: () => void;
 }
 
-async function listen(base: string, from: number, signal: AbortSignal, { onEvent, onReset, onGone }: Listener) {
+async function listen(base: string, from: number, signal: AbortSignal, { onEvent, onLine, onReset, onGone }: Listener) {
     let last = from;
     while (!signal.aborted) {
         const since = Date.now();
@@ -65,6 +67,8 @@ async function listen(base: string, from: number, signal: AbortSignal, { onEvent
                         if (event === 'chat') {
                             last = Number(id);
                             onEvent({ ...(JSON.parse(data) as ServerEvent), seq: last });
+                        } else if (event === 'queue') {
+                            onLine(JSON.parse(data) as Line);
                         } else if (event === 'reset') {
                             return onReset();
                         } else if (event === 'gone') {
@@ -86,19 +90,24 @@ async function listen(base: string, from: number, signal: AbortSignal, { onEvent
 
 type Attempt = (work: Promise<unknown>) => Promise<boolean>;
 
-export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, onGone: () => void) {
+interface Watcher {
+    onLine: (line: Line) => void;
+    onGone: () => void;
+}
+
+export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, { onLine, onGone }: Watcher) {
     const queries = useQueryClient();
     const [state, dispatch] = useReducer(reduce, page, open);
     const [awake, setAwake] = useState(AppState.currentState !== 'background');
     const path = useMemo(() => branch(state), [state]);
     const base = `/chats/${uid}`;
     const { lost, cursor } = state;
-    const latest = useRef({ cursor, onGone });
+    const latest = useRef({ cursor, onLine, onGone });
     const loadingOlder = useRef(false);
     const starting = useRef<Promise<unknown>>(undefined);
 
     useEffect(() => {
-        latest.current = { cursor, onGone };
+        latest.current = { cursor, onLine, onGone };
     });
 
     useEffect(() => {
@@ -151,6 +160,7 @@ export function useChat(uid: string, page: MessagePage, attemptAsk: Attempt, onG
                 waiting.push(event);
                 timer ??= setTimeout(flush, FLUSH_MS);
             },
+            onLine: (line) => latest.current.onLine(line),
             onReset: () => dispatch({ type: 'lost' }),
             onGone: () => latest.current.onGone(),
         });
