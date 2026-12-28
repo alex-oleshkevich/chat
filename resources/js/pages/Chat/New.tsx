@@ -42,6 +42,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     // Without a real name Clerk leaves us the beginning of the address, and nobody is called that.
     const name = user && !user.email.startsWith(`${user.name}@`) ? user.name.split(' ')[0] : undefined;
     const [lastModel, setLastModel] = usePreference<string>('model', '');
+    const [picked, setPicked] = useState<number>();
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
     const [connections, setConnections] = useState<string[] | null>(null);
     const [talking, setTalking] = useState(false);
@@ -52,7 +53,11 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
 
     const folders = sidebar?.folders ?? [];
     const folder = folders.find((candidate) => candidate.id === folder_id);
-    const model = models.find((candidate) => String(candidate.id) === lastModel) ?? models[0];
+    const model =
+        models.find((candidate) => candidate.id === picked) ??
+        models.find((candidate) => candidate.main) ??
+        models.find((candidate) => String(candidate.id) === lastModel) ??
+        models[0];
 
     const canAsk = models.length > 0;
     useEffect(() => {
@@ -170,7 +175,10 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                 draftKey={temporary ? 'temporary:new' : `new:${folder_id ?? 0}`}
                                 models={models}
                                 modelId={model?.id ?? null}
-                                onModelChange={(id) => setLastModel(String(id))}
+                                onModelChange={(id) => {
+                                    setPicked(id);
+                                    setLastModel(String(id));
+                                }}
                                 web={web === 'on'}
                                 onWebChange={(on) => setWeb(on ? 'on' : 'off')}
                                 connections={connections}

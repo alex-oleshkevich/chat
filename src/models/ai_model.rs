@@ -155,6 +155,10 @@ pub struct ModelCard {
     pub maker: String,
     /// Stands in the short list. The rest is found under "All models".
     pub featured: bool,
+    /// Stands in the short list of this person.
+    pub shown: bool,
+    /// New chats of this person start with it.
+    pub main: bool,
     /// How many times more an ordinary answer takes from the plan than one of the first model.
     pub weight: f64,
 }
@@ -178,11 +182,16 @@ impl AiModel {
     }
 
     /// Every model a person may chat with: the ones of the operator's choice first, then the rest by name.
-    pub async fn for_chat() -> laravel::Result<Vec<ModelCard>> {
+    pub async fn for_chat(user_id: Option<i64>) -> laravel::Result<Vec<ModelCard>> {
         db::query!(
-            "WITH chat AS (SELECT *, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer FROM available_models WHERE purpose = 'chat')
+            "WITH chat AS (SELECT m.*, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer,
+                 c.model_id IS NOT NULL AS main, coalesce(p.shown, m.featured) OR c.model_id IS NOT NULL AS shown
+               FROM available_models m
+               LEFT JOIN model_picks p ON p.user_id = {user_id} AND p.model_id = m.id
+               LEFT JOIN model_choices c ON c.user_id = {user_id} AND c.role = 'chat' AND c.model_id = m.id
+               WHERE m.purpose = 'chat')
              SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
-               featured, sees_images, uses_tools, thinks,
+               featured, shown, main, sees_images, uses_tools, thinks,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
              FROM chat
              WHERE featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured))

@@ -987,9 +987,13 @@ await step('memory', async () => {
 await step('models', async () => {
     await page.goto(fair);
     await page.getByRole('button', { name: /^Model: / }).click();
-    await page.getByRole('option', { name: 'Models for pictures, video and sound' }).click();
+    await page.getByRole('option', { name: 'Set up models' }).click();
     await page.waitForURL(/\/settings\/models$/);
+    const star = page.getByRole('button', { name: /^Start new chats with / }).first();
+    await star.click();
+    await page.locator('button[aria-pressed=true][aria-label^="Start new chats with"]').waitFor();
     await check('settings-models');
+    await star.click();
     await page.getByRole('button', { name: 'Video: Auto · Fake Film' }).click();
     await check('settings-models-open');
     await page.getByRole('option', { name: /^Fake Film/ }).click();
@@ -1004,6 +1008,34 @@ await step('models', async () => {
     await page.locator('button[aria-label=Listen]:enabled').waitFor();
     await page.getByRole('combobox', { name: 'Voice' }).waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // New chats start with the starred model, and a hidden one leaves the short list.
+    const starred = page.getByRole('button', { name: 'Start new chats with Fake Small' });
+    await starred.click();
+    await page.getByRole('switch', { name: 'Fake Large' }).click();
+    await page.getByRole('switch', { name: 'Fake Large', checked: false }).waitFor();
+    await page.goto(base);
+    await page.getByRole('button', { name: 'Model: Fake Small' }).click();
+    await page.getByRole('option', { name: 'Set up models' }).waitFor();
+    assert.equal(await page.getByRole('option', { name: /^Fake Large/ }).count(), 0);
+    await check('picker-short');
+    await page.keyboard.press('Escape');
+    await composer.fill('What do we pack?');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.reload();
+    await page.getByText('That is all for').waitFor();
+    await page.getByRole('button', { name: 'Model: Fake Small' }).click();
+
+    // A model chosen among all of them comes back to the list.
+    await page.getByRole('option', { name: 'All models' }).click();
+    await page.getByRole('option', { name: /^Fake Large/ }).click();
+    await page.getByRole('button', { name: 'Model: Fake Large' }).waitFor();
+    await page.goto(`${base}/settings/models`);
+    await page.getByRole('switch', { name: 'Fake Large', checked: true }).waitFor();
+    await starred.click();
+    await page.locator('button[aria-pressed=true][aria-label^="Start new chats with"]').waitFor({ state: 'detached' });
 });
 
 await step('brand', async () => {

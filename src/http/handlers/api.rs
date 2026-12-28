@@ -22,7 +22,7 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
             "own_keys": standing.own_keys,
         },
         "own_keys_open": own_keys::open().await?,
-        "models": AiModel::for_chat().await?,
+        "models": AiModel::for_chat(Some(user.id)).await?,
         "voice": voice::abilities().await?,
         "internet": AiModel::for_job(Job::Search).await.is_ok(),
     })))

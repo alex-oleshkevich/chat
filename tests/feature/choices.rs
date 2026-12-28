@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use app::actions::{catalog, choices};
-use app::models::{AiModel, Job};
+use app::models::{AiModel, Job, User};
 use laravel::db;
 use laravel::http::client;
 use laravel::testing::prelude::*;
@@ -176,5 +176,73 @@ async fn a_picture_costs_what_the_receipts_say(_app: Application) -> laravel::Re
         .scalar::<i64>()
         .await?;
     assert_eq!(price, Some(40_000_000));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_person_keeps_a_short_list_of_models(app: Application) -> laravel::Result<()> {
+    let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
+    let usual = connect_model().await;
+    let rare = add_model("rare-model", "chat").await;
+    let painter = add_model("painter", "image").await;
+    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {rare}")
+        .update()
+        .await?;
+    let show = async |id: i64, shown: bool| {
+        app.put(format!("/settings/picker/{id}"))
+            .acting_as(&ann)
+            .json(json!({ "shown": shown }))
+            .await
+    };
+    let list = async |user: &User| -> laravel::Result<Vec<i64>> {
+        let models = AiModel::for_chat(Some(user.id)).await?;
+        Ok(models
+            .into_iter()
+            .filter(|model| model.shown)
+            .map(|model| model.id)
+            .collect())
+    };
+
+    assert_eq!(list(&ann).await?, [usual]);
+    show(rare, true).await.assert_status(204);
+    show(usual, false).await.assert_status(204);
+    assert_eq!(list(&ann).await?, [rare]);
+    assert_eq!(list(&bob).await?, [usual]);
+
+    show(painter, true).await.assert_not_found();
+    app.put(format!("/settings/picker/{rare}"))
+        .json(json!({ "shown": true }))
+        .await
+        .assert_unauthorized();
+    Ok(())
+}
+
+#[laravel::test]
+async fn new_chats_start_with_the_main_model(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let mine = add_model("my-model", "chat").await;
+    app.put(format!("/settings/picker/{mine}"))
+        .acting_as(&user)
+        .json(json!({ "shown": false }))
+        .await
+        .assert_status(204);
+
+    app.put("/settings/models/chat")
+        .acting_as(&user)
+        .json(json!({ "model_id": mine }))
+        .await
+        .assert_status(204);
+
+    let models = AiModel::for_chat(Some(user.id)).await?;
+    let main: Vec<_> = models.iter().filter(|model| model.main).collect();
+    assert_eq!(main.len(), 1);
+    assert!(main[0].id == mine && main[0].shown);
+
+    let uid = start_chat(&app, &user, "Hello").await;
+    let model_id = db::query!("SELECT model_id FROM chats WHERE uid = {uid}")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(model_id, Some(mine));
     Ok(())
 }

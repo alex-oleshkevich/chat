@@ -46,7 +46,6 @@ import { patchChat } from '@/lib/chat-actions';
 import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { useShortList } from '@/lib/models';
 import { savePage } from '@/lib/installed';
 import { useLine } from '@/lib/line';
 import { useChat, type Company } from '@/lib/use-chat';
@@ -620,16 +619,14 @@ interface RetryMenuProps {
 }
 
 const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
-    const { short } = useShortList(models);
-
     return (
         <DropdownMenu handle={retryMenu}>
             {({ payload }) => (
                 <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
-                        {short
-                            .filter((model) => model.name !== payload?.except)
+                        {models
+                            .filter((model) => model.shown && model.name !== payload?.except)
                             .map((model) => (
                                 <DropdownMenuItem
                                     key={model.id}
