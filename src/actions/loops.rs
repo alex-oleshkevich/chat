@@ -4,7 +4,7 @@ use laravel::{db, lang, str};
 use serde::Serialize;
 
 use crate::actions::answers::{self, Terms};
-use crate::actions::budgets::{self, month_start_ms};
+use crate::actions::budgets::month_start_ms;
 use crate::actions::cadence::Cadence;
 use crate::actions::chats;
 use crate::actions::notices::{self, Kind, Notice};
@@ -393,8 +393,6 @@ async fn question(item: &Loop) -> laravel::Result<String> {
 #[derive(db::FromRow)]
 struct Ended {
     id: i64,
-    user_id: i64,
-    message_id: i64,
     status: String,
     error_code: Option<String>,
     content: String,
@@ -405,7 +403,7 @@ struct Ended {
 
 async fn close_runs() -> laravel::Result<()> {
     let ended: Vec<Ended> = db::query!(
-        "SELECT r.id, l.user_id, m.id AS message_id, m.status, m.error_code, m.content, r.reason, coalesce(r.reason = 'retried', 0) AS retried, u.locale
+        "SELECT r.id, m.status, m.error_code, m.content, r.reason, coalesce(r.reason = 'retried', 0) AS retried, u.locale
          FROM loop_runs r JOIN messages m ON m.id = r.message_id JOIN loops l ON l.id = r.loop_id JOIN users u ON u.id = l.user_id
          WHERE r.status = 'running' AND m.status <> 'streaming'"
     )
