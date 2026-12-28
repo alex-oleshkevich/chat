@@ -26,7 +26,7 @@ export function useMySections(): SectionLink[] {
         { href: '/skills', icon: SquareSlashIcon, name: t('Skills') },
         { href: '/connections', icon: PlugIcon, name: t('Connections') },
         { href: '/settings/brand', icon: PaletteIcon, name: t('Brand') },
-        { href: '/settings/memory', icon: BrainIcon, name: t('Memory') },
+        { href: '/settings/memory', icon: BrainIcon, name: t('Instructions and memory') },
         { href: '/settings/data', icon: ArchiveIcon, name: t('Your data') },
         { href: '/settings/notifications', icon: BellIcon, name: t('Notifications') },
     ];

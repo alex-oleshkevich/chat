@@ -151,13 +151,8 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                 </section>
                 {shelves.has(null) && (
                     <section>
-                        <h2 className="flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground">
-                            {folders.length > 0 ? t('Chats without a folder') : t('Chats')}
-                        </h2>
-                        {shelves.get(null)?.map((chat) => (
-                            <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} />
-                        ))}
-                        <Older chats={shelves.get(null) ?? []} openUid={openUid} />
+                        <h2 className="sr-only">{folders.length > 0 ? t('Chats without a folder') : t('Chats')}</h2>
+                        <ChatList chats={shelves.get(null) ?? []} openUid={openUid} />
                     </section>
                 )}
             </nav>
@@ -213,27 +208,28 @@ function FolderRow({ folder, chats, openUid, isOpenPage, onEdit }: FolderRowProp
                     </Link>
                 </span>
             </div>
-            {open && chats.map((chat) => <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested />)}
-            {open && <Older chats={chats} openUid={openUid} nested />}
+            {open && <ChatList chats={chats} openUid={openUid} nested />}
         </div>
     );
 }
 
-interface OlderProps {
-    /** What is already shown above. */
+interface ChatListProps {
+    /** The newest ones. The rest is read when the person asks for it. */
     chats: ChatItem[];
     openUid: string | undefined;
     nested?: boolean;
 }
 
-function Older({ chats, openUid, nested = false }: OlderProps) {
+function ChatList({ chats, openUid, nested = false }: ChatListProps) {
     const [older, setOlder] = useState<ChatItem[]>([]);
     const [over, setOver] = useState(false);
     const shown = new Set(chats.map((chat) => chat.uid));
+    const all = [...chats, ...older.filter((chat) => !shown.has(chat.uid))];
     const last = older.at(-1) ?? chats.at(-1);
-    if (chats.length < PORTION || !last) {
-        return null;
-    }
+    const hasOlder = chats.length >= PORTION && !over && last !== undefined;
+    const rowOf = (chat: ChatItem) => (
+        <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested={nested} />
+    );
 
     async function read({ folder_id: folder, updated_at: before }: ChatItem) {
         try {
@@ -250,12 +246,15 @@ function Older({ chats, openUid, nested = false }: OlderProps) {
 
     return (
         <>
-            {older
-                .filter((chat) => !shown.has(chat.uid))
-                .map((chat) => (
-                    <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} nested={nested} />
-                ))}
-            {!over && (
+            {nested
+                ? all.map(rowOf)
+                : byAge(all).map(([age, some]) => (
+                      <div key={age} role="group" aria-label={age} className="not-first:mt-2">
+                          <h3 className="flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground">{age}</h3>
+                          {some.map(rowOf)}
+                      </div>
+                  ))}
+            {hasOlder && (
                 <button
                     type="button"
                     className={cn(row, 'w-full text-muted-foreground', nested && 'ps-9')}
@@ -266,6 +265,22 @@ function Older({ chats, openUid, nested = false }: OlderProps) {
             )}
         </>
     );
+}
+
+/** Pinned chats first, then by the days a person remembers. */
+function byAge(chats: ChatItem[]) {
+    const today = new Date().setHours(0, 0, 0, 0);
+    const before = (days: number) => new Date(today).setDate(new Date(today).getDate() - days);
+    const ages: [string, (chat: ChatItem) => boolean][] = [
+        [t('Pinned'), (chat) => chat.pinned],
+        [t('Today'), (chat) => chat.updated_at >= today],
+        [t('Yesterday'), (chat) => chat.updated_at >= before(1)],
+        [t('Last 7 days'), (chat) => chat.updated_at >= before(7)],
+        [t('Earlier'), () => true],
+    ];
+    const groups = Map.groupBy(chats, (chat) => ages.find(([, fits]) => fits(chat))![0]);
+
+    return ages.flatMap(([age]) => (groups.has(age) ? [[age, groups.get(age)!] as const] : []));
 }
 
 interface ChatRowProps {

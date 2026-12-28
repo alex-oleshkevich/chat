@@ -19,6 +19,7 @@ pub async fn show(user: Authenticated<User>, Params(uid): Params<String>) -> lar
     let others: Vec<Other> = db::query!(
         "SELECT uid, name FROM files
          WHERE user_id = {user_id} AND kind = {kind} AND deleted_at IS NULL AND id <> {id}
+           AND coalesce(chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary)
          ORDER BY id DESC LIMIT 30"
     )
     .select_as()

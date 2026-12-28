@@ -1,5 +1,6 @@
 use app::actions::loops;
-use app::models::User;
+use app::actions::memory::{self, Memory};
+use app::models::{Seat, User};
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -419,17 +420,17 @@ async fn a_skill_guides_the_answer_and_stays_out_of_the_question(app: Applicatio
 async fn memory_reaches_new_chats_until_it_is_turned_off(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    app.post("/settings/memory")
+    app.put("/settings/memory")
         .acting_as(&user)
-        .json(json!({ "text": "Prices in euros" }))
+        .json(json!({ "text": "Lives in Gdansk\nPrices in euros", "instructions": "", "updated_at": 0 }))
         .await
-        .assert_no_content();
+        .assert_ok();
 
     let uid = start_chat(&app, &user, "what do you know").await;
     let messages = settled(&app, &user, &uid).await;
     assert_eq!(messages[1]["content"], "Hello knows euros world after 1 turns");
 
-    app.put("/settings/memory")
+    app.put("/settings/memory/on")
         .acting_as(&user)
         .json(json!({ "on": false }))
         .await
@@ -437,6 +438,66 @@ async fn memory_reaches_new_chats_until_it_is_turned_off(app: Application) {
     let uid = start_chat(&app, &user, "what do you know now").await;
     let messages = settled(&app, &user, &uid).await;
     assert_eq!(messages[1]["content"], "Hello world after 1 turns");
+
+    app.put("/settings/memory")
+        .acting_as(&user)
+        .json(json!({ "text": "", "instructions": "Prices in euros", "updated_at": known(&user).await }))
+        .await
+        .assert_ok();
+    let uid = start_chat(&app, &user, "how do you answer").await;
+    let messages = settled(&app, &user, &uid).await;
+    assert_eq!(messages[1]["content"], "Hello knows euros world after 1 turns");
+}
+
+#[laravel::test]
+async fn a_temporary_chat_follows_the_instructions_and_knows_nothing(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    for (text, instructions, answer) in [
+        ("Prices in euros", "", "Hello world after 1 turns"),
+        ("", "Prices in euros", "Hello knows euros world after 1 turns"),
+    ] {
+        app.put("/settings/memory")
+            .acting_as(&user)
+            .json(json!({ "text": text, "instructions": instructions, "updated_at": known(&user).await }))
+            .await
+            .assert_ok();
+        let chat: Value = app
+            .post("/chats")
+            .acting_as(&user)
+            .json(json!({ "client_id": format!("client-{answer}"), "content": "what do you know", "temporary": true }))
+            .await
+            .assert_ok()
+            .json();
+        let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+        assert_eq!(messages[1]["content"], answer);
+    }
+}
+
+async fn known(user: &User) -> i64 {
+    let seat = Seat::of(user).await.unwrap();
+
+    Memory::of(user, &seat).await.unwrap().updated_at
+}
+
+#[laravel::test]
+async fn a_line_from_a_chat_is_not_lost_under_an_open_page(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let seat = Seat::of(&user).await?;
+    memory::add(&user, &seat, "Has a cat").await?;
+    let open_page = known(&user).await;
+    memory::add(&user, &seat, "Has a  dog\n").await?;
+
+    app.put("/settings/memory")
+        .acting_as(&user)
+        .json(json!({ "text": "Has a parrot", "instructions": "", "updated_at": open_page }))
+        .await
+        .assert_status(409);
+    assert_eq!(Memory::of(&user, &seat).await?.text, "Has a cat\nHas a dog");
+
+    memory::forget(&user, &seat, "Has a cat").await?;
+    assert_eq!(Memory::of(&user, &seat).await?.text, "Has a dog");
+    Ok(())
 }
 
 #[laravel::test]

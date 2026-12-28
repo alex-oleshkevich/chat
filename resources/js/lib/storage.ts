@@ -26,21 +26,32 @@ export function usePreference<T extends string>(key: string, fallback: T) {
     return [value, set] as const;
 }
 
+/** The draft of a temporary chat goes away with its tab, as the chat itself goes without a word. */
+const shelf = (key: string) => (key.startsWith('temporary:') ? sessionStorage : localStorage);
+
 export const drafts = {
-    read: (key: string) => localStorage.getItem(`draft:${key}`) ?? '',
+    read: (key: string) => shelf(key).getItem(`draft:${key}`) ?? '',
     write(key: string, text: string) {
         if (text.trim()) {
-            localStorage.setItem(`draft:${key}`, text);
+            shelf(key).setItem(`draft:${key}`, text);
         } else {
-            localStorage.removeItem(`draft:${key}`);
+            shelf(key).removeItem(`draft:${key}`);
         }
     },
 };
 
+/** What was typed in a temporary chat and not sent. */
+export function forgetTexts(uid: string) {
+    drafts.write(`temporary:${uid}`, '');
+    localStorage.removeItem(`queue:${uid}`);
+}
+
 export function clearDrafts() {
-    for (const key of Object.keys(localStorage)) {
-        if (['draft:', 'queue:', 'card:'].some((kind) => key.startsWith(kind))) {
-            localStorage.removeItem(key);
+    for (const store of [localStorage, sessionStorage]) {
+        for (const key of Object.keys(store)) {
+            if (['draft:', 'queue:', 'card:'].some((kind) => key.startsWith(kind))) {
+                store.removeItem(key);
+            }
         }
     }
 }

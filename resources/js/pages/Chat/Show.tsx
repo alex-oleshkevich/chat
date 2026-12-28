@@ -8,6 +8,8 @@ import { ArtifactView, type ArtifactHandle } from '@/components/artifact/artifac
 import { DraftView } from '@/components/artifact/draft';
 import { Back } from '@/components/back';
 import { chatMenu } from '@/components/chat/chat-menu';
+import { DepthNote } from '@/components/chat/depth';
+import { TemporaryActions, TemporaryNote } from '@/components/chat/temporary';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
 import { Bubble } from '@/components/chat/bubble';
 import { MessageView, PointedPart, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
@@ -62,6 +64,8 @@ interface ShowProps {
         room: boolean;
         /** Anybody with the link sees every new message. */
         public: boolean;
+        /** In no list, and goes away by itself. */
+        temporary: boolean;
         me: number;
         connections: string[] | null;
     };
@@ -101,6 +105,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
 
     const model = models.find((candidate) => candidate.id === modelId) ?? models[0];
     const lastStatus = path.at(-1)?.status;
+    const lastDepth = path.findLast((message) => message.role === 'user')?.depth;
     const paused = queue.length > 0 && !answering && lastStatus !== 'done';
 
     // A new artifact opens by itself, as the person asked for it a moment ago.
@@ -165,7 +170,9 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         }
     }, [answering, lastStatus]);
 
-    useEffect(() => (answering ? savePage : undefined), [answering]);
+    // A copy for reading offline would outlive a temporary chat.
+    const kept = !chat.temporary;
+    useEffect(() => (answering && kept ? savePage : undefined), [answering, kept]);
 
     async function chooseModel(id: number) {
         setModelId(id);
@@ -211,7 +218,8 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         retry: (id: number) => retry(id, model?.id ?? null),
         retryWith: retry,
         edit: async (id: number, text: string) => {
-            const question = { text, files: path.find((message) => message.id === id)?.files ?? [] };
+            const old = path.find((message) => message.id === id);
+            const question = { text, files: old?.files ?? [], depth: old?.depth };
             if (!(await ask(question, web, model?.id ?? null, id))) {
                 composer.current?.put(question);
             }
@@ -308,6 +316,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     <MessageScroller className="flex-1">
                         <MessageScrollerViewport aria-label={t('Messages')}>
                             <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
+                                {chat.temporary && !talk.hasMore && <TemporaryNote />}
                                 {talk.hasMore && <Older onVisible={talk.loadOlder} />}
                                 {path.map((message) => (
                                     <MessageScrollerItem
@@ -341,6 +350,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                     >
                                         <div className="flex flex-col gap-6">
                                             <div className="flex flex-col items-end gap-1">
+                                                <DepthNote depth={asking.depth} />
                                                 <QuestionFiles files={asking.files} />
                                                 <PointedPart pointed={asking.pointed} />
                                                 {asking.answers ? (
@@ -383,7 +393,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                 <PlanOver />
                                 <Composer
                                     ref={composer}
-                                    draftKey={chat.uid}
+                                    draftKey={chat.temporary ? `temporary:${chat.uid}` : chat.uid}
                                     models={models}
                                     modelId={model?.id ?? null}
                                     onModelChange={handle.chooseModel}
@@ -391,6 +401,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                     onWebChange={handle.setWeb}
                                     connections={connections}
                                     onConnectionsChange={chat.role === 'owner' ? handle.chooseConnections : undefined}
+                                    depth={lastDepth === 'think' ? 'think' : undefined}
                                     room={chat.room}
                                     onTyping={handle.tellTyping}
                                     onSend={handle.say}
@@ -549,25 +560,31 @@ const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: Cha
                     <span className="max-sm:sr-only">{t('Open by link')}</span>
                 </button>
             )}
-            <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
-                {chat.room ? <UsersIcon /> : <ShareIcon />}
-                <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>
-            </Button>
-            <Menu.Trigger
-                handle={chatMenu}
-                payload={{
-                    uid: chat.uid,
-                    title,
-                    folder_id: folder?.id ?? null,
-                    pinned: listed?.pinned ?? false,
-                    mine: chat.role === 'owner',
-                }}
-                render={
-                    <IconButton label={t('Chat menu')} className="pointer-coarse:size-11">
-                        <EllipsisIcon />
-                    </IconButton>
-                }
-            />
+            {chat.temporary ? (
+                <TemporaryActions uid={chat.uid} />
+            ) : (
+                <>
+                    <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
+                        {chat.room ? <UsersIcon /> : <ShareIcon />}
+                        <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>
+                    </Button>
+                    <Menu.Trigger
+                        handle={chatMenu}
+                        payload={{
+                            uid: chat.uid,
+                            title,
+                            folder_id: folder?.id ?? null,
+                            pinned: listed?.pinned ?? false,
+                            mine: chat.role === 'owner',
+                        }}
+                        render={
+                            <IconButton label={t('Chat menu')} className="pointer-coarse:size-11">
+                                <EllipsisIcon />
+                            </IconButton>
+                        }
+                    />
+                </>
+            )}
         </Bar>
     );
 });

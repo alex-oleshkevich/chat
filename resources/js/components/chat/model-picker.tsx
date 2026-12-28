@@ -78,11 +78,11 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
                             >
                                 <span className="flex min-w-0 flex-col">
                                     <span className="truncate">{model.name}</span>
-                                    {all && model.maker && (
-                                        <span className="truncate text-xs text-muted-foreground">{model.maker}</span>
-                                    )}
+                                    <span className="text-xs text-pretty text-muted-foreground">
+                                        {[all && model.maker, ...goodFor(model)].filter(Boolean).join(' · ')}
+                                    </span>
                                 </span>
-                                <span className="shrink-0 grow text-end text-xs text-muted-foreground">
+                                <span className="shrink-0 grow self-start pt-0.5 text-end text-xs text-muted-foreground">
                                     {weightOf(model)}
                                 </span>
                                 {!all && isAdded(model) && (
@@ -111,6 +111,15 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
         </Popover>
     );
 });
+
+/** What to choose the model for. The price tells how strong it is, the rest is known from its maker. */
+function goodFor({ weight, uses_tools, sees_images }: Model) {
+    return [
+        weight >= 2 ? t('for hard tasks') : weight <= 0.5 ? t('for simple questions') : t('for everyday tasks'),
+        !uses_tools && t('only talks, without the internet and files'),
+        !sees_images && t('does not see pictures'),
+    ];
+}
 
 /** How fast the model uses up the plan beside the first one of the list. */
 function weightOf({ weight }: Model) {

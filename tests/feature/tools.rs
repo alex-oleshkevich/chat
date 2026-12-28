@@ -1,7 +1,13 @@
+use std::io::{Cursor, Write};
+
 use crate::support::{bill, connect_model, person, settled, start_chat};
-use app::actions::{connectors, web};
+use app::actions::{connectors, plans, web};
 use app::models::{Seat, User};
+use base64::Engine;
+use base64::prelude::BASE64_STANDARD;
 use laravel::db;
+use laravel::http::client;
+use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -145,4 +151,111 @@ async fn a_service_cannot_send_sign_in_requests_inside(_app: Application) {
     ] {
         assert!(connectors::check_doors(&named(inside)).await.is_err(), "{inside}");
     }
+}
+
+async fn ask(app: &Application, user: &User, text: &str, depth: &str) -> TestResponse {
+    app.post("/chats")
+        .acting_as(user)
+        .json(json!({ "client_id": format!("client-{text}"), "content": text, "depth": depth }))
+        .await
+}
+
+#[laravel::test]
+async fn only_a_model_that_can_think_is_asked_to(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let model = connect_model().await;
+    for (thinks, text, answer) in [
+        (false, "A hard one", "Hello world after 1 turns"),
+        (true, "A harder one", "Hello with effort world after 1 turns"),
+    ] {
+        db::query!("UPDATE ai_models SET thinks = {thinks} WHERE id = {model}")
+            .update()
+            .await?;
+        let chat: Value = ask(&app, &user, text, "think").await.assert_ok().json();
+        let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+
+        assert_eq!(messages[0]["depth"], "think");
+        assert_eq!(messages[1]["content"], answer);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_research_needs_a_model_that_can_search(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let model = connect_model().await;
+    db::query!("UPDATE ai_models SET uses_tools = 0 WHERE id = {model}")
+        .update()
+        .await?;
+
+    ask(&app, &user, "Compare kilns", "research").await.assert_status(409);
+
+    db::query!("UPDATE ai_models SET uses_tools = 1 WHERE id = {model}")
+        .update()
+        .await?;
+    db::query!("INSERT INTO model_roles (role, model_id) VALUES ('search', {model})")
+        .insert()
+        .await?;
+    let chat: Value = ask(&app, &user, "Compare two kilns", "research")
+        .await
+        .assert_ok()
+        .json();
+    let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+    assert_eq!(
+        (&messages[0]["depth"], &messages[1]["status"]),
+        (&json!("research"), &json!("done"))
+    );
+    Ok(())
+}
+
+/// What the computer sends back: an archive in base64 between the marks of the stream.
+fn parcel(parts: &[(&str, &[u8])]) -> String {
+    let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for (name, bytes) in parts {
+        archive
+            .start_file(*name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(bytes).unwrap();
+    }
+    let archive = BASE64_STANDARD.encode(archive.finish().unwrap().into_inner());
+
+    format!("\x01{archive}\x03\0")
+}
+
+#[laravel::test]
+async fn a_program_prints_and_gives_files_to_the_person(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let token = laravel::crypt::encrypt_string("test-token")?;
+    db::query!("UPDATE platform SET computers_enabled = 1, sprites_token = {token}")
+        .update()
+        .await?;
+    db::query!("UPDATE plans SET computer_hours = 1 WHERE id = 1")
+        .update()
+        .await?;
+    plans::give(user.id, &plans::find(1).await?).await?;
+    let made = parcel(&[("exit", b"0"), ("said", b"5"), ("out/../sum.csv", b"sum\n5\n")]);
+    let _api = client::fake()
+        .with("https://api.sprites.dev/v1/sprites/*/exec*", made)
+        .with("https://api.sprites.dev/v1/sprites/*/stop", 200)
+        .with(
+            "https://api.sprites.dev/v1/sprites*",
+            json!({ "url_settings": { "auth": "sprite" } }),
+        )
+        .prevent_stray_requests()
+        .allow_stray_requests(["http://127.0.0.1*"]);
+
+    let uid = start_chat(&app, &user, "count the prices").await;
+    let answer = settled(&app, &user, &uid).await[1].clone();
+
+    assert_eq!(answer["status"], "done", "{answer}");
+    let step = &answer["steps"][0];
+    assert_eq!((&step["tool"], &step["status"]), (&json!("run_code"), &json!("done")));
+    assert_eq!(step["title"], "Adds the prices");
+    assert_eq!(step["detail"], json!({ "code": "print(2 + 3)", "output": "5" }));
+    assert_eq!(answer["files"][0]["name"], "sum.csv");
+    let file = answer["files"][0]["uid"].as_str().unwrap();
+    let download = app.get(format!("/files/{file}")).acting_as(&user).await;
+    assert_eq!(download.text(), "sum\n5\n");
+    Ok(())
 }
