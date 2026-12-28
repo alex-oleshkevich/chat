@@ -235,7 +235,7 @@ async fn an_admin_changes_the_trial(app: Application) {
     app.put("/admin/plans")
         .with_session(json!({ "admin": [1, 2, i64::MAX] }))
         .json(json!({
-            "plans": plans, "markups": [{ "kind": "video", "permille": 1500 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "own_keys_open": true,
+            "plans": plans, "markups": [{ "kind": "video", "permille": 1500 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
             "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55,
         }))
         .await
@@ -327,7 +327,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
     app.put("/admin/plans")
         .with_session(session.clone())
         .json(json!({
-            "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"own_keys_open":true,
+            "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"free_answers":5,"own_keys_open":true,
             "own_files_bytes":1,"own_loops":1,"model_fee_permille":55
         }))
         .await

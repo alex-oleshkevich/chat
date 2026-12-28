@@ -25,6 +25,7 @@ interface Rules {
     trial_nano: number;
     trial_files_bytes: number;
     trial_loops: number;
+    free_answers: number;
     own_keys_open: boolean;
     own_files_bytes: number;
     own_loops: number;
@@ -299,6 +300,13 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                 label={t('Tasks')}
                                 value={data.trial_loops}
                                 onChange={(value) => setData('trial_loops', Math.round(value))}
+                            />
+                        </Row>
+                        <Row label={t('Free answers a day, when a plan is used up')}>
+                            <Amount
+                                label={t('Free answers a day, when a plan is used up')}
+                                value={data.free_answers}
+                                onChange={(value) => setData('free_answers', Math.round(value))}
                             />
                         </Row>
                         <Row label={t('Fee of the model provider, %')}>

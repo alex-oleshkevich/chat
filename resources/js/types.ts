@@ -235,6 +235,13 @@ export interface MessagePage {
     cursor: number;
 }
 
+/** The free answers of a person whose plan is used up. */
+export interface FreeOffer {
+    model: Pick<Model, 'name' | 'sees_images' | 'uses_tools'>;
+    agreed: boolean;
+    left: number;
+}
+
 export interface SharedProps {
     [key: string]: unknown;
     name: string;
@@ -250,7 +257,16 @@ export interface SharedProps {
     voice?: { hears: boolean; speaks: boolean };
     /** The service has a way to search the internet. */
     internet?: boolean;
-    plan?: { computer: boolean; name: string | null; percent: number; until: number | null; own_keys: boolean };
+    plan?: {
+        computer: boolean;
+        name: string | null;
+        percent: number;
+        until: number | null;
+        own_keys: boolean;
+        /** Nothing more can be paid from it. */
+        over: boolean;
+        free: FreeOffer | null;
+    };
     sidebar?: {
         chats: ChatItem[];
         folders: Folder[];

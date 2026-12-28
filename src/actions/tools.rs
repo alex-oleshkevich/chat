@@ -109,6 +109,27 @@ impl Desk {
         Ok((tools, labels))
     }
 
+    /// Tools that cost the service nothing, for an answer of a free model. A new tool gets here only by hand.
+    pub async fn free_tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
+        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf]
+            .with(cards::tool(self))
+            .with(remember::tool())
+            .with(forget::tool())
+            .with(forms::tool());
+        if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
+            tools = tools.with(read_earlier::tool());
+        }
+        if self.web {
+            tools = tools.with(read_page::tool());
+        }
+        let (services, labels) = connections::tools(self).await?;
+        for tool in services {
+            tools = tools.with(tool);
+        }
+
+        Ok((tools, labels))
+    }
+
     /// The folder of this chat, if it is the person's own and has files to answer from.
     async fn knowledge(&self) -> laravel::Result<Option<i64>> {
         let (chat_id, user_id) = (self.chat_id, self.user.id);

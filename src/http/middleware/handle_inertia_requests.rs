@@ -4,7 +4,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{admins, own_keys, plans};
+use crate::actions::{admins, free, own_keys, plans};
 use crate::http::handlers::chats;
 use crate::models::{AiModel, Job, Purpose, Role, Seat, User};
 
@@ -72,6 +72,8 @@ impl inertia::Middleware for HandleInertiaRequests {
                         "percent": standing.percent(),
                         "until": standing.until,
                         "own_keys": standing.own_keys,
+                        "over": standing.is_over(),
+                        "free": free::offer(user_id).await?,
                         "computer": crate::actions::computers::hours(&standing)>0 && db::query!("SELECT computers_enabled FROM platform").scalar::<bool>().await?.unwrap_or(false),
                     }))
                 }

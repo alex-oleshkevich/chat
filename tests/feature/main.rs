@@ -4,6 +4,7 @@ mod chats;
 mod choices;
 mod design;
 mod entry;
+mod free;
 mod meanings;
 mod photos;
 mod plans;

@@ -13,6 +13,7 @@ struct Rules {
     trial_nano: i64,
     trial_files_bytes: i64,
     trial_loops: i64,
+    free_answers: i64,
     own_keys_open: bool,
     own_files_bytes: i64,
     own_loops: i64,
@@ -68,6 +69,8 @@ pub struct PlansForm {
     trial_files_bytes: i64,
     #[validate(min_value(0))]
     trial_loops: i64,
+    #[validate(between(0, 1000))]
+    free_answers: i64,
     own_keys_open: bool,
     #[validate(min_value(0))]
     own_files_bytes: i64,
@@ -95,7 +98,7 @@ pub struct ExtraForm {
 
 pub async fn index() -> laravel::Result<Page> {
     let rules: Option<Rules> = db::query!(
-        "SELECT trial_nano, trial_files_bytes, trial_loops, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
+        "SELECT trial_nano, trial_files_bytes, trial_loops, free_answers, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
     )
     .select_one_as()
     .await?;
@@ -150,7 +153,7 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
         }
         db::query!(
             "UPDATE platform SET trial_nano = {form.trial_nano}, trial_files_bytes = {form.trial_files_bytes},
-               trial_loops = {form.trial_loops}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
+               trial_loops = {form.trial_loops}, free_answers = {form.free_answers}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
                own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille}"
         )
         .update()

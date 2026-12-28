@@ -202,9 +202,12 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
     let RoleForm { model_id, spare_id } = form;
     let purpose = role.purpose();
     for id in [model_id, spare_id].into_iter().flatten() {
-        let fits = db::query!("SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}")
-            .scalar::<i64>()
-            .await?;
+        let fits = db::query!(
+            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
+               AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))"
+        )
+        .scalar::<i64>()
+        .await?;
         laravel::abort_if(fits.is_none(), 422)?;
     }
 

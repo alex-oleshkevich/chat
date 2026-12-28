@@ -347,6 +347,7 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
                 kind: "loop",
                 aloud: false,
                 rehearsal,
+                free: false,
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
             let answer_id = run.answer_id();

@@ -1,3 +1,4 @@
+import { router, usePage } from '@inertiajs/react';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
@@ -15,6 +16,7 @@ function set(next: string | undefined) {
 export function report(error: unknown) {
     if (error instanceof OverError) {
         set(error.message);
+        router.reload({ only: ['plan'] });
     } else {
         toast.error(reason(error));
     }
@@ -31,4 +33,15 @@ export function useOver() {
         },
         () => over,
     );
+}
+
+/** Nothing while the plan lasts, in a chat with other people and when there is no free model. */
+export function useFree(room = false) {
+    const refused = useOver() !== undefined;
+    const { plan } = usePage().props;
+    if (room || !plan?.free || plan.own_keys || !(plan.over || refused)) {
+        return undefined;
+    }
+
+    return { ...plan.free, ready: plan.free.agreed && plan.free.left > 0 };
 }

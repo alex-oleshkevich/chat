@@ -817,7 +817,7 @@ await step('pages', async () => {
 await step('plan', async () => {
     async function trial(dollars) {
         await office.goto(`${base}/admin/plans`);
-        await office.getByLabel('Models, $, once').fill(dollars);
+        await office.getByLabel('Quota, $, once').fill(dollars);
         await office.getByRole('button', { name: 'Save', exact: true }).click();
         await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
     }
@@ -836,6 +836,40 @@ await step('plan', async () => {
     await page.getByRole('alert', { name: 'Plan' }).waitFor();
     assert.equal(await composer.inputValue(), 'One more question');
     await check('plan-over');
+
+    await office.goto(`${base}/admin/models`);
+    await office.getByRole('button', { name: 'Add a model' }).click();
+    await office.getByRole('option', { name: 'Fake Free' }).click();
+    for (const price of ['Input', 'Output', 'Cache read', 'Cache write']) {
+        await office.getByLabel(`${price}, $ per million`).fill('0');
+    }
+    await office.getByRole('button', { name: 'Add', exact: true }).click();
+    await office.getByRole('dialog').waitFor({ state: 'hidden' });
+    await office.getByRole('combobox', { name: 'Free answers', exact: true }).click();
+    await office.getByRole('option', { name: 'Fake Free' }).click();
+    await office.getByRole('row', { name: 'Free answers' }).getByText('checked').waitFor();
+    await check('admin-free', office);
+
+    await page.goto(fair);
+    await page.getByRole('heading', { name: 'Go on for free with Fake Free?' }).waitFor();
+    await check('free-consent');
+    await page.getByRole('button', { name: 'Agree and go on' }).click();
+    await page.getByRole('heading', { name: 'Fake Free will answer for free' }).waitFor();
+    await check('free-before');
+    await composer.fill('Still here?');
+    await composer.press('Enter');
+    await page.getByText('Fake Free', { exact: true }).waitFor();
+    await answersDone();
+    await check('free-answer');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check('free-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`${base}/settings/data`);
+    await check('free-settings');
+    const consent = page.getByRole('switch', { name: 'May keep my chats, files and memory and learn from them' });
+    await consent.click();
+    await consent.waitFor({ state: 'hidden' });
 
     await office.goto(`${base}/admin/accounts`);
     await office.getByRole('link', { name: /walk-/ }).first().click();

@@ -69,6 +69,8 @@ pub enum Purpose {
 pub enum Job {
     Chat,
     Fast,
+    /// Answers those whose plan is used up.
+    Free,
     Search,
     Image,
     ImageEdit,
@@ -80,9 +82,10 @@ pub enum Job {
 }
 
 impl Job {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Chat,
         Self::Fast,
+        Self::Free,
         Self::Search,
         Self::Image,
         Self::ImageEdit,
@@ -95,7 +98,7 @@ impl Job {
 
     pub fn purpose(self) -> Purpose {
         match self {
-            Self::Chat | Self::Fast | Self::Search => Purpose::Chat,
+            Self::Chat | Self::Fast | Self::Free | Self::Search => Purpose::Chat,
             Self::Image | Self::ImageEdit => Purpose::Image,
             Self::Video => Purpose::Video,
             Self::Speech => Purpose::Speech,
@@ -182,16 +185,19 @@ impl AiModel {
                featured, sees_images, uses_tools,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
              FROM chat
-             WHERE featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured))
+             WHERE (featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured)))
+               AND NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
              ORDER BY is_default DESC, featured DESC, CASE WHEN featured THEN created_at END, CASE WHEN featured THEN id END, name"
         )
         .select_as()
         .await
     }
 
+    /// A free model has a limit and a consent of its own, so it is never picked like the others.
     pub async fn pick(wanted: Option<i64>) -> laravel::Result<Self> {
         let model = db::query!(
             "SELECT * FROM available_models WHERE purpose = 'chat' AND (id = {wanted} OR ({wanted} IS NULL AND featured))
+               AND NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
              ORDER BY is_default DESC, created_at, id LIMIT 1"
         )
         .select_one_as()
@@ -225,7 +231,7 @@ impl AiModel {
             // The search runs beside the model, so the cheapest one will do.
             Job::Search => {
                 db::query!(
-                    "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' AND featured ORDER BY input_pico LIMIT 1"
+                    "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' AND featured AND input_pico > 0 ORDER BY input_pico LIMIT 1"
                 )
                 .select_one_as()
                 .await?
@@ -242,12 +248,12 @@ impl AiModel {
     }
 
     /// Another model of the operator's choice for the time when this one does not answer.
-    pub async fn stand_in(&self) -> laravel::Result<Option<Self>> {
+    pub async fn stand_in(&self, job: Job) -> laravel::Result<Option<Self>> {
         let id = self.id;
 
         db::query!(
             "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
-             WHERE r.role = 'chat' AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
+             WHERE r.role = {job} AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
         )
         .select_one_as()
         .await

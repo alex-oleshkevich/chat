@@ -6,11 +6,21 @@ import { toast } from 'sonner';
 import { SectionHead, Sectioned } from '@/components/section-nav';
 import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
-import { reason } from '@/lib/http';
+import { Switch } from '@/components/ui/switch';
+import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { bring, read, type Found } from '@/lib/import';
 
-export default function Data() {
+async function consent(free: boolean) {
+    try {
+        await send('PUT', '/settings/consent', { free });
+        router.reload({ only: ['free_agreed', 'plan'] });
+    } catch (error) {
+        toast.error(reason(error));
+    }
+}
+
+export default function Data({ free_agreed }: { free_agreed: boolean }) {
     const picker = useRef<HTMLInputElement>(null);
     const [reading, setReading] = useState(false);
     const [found, setFound] = useState<Found>();
@@ -95,6 +105,14 @@ export default function Data() {
                         </>
                     )}
                 </Part>
+                {free_agreed && (
+                    <Part title={t('Free models')}>
+                        <label className="flex items-center justify-between gap-6">
+                            {t('May keep my chats, files and memory and learn from them')}
+                            <Switch checked onCheckedChange={consent} />
+                        </label>
+                    </Part>
+                )}
                 <Part title={t('Take everything with you')}>
                     <p className="text-muted-foreground">
                         {t(

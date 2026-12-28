@@ -18,6 +18,7 @@ pub mod exports;
 pub mod facts;
 pub mod files;
 pub mod forms;
+pub mod free;
 pub mod identity;
 pub mod logos;
 pub mod loops;

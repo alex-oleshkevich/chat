@@ -100,6 +100,7 @@ createServer(async (request, response) => {
                     { id: 'fake-embedding', name: 'Fake Sense' },
                     { id: 'fake-tts', name: 'Fake Voice' },
                     { id: 'fake-transcribe', name: 'Fake Ear' },
+                    { id: 'fake-free', name: 'Fake Free' },
                 ],
             }),
         );
@@ -162,7 +163,8 @@ createServer(async (request, response) => {
     const { messages, stream, response_format, tools } = JSON.parse(body);
     const last = messages.at(-1).content;
     const question = typeof last === 'string' ? last : last.map((part) => part.text ?? '').join('');
-    if (/fail/i.test(question)) {
+    // A question without an answer comes again together with the next one.
+    if (/fail/i.test(question.split('\n').at(-1))) {
         response.writeHead(429, { 'content-type': 'application/json' });
         response.end('{"error":{"message":"slow down"}}');
 

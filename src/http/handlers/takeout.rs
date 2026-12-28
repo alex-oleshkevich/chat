@@ -2,11 +2,14 @@ use laravel::http::Streamed;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
-use crate::actions::takeout;
+use crate::actions::{free, takeout};
 use crate::models::{Seat, User};
 
-pub async fn index(_user: Authenticated<User>) -> Page {
-    inertia::render("Settings/Data", props! {})
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+    Ok(inertia::render(
+        "Settings/Data",
+        props! { free_agreed => free::agreed(user.id).await? },
+    ))
 }
 
 pub async fn show(user: Authenticated<User>) -> laravel::Result<Response> {

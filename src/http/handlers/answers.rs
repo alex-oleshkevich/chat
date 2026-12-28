@@ -11,6 +11,9 @@ use crate::support::live::Live;
 #[validate(authenticated)]
 pub struct Retry {
     model_id: Option<i64>,
+    /// The person knows that a free model answers because their plan is used up.
+    #[serde(default)]
+    free: bool,
 }
 
 pub async fn store(
@@ -31,7 +34,11 @@ pub async fn store(
                 message.id
             };
             let model = AiModel::pick(form.model_id.or(chat.model_id)).await?;
-            let run = answers::begin(&user, &seat, chat.id, question_id, model, Terms::chat(chat.web)).await?;
+            let terms = Terms {
+                free: form.free,
+                ..Terms::chat(chat.web)
+            };
+            let run = answers::begin(&user, &seat, chat.id, question_id, model, terms).await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
         })

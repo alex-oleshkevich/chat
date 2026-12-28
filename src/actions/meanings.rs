@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::{budgets, media};
+use crate::actions::{budgets, media, plans};
 use crate::models::{AiModel, Job, Purpose};
 use crate::support::clock::now_ms;
 
@@ -46,8 +46,9 @@ pub async fn understand() -> laravel::Result<()> {
     };
     forget_other_models(&model.slug).await?;
 
+    let over = over().await?;
     for _ in 0..ROUNDS {
-        let waiting = waiting().await?;
+        let waiting = waiting(&over).await?;
         if waiting.is_empty() {
             break;
         }
@@ -83,14 +84,32 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
     .await
 }
 
-async fn waiting() -> laravel::Result<Vec<Waiting>> {
+/// People whose plan is used up, as a JSON list. Nothing is spent on them, and their texts wait until the plan is there again.
+async fn over() -> laravel::Result<String> {
+    let owners: Vec<i64> = db::query!(
+        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0
+         UNION SELECT user_id FROM files WHERE understood = 0"
+    )
+    .select_as()
+    .await?;
+    let mut over = Vec::new();
+    for owner in owners {
+        if plans::standing(owner).await?.is_over() {
+            over.push(owner);
+        }
+    }
+
+    Ok(json!(over).to_string())
+}
+
+async fn waiting(over: &str) -> laravel::Result<Vec<Waiting>> {
     db::query!(
         "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
            FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
-           WHERE m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY m.id LIMIT 32)
+           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY m.id LIMIT 32)
          UNION ALL
          SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
-           JOIN users u ON u.id = f.user_id WHERE f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY f.id LIMIT 4)"
+           JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT value FROM json_each({over})) AND f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL ORDER BY f.id LIMIT 4)"
     )
     .select_as()
     .await
@@ -288,6 +307,9 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
     let Some(model) = model().await? else {
         return Ok(Vec::new());
     };
+    if plans::standing(user_id).await?.is_over() {
+        return Ok(Vec::new());
+    }
     // shortcut: a question costs about a ten-millionth of a dollar and is not written down; count it when models get dear.
     let (vectors, _) = embed(&model, &[question]).await?;
     let wanted = pack(&vectors[0]);

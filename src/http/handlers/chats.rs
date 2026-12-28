@@ -31,6 +31,9 @@ pub struct NewChatPage {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewChat {
+    /// The person knows that a free model answers because their plan is used up.
+    #[serde(default)]
+    free: bool,
     #[validate(required, min_length(8), max_length(64))]
     client_id: String,
     #[validate(max_length(400_000))]
@@ -131,7 +134,7 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { client_id, content, files, skill, web, aloud, connections, folder_id, model_id } = &form;
+            let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
@@ -162,7 +165,7 @@ pub async fn store(
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
             }
-            let terms = Terms { aloud: *aloud, ..Terms::chat(web) };
+            let terms = Terms { aloud: *aloud, free: *free, ..Terms::chat(web) };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
             Ok((uid, Some(run)))

@@ -14,6 +14,9 @@ pub struct Older {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct NewMessage {
+    /// The person knows that a free model answers because their plan is used up.
+    #[serde(default)]
+    free: bool,
     #[validate(required, min_length(8), max_length(64))]
     client_id: String,
     #[validate(max_length(400_000))]
@@ -92,6 +95,7 @@ pub async fn store(
         db::transaction(async |_| {
             let chat = chats::to_write(&user, &seat, &uid).await?;
             let NewMessage {
+                free,
                 client_id,
                 content,
                 files,
@@ -164,6 +168,7 @@ pub async fn store(
             let seat = chats::payer(&user, &chat).await?;
             let terms = Terms {
                 aloud: *aloud,
+                free: *free,
                 ..Terms::chat(web)
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;

@@ -35,7 +35,7 @@ export function questionArrived() {
     unsure = undefined;
 }
 
-export function useChat(uid: string, page: MessagePage) {
+export function useChat(uid: string, page: MessagePage, free = false) {
     const [state, dispatch] = useReducer(reduce, page, open);
     const [company, setCompany] = useState<Company[]>([]);
     const path = useMemo(() => branch(state), [state]);
@@ -91,7 +91,7 @@ export function useChat(uid: string, page: MessagePage) {
             const changesList = (event: ServerEvent) =>
                 event.type === 'title' || (event.type === 'message' && event.message.role === 'assistant');
             if (events.some(changesList)) {
-                router.reload({ only: ['sidebar'] });
+                router.reload({ only: ['sidebar', 'plan'] });
             }
         };
         const receive = (seq: string, event: ServerEvent) => {
@@ -138,7 +138,9 @@ export function useChat(uid: string, page: MessagePage) {
     async function attempt(work: Promise<unknown>) {
         try {
             await work;
-            forgetOver();
+            if (!free) {
+                forgetOver();
+            }
 
             return true;
         } catch (error) {
@@ -184,6 +186,7 @@ export function useChat(uid: string, page: MessagePage) {
         const { client_id } = question;
         const accepted = await start(
             send('POST', `${base}/messages`, {
+                free,
                 client_id,
                 content,
                 files: uids,
@@ -231,7 +234,7 @@ export function useChat(uid: string, page: MessagePage) {
         ask,
         loadOlder,
         retry: (id: number, modelId: number | null) =>
-            start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId })),
+            start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId, free })),
         openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),
         stop,
     };

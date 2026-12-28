@@ -9,6 +9,7 @@ pub mod choices;
 pub mod comments;
 pub mod computers;
 pub mod connections;
+pub mod consents;
 pub mod elements;
 pub mod exports;
 pub mod files;

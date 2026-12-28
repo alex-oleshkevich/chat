@@ -51,6 +51,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
+import { useFree } from '@/lib/plan';
 import { drafts, usePreference } from '@/lib/storage';
 import type { FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
 import { cn } from 'cn';
@@ -117,12 +118,14 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const typedAt = useRef(0);
     const [callsAi, setCallsAi] = useState(() => CALL.test(drafts.read(draftKey)));
 
-    const model = models.find((candidate) => candidate.id === modelId);
+    const free = useFree(props.room);
+    const model = free?.ready ? free.model : models.find((candidate) => candidate.id === modelId);
     const uploading = attached.pending.length > 0;
     const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
     const hasWords = !empty || attached.files.length > 0 || skill !== null;
     const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
-    const talks = !answering && !hasWords && !disabled && props.onTalk !== undefined && voice?.hears && voice.speaks;
+    const talks =
+        !answering && !hasWords && !disabled && !free && props.onTalk !== undefined && voice?.hears && voice.speaks;
     const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
 
     function noteChange() {
@@ -355,7 +358,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     >
                         <SquareSlashIcon />
                     </IconButton>
-                    {model?.uses_tools && internet && (
+                    {model?.uses_tools && internet && !free && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -392,7 +395,9 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     {props.children}
                     <span className="flex-1" />
                     <DictateButton onWords={handle.dictate} />
-                    <ModelPicker models={models} value={modelId} onChange={props.onModelChange} withMedia />
+                    {!free?.ready && (
+                        <ModelPicker models={models} value={modelId} onChange={props.onModelChange} withMedia />
+                    )}
                     {answering && (
                         <Button
                             type="button"

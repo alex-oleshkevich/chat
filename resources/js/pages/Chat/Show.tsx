@@ -45,6 +45,7 @@ import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useShortList } from '@/lib/models';
+import { forgetOver, useFree } from '@/lib/plan';
 import { savePage } from '@/lib/installed';
 import { useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
@@ -78,7 +79,8 @@ type Aside =
     | { type: 'artifact'; uid: string };
 
 export default function Show({ chat, page, at, share, models }: ShowProps) {
-    const talk = useChat(chat.uid, page);
+    const free = useFree(chat.room);
+    const talk = useChat(chat.uid, page, free?.ready);
     const { path, asking, answering, ask, retry, openVersion } = talk;
     const [modelId, setModelId] = useState(chat.model_id);
     const [web, setWeb] = useState(chat.web);
@@ -169,6 +171,8 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
 
     useEffect(() => (answering ? savePage : undefined), [answering]);
     useEffect(loadCards, []);
+    // Another chat may be short enough for what is left.
+    useEffect(() => () => void forgetOver(), []);
 
     async function chooseModel(id: number) {
         setModelId(id);
@@ -383,7 +387,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                             </p>
                         ) : (
                             <>
-                                <PlanOver />
+                                <PlanOver room={chat.room} />
                                 <Composer
                                     ref={composer}
                                     draftKey={chat.uid}
@@ -437,7 +441,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     onClose={() => setTalking(false)}
                 />
             )}
-            <RetryMenu models={models} onPick={handle.retryWith} />
+            <RetryMenu models={models} free={free?.ready ? free.model.name : undefined} onPick={handle.retryWith} />
             {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={handle.shared} />}
             {at !== null && <OpenAt id={at} />}
         </MessageScrollerProvider>
@@ -671,11 +675,14 @@ function OpenAt({ id }: { id: number }) {
 
 interface RetryMenuProps {
     models: Model[];
-    onPick: (messageId: number, modelId: number) => void;
+    /** The only one that answers while the plan is used up. */
+    free?: string;
+    onPick: (messageId: number, modelId: number | null) => void;
 }
 
-const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
+const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuProps) {
     const { short } = useShortList(models);
+    const choices = free === undefined ? short : [{ id: null, name: free }];
 
     return (
         <DropdownMenu handle={retryMenu}>
@@ -683,7 +690,7 @@ const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
                 <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
-                        {short.map((model) => (
+                        {choices.map((model) => (
                             <DropdownMenuItem
                                 key={model.id}
                                 onClick={() => messageId !== undefined && onPick(messageId, model.id)}

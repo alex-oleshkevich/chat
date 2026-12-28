@@ -83,6 +83,11 @@ impl Standing {
         (self.inside_nano - self.settled_nano).max(0)
     }
 
+    /// Less than a cent pays for no answer.
+    pub fn is_over(&self) -> bool {
+        self.left_nano() < 10_000_000
+    }
+
     pub fn percent(&self) -> i64 {
         percent(self.settled_nano, self.inside_nano)
     }

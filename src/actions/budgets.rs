@@ -18,6 +18,15 @@ pub struct Room {
 }
 
 impl Room {
+    /// A free model takes no money, only one of the answers of the day.
+    pub fn free() -> Self {
+        Self {
+            nano: 1_000_000,
+            status: 402,
+            refusal: String::new(),
+        }
+    }
+
     /// Why something of this price does not fit. A limit with something left in it is not used up.
     pub fn refusal_of(&self, nano: i64) -> String {
         if self.status == 402 && self.nano > 0 && self.nano < nano {
@@ -106,8 +115,12 @@ pub async fn room(user: &User, model: &AiModel, markup: i64) -> laravel::Result<
     if standing.plan.is_none() {
         day = day.min(left_for_trials().await?);
     }
-    let left = (standing.inside_nano - standing.spent_nano) * 1000 / markup;
-    if left > day {
+    let left = if standing.is_over() {
+        0
+    } else {
+        (standing.inside_nano - standing.spent_nano) * 1000 / markup
+    };
+    if left > day.max(0) {
         return Ok(Room {
             nano: day,
             status: 409,

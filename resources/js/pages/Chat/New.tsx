@@ -20,7 +20,7 @@ import {
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { onOpenedFiles, takeShared } from '@/lib/installed';
-import { forgetOver, report } from '@/lib/plan';
+import { forgetOver, report, useFree } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
 import { useWide } from '@/lib/use-wide';
 import { questionArrived, questionId } from '@/lib/use-chat';
@@ -46,6 +46,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const [asked, setAsked] = useState<Outgoing>();
     const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
+    const free = useFree();
 
     const folders = sidebar?.folders ?? [];
     const folder = folders.find((candidate) => candidate.id === folder_id);
@@ -72,6 +73,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
         setAsked(question);
         try {
             const { uid } = await send<{ uid: string }>('POST', '/chats', {
+                free: free?.ready,
                 client_id: questionId([content, ...uids].join()),
                 content,
                 files: uids,
@@ -170,10 +172,12 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                             />
                             {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && (
                                 <div className="mt-4 flex flex-wrap justify-center gap-2 max-md:order-first max-md:mt-0 max-md:mb-4">
-                                    <Button variant="outline" size="sm" onClick={begin(t('Draw a picture:'))}>
-                                        <ImageIcon />
-                                        {t('Draw a picture')}
-                                    </Button>
+                                    {!free && (
+                                        <Button variant="outline" size="sm" onClick={begin(t('Draw a picture:'))}>
+                                            <ImageIcon />
+                                            {t('Draw a picture')}
+                                        </Button>
+                                    )}
                                     <Button variant="outline" size="sm" onClick={begin(t('Make a web page:'))}>
                                         <AppWindowIcon />
                                         {t('Make a web page')}
@@ -182,15 +186,17 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                         <PaperclipIcon />
                                         {t('Ask about a file')}
                                     </Button>
-                                    <Button
-                                        variant="outline"
-                                        size="sm"
-                                        nativeButton={false}
-                                        render={<Link href="/loops/new" />}
-                                    >
-                                        <RepeatIcon />
-                                        {t('Hand over what repeats')}
-                                    </Button>
+                                    {!free && (
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            nativeButton={false}
+                                            render={<Link href="/loops/new" />}
+                                        >
+                                            <RepeatIcon />
+                                            {t('Hand over what repeats')}
+                                        </Button>
+                                    )}
                                 </div>
                             )}
                         </div>

@@ -64,7 +64,7 @@ interface CatalogModel {
     unit_nano: number | null;
 }
 
-type Job = 'fast' | 'search' | 'image_edit' | Purpose;
+type Job = 'fast' | 'free' | 'search' | 'image_edit' | Purpose;
 
 interface ModelRole {
     role: Job;
@@ -133,6 +133,7 @@ export default function ModelsPage({ providers, models, roles }: ModelsProps) {
 const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] => [
     { role: 'chat', purpose: 'chat', name: t('Usual chat'), about: t('New chats start with it') },
     { role: 'fast', purpose: 'chat', name: t('Small things'), about: t('Titles, summaries, memory') },
+    { role: 'free', purpose: 'chat', name: t('Free answers'), about: t('When a plan is used up') },
     {
         role: 'search',
         purpose: 'chat',
@@ -208,7 +209,12 @@ function Roles({ roles, models }: { roles: ModelRole[]; models: Model[] }) {
                 </TableHeader>
                 <TableBody>
                     {jobs().map(({ role, purpose, name, about }) => {
-                        const fit = models.filter((model) => model.purpose === purpose);
+                        const fit = models.filter(
+                            (model) =>
+                                model.purpose === purpose &&
+                                (role !== 'free' ||
+                                    (model.input_pico === 0 && model.output_pico === 0 && !model.is_default)),
+                        );
                         const now = roles.find((item) => item.role === role) ?? { model_id: null, spare_id: null };
                         const chosen =
                             now.model_id ??
