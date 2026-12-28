@@ -29,6 +29,7 @@ pub mod paddle;
 pub mod pages;
 pub mod photos;
 pub mod plans;
+pub mod price_list;
 pub mod profit;
 pub mod push;
 pub mod reports;

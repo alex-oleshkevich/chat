@@ -107,11 +107,15 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
         { "id": "acme/talking-heads", "supported_durations": [4], "supported_resolutions": ["720p"], "supported_frame_images": ["first_frame"],
             "required_input_modalities": ["audio"], "pricing_skus": { "duration_seconds_720p": "0.05" } },
     ] });
+    let prices = json!({ "models": {
+        "acme/films": { "cost": { "video": { "output": { "unit": "second", "price": 0.07 } } } },
+    } });
     let _api = client::fake()
         .with("https://openrouter.ai/api/v1/models*", listing)
         .with("https://openrouter.ai/api/v1/images/models*", images)
         .with("https://openrouter.ai/api/v1/videos/models*", videos)
-        .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }));
+        .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }))
+        .with("https://models.dev/*", prices);
     db::query!(
         "INSERT INTO providers (kind, name, base_url, key_hint, created_at)
          VALUES ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', '', 1)"
@@ -129,6 +133,10 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
         .scalar::<String>()
         .await?;
     assert_eq!(lengths.as_deref(), Some("[4,8]"));
+    let second = db::query!("SELECT unit_nano FROM ai_models WHERE slug = 'acme/films'")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(second, Some(70_000_000));
     // Nobody looked at these yet, so they work only for those who choose them.
     assert!(AiModel::for_job(Job::Image).await.is_err());
     Ok(())
