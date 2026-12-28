@@ -29,7 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { archiveChat, patchChat, removeChat } from '@/lib/chat-actions';
+import { archiveChat, moveChat, patchChat, removeChat } from '@/lib/chat-actions';
 import { t } from '@/lib/i18n';
 import type { ChatItem } from '@/types';
 
@@ -80,7 +80,9 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: (chat: MenuChat) => voi
                                         <DropdownMenuSubContent className="max-h-80 w-52 overflow-y-auto">
                                             <DropdownMenuRadioGroup
                                                 value={chat.folder_id ?? 0}
-                                                onValueChange={(id: number) => patchChat(chat, { folder_id: id })}
+                                                onValueChange={(id: number) =>
+                                                    id !== (chat.folder_id ?? 0) && moveChat(chat, id || null)
+                                                }
                                             >
                                                 <DropdownMenuRadioItem closeOnClick value={0}>
                                                     {t('No folder')}

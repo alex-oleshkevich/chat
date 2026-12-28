@@ -20,6 +20,13 @@ export interface Folder {
     instructions: string;
 }
 
+export interface FolderMemory {
+    text: string;
+    /** The chats of the folder also know the memory for all chats. */
+    sees_common: boolean;
+    updated_at: number;
+}
+
 export interface Model {
     id: number;
     name: string;

@@ -220,12 +220,45 @@ await step('voice', async () => {
     await finish.click();
     await page.waitForFunction(() => document.querySelector('textarea')?.value === 'What do we take to the fair?');
     await composer.fill('');
+    await page.waitForTimeout(400);
+    // What was said is not lost when the words do not come.
+    const kept = page.getByRole('button', { name: 'Write it down', exact: true });
+    await page.route('**/voice', (route) => route.abort());
+    offline = true;
+    await page.getByRole('button', { name: 'Say it by voice' }).click();
+    await finish.waitFor();
+    await page.waitForTimeout(600);
+    await finish.click();
+    await kept.waitFor();
+    await page.unroute('**/voice');
+    await page.reload();
+    offline = false;
+    await kept.waitFor();
+    assert.equal(await composer.inputValue(), '');
+    await check('dictation-kept');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('dictation-kept-phone');
+    await kept.click();
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === 'What do we take to the fair?');
+    await composer.fill('');
+
+    const bar = page.getByRole('group', { name: 'Reading aloud' });
+    const place = bar.getByRole('slider');
     await page.getByRole('button', { name: 'Read aloud' }).last().click();
-    const stop = page.getByRole('button', { name: 'Stop', exact: true });
-    await stop.waitFor();
-    await shot('reading');
-    await stop.click();
-    await page.getByRole('button', { name: 'Read aloud' }).last().waitFor();
+    await page.waitForFunction(() => Number(document.querySelector('[role=group] .slider')?.value) > 0.2);
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    await check('reading-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await check('reading');
+    const paused = await place.inputValue();
+    await page.waitForTimeout(500);
+    assert.equal(await place.inputValue(), paused);
+    await place.fill('0');
+    assert.equal(await place.inputValue(), '0');
+    await bar.getByRole('button', { name: /^Speed 1/ }).click();
+    await bar.getByRole('button', { name: 'Speed 1.25' }).waitFor();
+    await bar.getByRole('button', { name: 'Play' }).click();
+    await bar.waitFor({ state: 'hidden' });
 });
 
 await step('photo', async () => {
@@ -404,6 +437,11 @@ await step('failure', async () => {
     await composer.press('Enter');
     await page.getByRole('alert').waitFor({ timeout: 30_000 });
     await check('failure');
+    await page.getByRole('button', { name: 'Ask another model' }).click();
+    await shot('failure-models');
+    await page.getByRole('menuitem', { name: 'Fake Small' }).click();
+    await page.getByText('2 of 2').waitFor();
+    await page.getByRole('alert').waitFor();
 });
 
 await step('folder', async () => {
@@ -422,7 +460,96 @@ await step('folder', async () => {
     await page.getByRole('main').getByRole('link', { name: 'Spring fair' }).waitFor();
 });
 
+await step('folder-memory', async () => {
+    const settings = page.getByRole('button', { name: 'Folder settings' });
+    const memory = page.getByRole('textbox', { name: 'Memory of the folder' });
+    const row = page.getByRole('button', { name: /^Winter fair/ });
+
+    await page.getByRole('button', { name: 'New folder' }).click();
+    await page.getByLabel('Name').fill('Winter fair');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.waitForURL(/folder=/);
+    await page.getByRole('main').getByRole('button', { name: 'Winter fair' }).waitFor();
+    await check('folder-new-chat');
+    await composer.fill('Remember: the organizer pays late');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.getByText('Remembered in the folder “Winter fair”').waitFor();
+    await check('folder-remembered');
+
+    await row.hover();
+    await settings.last().click();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await memory.waitFor();
+    assert.equal(await memory.inputValue(), 'the organizer pays late');
+    await memory.fill('the organizer pays late\nThe stand is number 12');
+    await page.getByRole('switch', { name: 'Use the memory for all chats too' }).click();
+    await check('folder-memory');
+    await page.getByRole('tab', { name: 'Files' }).click();
+    await check('folder-files');
+    await page.getByRole('tab', { name: 'Rules' }).click();
+    await check('folder-rules');
+    await page.getByRole('textbox', { name: 'Rules for answers' }).fill('Answer briefly.');
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.setViewportSize({ width: 390, height: 700 });
+    await shot('folder-memory-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await memory.waitFor({ state: 'hidden' });
+    await row.hover();
+    await settings.last().click();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await memory.waitFor();
+    assert.match(await memory.inputValue(), /number 12$/);
+    assert.equal(await page.getByRole('switch').isChecked(), false);
+    await page.getByRole('tab', { name: 'Rules' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Rules for answers' }).inputValue(), 'Answer briefly.');
+    await page.keyboard.press('Escape');
+
+    const place = page.getByRole('main').getByRole('link', { name: 'Winter fair' });
+    await page.getByRole('main').getByRole('button', { name: 'Chat menu' }).click();
+    await page.getByRole('menuitem', { name: 'Move to a folder' }).click();
+    await page.getByRole('menuitemradio', { name: 'No folder' }).click();
+    const moved = page.getByText('Chat moved.');
+    await moved.waitFor();
+    await place.waitFor({ state: 'hidden' });
+    // The message comes in slowly.
+    await page.waitForTimeout(500);
+    await check('folder-moved');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await place.waitFor();
+    // A message that goes away gives the focus back.
+    await moved.waitFor({ state: 'detached' });
+});
+
+await step('copy', async () => {
+    await page.goto(fair);
+    const answer = page.locator('[data-message-id]').filter({ hasText: 'That is all for' }).last();
+    await answer.getByRole('button', { name: 'Copy', exact: true }).click();
+    await page.getByRole('button', { name: 'Copied' }).waitFor();
+    const kinds = await page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+
+        return Promise.all(['text/plain', 'text/html'].map(async (type) => (await item.getType(type)).text()));
+    });
+    assert.match(kinds[0], /\*\*do not change\*\*/);
+    assert.match(kinds[1], /<strong[^>]*>do not change<\/strong>/);
+    assert.match(kinds[1], /<table[^>]*border="1"/);
+});
+
 await step('search', async () => {
+    await page.goto(fair);
+    await page.getByRole('button', { name: 'Contents and search in this chat' }).click();
+    await page.getByRole('list', { name: 'Questions' }).getByRole('button').first().waitFor();
+    await check('contents');
+    await page.getByRole('searchbox', { name: 'Find in this chat' }).fill('do not change');
+    const places = page.getByRole('list', { name: 'Found' }).getByRole('button');
+    await places.locator('mark').first().waitFor();
+    await check('contents-found');
+    await places.first().click();
+    await page.waitForFunction(() => CSS.highlights.has('found'));
+    await shot('contents-place');
     await page.keyboard.press('Control+k');
     await shot('palette');
     await page.keyboard.type('third');
@@ -826,6 +953,9 @@ await step('models', async () => {
     await shot('settings-models-phone');
     await page.getByRole('option', { name: /^Auto/ }).click();
     await page.getByRole('button', { name: 'Video: Auto · Fake Film' }).waitFor();
+    await page.getByRole('button', { name: 'Listen' }).click();
+    await page.locator('button[aria-label=Listen]:enabled').waitFor();
+    await page.getByRole('combobox', { name: 'Voice' }).waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
 });
 

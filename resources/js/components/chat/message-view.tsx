@@ -24,7 +24,7 @@ import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
-import { ReadAloudButton } from '@/components/chat/voice';
+import { ReadAloudButton, SpeechBar } from '@/components/chat/voice';
 import { Monogram } from '@/components/sidebar';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
@@ -35,13 +35,18 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
+import { copyAnswer } from '@/lib/copy';
 import { shortDate, t, tn } from '@/lib/i18n';
 import { problemWords } from '@/lib/steps';
 import type { ArtifactLink, FileCard, FormAnswer, Message, Outgoing } from '@/types';
 
 const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
 
-export const retryMenu = Menu.createHandle<number>();
+export const retryMenu = Menu.createHandle<{
+    id: number;
+    /** The model that has just failed. */
+    except?: string | null;
+}>();
 
 interface MessageViewProps {
     chatUid: string;
@@ -181,7 +186,7 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
             )}
             <div className="flex h-8 items-center text-muted-foreground opacity-0 transition-opacity group-focus-within/question:opacity-100 group-hover/question:opacity-100 has-[[data-versions]]:opacity-100 pointer-coarse:opacity-100">
                 <Versions message={message} busy={busy} onOpen={onOpenVersion} />
-                <CopyButton text={message.content} />
+                <CopyButton onCopy={() => navigator.clipboard.writeText(message.content)} />
                 {mine && !reader && (
                     <IconButton label={t('Edit')} disabled={busy} onClick={() => setDraft(message.content)}>
                         <PencilIcon />
@@ -254,7 +259,7 @@ export function Answer(props: MessageViewProps) {
                     (step) => step.status === 'asking' && <AskCard key={step.call_id} step={step} base={base} />,
                 )}
             {growing && !working && (message.content === '' || thinking || formComes) && <Thinking deep={thinking} />}
-            {!growing && <Ending message={message} busy={busy} onRetry={onRetry} />}
+            {!growing && <Ending message={message} busy={busy} reader={reader} onRetry={onRetry} />}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
                     {!plain && (
@@ -282,13 +287,15 @@ export function Answer(props: MessageViewProps) {
                     )}
                     <div className="ms-auto flex items-center text-muted-foreground">
                         <Versions message={message} busy={busy} onOpen={onOpenVersion} />
-                        {message.content !== '' && <CopyButton text={message.content} />}
+                        {message.content !== '' && (
+                            <CopyButton onCopy={() => copyAnswer(message.content, message.sources)} />
+                        )}
                         {message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {message.content !== '' && <SaveMenu base={`${base}/download`} />}
                         {!reader && (
                             <Menu.Trigger
                                 handle={retryMenu}
-                                payload={message.id}
+                                payload={{ id: message.id }}
                                 disabled={busy}
                                 render={
                                     <IconButton label={t('Another answer')}>
@@ -300,6 +307,7 @@ export function Answer(props: MessageViewProps) {
                     </div>
                 </div>
             )}
+            {!growing && <SpeechBar url={`${base}/voice`} />}
             {message.summary && (
                 <details className="group/summary mt-3 border-t pt-1 text-[13px] text-muted-foreground">
                     <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 hover:text-foreground pointer-coarse:min-h-11">
@@ -351,7 +359,7 @@ export function Thinking({ deep = false }: { deep?: boolean }) {
     );
 }
 
-function Ending({ message, busy, onRetry }: Pick<MessageViewProps, 'message' | 'busy' | 'onRetry'>) {
+function Ending({ message, busy, reader, onRetry }: Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'onRetry'>) {
     const text = problemWords(message);
     if (!text) {
         return null;
@@ -369,16 +377,20 @@ function Ending({ message, busy, onRetry }: Pick<MessageViewProps, 'message' | '
         >
             {failed && <TriangleAlertIcon className="size-4 shrink-0" />}
             <p className="min-w-0 flex-1">{text}</p>
-            {failed && (
-                <Button
-                    variant="outline"
-                    size="sm"
-                    className="text-foreground"
-                    disabled={busy}
-                    onClick={() => onRetry(message.id)}
-                >
-                    {t('Try again')}
-                </Button>
+            {failed && !reader && (
+                <div className="flex flex-wrap gap-2 text-foreground">
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(message.id)}>
+                        {t('Try again')}
+                    </Button>
+                    <Menu.Trigger
+                        handle={retryMenu}
+                        payload={{ id: message.id, except: message.model_name }}
+                        disabled={busy}
+                        render={<Button variant="outline" size="sm" />}
+                    >
+                        {t('Ask another model')}
+                    </Menu.Trigger>
+                </div>
             )}
         </div>
     );
@@ -418,11 +430,11 @@ function Versions({ message, busy, onOpen }: VersionsProps) {
     );
 }
 
-function CopyButton({ text }: { text: string }) {
+function CopyButton({ onCopy }: { onCopy: () => Promise<void> }) {
     const [copied, setCopied] = useState(false);
 
     async function copy() {
-        await navigator.clipboard.writeText(text);
+        await onCopy();
         setCopied(true);
         setTimeout(() => setCopied(false), 1500);
     }

@@ -56,12 +56,25 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 - The platform's day limit applies to everything paid with our keys. The tightest limit counts.
 - Paddle takes the payments. Its signed letters to `/webhooks/paddle` are the only source of truth about a subscription; an older letter never undoes a newer one. An unpaid renewal keeps the plan for seven days.
 - Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.
+- The sound of an answer is kept for 30 days in `speeches`, one file per part, model and voice, so hearing it again asks nobody and costs nothing. `forget-old-speech` removes the old ones and those of deleted answers.
 - `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Plans are counted from these rows, and deleting a chat does not remove them.
 - An answer that ended before the provider reported its usage is billed by an estimate and marked `estimated`.
 
 ## Who sees what
 
 Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
+
+## The border of a folder
+
+What a model learns in a folder stays there. `actions/folders.rs` holds the rules, and `docs/research/08-folder-memory.md` the reasons.
+
+- A folder has its own memory, `folders.memory`. "Remember this" in its chats writes there and nowhere else. The memory for all chats is also seen inside unless `sees_common` is off.
+- A model finds past chats and files only on its own side: `Shelf::Inside` in a folder, `Shelf::Common` outside of any. The person's own search is `Shelf::Everything`.
+- The address of a file or an artifact does not open the border. Tools take both through `Desk::file` and `Desk::artifact`, never straight from the library.
+- `apart` marks chats, files and artifacts that came from a folder which is gone or which they were taken out of. Other chats do not look into them until the person moves the chat by hand.
+- A task ordered in a folder works in that folder. A guest of a shared chat neither sees the memory of its folder nor carries anything into their own.
+
+A new tool that reads something of the person has to ask the same question: from which side of the border does it look?
 
 ## Editors
 

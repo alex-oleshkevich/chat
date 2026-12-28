@@ -1,9 +1,11 @@
 use laravel::prelude::*;
+use laravel::validation::InvalidInput;
 use laravel::{db, lang};
 
 use crate::actions::chats;
 use crate::actions::drafts;
 use crate::actions::files::{self, FileCard, StoredFile};
+use crate::actions::folders::{self, FolderMemory};
 use crate::http::handlers;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -17,14 +19,19 @@ pub struct FolderForm {
     instructions: Option<String>,
     /// The chat this folder is made for.
     chat: Option<String>,
+    #[validate(max_length(20_000))]
+    memory: Option<String>,
+    sees_common: Option<bool>,
+    /// Of the memory the person has edited. Without it the memory stays as it is.
+    memory_at: Option<i64>,
 }
 
 pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
     let seat = Seat::of(user).await?;
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let (name, instructions) = (&form.name, form.instructions.as_deref().unwrap_or_default());
-    let chat_id = match &form.chat {
-        Some(uid) => Some(chats::own(user, &seat, uid).await?.id),
+    let chat = match &form.chat {
+        Some(uid) => Some(chats::own(user, &seat, uid).await?),
         None => None,
     };
 
@@ -36,10 +43,8 @@ pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
         .insert_returning_id()
         .await?
         .or_abort(500)?;
-        if let Some(chat_id) = chat_id {
-            db::query!("UPDATE chats SET folder_id = {id} WHERE id = {chat_id}")
-                .update()
-                .await?;
+        if let Some(chat) = &chat {
+            chats::move_to(chat, Some(id)).await?;
         }
 
         Ok(id)
@@ -68,22 +73,55 @@ pub async fn update(
     chats::check_folder(&user, &seat, id).await?;
 
     let (name, instructions) = (&form.name, form.instructions.unwrap_or_default());
-    db::query!("UPDATE folders SET name = {name}, instructions = {instructions} WHERE id = {id}")
-        .update()
-        .await?;
+    let memory = form.memory_at.map(|updated_at| FolderMemory {
+        text: form.memory.unwrap_or_default(),
+        sees_common: form.sees_common.unwrap_or(true),
+        updated_at,
+    });
+    db::transaction(async |_| {
+        if let Some(memory) = &memory
+            && !memory.save(id).await?
+        {
+            return Err(refusal(
+                "memory",
+                lang::get!("The memory has changed in a chat. Copy your text, open the folder again and paste it."),
+            ));
+        }
+        db::query!("UPDATE folders SET name = {name}, instructions = {instructions} WHERE id = {id}")
+            .update()
+            .await?;
+
+        Ok(())
+    })
+    .await?;
 
     Ok(Redirect::back())
+}
+
+fn refusal(field: &str, words: impl ToString) -> laravel::Error {
+    let mut errors = InvalidInput::new();
+    errors.add(field, words.to_string());
+
+    errors.into()
+}
+
+pub async fn memory(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Json<FolderMemory>> {
+    chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
+
+    Ok(Json(FolderMemory::of(id).await?))
 }
 
 pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let seat = Seat::of(&user).await?;
     chats::check_folder(&user, &seat, id).await?;
 
+    if folders::is_answering(id).await? {
+        return Err(refusal("folder", lang::get!("Wait for the answer or stop it.")));
+    }
     db::transaction(async |_| {
         drafts::leave_folder(user.id, id).await?;
-        db::query!("DELETE FROM folders WHERE id = {id}").delete().await?;
 
-        Ok(())
+        folders::delete(id).await
     })
     .await?;
 
@@ -132,11 +170,7 @@ pub async fn remove_file(
     Params((id, uid)): Params<(i64, String)>,
 ) -> laravel::Result<StatusCode> {
     chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
-    db::query!(
-        "DELETE FROM folder_files WHERE folder_id = {id} AND file_id = (SELECT id FROM files WHERE uid = {uid})"
-    )
-    .delete()
-    .await?;
+    folders::take_out(id, &uid).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::actions::answers::{self, ChatAgent};
-use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
+use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author, Edit};
 use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
@@ -17,6 +17,7 @@ use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::exports;
 use crate::actions::files::{FileKind, StoredFile};
+use crate::actions::folders::{self, FolderMemory, Place};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
@@ -71,11 +72,12 @@ impl Desk {
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         let mut tools =
             ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf].with(cards::tool(self));
-        if !self.rehearsal && !self.temporary {
+        let keeps = !self.temporary && self.place().await? != Place::Nowhere;
+        if !self.rehearsal && keeps {
             tools = tools.with(remember::tool()).with(forget::tool());
         }
         // A task whose words name a schedule would plan itself again on every run.
-        if !self.unattended && !self.temporary {
+        if !self.unattended && keeps {
             tools = tools.with(plan_loop::tool());
         }
         if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
@@ -121,6 +123,26 @@ impl Desk {
         }
 
         Ok((tools, labels))
+    }
+
+    /// Asked anew every time, because the chat may have been moved.
+    async fn place(&self) -> laravel::Result<Place> {
+        Place::of(self.chat_id, self.user.id, self.unattended).await
+    }
+
+    /// A file by the id the model gave. Files behind the border of another folder do not exist here.
+    async fn file(&self, uid: &str) -> laravel::Result<StoredFile> {
+        let file = files::find(&self.user, uid).await?;
+        laravel::abort_unless(folders::may_open_file(self.chat_id, file.id).await?, 404)?;
+
+        Ok(file)
+    }
+
+    async fn artifact(&self, uid: &str) -> laravel::Result<Artifact> {
+        let found = artifacts::find(&self.user, &self.seat, uid, None).await?;
+        laravel::abort_unless(folders::may_open_artifact(self.chat_id, found.id).await?, 404)?;
+
+        Ok(found)
     }
 
     /// The folder of this chat, if it is the person's own and has files to answer from.
@@ -265,12 +287,18 @@ async fn search_folder(agent: &ChatAgent, #[validate(max_length(400))] query: St
 }
 
 /// Search the person's earlier chats and files by meaning. Use it when they refer to something they talked about,
-/// decided or uploaded before and it is not in this chat.
+/// decided or uploaded before and it is not in this chat. A folder is closed on both sides: inside it only its own chats
+/// and files are searched, and outside of folders nothing from them is found. If the person expects such a find, tell them so.
 #[ai::tool]
 async fn search_past(agent: &ChatAgent, #[validate(max_length(400))] query: String) -> laravel::Result<Value> {
-    let workspace_id = agent.desk.seat.workspace_id;
+    let shelf = match agent.desk.place().await? {
+        Place::Folder { id, .. } => Shelf::Inside(id),
+        Place::Common | Place::Nowhere => Shelf::Common {
+            workspace_id: agent.desk.seat.workspace_id,
+        },
+    };
 
-    agent.desk.look_up(&Shelf::Everything { workspace_id }, &query).await
+    agent.desk.look_up(&shelf, &query).await
 }
 
 /// Search the internet. Returns pages with their text and a number for each. Use it for anything recent, local or
@@ -351,7 +379,7 @@ async fn run_code(
     let desk = &agent.desk;
     let mut inputs = Vec::new();
     for uid in files.unwrap_or_default() {
-        inputs.push(files::find(&desk.user, &uid).await?);
+        inputs.push(desk.file(&uid).await?);
     }
     let made = code::run(desk.user.id, &code, &inputs).await?;
 
@@ -413,7 +441,7 @@ async fn read_file(
     /// The character to start from.
     from: Option<u32>,
 ) -> laravel::Result<Value> {
-    let file = files::find(&agent.desk.user, &file).await?;
+    let file = agent.desk.file(&file).await?;
     let Some(text) = &file.text else {
         let id = file.id;
         let made_by = db::query!("SELECT prompt FROM files WHERE id = {id}")
@@ -458,7 +486,7 @@ async fn make_image(
     let desk = &agent.desk;
     let mut sources = Vec::new();
     for uid in from.unwrap_or_default() {
-        sources.push(files::find(&desk.user, &uid).await?);
+        sources.push(desk.file(&uid).await?);
     }
     let job = if sources.is_empty() { Job::Image } else { Job::ImageEdit };
     let model = match model {
@@ -568,7 +596,7 @@ async fn make_video(
     videos::check_room(desk, &model, seconds).await?;
     let share = videos::share(desk.user.id, &model, seconds).await?;
     let first = match first_picture {
-        Some(uid) => Some(files::find(&desk.user, &uid).await?),
+        Some(uid) => Some(desk.file(&uid).await?),
         None => None,
     };
     if share >= MUCH_PERCENT || desk.has_strange_words().await? {
@@ -656,6 +684,7 @@ async fn create_artifact(
 
 /// Turn a page or a document into a PDF file. Use it whenever the person asks for a PDF or for something to print, send or
 /// attach. The file appears under the answer by itself, so do not send the person to the print window of the browser.
+/// A second PDF of the same artifact in one answer takes the place of the first.
 ///
 /// A simple engine draws the PDF, not a browser, and you do not see the result. When the page breaks one of these limits,
 /// mend it with edit_artifact first, in @media print if the screen must stay as it is:
@@ -684,7 +713,7 @@ async fn make_pdf(
     artifact: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
+    let found = desk.artifact(&artifact).await?;
     let paper = exports::on_paper(&found).await?;
 
     let name = format!("{}.pdf", exports::file_name(&found.title).trim());
@@ -707,7 +736,7 @@ async fn make_pdf(
 /// Read the current text of an artifact from this chat. The person may have changed it.
 #[ai::tool]
 async fn read_artifact(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
-    let found = artifacts::find(&agent.desk.user, &agent.desk.seat, &artifact, None).await?;
+    let found = agent.desk.artifact(&artifact).await?;
 
     Ok(json!({ "title": found.title, "version": found.number, "content": found.content }))
 }
@@ -726,7 +755,7 @@ async fn edit_artifact(
     content: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
+    let found = desk.artifact(&artifact).await?;
     let text = match (content, edits) {
         (Some(content), _) => content,
         (None, Some(edits)) if !edits.is_empty() => artifacts::apply(&found.content, &edits)?,
@@ -744,7 +773,9 @@ async fn edit_artifact(
     Ok(json!({ "artifact": found.uid, "version": number, "shown_to_person": true }))
 }
 
-/// Keep one fact for all future chats. Use it only when the person asks to remember something or agrees to it.
+/// Keep one fact for future chats. Use it only when the person asks to remember something or agrees to it. In a folder it is
+/// kept for the chats of this folder and cannot be kept for all chats from there; the person can write it into the settings,
+/// "Instructions and memory", themselves.
 #[ai::tool(sequential)]
 async fn remember(
     agent: &ChatAgent,
@@ -754,24 +785,33 @@ async fn remember(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
+    let place = desk.place().await?;
     if desk.has_strange_words().await? {
         let what = Row {
             label: lang::get!("What").to_string(),
             value: text.clone(),
         };
-        desk.confirm(
-            &ctx,
-            "remember",
-            &lang::get!("Remember this for all chats"),
-            vec![what],
-            &lang::get!("Your memory"),
-            false,
-        )
-        .await?;
+        let title = match place {
+            Place::Folder { .. } => lang::get!("Remember this in the folder"),
+            _ => lang::get!("Remember this for all chats"),
+        };
+        desk.confirm(&ctx, "remember", &title, vec![what], &memory_of(&place), false)
+            .await?;
     }
-    memory::add(&desk.user, &desk.seat, &text).await?;
 
-    Ok(json!({ "remembered": text }))
+    match place {
+        Place::Common => {
+            memory::add(&desk.user, &desk.seat, &text).await?;
+
+            Ok(json!({ "remembered": text }))
+        }
+        Place::Folder { id, name } => {
+            folders::remember(id, &text).await?;
+
+            Ok(json!({ "folder": name, "remembered": text, "who_knows_it": "only the chats of this folder" }))
+        }
+        Place::Nowhere => laravel::abort!(422, "{}", NO_MEMORY),
+    }
 }
 
 /// Take words out of the memory when the person asks to forget them or says they are no longer true.
@@ -784,7 +824,23 @@ async fn forget(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    memory::ensure_holds(&desk.user, &desk.seat, &text).await?;
+    let place = match desk.place().await? {
+        Place::Folder { id, name } => {
+            let known = FolderMemory::of(id).await?;
+            // The words may stand in the memory for all chats, when this folder sees it.
+            if known.sees_common && memory::without(&known.text, &text).is_err() {
+                Place::Common
+            } else {
+                Place::Folder { id, name }
+            }
+        }
+        place => place,
+    };
+    match &place {
+        Place::Common => memory::ensure_holds(&desk.user, &desk.seat, &text).await?,
+        Place::Folder { id, .. } => drop(memory::without(&FolderMemory::of(*id).await?.text, &text)?),
+        Place::Nowhere => laravel::abort!(422, "{}", NO_MEMORY),
+    }
     if desk.has_strange_words().await? {
         let what = Row {
             label: lang::get!("What").to_string(),
@@ -795,14 +851,27 @@ async fn forget(
             "forget",
             &lang::get!("Forget this"),
             vec![what],
-            &lang::get!("Your memory"),
+            &memory_of(&place),
             true,
         )
         .await?;
     }
-    memory::forget(&desk.user, &desk.seat, &text).await?;
+    if let Place::Folder { id, .. } = place {
+        folders::forget(id, &text).await?;
+    } else {
+        memory::forget(&desk.user, &desk.seat, &text).await?;
+    }
 
     Ok(json!({ "forgotten": text }))
+}
+
+const NO_MEMORY: &str = "Nothing can be remembered in this chat.";
+
+fn memory_of(place: &Place) -> String {
+    match place {
+        Place::Folder { name, .. } => format!("{}: {name}", lang::get!("Memory of the folder")),
+        _ => lang::get!("Your memory").to_string(),
+    }
 }
 
 /// Prepare a task that repeats by itself. It stays off until the person looks at it and turns it on, so give them the
@@ -826,6 +895,9 @@ async fn plan_loop(
     if !cadence.is_valid() {
         laravel::abort!(422, "The schedule is not valid.");
     }
+    if desk.place().await? == Place::Nowhere {
+        laravel::abort!(422, "Only the owner of this chat can plan a task here.");
+    }
     let plan = Plan {
         title,
         prompt,
@@ -837,6 +909,7 @@ async fn plan_loop(
             .unwrap_or_else(|| "UTC".to_owned()),
         only_changes,
         on: false,
+        from_chat: Some(desk.chat_id),
     };
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;
 

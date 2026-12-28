@@ -25,6 +25,9 @@ pub fn routes(route: &mut Router) {
             route.post("/chats/{uid}/restore", chats::restore);
             route.get("/chats/{uid}/events", chats::events);
             route.get("/chats/{uid}/messages", messages::index);
+            route
+                .get("/chats/{uid}/search", search::inside)
+                .middleware(Throttle::per_minute(240).bucket("search"));
             route.put("/chats/{uid}/messages/{id}/open", messages::open);
             route.get("/chats/{uid}/messages/{id}/sources/{number}", messages::source);
             route
@@ -66,6 +69,7 @@ pub fn routes(route: &mut Router) {
             route.get("/folders/{id}/files", folders::files);
             route.put("/folders/{id}/files/{uid}", folders::add_file);
             route.delete("/folders/{id}/files/{uid}", folders::remove_file);
+            route.get("/folders/{id}/memory", folders::memory);
             route
                 .get("/search", search::index)
                 .middleware(Throttle::per_minute(240).bucket("search"));

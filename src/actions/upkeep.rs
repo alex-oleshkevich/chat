@@ -2,7 +2,7 @@ use std::path::Path;
 
 use laravel::db;
 
-use crate::actions::{files, notices};
+use crate::actions::{files, notices, voice};
 use crate::support::clock::{DAY_MS, now_ms};
 
 const JOURNAL_MS: i64 = 10 * 60 * 1000;
@@ -34,6 +34,17 @@ pub async fn empty_trash() -> laravel::Result<()> {
     }
 
     db::transaction(async |_| {
+        // What these chats made outlives them, and so does the border of their folder.
+        db::query!(
+            "UPDATE files SET apart = 1 WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before} AND (folder_id IS NOT NULL OR apart))"
+        )
+        .update()
+        .await?;
+        db::query!(
+            "UPDATE artifacts SET apart = 1 WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before} AND (folder_id IS NOT NULL OR apart))"
+        )
+        .update()
+        .await?;
         db::query!("DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before})")
             .delete()
             .await?;
@@ -75,10 +86,14 @@ pub async fn forget_temporary() -> laravel::Result<()> {
     )
     .select_as()
     .await?;
+    if over.is_empty() {
+        return Ok(());
+    }
     for (id, uid) in over {
         erase_chat(id).await?;
         notices::forget(&format!("/c/{uid}")).await?;
     }
+    voice::forget_old().await?;
 
     Ok(())
 }

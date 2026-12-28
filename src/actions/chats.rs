@@ -252,6 +252,21 @@ pub async fn check_folder(user: &User, seat: &Seat, folder_id: i64) -> laravel::
     Ok(())
 }
 
+/// Moves a chat with everything that was said in it. The memory of the folder stays in the folder.
+pub async fn move_to(chat: &Chat, folder_id: Option<i64>) -> laravel::Result<()> {
+    if chat.folder_id == folder_id {
+        return Ok(());
+    }
+    // The answer being written knows the memory of the old folder and could carry it to the new place.
+    ensure_idle(chat.id).await?;
+    let id = chat.id;
+    db::query!("UPDATE chats SET folder_id = {folder_id}, apart = 0 WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
 pub async fn folders(user: &User, seat: &Seat) -> laravel::Result<Vec<Folder>> {
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
@@ -363,6 +378,57 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         has_more,
         cursor: chat.seq,
     })
+}
+
+/// A place in the open branch of a chat.
+#[derive(Debug, Serialize, db::FromRow)]
+pub struct Mark {
+    pub id: i64,
+    pub text: String,
+    pub created_at: i64,
+}
+
+/// Every question of the open branch, the ones not yet loaded by the page included.
+pub async fn questions(chat: &Chat) -> laravel::Result<Vec<Mark>> {
+    let (chat_id, head_id) = (chat.id, chat.head_id);
+
+    db::query!(
+        "WITH RECURSIVE path(id, parent_id, depth) AS (
+           SELECT id, parent_id, 1 FROM messages WHERE id = {head_id} AND chat_id = {chat_id}
+           UNION ALL
+           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < {MAX_PATH}
+         )
+         SELECT m.id, m.created_at, coalesce(nullif(substr(trim(m.content), 1, 200), ''),
+             (SELECT f.name FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = m.id LIMIT 1), '') AS text
+         FROM path p JOIN messages m ON m.id = p.id WHERE m.role = 'user' ORDER BY p.depth DESC"
+    )
+    .select_as()
+    .await
+}
+
+const MOST_MARKS: i64 = 100;
+
+/// Where these words are in the open branch, in the order of the chat.
+pub async fn find_in(chat: &Chat, text: &str) -> laravel::Result<Vec<Mark>> {
+    let Some(words) = match_query(text) else {
+        return Ok(Vec::new());
+    };
+    let (chat_id, head_id) = (chat.id, chat.head_id);
+
+    db::query!(
+        "WITH RECURSIVE path(id, parent_id, depth) AS (
+           SELECT id, parent_id, 1 FROM messages WHERE id = {head_id} AND chat_id = {chat_id}
+           UNION ALL
+           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < {MAX_PATH}
+         ), found AS MATERIALIZED (
+           SELECT rowid AS id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS text FROM message_fts
+           WHERE message_fts MATCH {words} AND rowid IN (SELECT id FROM path)
+         )
+         SELECT f.id, f.text, m.created_at FROM found f JOIN path p ON p.id = f.id JOIN messages m ON m.id = f.id
+         ORDER BY p.depth DESC LIMIT {MOST_MARKS}"
+    )
+    .select_as()
+    .await
 }
 
 /// A search can find a message in a version that is not open now.

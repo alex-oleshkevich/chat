@@ -56,7 +56,7 @@ export function FolderSheet({ folder, chatUid, onClose }: FolderSheetProps) {
     if (removing && existing) {
         return (
             <Sheet open title={t('Delete the folder?')} onClose={() => setRemoving(false)}>
-                <Txt>{t('The chats stay, only the folder and its rules go away.')}</Txt>
+                <Txt>{t('The rules and the memory go away. The chats, files and tasks stay.')}</Txt>
                 <Button
                     kind="danger"
                     busy={busy}

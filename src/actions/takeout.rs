@@ -9,7 +9,7 @@ use zip::write::{SimpleFileOptions, StreamWriter, ZipWriter};
 use crate::actions::artifacts::Artifact;
 use crate::actions::files::{self, StoredFile};
 use crate::actions::memory::Memory;
-use crate::actions::{exports, skills};
+use crate::actions::{exports, folders, skills};
 use crate::models::{Seat, User};
 
 const LONGEST_NAME: usize = 80;
@@ -167,6 +167,18 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     for (title, prompt) in loops {
         let text = format!("# {title}\n\n{prompt}\n");
         parcel.put("tasks", &title, "md", text.as_bytes()).await?;
+    }
+    for folder in folders::written(user_id, workspace_id).await? {
+        let mut text = format!("# {}\n", folder.name);
+        for (part, words) in [
+            (lang::get!("Rules for answers"), folder.instructions),
+            (lang::get!("Memory of the folder"), folder.memory),
+        ] {
+            if !words.is_empty() {
+                text.push_str(&format!("\n## {part}\n\n{words}\n"));
+            }
+        }
+        parcel.put("folders", &folder.name, "md", text.as_bytes()).await?;
     }
     let memory = Memory::of(user, seat).await?;
     for (name, text) in [

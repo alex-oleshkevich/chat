@@ -18,6 +18,7 @@ pub mod connectors;
 pub mod drafts;
 pub mod exports;
 pub mod files;
+pub mod folders;
 pub mod forms;
 pub mod identity;
 pub mod logos;
