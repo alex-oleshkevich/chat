@@ -359,6 +359,10 @@
     }
 }
 
+::highlight(found) {
+    background-color: var(--mark);
+}
+
 .prose-chat .cite {
     display: inline-grid;
     place-items: center;

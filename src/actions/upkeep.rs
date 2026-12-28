@@ -2,7 +2,7 @@ use std::path::Path;
 
 use laravel::db;
 
-use crate::actions::{files, notices};
+use crate::actions::{files, notices, voice};
 use crate::support::clock::{DAY_MS, now_ms};
 
 const JOURNAL_MS: i64 = 10 * 60 * 1000;
@@ -75,10 +75,14 @@ pub async fn forget_temporary() -> laravel::Result<()> {
     )
     .select_as()
     .await?;
+    if over.is_empty() {
+        return Ok(());
+    }
     for (id, uid) in over {
         erase_chat(id).await?;
         notices::forget(&format!("/c/{uid}")).await?;
     }
+    voice::forget_old().await?;
 
     Ok(())
 }

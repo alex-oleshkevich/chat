@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { EllipsisIcon, GlobeIcon, ListIcon, PanelLeftIcon, ShareIcon, UsersIcon } from 'lucide-react';
+import { EllipsisIcon, GlobeIcon, PanelLeftIcon, ShareIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
@@ -8,6 +8,7 @@ import { ArtifactView, type ArtifactHandle } from '@/components/artifact/artifac
 import { DraftView } from '@/components/artifact/draft';
 import { Back } from '@/components/back';
 import { chatMenu } from '@/components/chat/chat-menu';
+import { Contents } from '@/components/chat/contents';
 import { DepthNote } from '@/components/chat/depth';
 import { TemporaryActions, TemporaryNote } from '@/components/chat/temporary';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
@@ -40,12 +41,11 @@ import {
     useMessageScroller,
 } from '@/components/ui/message-scroller';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { unlessUnsaved } from '@/components/unsaved';
 import { patchChat } from '@/lib/chat-actions';
 import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
-import { shortDate, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { useShortList } from '@/lib/models';
 import { savePage } from '@/lib/installed';
 import { useChat, type Company } from '@/lib/use-chat';
@@ -218,6 +218,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         stop: talk.stop,
         talk: async () => setTalking(await beginTalk()),
         openVersion,
+        loadUntil: talk.loadUntil,
         retry: (id: number) => retry(id, model?.id ?? null),
         retryWith: retry,
         edit: async (id: number, text: string) => {
@@ -228,7 +229,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
             }
         },
     });
-    const questions = useQuestions(path);
+    const navigable = talk.hasMore || path.filter(({ role }) => role === 'user').length >= NAVIGATION_FROM;
     const answers = useMemo(
         () => new Map(path.flatMap(({ form }) => (form ? [[form.call_id, form.answers] as const] : []))),
         [path],
@@ -314,9 +315,14 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     )}
                 >
                     {!studio && (
-                        <ChatBar chat={chat} questions={questions} company={talk.company} onShare={handle.share} />
+                        <ChatBar
+                            chat={chat}
+                            onFind={navigable ? handle.loadUntil : undefined}
+                            company={talk.company}
+                            onShare={handle.share}
+                        />
                     )}
-                    <MessageScroller className="flex-1">
+                    <MessageScroller className="group/scroller flex-1">
                         <MessageScrollerViewport aria-label={t('Messages')}>
                             <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
                                 {chat.temporary && !talk.hasMore && <TemporaryNote />}
@@ -369,7 +375,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                             </MessageScrollerContent>
                         </MessageScrollerViewport>
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-background to-transparent" />
-                        <MessageScrollerButton className="rounded-full shadow-lift" />
+                        <MessageScrollerButton className="rounded-full shadow-lift group-has-data-speech/scroller:bottom-17!" />
                     </MessageScroller>
                     <div className="mx-auto w-full max-w-[752px] px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
                         <Queue
@@ -483,14 +489,6 @@ function useStable<T extends Handlers>(handlers: T): T {
     )[0];
 }
 
-function useQuestions(path: Message[]) {
-    const key = path.filter((message) => message.role === 'user').map((message) => message.id);
-
-    // Questions never change after they are sent, so their numbers are enough to compare.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    return useMemo(() => path.filter((message) => message.role === 'user'), [key.join()]);
-}
-
 function useQueue(uid: string) {
     const key = `queue:${uid}`;
     const [queue, setQueue] = useState<Outgoing[]>(() =>
@@ -536,12 +534,13 @@ function useAside(uid: string, asked: string | null) {
 
 interface ChatBarProps {
     chat: ShowProps['chat'];
-    questions: Message[];
+    /** Loads the place that was found. Nothing while the chat is short. */
+    onFind?: (id: number) => Promise<boolean>;
     company: Company[];
     onShare: () => void;
 }
 
-const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: ChatBarProps) {
+const ChatBar = memo(function ChatBar({ chat, onFind, company, onShare }: ChatBarProps) {
     const { sidebar } = usePage().props;
     const listed = sidebar?.chats.find((candidate) => candidate.uid === chat.uid);
     const title = listed?.title ?? chat.title;
@@ -565,7 +564,7 @@ const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: Cha
                 )}
                 <span className="truncate font-semibold">{title}</span>
             </h1>
-            {questions.length >= NAVIGATION_FROM && <Questions questions={questions} />}
+            {onFind && <Contents uid={chat.uid} onFind={onFind} />}
             {chat.room && <Faces company={company} me={chat.me} onShare={onShare} />}
             {chat.public && (
                 <button
@@ -606,45 +605,6 @@ const ChatBar = memo(function ChatBar({ chat, questions, company, onShare }: Cha
         </Bar>
     );
 });
-
-function Questions({ questions }: { questions: Message[] }) {
-    const [open, setOpen] = useState(false);
-    const { scrollToMessage } = useMessageScroller();
-
-    return (
-        <Popover open={open} onOpenChange={setOpen}>
-            <PopoverTrigger
-                render={
-                    <IconButton label={t('Questions in this chat')} className="pointer-coarse:size-11">
-                        <ListIcon />
-                    </IconButton>
-                }
-            />
-            <PopoverContent
-                align="end"
-                className="max-h-[60dvh] w-80 max-w-[calc(100vw-24px)] gap-0 overflow-y-auto p-1"
-            >
-                <h2 className="px-2.5 py-1.5 text-xs text-muted-foreground">{t('Questions in this chat')}</h2>
-                {questions.map((question) => (
-                    <button
-                        key={question.id}
-                        type="button"
-                        className="flex w-full items-baseline gap-3 rounded-lg px-2.5 py-1.5 text-start hover:bg-accent"
-                        onClick={() => {
-                            setOpen(false);
-                            scrollToMessage(String(question.id), { align: 'start', behavior: 'smooth' });
-                        }}
-                    >
-                        <span className="min-w-0 flex-1 truncate">{question.content}</span>
-                        <span className="text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                            {shortDate(question.created_at)}
-                        </span>
-                    </button>
-                ))}
-            </PopoverContent>
-        </Popover>
-    );
-}
 
 function Older({ onVisible }: { onVisible: () => Promise<void> }) {
     const edge = useRef<HTMLDivElement>(null);
@@ -696,18 +656,20 @@ const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
 
     return (
         <DropdownMenu handle={retryMenu}>
-            {({ payload: messageId }: { payload: number | undefined }) => (
+            {({ payload }) => (
                 <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
-                        {short.map((model) => (
-                            <DropdownMenuItem
-                                key={model.id}
-                                onClick={() => messageId !== undefined && onPick(messageId, model.id)}
-                            >
-                                <span className="truncate">{model.name}</span>
-                            </DropdownMenuItem>
-                        ))}
+                        {short
+                            .filter((model) => model.name !== payload?.except)
+                            .map((model) => (
+                                <DropdownMenuItem
+                                    key={model.id}
+                                    onClick={() => payload && onPick(payload.id, model.id)}
+                                >
+                                    <span className="truncate">{model.name}</span>
+                                </DropdownMenuItem>
+                            ))}
                     </DropdownMenuGroup>
                 </DropdownMenuContent>
             )}

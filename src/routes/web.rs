@@ -84,6 +84,7 @@ pub fn routes(route: &mut Router) {
                         .post("/voice", voice::store)
                         .middleware(LimitUploads::megabytes(6));
                     route.post("/c/{uid}/messages/{id}/voice", voice::show);
+                    route.post("/settings/voice/sample", voice::sample);
                 });
             route.get("/c/{uid}", chats::show);
             route.patch("/c/{uid}", chats::update);
@@ -91,6 +92,9 @@ pub fn routes(route: &mut Router) {
             route.post("/c/{uid}/restore", chats::restore);
             route.get("/c/{uid}/events", chats::events);
             route.get("/c/{uid}/messages", messages::index);
+            route
+                .get("/c/{uid}/search", search::inside)
+                .middleware(Throttle::per_minute(240).bucket("search"));
             route.put("/c/{uid}/messages/{id}/open", messages::open);
             route.get("/c/{uid}/messages/{id}/sources/{number}", messages::source);
             route.delete("/c/{uid}/answer", answers::destroy);
@@ -253,6 +257,8 @@ pub fn routes(route: &mut Router) {
             route.get("/settings/memory", memory::edit);
             route.put("/settings/memory", memory::update);
             route.put("/settings/memory/on", memory::turn);
+            route.get("/settings/voice", voice::index);
+            route.put("/settings/voice", voice::update);
             route.get("/settings/models", choices::index);
             route.put("/settings/models/{role}", choices::update);
             route.get("/settings/notifications", notices::edit_wishes);

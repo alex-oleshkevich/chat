@@ -230,15 +230,19 @@ function Search({ onClose }: { onClose: () => void }) {
     );
 }
 
-function Marked({ text }: { text: string }) {
-    return text.split('\u0002').map((piece, index) => {
-        const [marked, rest] = index === 0 ? ['', piece] : piece.split('\u0003');
+/** A piece of an answer keeps its Markdown, which is only noise in a list. */
+export function Marked({ text }: { text: string }) {
+    return text
+        .replaceAll(/\*\*|`|^#+ /gm, '')
+        .split('\u0002')
+        .map((piece, index) => {
+            const [marked, rest] = index === 0 ? ['', piece] : piece.split('\u0003');
 
-        return (
-            <span key={index}>
-                {marked && <mark className="rounded-sm bg-mark px-0.5 text-inherit">{marked}</mark>}
-                {rest}
-            </span>
-        );
-    });
+            return (
+                <span key={index}>
+                    {marked && <mark className="rounded-sm bg-mark px-0.5 text-inherit">{marked}</mark>}
+                    {rest}
+                </span>
+            );
+        });
 }
