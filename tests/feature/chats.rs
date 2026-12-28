@@ -113,7 +113,7 @@ async fn the_provider_is_told_how_long_the_answer_may_be(app: Application) -> la
         .scalar::<i64>()
         .await?
         .unwrap();
-    let limit = spent + 4_000_000;
+    let limit = (spent + 4_000_000) * 5 / 2;
     db::query!("UPDATE platform SET trial_nano = {limit}").update().await?;
     let uid = start_chat(&app, &user, "limit of a small budget").await;
     let answer = settled(&app, &user, &uid).await[1]["content"]

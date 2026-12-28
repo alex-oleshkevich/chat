@@ -50,7 +50,7 @@ async fn shares(user_id: i64, standing: &Standing) -> laravel::Result<Vec<Share>
     let since = standing.since;
     let rows = db::query!(
         "SELECT CASE WHEN kind = 'loop' THEN 'loops' WHEN kind IN ('image', 'video') THEN 'pictures'
-             WHEN kind = 'text' THEN 'chats' ELSE 'other' END AS what, sum(cost_nano) AS nano
+             WHEN kind = 'text' THEN 'chats' ELSE 'other' END AS what, sum(cost_nano * markup_permille / 1000) AS nano
          FROM usage_calls WHERE user_id = {user_id} AND funding = 'platform_key' AND status = 'settled' AND created_at >= {since}
          GROUP BY what ORDER BY nano DESC"
     )
@@ -155,14 +155,17 @@ pub async fn portal(user: Authenticated<User>) -> laravel::Result<Response> {
     Ok(inertia::location(paddle::portal(&paid(&user).await?).await?).into_response())
 }
 
+async fn must_be_open() -> laravel::Result<()> {
+    laravel::abort_unless(own_keys::open().await?, 404)
+}
+
 pub async fn keys(user: Authenticated<User>) -> laravel::Result<Page> {
-    let rules = plans::rules().await?;
+    must_be_open().await?;
 
     Ok(inertia::render(
         "Settings/Keys",
         props! {
             keys => own_keys::all(user.id).await?,
-            open => rules.own_keys_open,
             stop_nano => user.own_month_nano,
             spent_nano => own_keys::month_cost(user.id).await?,
         },
@@ -170,6 +173,7 @@ pub async fn keys(user: Authenticated<User>) -> laravel::Result<Page> {
 }
 
 pub async fn stop(user: Authenticated<User>, Valid(form): Valid<StopForm>) -> laravel::Result<Redirect> {
+    must_be_open().await?;
     let id = user.id;
     db::query!("UPDATE users SET own_month_nano = {form.stop_nano} WHERE id = {id}")
         .update()
@@ -183,13 +187,14 @@ pub async fn store_key(
     Params(kind): Params<ProviderKind>,
     Valid(form): Valid<KeyForm>,
 ) -> laravel::Result<Redirect> {
-    laravel::abort_unless(plans::rules().await?.own_keys_open, 404)?;
+    must_be_open().await?;
     own_keys::store(user.id, kind, &form.key).await?;
 
     Ok(Redirect::back())
 }
 
 pub async fn destroy_key(user: Authenticated<User>, Params(kind): Params<ProviderKind>) -> laravel::Result<Redirect> {
+    must_be_open().await?;
     let user_id = user.id;
     db::query!("DELETE FROM own_keys WHERE user_id = {user_id} AND kind = {kind}")
         .delete()

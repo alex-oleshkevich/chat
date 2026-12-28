@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CheckIcon, KeyRoundIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -21,6 +21,7 @@ interface PlansProps {
 }
 
 export default function Plans({ plans, current_id, paid, model, checkout }: PlansProps) {
+    const { own_keys_open } = usePage().props;
     const [next, setNext] = useState<PlanCard>();
     const current = plans.find((plan) => plan.id === current_id);
 
@@ -113,22 +114,24 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                     )}
                     {!checkout && !paid && <p>{t('Paying is not switched on yet.')}</p>}
                 </div>
-                <section className="flex max-w-3xl flex-wrap items-center gap-4 border-t pt-6">
-                    <KeyRoundIcon className="size-5 text-brand" />
-                    <div className="min-w-60 flex-1">
-                        <h3 className="font-semibold">
-                            {t('Have your own key from OpenRouter, OpenAI, Anthropic, DeepSeek or xAI?')}
-                        </h3>
-                        <p className="text-muted-foreground">
-                            {t(
-                                'Then you need no plan: the service is free, and you pay the owner of the model directly.',
-                            )}
-                        </p>
-                    </div>
-                    <Button variant="outline" nativeButton={false} render={<Link href="/settings/keys" />}>
-                        {t('Add a key')}
-                    </Button>
-                </section>
+                {own_keys_open && (
+                    <section className="flex max-w-3xl flex-wrap items-center gap-4 border-t pt-6">
+                        <KeyRoundIcon className="size-5 text-brand" />
+                        <div className="min-w-60 flex-1">
+                            <h3 className="font-semibold">
+                                {t('Have your own key from OpenRouter, OpenAI, Anthropic, DeepSeek or xAI?')}
+                            </h3>
+                            <p className="text-muted-foreground">
+                                {t(
+                                    'Then you need no plan: the service is free, and you pay the owner of the model directly.',
+                                )}
+                            </p>
+                        </div>
+                        <Button variant="outline" nativeButton={false} render={<Link href="/settings/keys" />}>
+                            {t('Add a key')}
+                        </Button>
+                    </section>
+                )}
             </div>
             {next && (
                 <Confirm

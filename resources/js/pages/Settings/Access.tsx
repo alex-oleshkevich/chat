@@ -3,7 +3,7 @@ import { Head, router } from '@inertiajs/react';
 
 import { Clerk, waiting } from '@/components/clerk';
 import { Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 
@@ -11,7 +11,7 @@ export default function Access({ clerk_key }: { clerk_key: string }) {
     return (
         <>
             <Head title={t('Sign-in and security')} />
-            <Sectioned title={t('Settings')} sections={mySections()}>
+            <Sectioned title={t('Settings')} sections={useMySections()}>
                 <Clerk publishableKey={clerk_key}>
                     <Profile />
                 </Clerk>

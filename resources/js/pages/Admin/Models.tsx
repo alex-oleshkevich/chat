@@ -124,7 +124,7 @@ export default function ModelsPage({ providers, models, roles }: ModelsProps) {
             <div className="flex max-w-5xl flex-col gap-11">
                 <Providers providers={providers} models={models} />
                 {models.length > 0 && <Roles roles={roles} models={models} />}
-                <Models models={models} />
+                <Models models={models} roles={roles} />
             </div>
         </>
     );
@@ -660,14 +660,18 @@ function PriceForm({ provider, model, onBack, onDone }: PriceFormProps) {
     );
 }
 
-function Models({ models }: { models: Model[] }) {
+function Models({ models, roles }: { models: Model[]; roles: ModelRole[] }) {
     if (models.length === 0) {
         return null;
     }
 
     return (
         <section>
-            <SectionHead title={t('Models for people')} />
+            <SectionHead title={t('Models for people')}>
+                <p className="text-[13px] text-muted-foreground">
+                    {t('These are in the short list. The rest of OpenRouter is under “All models”.')}
+                </p>
+            </SectionHead>
             <ul className="divide-y">
                 {models.map((model) => (
                     <li key={model.id} className="flex items-center gap-3 py-3">
@@ -708,6 +712,19 @@ function Models({ models }: { models: Model[] }) {
                                         {t('Make the first choice')}
                                     </DropdownMenuItem>
                                 )}
+                                {!model.is_default &&
+                                    model.purpose === 'chat' &&
+                                    !roles.some((role) => [role.model_id, role.spare_id].includes(model.id)) && (
+                                        <DropdownMenuItem
+                                            onClick={() =>
+                                                router.delete(`/admin/models/${model.id}/featured`, {
+                                                    preserveScroll: true,
+                                                })
+                                            }
+                                        >
+                                            {t('Keep only under “All models”')}
+                                        </DropdownMenuItem>
+                                    )}
                                 <DropdownMenuItem
                                     variant="destructive"
                                     onClick={() => router.delete(`/admin/models/${model.id}`, { preserveScroll: true })}

@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 
 import { AdminHead } from '@/components/admin-layout';
 import { MonthSwitch } from '@/components/spending-report';
@@ -28,6 +28,7 @@ const kept = (line: Pick<Line, 'received_nano' | 'fee_nano' | 'models_nano'>) =>
 const share = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : '');
 
 export default function Profit({ profit }: ProfitProps) {
+    const { own_keys_open } = usePage().props;
     const { lines, days, close, month_start } = profit;
     const total = lines.reduce(
         (sum, line) => ({
@@ -95,7 +96,9 @@ export default function Profit({ profit }: ProfitProps) {
                         {t('More than 80 % of the plan is used')}
                     </h2>
                     <p className="mb-2 text-muted-foreground">
-                        {t('Such people usually move to a larger plan or add their own key.')}
+                        {own_keys_open
+                            ? t('Such people usually move to a larger plan or add their own key.')
+                            : t('Such people usually move to a larger plan.')}
                     </p>
                     <ul className="divide-y">
                         {close.map((person) => (

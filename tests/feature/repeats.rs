@@ -111,6 +111,65 @@ async fn a_run_that_only_looked_around_and_wrote_nothing_is_a_failure(app: Appli
 }
 
 #[laravel::test]
+async fn a_run_whose_tools_had_no_money_says_so(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("song-model", "music").await;
+    db::query!("UPDATE ai_models SET unit_nano = 400000000 WHERE slug = 'song-model'")
+        .update()
+        .await?;
+    let uid = plan(&app, &user, "say nothing and compose a jingle", false).await;
+
+    run_due(&app, &user, &uid).await;
+
+    let reason = db::query!("SELECT reason FROM loop_runs").scalar::<String>().await?;
+    assert_eq!(reason.as_deref(), Some("Your trial is used up"));
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_leaves_money_for_its_own_searches(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "slow", false).await;
+    db::query!("UPDATE ai_models SET output_pico = 10000000")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 200000000")
+        .update()
+        .await?;
+    db::query!("UPDATE markups SET permille = 1000").update().await?;
+
+    db::query!("UPDATE loops SET next_at = 1 WHERE uid = {uid}")
+        .update()
+        .await?;
+    loops::tick().await?;
+
+    let held = db::query!("SELECT hold_nano FROM usage_calls WHERE kind = 'loop'")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    assert!(held > 0 && held <= 200_000_000 / 3, "{held}");
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_run_does_not_plan_its_task_again(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "tell the price every morning", false).await;
+
+    run_due(&app, &user, &uid).await;
+
+    let planned = db::query!("SELECT count(*) FROM loops").scalar::<i64>().await?;
+    assert_eq!(planned, Some(1));
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_run_that_made_a_page_and_wrote_nothing_is_done(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;

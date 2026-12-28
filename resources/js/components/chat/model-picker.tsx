@@ -1,10 +1,12 @@
-import { ChevronDownIcon } from 'lucide-react';
-import { memo, useState } from 'react';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
+import { memo, useRef, useState } from 'react';
 
+import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { t } from '@/lib/i18n';
+import { useShortList } from '@/lib/models';
 import type { Model } from '@/types';
 
 const SEARCH_FROM = 8;
@@ -17,10 +19,30 @@ interface ModelPickerProps {
 
 export const ModelPicker = memo(function ModelPicker({ models, value, onChange }: ModelPickerProps) {
     const [open, setOpen] = useState(false);
+    const [all, setAll] = useState(false);
+    const list = useRef<HTMLDivElement>(null);
+    const { short, isAdded, add, drop } = useShortList(models, value);
     const current = models.find((model) => model.id === value);
+    const more = models.some((model) => !model.featured);
+    const searchable = all || short.length >= SEARCH_FROM;
+
+    function toggle(next: boolean) {
+        setOpen(next);
+        if (next) {
+            setAll(false);
+        }
+    }
+
+    function choose(model: Model) {
+        if (all) {
+            add(model);
+        }
+        onChange(model.id);
+        setOpen(false);
+    }
 
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={toggle}>
             <PopoverTrigger
                 render={<Button variant="ghost" size="sm" className="min-w-0 shrink text-foreground @max-lg:px-1.5" />}
                 aria-label={t('Model: :name', { name: current?.name ?? '' })}
@@ -28,33 +50,73 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
                 <span className="truncate">{current?.name ?? t('Choose a model')}</span>
                 <ChevronDownIcon className="text-muted-foreground" />
             </PopoverTrigger>
-            <PopoverContent align="end" className="w-72 max-w-[calc(100vw-24px)] p-0">
-                <Command defaultValue={String(value)}>
-                    {models.length >= SEARCH_FROM && <CommandInput placeholder={t('Find a model')} />}
+            {/* Without a search field the first thing to focus would be the button that removes a model. */}
+            <PopoverContent
+                align="end"
+                className="w-80 max-w-[calc(100vw-24px)] p-0"
+                initialFocus={searchable ? true : list}
+            >
+                <Command ref={list} key={all ? 'all' : 'short'} defaultValue={String(value)}>
+                    {all && (
+                        <div className="flex items-center gap-1 px-1 pt-1 font-medium">
+                            <IconButton label={t('Back')} onClick={() => setAll(false)}>
+                                <ChevronLeftIcon />
+                            </IconButton>
+                            {t('All models')}
+                        </div>
+                    )}
+                    {searchable && <CommandInput autoFocus={all} placeholder={t('Find a model')} />}
                     <CommandList className="max-h-96 p-1">
                         <CommandEmpty>{t('Nothing found')}</CommandEmpty>
-                        {models.map((model) => (
+                        {(all ? models : short).map((model) => (
                             <CommandItem
                                 key={model.id}
                                 value={String(model.id)}
                                 data-checked={model.id === value}
-                                keywords={[model.name]}
-                                onSelect={() => {
-                                    onChange(model.id);
-                                    setOpen(false);
-                                }}
+                                keywords={[model.name, model.maker]}
+                                onSelect={() => choose(model)}
                             >
-                                <span className="truncate">{model.name}</span>
-                                {model.weight !== 'usual' && (
-                                    <span className="shrink-0 grow text-end text-xs text-muted-foreground">
-                                        {model.weight === 'light' ? t('lasts longer') : t('takes more')}
-                                    </span>
+                                <span className="flex min-w-0 flex-col">
+                                    <span className="truncate">{model.name}</span>
+                                    {all && model.maker && (
+                                        <span className="truncate text-xs text-muted-foreground">{model.maker}</span>
+                                    )}
+                                </span>
+                                <span className="shrink-0 grow text-end text-xs text-muted-foreground">
+                                    {weightOf(model)}
+                                </span>
+                                {!all && isAdded(model) && (
+                                    <IconButton
+                                        label={t('Remove :name from the list', { name: model.name })}
+                                        className="-my-1"
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            drop(model);
+                                        }}
+                                    >
+                                        <XIcon />
+                                    </IconButton>
                                 )}
                             </CommandItem>
                         ))}
+                        {!all && more && (
+                            <CommandItem value="all" keywords={[t('All models')]} onSelect={() => setAll(true)}>
+                                <span className="grow">{t('All models')}</span>
+                                <ChevronRightIcon className="text-muted-foreground" />
+                            </CommandItem>
+                        )}
                     </CommandList>
                 </Command>
             </PopoverContent>
         </Popover>
     );
 });
+
+/** How fast the model uses up the plan beside the first one of the list. */
+function weightOf({ weight }: Model) {
+    if (weight <= 0.5) {
+        return t('lasts longer');
+    }
+
+    return weight >= 2 ? t('takes ×:times', { times: Math.round(weight) }) : null;
+}

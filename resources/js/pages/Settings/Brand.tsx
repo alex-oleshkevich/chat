@@ -6,7 +6,7 @@ import { toast } from 'sonner';
 import { Choice } from '@/components/choice';
 import { IconButton } from '@/components/icon-button';
 import { SectionHead, Sectioned } from '@/components/section-nav';
-import { mySections } from '@/components/sections';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -76,7 +76,7 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
     }
 
     return (
-        <Sectioned title={t('Settings')} sections={mySections()}>
+        <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Brand')} />
             <div className="max-w-2xl">
                 <SectionHead title={t('Brand')} />

@@ -1,6 +1,6 @@
-use crate::support::{connect_model, person, settled, start_chat};
-use app::actions::{accounts, charges, paddle, plans, reports, stats};
-use app::models::User;
+use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
+use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, reports, stats};
+use app::models::{AiModel, Seat, User};
 use laravel::db;
 use laravel::http::client;
 use laravel::testing::TestResponse;
@@ -173,6 +173,7 @@ async fn a_payment_is_counted_once(app: Application) -> laravel::Result<()> {
 #[laravel::test]
 async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
+    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
     let _provider = client::fake().with(
         "https://api.openai.com/v1/models",
         json!({ "data": [{ "id": "gpt-5.5" }] }),
@@ -197,6 +198,138 @@ async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel
     .insert()
     .await?;
     assert_eq!(plans::standing(id).await?.spent_nano, 0);
+    Ok(())
+}
+
+#[laravel::test]
+async fn paid_work_takes_its_cost_with_the_markup_from_the_plan(_app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let (id, seat) = (user.id, Seat::of(&user).await?);
+    let key = laravel::crypt::encrypt_string("sk-or-test")?;
+    db::query!(
+        "INSERT INTO providers (kind, name, base_url, key_cipher, key_hint, created_at)
+         VALUES ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', {key}, '', 1)"
+    )
+    .insert()
+    .await?;
+    add_model("cheap-model", "chat").await;
+    let provider = client::fake().with(
+        "https://openrouter.ai/api/v1/chat/completions",
+        json!({ "choices": [{ "message": { "annotations": [] } }], "usage": { "cost": 0.007 } }),
+    );
+    let work = charges::Work {
+        user: &user,
+        seat: &seat,
+        chat_id: None,
+        message_id: None,
+        origin: "tool",
+        kind: "search",
+    };
+
+    media::search(&work, "weather").await?;
+    let standing = plans::standing(id).await?;
+    assert_eq!((standing.spent_nano, standing.settled_nano), (21_000_000, 21_000_000));
+    assert_eq!(reports::costs(Some(id), "").await?.ai_nano, 7_000_000);
+
+    db::query!("UPDATE platform SET trial_nano = 21000000 + 119999999, own_keys_open = 1")
+        .update()
+        .await?;
+    assert!(media::search(&work, "weather").await.is_err());
+    provider.assert_sent_count(1);
+
+    db::query!(
+        "INSERT INTO own_keys (user_id, kind, key_cipher, key_hint, created_at) VALUES ({id}, 'openrouter', {key}, '', 1)"
+    )
+    .insert()
+    .await?;
+    media::search(&work, "weather").await?;
+    assert_eq!(plans::standing(id).await?.spent_nano, 21_000_000);
+    assert_eq!(own_keys::month_cost(id).await?, 7_000_000);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_answer_takes_its_cost_with_the_markup_of_that_moment(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let first = start_chat(&app, &user, "Hi").await;
+    let (cost, _) = bill(&settled(&app, &user, &first).await[1]).await;
+    assert!(cost > 0);
+    assert_eq!(plans::standing(user.id).await?.settled_nano, cost * 5 / 2);
+
+    db::query!("UPDATE markups SET permille = 4000 WHERE kind = 'text'")
+        .update()
+        .await?;
+    let second = start_chat(&app, &user, "Hi again").await;
+    let (again, _) = bill(&settled(&app, &user, &second).await[1]).await;
+    let standing = plans::standing(user.id).await?;
+    assert_eq!(standing.settled_nano, cost * 5 / 2 + again * 4);
+
+    let model = AiModel::pick(None).await?;
+    let room = budgets::room(&user, &model, 4000).await?;
+    assert_eq!(room.nano, (standing.inside_nano - standing.spent_nano) / 4);
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_model_too_dear_for_what_is_left_asks_for_a_lighter_one(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let dear = add_model("dear-model", "chat").await;
+    db::query!("UPDATE ai_models SET output_pico = 1000000000 WHERE id = {dear}")
+        .update()
+        .await?;
+    let ask = async |model_id: Option<i64>| {
+        app.post("/chats")
+            .acting_as(&user)
+            .json(json!({ "client_id": format!("client-{}", laravel::str::random(12)), "content": "Hi", "model_id": model_id }))
+            .await
+    };
+
+    ask(Some(dear)).await.assert_status(409);
+    ask(None).await.assert_successful();
+    Ok(())
+}
+
+#[laravel::test]
+async fn own_keys_are_hidden_and_unused_until_they_are_switched_on(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let id = user.id;
+    let model_id = connect_model().await;
+    let key = laravel::crypt::encrypt_string("sk-own-0123456789")?;
+    db::query!(
+        "INSERT INTO own_keys (user_id, kind, key_cipher, key_hint, created_at) VALUES ({id}, 'compatible', {key}, '6789', 1)"
+    )
+    .insert()
+    .await?;
+
+    app.get("/settings/keys").acting_as(&user).await.assert_not_found();
+    app.put("/settings/keys")
+        .acting_as(&user)
+        .form([("stop_nano", "5")])
+        .await
+        .assert_not_found();
+    app.put("/settings/keys/openai")
+        .acting_as(&user)
+        .form([("key", "sk-own-0123456789")])
+        .await
+        .assert_not_found();
+    app.delete("/settings/keys/openai")
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    let model = AiModel::pick(Some(model_id)).await?;
+    assert!(!own_keys::prefer(id, model.clone()).await?.on_own_key);
+    assert!(!plans::standing(id).await?.own_keys);
+
+    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
+    app.get("/settings/keys")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_see("6789");
+    assert!(own_keys::prefer(id, model).await?.on_own_key);
     Ok(())
 }
 
@@ -279,16 +412,10 @@ async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) ->
 }
 
 #[laravel::test]
-async fn hidden_plans_are_manual_and_limit_automatic_and_explicit_models(app: Application) -> laravel::Result<()> {
-    use app::models::AiModel;
+async fn hidden_plans_are_only_given_by_hand(app: Application) -> laravel::Result<()> {
     let user = person("private@example.com").await;
-    let default = connect_model().await;
-    let allowed = crate::support::add_model("private-model", "chat").await;
-    let ids = json!([allowed]).to_string();
     price_plans().await;
-    db::query!("UPDATE plans SET hidden=1, model_ids={ids} WHERE id=1")
-        .update()
-        .await?;
+    db::query!("UPDATE plans SET hidden=1 WHERE id=1").update().await?;
     assert!(!plans::cards().await?.iter().any(|p| p.id == 1));
     paddle_says(&app, &subscription(&user, "sub_private", "pri_start", "active", 1))
         .await
@@ -302,11 +429,7 @@ async fn hidden_plans_are_manual_and_limit_automatic_and_explicit_models(app: Ap
     );
     assert_eq!(plan_of(&user).await, None);
     plans::give(user.id, &plans::find(1).await?).await?;
-    assert_eq!(AiModel::choose(user.id, None).await?.id, allowed);
-    assert!(AiModel::choose(user.id, Some(default)).await.is_err());
-    assert_eq!(AiModel::chat_options(user.id).await?.len(), 1);
-    db::query!("DELETE FROM ai_models WHERE id={allowed}").delete().await?;
-    assert!(AiModel::choose(user.id, None).await.is_err());
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Start"));
     Ok(())
 }
 

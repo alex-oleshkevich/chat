@@ -129,7 +129,7 @@ pub async fn store(
                 }
                 None => chat.head_id,
             };
-            let model = AiModel::choose(user.id, model_id.or(chat.model_id)).await?;
+            let model = AiModel::pick(model_id.or(chat.model_id)).await?;
             let question_id = chats::ask(user.id, chat_id, parent, client_id, content).await?;
             if let Some(form) = form {
                 let form = form.to_string();

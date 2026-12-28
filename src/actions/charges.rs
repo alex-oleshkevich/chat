@@ -20,6 +20,18 @@ pub struct Work<'a> {
     pub kind: &'static str,
 }
 
+/// How many thousandths of its cost this kind of work takes from the plan. An own key is paid by its owner.
+pub async fn markup(kind: &str, model: &AiModel) -> laravel::Result<i64> {
+    if model.on_own_key {
+        return Ok(1000);
+    }
+
+    db::query!("SELECT permille FROM markups WHERE kind = CASE {kind} WHEN 'loop' THEN 'text' ELSE {kind} END")
+        .scalar::<i64>()
+        .await?
+        .or_abort(500)
+}
+
 pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<Hold> {
     let Work {
         user,
@@ -31,9 +43,10 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     } = *work;
     let (workspace_id, user_id, now) = (seat.workspace_id, user.id, now_ms());
     let funding = model.funding();
+    let markup = markup(kind, model).await?;
 
     let call_id = db::transaction(async |_| {
-        let room = budgets::room(user, model).await?;
+        let room = budgets::room(user, model, markup).await?;
         if room.nano < nano {
             laravel::abort!(room.status, "{}", room.refusal_of(nano));
         }
@@ -49,9 +62,9 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
 
         db::query!(
             "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
-               provider_name, model_slug, model_name, status, hold_nano, created_at)
+               provider_name, model_slug, model_name, status, hold_nano, markup_permille, created_at)
              VALUES ({workspace_id}, {user_id}, {chat_id}, {message_id}, {origin}, {funding}, {kind}, {model.kind},
-               {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {now}) RETURNING id"
+               {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {markup}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?

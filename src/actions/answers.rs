@@ -9,20 +9,20 @@ use laravel::ai::{
 };
 use laravel::container::Inject;
 use laravel::prelude::*;
-use laravel::{db, task};
+use laravel::{db, lang, task};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use crate::actions::artifacts::Pointed;
 use crate::actions::brands::Brand;
-use crate::actions::budgets;
 use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::files::{self, FileKind, StoredFile};
 use crate::actions::loops;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels};
 use crate::actions::{asks, cards, connections, facts, forms, own_keys, skills};
+use crate::actions::{budgets, charges};
 use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -106,6 +106,7 @@ pub struct Run {
     answer_id: i64,
     call_id: i64,
     model: AiModel,
+    markup: i64,
     max_tokens: u32,
     tool_chars: usize,
     hold_nano: Arc<AtomicI64>,
@@ -174,7 +175,7 @@ impl Run {
         let (call_id, more) = (self.call_id, nano - held);
 
         let grown = db::transaction(async |_| {
-            let mut room = budgets::room(&self.desk.user, &self.model).await?.nano;
+            let mut room = budgets::room(&self.desk.user, &self.model, self.markup).await?.nano;
             if let Some(left) = loops::left_in_run(self.answer_id).await? {
                 room = room.min(left);
             }
@@ -243,15 +244,42 @@ pub async fn begin(
         0
     };
     let input_tokens = estimate_tokens(words + tool_chars) * 3 / 2;
-    let room = budgets::room(user, &model).await?;
+    let markup = charges::markup(terms.kind, &model).await?;
+    let room = budgets::room(user, &model, markup).await?;
+    // The rest of the money is for the searches and pictures of this very answer.
+    let share = match terms.most_nano {
+        Some(most) if model.uses_tools => most.min(room.nano / 3),
+        Some(most) => most.min(room.nano),
+        None => room.nano / 3,
+    };
     let affordable = match terms.most_nano {
-        Some(most) => model
-            .price()
-            .affordable_output(input_tokens, room.nano.min(most))
-            .min(u64::from(MAX_ANSWER_TOKENS)),
+        Some(most) => {
+            let all = model.price().affordable_output(input_tokens, room.nano.min(most));
+
+            model
+                .price()
+                .affordable_output(input_tokens, share)
+                .max(all.min(FAIR_ANSWER_TOKENS))
+                .min(u64::from(MAX_ANSWER_TOKENS))
+        }
         None => answer_tokens(model.price().affordable_output(input_tokens, room.nano)),
     };
     if affordable < LEAST_ANSWER_TOKENS {
+        if room.status == 402
+            && room.nano > 0
+            && !model.is_default
+            && AiModel::pick(None)
+                .await?
+                .price()
+                .affordable_output(input_tokens, room.nano)
+                >= LEAST_ANSWER_TOKENS
+        {
+            laravel::abort!(
+                409,
+                "{}",
+                lang::get!("This model takes more than you have left. Choose a lighter one.")
+            );
+        }
         laravel::abort!(room.status, "{}", room.refusal);
     }
     let output_tokens = model
@@ -265,7 +293,6 @@ pub async fn begin(
     });
     // An answer with tools asks the model several times, so it may use a larger share of the money left.
     let hold = if model.uses_tools {
-        let share = terms.most_nano.unwrap_or(room.nano / 3).min(room.nano);
         once.saturating_mul(4).min(share).max(once)
     } else {
         once
@@ -292,9 +319,9 @@ pub async fn begin(
 
     let call_id = db::query!(
         "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
-           provider_name, model_slug, model_name, status, hold_nano, created_at)
+           provider_name, model_slug, model_name, status, hold_nano, markup_permille, created_at)
          VALUES ({workspace_id}, {user_id}, {chat_id}, {answer_id}, 'chat', {funding}, {call_kind}, {kind},
-           {provider_name}, {slug}, {name}, 'held', {hold}, {now}) RETURNING id"
+           {provider_name}, {slug}, {name}, 'held', {hold}, {markup}, {now}) RETURNING id"
     )
     .insert_returning_id()
     .await?
@@ -316,6 +343,7 @@ pub async fn begin(
         answer_id,
         call_id,
         model,
+        markup,
         max_tokens: u32::try_from(output_tokens).unwrap_or(MAX_ANSWER_TOKENS),
         tool_chars,
         hold_nano: Arc::new(AtomicI64::new(hold)),
@@ -389,7 +417,7 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     if outcome.responded || failure_code(error) == "request_rejected" {
         return Ok(None);
     }
-    let Some(spare) = run.model.stand_in(run.desk.user.id).await? else {
+    let Some(spare) = run.model.stand_in().await? else {
         return Ok(None);
     };
     let spare = own_keys::prefer(run.desk.user.id, spare).await?;
@@ -537,7 +565,7 @@ async fn fold(run: &Run) -> laravel::Result<()> {
 
     let mut work = run.desk.work("text");
     work.message_id = None;
-    let model = AiModel::job_for(run.desk.user.id, Job::Fast).await?;
+    let model = AiModel::for_job(Job::Fast).await?;
     let Folded { summary } = small::ask_model(&work, model, FOLD_TOKENS, FOLD_RULES, &words).await?;
     // The request is paid, so an empty form must not make the next answer ask again.
     let summary = match summary.trim() {
@@ -921,7 +949,7 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
     let pictures: Vec<Attachment> = question.attachments().cloned().collect();
 
     for attempt in 1.. {
-        AiModel::choose(run.desk.user.id, Some(run.model.id)).await?;
+        AiModel::pick(Some(run.model.id)).await?;
         let agent = ChatAgent {
             instructions: instructions.clone(),
             model_name: run.model.name.clone(),
@@ -1276,7 +1304,8 @@ fn bill(run: &Run, outcome: &Outcome) -> Option<(&'static str, Vec<Entry>)> {
 async fn made_something(answer_id: i64) -> laravel::Result<bool> {
     let made = db::query!(
         "SELECT count(*) FROM message_steps s WHERE s.message_id = {answer_id} AND s.status = 'done' AND s.tool NOT IN
-           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past')
+           ('web_search', 'read_page', 'read_file', 'read_earlier', 'read_artifact', 'search_folder', 'search_past',
+            'remember', 'forget')
          AND NOT EXISTS (SELECT 1 FROM messages m JOIN chats c ON c.id = m.chat_id
            JOIN connections n ON n.workspace_id = c.workspace_id JOIN connection_tools t ON t.connection_id = n.id
            WHERE m.id = s.message_id AND t.reads_only AND s.tool = 'service/' || replace(n.name, '/', ' ') || '/' || t.title)"

@@ -24,8 +24,6 @@ struct Rules {
 pub struct PlanForm {
     id: i64,
     hidden: bool,
-    #[validate(max_length(32768))]
-    model_ids: String,
     #[validate(min_value(0), max_value(744))]
     computer_hours: i64,
     #[validate(min_length(1), max_length(40))]
@@ -42,9 +40,26 @@ pub struct PlanForm {
     paddle_price: Option<String>,
 }
 
+#[derive(Serialize, db::FromRow)]
+struct Markup {
+    kind: String,
+    permille: i64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct MarkupForm {
+    #[validate(max_length(20))]
+    kind: String,
+    #[validate(between(1_000, 100_000))]
+    permille: i64,
+}
+
 #[laravel::input]
 #[validate(anyone)]
 pub struct PlansForm {
+    #[validate(max_items(20), nested)]
+    markups: Vec<MarkupForm>,
     #[validate(max_items(500), nested)]
     plans: Vec<PlanForm>,
     #[validate(min_value(0))]
@@ -78,12 +93,6 @@ pub struct ExtraForm {
     reason: String,
 }
 
-#[derive(Serialize, db::FromRow)]
-struct Choice {
-    id: i64,
-    name: String,
-}
-
 pub async fn index() -> laravel::Result<Page> {
     let rules: Option<Rules> = db::query!(
         "SELECT trial_nano, trial_files_bytes, trial_loops, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
@@ -96,8 +105,8 @@ pub async fn index() -> laravel::Result<Page> {
     let configured = db::query!("SELECT sprites_token IS NOT NULL FROM platform")
         .scalar::<bool>()
         .await?;
-    let models = db::query!("SELECT id, name FROM ai_models WHERE deleted_at IS NULL ORDER BY name")
-        .select_as::<Choice>()
+    let markups = db::query!("SELECT kind, permille FROM markups")
+        .select_as::<Markup>()
         .await?;
     let paddle = Paddle::current();
     let paddle = match (paddle.client_token.starts_with("live_"), paddle.api_key.is_empty()) {
@@ -108,7 +117,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Plans",
-        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle, models, enabled, configured },
+        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle, markups, enabled, configured },
     ))
 }
 
@@ -119,25 +128,25 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
             if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source='paddle' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
                 laravel::abort!(422, "A hidden plan cannot have a Paddle price or active Paddle subscriptions");
             }
-            let selected = serde_json::from_str::<Vec<i64>>(&plan.model_ids).map_err(|_| laravel::abort_with(422,"Invalid model list"))?;
-            let ids = serde_json::to_string(&selected)?;
-            if db::query!("SELECT count(*) FROM ai_models WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each({ids}))").scalar::<i64>().await? != Some(selected.len() as i64) {
-                laravel::abort!(422, "Unknown or duplicate model");
-            }
             if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {
                 laravel::abort!(422, "Invalid name or duplicate Paddle price");
             }
             if plan.id == 0 {
-                db::query!("INSERT INTO plans(name, price_cents, inside_nano, files_bytes, loops, paddle_price, hidden, model_ids, computer_hours)
-                 VALUES ({plan.name},{plan.price_cents},{plan.inside_nano},{plan.files_bytes},{plan.loops},{price},{plan.hidden},{ids},{plan.computer_hours})").insert().await?;
+                db::query!("INSERT INTO plans(name, price_cents, inside_nano, files_bytes, loops, paddle_price, hidden, computer_hours)
+                 VALUES ({plan.name},{plan.price_cents},{plan.inside_nano},{plan.files_bytes},{plan.loops},{price},{plan.hidden},{plan.computer_hours})").insert().await?;
                 continue;
             }
             db::query!(
-                "UPDATE plans SET hidden = {plan.hidden}, model_ids = {ids}, computer_hours = {plan.computer_hours}, name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
+                "UPDATE plans SET hidden = {plan.hidden}, computer_hours = {plan.computer_hours}, name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
                    files_bytes = {plan.files_bytes}, loops = {plan.loops}, paddle_price = {price} WHERE id = {plan.id}"
             )
             .update()
             .await?;
+        }
+        for MarkupForm { kind, permille } in &form.markups {
+            db::query!("UPDATE markups SET permille = {permille} WHERE kind = {kind}")
+                .update()
+                .await?;
         }
         db::query!(
             "UPDATE platform SET trial_nano = {form.trial_nano}, trial_files_bytes = {form.trial_files_bytes},

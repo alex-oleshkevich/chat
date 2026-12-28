@@ -1,6 +1,8 @@
 use crate::support::person;
-use app::actions::admins;
+use app::actions::{admins, catalog};
+use app::models::AiModel;
 use laravel::db;
+use laravel::http::client;
 use laravel::testing::prelude::*;
 
 const PASSWORD: &str = "a very long password";
@@ -9,7 +11,6 @@ const PASSWORD: &str = "a very long password";
 #[ignore = "Requires a temporary, single-Sprite token and incurs charges"]
 async fn live_sprite_round_trip(app: Application) -> laravel::Result<()> {
     use futures_util::FutureExt;
-    use laravel::http::client;
     let name = std::env::var("CHAT_TEST_SPRITE").unwrap();
     assert!(name.starts_with("chat-test-") && name.len() == 22 && name[10..].bytes().all(|b| b.is_ascii_hexdigit()));
     let token = std::env::var("CHAT_TEST_SPRITE_TOKEN").unwrap();
@@ -32,7 +33,6 @@ async fn live_sprite_round_trip(app: Application) -> laravel::Result<()> {
 
 async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -> laravel::Result<()> {
     use app::actions::{accounts, computers, plans, reports};
-    use laravel::http::client;
     hired(&app, "operator@example.com").await;
     let session = json!({"admin":[1,2,i64::MAX]});
     let user = person("customer@example.com").await;
@@ -235,7 +235,7 @@ async fn an_admin_changes_the_trial(app: Application) {
     app.put("/admin/plans")
         .with_session(json!({ "admin": [1, 2, i64::MAX] }))
         .json(json!({
-            "plans": plans, "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "own_keys_open": true,
+            "plans": plans, "markups": [{ "kind": "video", "permille": 1500 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "own_keys_open": true,
             "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55,
         }))
         .await
@@ -245,6 +245,74 @@ async fn an_admin_changes_the_trial(app: Application) {
         .await
         .unwrap();
     assert_eq!(trial, Some(0));
+    let video = db::query!("SELECT permille FROM markups WHERE kind = 'video'")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(video, Some(1500));
+}
+
+#[laravel::test]
+async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Application) -> laravel::Result<()> {
+    hired(&app, "rita@example.com").await;
+    let session = json!({ "admin": [1, 2, i64::MAX] });
+    let sold = |slug: &str, name: &str, price: &str| {
+        json!({ "id": slug, "name": name, "context_length": 128_000, "pricing": { "prompt": price, "completion": price },
+            "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] } })
+    };
+    let listing = json!({ "data": [
+        sold("acme/small", "Acme: Small", "0.000001"),
+        sold("acme/large", "Acme: Large", "0.00001"),
+        sold("acme/small:free", "Acme: Small (free)", "0"),
+    ] });
+    let _api = client::fake()
+        .with("https://openrouter.ai/api/v1/models*", listing)
+        .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }));
+    let names = async || {
+        AiModel::for_chat().await.map(|models| {
+            models
+                .into_iter()
+                .map(|model| (model.name, model.featured))
+                .collect::<Vec<_>>()
+        })
+    };
+
+    app.post("/admin/providers")
+        .with_session(session.clone())
+        .json(json!({ "kind": "openrouter", "key": "sk-or-test" }))
+        .await
+        .assert_redirect();
+    assert_eq!(
+        names().await?,
+        [("Large".to_owned(), false), ("Small".to_owned(), false)]
+    );
+    assert!(AiModel::pick(None).await.is_err());
+
+    let form = json!({ "provider_id": 1, "slug": "acme/small", "name": "Small", "input_pico": 1_000_000, "output_pico": 1_000_000,
+        "cache_read_pico": 0, "cache_write_pico": 0, "long_multiplier": 1, "purpose": "chat", "sees_images": false, "uses_tools": true });
+    app.post("/admin/models")
+        .with_session(session.clone())
+        .json(form)
+        .await
+        .assert_redirect();
+    let models = AiModel::for_chat().await?;
+    assert_eq!(
+        (models[0].name.as_str(), models[0].featured, models[0].weight),
+        ("Small", true, 1.0)
+    );
+    assert_eq!(
+        (models[1].maker.as_str(), models[1].featured, models[1].weight),
+        ("acme", false, 10.0)
+    );
+    assert_eq!(AiModel::pick(Some(models[1].id)).await?.slug, "acme/large");
+
+    app.delete(format!("/admin/models/{}", models[1].id))
+        .with_session(session)
+        .await
+        .assert_redirect();
+    catalog::check_all().await?;
+    assert_eq!(names().await?, [("Small".to_owned(), true)]);
+    Ok(())
 }
 
 #[laravel::test]
@@ -259,7 +327,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
     app.put("/admin/plans")
         .with_session(session.clone())
         .json(json!({
-            "plans":[plan],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"own_keys_open":true,
+            "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"own_keys_open":true,
             "own_files_bytes":1,"own_loops":1,"model_fee_permille":55
         }))
         .await

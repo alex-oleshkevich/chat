@@ -150,7 +150,7 @@ pub async fn change(
     let prompt = format!(
         "Edit the first image. {task}\n{rules} Everything else, the framing and the proportions stay the same."
     );
-    let model = AiModel::job_for(work.user.id, Job::ImageEdit).await?;
+    let model = AiModel::for_job(Job::ImageEdit).await?;
 
     media::draw(
         work,
