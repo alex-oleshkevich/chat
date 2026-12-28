@@ -198,6 +198,11 @@ async fn serve(mut socket: TcpStream) {
             "make_music",
             json!({ "title": "Jingle", "description": "Happy piano, ten seconds" }),
         ))
+    } else if question.contains("make a video in veo") {
+        Some((
+            "make_video",
+            json!({ "prompt": "A cat runs", "seconds": 5, "model": "veo" }),
+        ))
     } else if question.contains("make a video") {
         Some(("make_video", json!({ "prompt": "A cat runs", "seconds": 5 })))
     } else if question.contains("every morning") {

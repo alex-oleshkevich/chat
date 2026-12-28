@@ -12,7 +12,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde_json::{Value, json};
 
 use crate::actions::charges::{self, Hold, Work};
-use crate::actions::{media, own_keys};
+use crate::actions::{choices, media, own_keys};
 use crate::models::{AiModel, Job, ProviderKind};
 
 /// What a minute of quiet, well packed speech weighs.
@@ -23,7 +23,7 @@ const FIRST_CHARS: usize = 160;
 const FAIR_UNIT_NANO: i64 = 20_000_000;
 
 async fn model_for(work: &Work<'_>, job: Job) -> laravel::Result<AiModel> {
-    own_keys::prefer(work.user.id, AiModel::for_job(job).await?).await
+    own_keys::prefer(work.user.id, choices::model(work.user.id, job).await?).await
 }
 
 pub async fn hear(work: &Work<'_>, mime: &str, bytes: Vec<u8>) -> laravel::Result<String> {

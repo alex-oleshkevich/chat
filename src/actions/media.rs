@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use crate::actions::catalog;
 use crate::actions::charges::{self, Work};
+use crate::actions::choices;
 use crate::actions::files::{self, FileKind, Origin, StoredFile};
 use crate::actions::own_keys;
 use crate::actions::photos::Place;
@@ -233,7 +234,7 @@ const SONG_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Makes a song by its description. Gives the sound with its type.
 pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
-    let model = &own_keys::prefer(work.user.id, AiModel::for_job(Job::Music).await?).await?;
+    let model = &own_keys::prefer(work.user.id, choices::model(work.user.id, Job::Music).await?).await?;
     let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
     // Sound comes only in a stream, and nobody can listen to half of a file.
     let body = json!({

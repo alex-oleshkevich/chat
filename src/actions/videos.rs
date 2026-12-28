@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::time::Duration;
 
 use laravel::http::client;
@@ -6,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::charges::{self, Hold};
 use crate::actions::chats;
+use crate::actions::choices;
 use crate::actions::files::{self, Origin, StoredFile};
 use crate::actions::media::{self, nano};
 use crate::actions::notices::{self, Kind, Notice};
@@ -30,10 +32,44 @@ pub struct Scene<'a> {
 }
 
 /// Only the reseller has the request for videos that is used here.
-pub async fn model() -> laravel::Result<Option<AiModel>> {
-    let model = AiModel::for_job(Job::Video).await.ok();
+pub async fn model(user_id: i64, name: Option<&str>) -> laravel::Result<Option<AiModel>> {
+    let model = match name {
+        Some(name) => Some(choices::named(Job::Video, name).await?),
+        None => choices::model(user_id, Job::Video).await.ok(),
+    };
 
     Ok(model.filter(|model| matches!(model.kind, ProviderKind::Openrouter | ProviderKind::Compatible)))
+}
+
+/// The length nearest to the wanted one that the model can make, the longer of two equally near.
+pub fn length(model: &AiModel, wanted: u32) -> u32 {
+    let can: Vec<u32> = model
+        .lengths
+        .as_deref()
+        .and_then(|list| serde_json::from_str(list).ok())
+        .unwrap_or_default();
+
+    can.into_iter()
+        .min_by_key(|seconds| (seconds.abs_diff(wanted), Reverse(*seconds)))
+        .unwrap_or(wanted)
+}
+
+fn price(model: &AiModel, seconds: u32) -> i64 {
+    model
+        .unit_nano
+        .unwrap_or(GUESSED_SECOND_NANO)
+        .saturating_mul(i64::from(seconds))
+}
+
+/// How many percent of the plan this video takes. On an own key it takes nothing.
+pub async fn share(user_id: i64, model: &AiModel, seconds: u32) -> laravel::Result<i64> {
+    let model = own_keys::prefer(user_id, model.clone()).await?;
+    if model.on_own_key {
+        return Ok(0);
+    }
+    let charged = price(&model, seconds).saturating_mul(charges::markup("video", &model).await?) / 1000;
+
+    Ok(plans::percent(charged, plans::standing(user_id).await?.inside_nano))
 }
 
 /// Orders a video. It is ready in minutes, so the answer does not wait and `collect` brings it into the chat.
@@ -41,10 +77,7 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     plans::check_space(desk.user.id, ROOM_BYTES).await?;
     let work = desk.work("video");
     let model = own_keys::prefer(desk.user.id, model).await?;
-    let price = model
-        .unit_nano
-        .unwrap_or(GUESSED_SECOND_NANO)
-        .saturating_mul(i64::from(scene.seconds));
+    let price = price(&model, scene.seconds);
 
     let mut body =
         json!({ "model": model.slug, "prompt": scene.prompt, "duration": scene.seconds, "resolution": "720p" });

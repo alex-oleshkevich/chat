@@ -1,3 +1,4 @@
+import { router } from '@inertiajs/react';
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
 
@@ -15,9 +16,11 @@ interface ModelPickerProps {
     models: Model[];
     value: number | null;
     onChange: (id: number) => void;
+    /** Shows the way to the models of pictures, video and sound. */
+    withMedia?: boolean;
 }
 
-export const ModelPicker = memo(function ModelPicker({ models, value, onChange }: ModelPickerProps) {
+export const ModelPicker = memo(function ModelPicker({ models, value, onChange, withMedia }: ModelPickerProps) {
     const [open, setOpen] = useState(false);
     const [all, setAll] = useState(false);
     const list = useRef<HTMLDivElement>(null);
@@ -102,6 +105,16 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange }
                         {!all && more && (
                             <CommandItem value="all" keywords={[t('All models')]} onSelect={() => setAll(true)}>
                                 <span className="grow">{t('All models')}</span>
+                                <ChevronRightIcon className="text-muted-foreground" />
+                            </CommandItem>
+                        )}
+                        {!all && withMedia && (
+                            <CommandItem
+                                value="media"
+                                keywords={[t('Models for pictures, video and sound')]}
+                                onSelect={() => router.visit('/settings/models')}
+                            >
+                                <span className="grow">{t('Models for pictures, video and sound')}</span>
                                 <ChevronRightIcon className="text-muted-foreground" />
                             </CommandItem>
                         )}

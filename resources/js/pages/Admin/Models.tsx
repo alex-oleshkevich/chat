@@ -713,7 +713,7 @@ function Models({ models, roles }: { models: Model[]; roles: ModelRole[] }) {
                                     </DropdownMenuItem>
                                 )}
                                 {!model.is_default &&
-                                    model.purpose === 'chat' &&
+                                    !['transcription', 'embedding'].includes(model.purpose) &&
                                     !roles.some((role) => [role.model_id, role.spare_id].includes(model.id)) && (
                                         <DropdownMenuItem
                                             onClick={() =>

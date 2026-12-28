@@ -129,6 +129,9 @@ pub struct AiModel {
     /// The expected price of one picture, one second of video, a minute of listening, a thousand letters read
     /// aloud or one song.
     pub unit_nano: Option<i64>,
+    /// The seconds of video it can make, as a JSON list. Without it any length is asked for.
+    #[serde(skip)]
+    pub lengths: Option<String>,
     pub checked_at: Option<i64>,
     pub problem: Option<String>,
     #[serde(skip)]
@@ -219,7 +222,7 @@ impl AiModel {
             }
             _ => {
                 let purpose = job.purpose();
-                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} ORDER BY problem IS NULL DESC, id LIMIT 1")
+                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} AND featured ORDER BY problem IS NULL DESC, id LIMIT 1")
                     .select_one_as()
                     .await?
             }
