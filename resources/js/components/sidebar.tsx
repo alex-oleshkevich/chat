@@ -180,10 +180,13 @@ interface ShelfProps {
 function Shelf({ folderId, dragged, children }: ShelfProps) {
     const [over, setOver] = useState(false);
     const takes = dragged !== undefined && dragged.folder_id !== folderId;
+    if (over && !takes) {
+        setOver(false);
+    }
 
     return (
         <div
-            className={cn('flex flex-col gap-px rounded-[9px]', over && takes && 'bg-brand-soft')}
+            className={cn('flex flex-col gap-px rounded-[9px]', over && 'bg-brand-soft')}
             onDragOver={(event) => {
                 if (takes) {
                     event.preventDefault();

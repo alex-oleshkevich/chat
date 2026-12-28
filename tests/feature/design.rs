@@ -282,37 +282,17 @@ async fn a_page_becomes_a_pdf(app: Application) {
     let user = person("ann@example.com").await;
     let uid = page(&app, &user).await;
 
-    let chat = start_chat(&app, &user, &format!("make a PDF of {uid}")).await;
+    let namesake = page(&app, &user).await;
+
+    let chat = start_chat(&app, &user, &format!("make a PDF of {uid}, {uid}, {namesake}")).await;
     let answer = &settled(&app, &user, &chat).await[1];
-    assert_eq!(answer["steps"][0]["status"], "done", "{answer}");
-    let file = &answer["files"][0];
-    assert_eq!(file["name"], "Cups.pdf", "{answer}");
+    let steps = answer["steps"].as_array().unwrap();
+    assert!(steps.iter().all(|step| step["status"] == "done"), "{answer}");
+    let files = answer["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2, "the second PDF of a page replaces the first: {answer}");
+    assert!(files.iter().all(|file| file["name"] == "Cups.pdf"), "{answer}");
 
-    let id = answer["id"].as_i64().unwrap();
-    let seat = Seat::of(&user).await.unwrap();
-    let origin = Origin {
-        chat_id: None,
-        parent_id: None,
-        prompt: Some("Cups".to_owned()),
-        model_name: None,
-        edited: false,
-    };
-    let better = files::store(
-        &user,
-        &seat,
-        "Cups.pdf",
-        Some("application/pdf"),
-        b"%PDF-1.7".to_vec(),
-        origin,
-    )
-    .await
-    .unwrap();
-    files::attach(id, better.id).await.unwrap();
-    files::replace_drafts(id, &better).await.unwrap();
-    let left = files::of_message(id).await.unwrap();
-    assert_eq!(left.iter().map(|file| file.id).collect::<Vec<_>>(), [better.id]);
-
-    let made = format!("/files/{}", better.uid);
+    let made = format!("/files/{}", files[0]["uid"].as_str().unwrap());
     let saved = format!("/artifacts/{uid}/download?format=pdf");
     let stranger = person("bob@example.com").await;
     for address in [made, saved] {

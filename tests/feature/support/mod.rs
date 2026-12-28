@@ -222,7 +222,11 @@ async fn serve(mut socket: TcpStream) {
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
     } else if let Some((_, artifact)) = question.split_once("make a PDF of ") {
-        Some(("make_pdf", json!({ "artifact": artifact.trim() })))
+        let calls: Vec<Value> = artifact
+            .split(',')
+            .map(|artifact| json!({ "artifact": artifact.trim() }))
+            .collect();
+        Some(("make_pdf", json!(calls)))
     } else if question.contains("record a greeting") {
         Some((
             "make_sound",
@@ -232,10 +236,20 @@ async fn serve(mut socket: TcpStream) {
         None
     };
     if let Some((tool, arguments)) = wish.filter(|_| !after_tool) {
-        let call = json!({ "index": 0, "id": "call_1", "type": "function", "function": { "name": tool, "arguments": arguments.to_string() } });
+        let several = match arguments {
+            Value::Array(several) => several,
+            one => vec![one],
+        };
+        let calls: Vec<Value> = several
+            .iter()
+            .enumerate()
+            .map(|(index, arguments)| {
+                json!({ "index": index, "id": format!("call_{}", index + 1), "type": "function", "function": { "name": tool, "arguments": arguments.to_string() } })
+            })
+            .collect();
         let _ = send(
             &mut socket,
-            &json!({ "choices": [{ "delta": { "tool_calls": [call] } }] }),
+            &json!({ "choices": [{ "delta": { "tool_calls": calls } }] }),
         )
         .await;
         let _ = send(

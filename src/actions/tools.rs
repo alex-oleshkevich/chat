@@ -4,6 +4,7 @@ use std::sync::Arc;
 use laravel::ai::{self, ToolContext, Tools};
 use laravel::{db, lang};
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 
 use crate::actions::answers::{self, ChatAgent};
 use crate::actions::artifacts::{self, ArtifactKind, Author, Edit};
@@ -43,6 +44,8 @@ pub struct Desk {
     pub room: bool,
     pub sessions: Arc<Sessions>,
     pub drawn: Arc<Drawn>,
+    /// The PDF files of this answer by the artifacts they were made of.
+    pub papers: Arc<Mutex<HashMap<String, i64>>>,
 }
 
 /// How the person sees a tool whose name was made for the model.
@@ -629,7 +632,11 @@ async fn make_pdf(
     };
     let file = files::store(&desk.user, &desk.seat, &name, Some("application/pdf"), paper, origin).await?;
     files::attach(desk.answer_id, file.id).await?;
-    files::replace_drafts(desk.answer_id, &file).await?;
+    // Of the files made over and over from one page, only the last one is wanted.
+    let draft = desk.papers.lock().await.insert(found.uid, file.id);
+    if let Some(draft) = draft {
+        files::discard(draft).await?;
+    }
 
     Ok(json!({ "file": file.uid, "note": file.note, "shown_to_person": true }))
 }
