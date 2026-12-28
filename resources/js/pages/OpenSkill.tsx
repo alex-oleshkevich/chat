@@ -130,7 +130,7 @@ export default function OpenSkill({ skill, title, contact }: OpenSkillProps) {
 function Pieces({ of }: { of: Piece[] }) {
     return of.map((piece, index) =>
         piece.hidden > 0 ? (
-            <mark key={index} className="rounded-md bg-attn-soft box-decoration-clone px-1.5 py-0.5 text-attn">
+            <mark key={index} className="mx-0.5 rounded-md bg-attn-soft box-decoration-clone px-1.5 py-0.5 text-attn">
                 {piece.text ? (
                     <>
                         <span className="font-medium">{t('Hidden text:')}</span> {piece.text}

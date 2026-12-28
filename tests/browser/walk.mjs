@@ -16,7 +16,7 @@ const provider = process.env.PROVIDER_URL ?? 'http://127.0.0.1:4010/v1';
 const app = process.env.APP_BIN ?? './target/debug/chat';
 // Clerk sends no letters to such addresses, their code is always 424242.
 const email = `walk-${Date.now()}+clerk_test@example.com`;
-const guestEmail = `mark-${email}`;
+const guestEmail = `mark-${Date.now()}+clerk_test@example.com`;
 const password = `walk-${crypto.randomUUID()}`;
 
 mkdirSync(shots, { recursive: true });
