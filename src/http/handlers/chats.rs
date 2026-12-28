@@ -226,8 +226,8 @@ pub async fn update(
     Valid(patch): Valid<ChatPatch>,
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
-    let chat_id = chats::own(&user, &seat, &uid).await?.id;
-    let now = now_ms();
+    let chat = chats::own(&user, &seat, &uid).await?;
+    let (chat_id, now) = (chat.id, now_ms());
 
     db::transaction(async |_| {
         if let Some(title) = patch.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
@@ -249,9 +249,7 @@ pub async fn update(
             if folder_id != 0 {
                 chats::check_folder(&user, &seat, folder_id).await?;
             }
-            db::query!("UPDATE chats SET folder_id = nullif({folder_id}, 0) WHERE id = {chat_id}")
-                .update()
-                .await?;
+            chats::move_to(&chat, (folder_id != 0).then_some(folder_id)).await?;
         }
         if patch.temporary == Some(false) {
             db::query!("UPDATE chats SET temporary = 0, named = 0 WHERE id = {chat_id} AND temporary = 1")

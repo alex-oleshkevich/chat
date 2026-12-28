@@ -372,6 +372,58 @@ await step('folder', async () => {
     await page.getByRole('main').getByRole('link', { name: 'Spring fair' }).waitFor();
 });
 
+await step('folder-memory', async () => {
+    const settings = page.getByRole('button', { name: 'Folder settings' });
+    const memory = page.getByRole('textbox', { name: 'Memory of the folder' });
+    const row = page.getByRole('button', { name: /^Winter fair/ });
+
+    await page.getByRole('button', { name: 'New folder' }).click();
+    await page.getByLabel('Name').fill('Winter fair');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.getByText('What is learned here stays in the folder “Winter fair”.').waitFor();
+    await check('folder-new-chat');
+    await composer.fill('Remember: the organizer pays late');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.getByText('Remembered in the folder “Winter fair”').waitFor();
+    await check('folder-remembered');
+
+    await row.hover();
+    await settings.last().click();
+    await memory.waitFor();
+    assert.equal(await memory.inputValue(), 'the organizer pays late');
+    await memory.fill('the organizer pays late\nThe stand is number 12');
+    await page.getByRole('switch', { name: 'Use the memory for all chats too' }).click();
+    await check('folder-memory');
+    await page.setViewportSize({ width: 390, height: 700 });
+    await shot('folder-memory-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await memory.waitFor({ state: 'hidden' });
+    await row.hover();
+    await settings.last().click();
+    await memory.waitFor();
+    assert.match(await memory.inputValue(), /number 12$/);
+    assert.equal(await page.getByRole('switch').isChecked(), false);
+    await page.keyboard.press('Escape');
+
+    const place = page.getByRole('main').getByRole('link', { name: 'Winter fair' });
+    await page.getByRole('main').getByRole('button', { name: 'Chat menu' }).click();
+    await page.getByRole('menuitem', { name: 'Move to a folder' }).click();
+    await page.getByRole('menuitemradio', { name: 'No folder' }).click();
+    const moved = page.getByText('The chat has moved with everything said in it.');
+    await moved.waitFor();
+    await place.waitFor({ state: 'hidden' });
+    // The message comes in slowly.
+    await page.waitForTimeout(500);
+    await check('folder-moved');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await place.waitFor();
+    // A message that goes away gives the focus back.
+    await moved.waitFor({ state: 'detached' });
+});
+
 await step('search', async () => {
     await page.keyboard.press('Control+k');
     await shot('palette');

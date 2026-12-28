@@ -250,6 +250,21 @@ pub async fn check_folder(user: &User, seat: &Seat, folder_id: i64) -> laravel::
     Ok(())
 }
 
+/// Moves a chat with everything that was said in it. The memory of the folder stays in the folder.
+pub async fn move_to(chat: &Chat, folder_id: Option<i64>) -> laravel::Result<()> {
+    if chat.folder_id == folder_id {
+        return Ok(());
+    }
+    // The answer being written knows the memory of the old folder and could carry it to the new place.
+    ensure_idle(chat.id).await?;
+    let id = chat.id;
+    db::query!("UPDATE chats SET folder_id = {folder_id}, apart = 0 WHERE id = {id}")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
 pub async fn folders(user: &User, seat: &Seat) -> laravel::Result<Vec<Folder>> {
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 

@@ -47,6 +47,7 @@ pub fn routes(route: &mut Router) {
 
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
+            route.get("/folders/{id}/memory", folders::memory);
             route.delete("/folders/{id}", folders::destroy);
             route
                 .get("/search", search::index)

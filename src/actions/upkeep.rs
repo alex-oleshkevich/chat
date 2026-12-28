@@ -34,6 +34,17 @@ pub async fn empty_trash() -> laravel::Result<()> {
     }
 
     db::transaction(async |_| {
+        // What these chats made outlives them, and so does the border of their folder.
+        db::query!(
+            "UPDATE files SET apart = 1 WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before} AND (folder_id IS NOT NULL OR apart))"
+        )
+        .update()
+        .await?;
+        db::query!(
+            "UPDATE artifacts SET apart = 1 WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before} AND (folder_id IS NOT NULL OR apart))"
+        )
+        .update()
+        .await?;
         db::query!("DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before})")
             .delete()
             .await?;

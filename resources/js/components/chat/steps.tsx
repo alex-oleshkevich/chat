@@ -49,6 +49,13 @@ const ICONS: Record<string, LucideIcon> = {
     run_code: TerminalIcon,
 };
 
+/** The folder whose memory has got the line. The answer of the tool may be cut, so only its beginning is read. */
+function folderOf(step: Step): string | undefined {
+    const name = /^\{"folder":("(?:[^"\\]|\\.)*")/.exec(step.detail?.output ?? '')?.[1];
+
+    return name && (JSON.parse(name) as string);
+}
+
 function words(step: Step): string {
     const running = step.status === 'running';
     switch (step.tool) {
@@ -80,8 +87,14 @@ function words(step: Step): string {
             return running ? t('Looking at the current version') : t('Looked at the current version');
         case 'edit_artifact':
             return running ? t('Changing') : t('Changed');
-        case 'remember':
+        case 'remember': {
+            const folder = folderOf(step);
+            if (folder && !running) {
+                return t('Remembered in the folder “:folder”', { folder });
+            }
+
             return running ? t('Remembering') : t('Remembered');
+        }
         case 'forget':
             return running ? t('Forgetting') : t('Forgot');
         case 'plan_loop':

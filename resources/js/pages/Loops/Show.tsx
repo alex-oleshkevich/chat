@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import {
     EllipsisIcon,
+    FolderIcon,
     HistoryIcon,
     MessageSquareIcon,
     PauseIcon,
@@ -54,6 +55,8 @@ interface ShowProps {
     work: Message | null;
     /** A run chosen in the history. */
     is_past: boolean;
+    /** Where the task was ordered. It knows the rules and the memory of that folder. */
+    folder: string | null;
 }
 
 function look() {
@@ -68,7 +71,7 @@ async function attempt(work: Promise<unknown>) {
     }
 }
 
-export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps) {
+export default function ShowLoop({ item, runs, shown, work, is_past, folder }: ShowProps) {
     const [removing, setRemoving] = useState(false);
     const [looksBack, setLooksBack] = useState(false);
     const [starting, setStarting] = useState(false);
@@ -154,6 +157,12 @@ export default function ShowLoop({ item, runs, shown, work, is_past }: ShowProps
                             {describe(item.cadence)}
                             {item.next_at !== null && `. ${t('Next: :time', { time: nextTime(item, item.next_at) })}`}
                         </p>
+                        {folder && (
+                            <p className="mt-1 flex items-center gap-1.5 text-muted-foreground">
+                                <FolderIcon className="size-4 shrink-0" />
+                                <span className="truncate">{t('Works in the folder “:folder”', { folder })}</span>
+                            </p>
+                        )}
                     </header>
                     {!is_past && (
                         <>

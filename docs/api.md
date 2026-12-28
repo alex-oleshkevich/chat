@@ -79,7 +79,9 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 
 ## The rest
 
-`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
+`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`, `GET /folders/{id}/memory`.
+
+The memory of a folder is `{ "text", "sees_common", "updated_at" }`, where `sees_common` lets its chats also know the memory for all chats. To change it, send `memory`, `sees_common` and `memory_at` (the `updated_at` you have read) with `PUT /folders/{id}`. Without `memory_at` the memory stays as it is. If a chat has added a line since then, the answer is 422 with an error in `memory`.
 
 ## Only on the website for now
 

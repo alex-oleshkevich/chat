@@ -38,7 +38,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
-import { patchChat } from '@/lib/chat-actions';
+import { moveChat } from '@/lib/chat-actions';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { forgetPages, install, useInstall } from '@/lib/installed';
@@ -203,8 +203,7 @@ function Shelf({ folderId, dragged, children }: ShelfProps) {
                 setOver(false);
                 if (takes) {
                     event.preventDefault();
-                    // Zero takes the chat out of its folder.
-                    void patchChat(dragged, { folder_id: folderId ?? 0 });
+                    void moveChat(dragged, folderId);
                 }
             }}
         >
