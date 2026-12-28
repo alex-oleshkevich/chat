@@ -163,7 +163,7 @@ async fn an_account_deleted_in_clerk_is_let_go(app: Application) -> laravel::Res
     connect_model().await;
     let uid = start_chat(&app, &ann, "hello").await;
     let user_id = ann.id;
-    db::query!("INSERT INTO facts (user_id, workspace_id, text, created_at, updated_at) SELECT id, workspace_id, 'Likes tea', 0, 0 FROM users WHERE id = {user_id}")
+    db::query!("INSERT INTO memories (user_id, workspace_id, text, updated_at) SELECT id, workspace_id, 'Likes tea', 0 FROM users WHERE id = {user_id}")
         .insert()
         .await?;
 
@@ -171,7 +171,7 @@ async fn an_account_deleted_in_clerk_is_let_go(app: Application) -> laravel::Res
     assert!(User::find_or_fail(ann.id).await?.clerk_id.is_none());
     let left = db::query!(
         "SELECT (SELECT count(*) FROM chats WHERE user_id = {user_id} AND deleted_at IS NULL)
-              + (SELECT count(*) FROM facts WHERE user_id = {user_id})"
+              + (SELECT count(*) FROM memories WHERE user_id = {user_id})"
     )
     .scalar::<i64>()
     .await?;

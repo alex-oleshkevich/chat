@@ -38,6 +38,10 @@ export function stepWords(step: Step): string {
             return running ? t('Forgetting') : t('Forgot');
         case 'plan_loop':
             return running ? t('Preparing a task') : t('Prepared a task');
+        case 'keep_finding':
+            return running ? t('Noting a finding') : t('Noted a finding');
+        case 'run_code':
+            return running ? t('Running a program') : t('Ran a program');
         default: {
             const [, service, action] = step.tool.split('/');
 

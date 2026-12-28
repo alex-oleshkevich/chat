@@ -117,7 +117,8 @@ async function keep(url, response) {
         return;
     }
     const key = keyOf(url);
-    if (!key || !page.props.user) {
+    // A saved copy would outlive a temporary chat.
+    if (!key || !page.props.user || page.props.chat?.temporary) {
         return;
     }
 

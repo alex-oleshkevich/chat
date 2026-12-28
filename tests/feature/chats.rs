@@ -1,7 +1,9 @@
 use crate::support::{bill, connect_model, person, settled, start_chat};
 use app::actions::{answers, upkeep};
+use app::models::User;
 use app::support::clock::now_ms;
 use laravel::db;
+use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -259,7 +261,7 @@ async fn nobody_reads_or_changes_someone_elses_chat(app: Application) {
         .await
         .assert_not_found();
     app.get("/search?q=private").acting_as(&eve).await.assert_json_count(0);
-    app.get("/search?q=PRIV").acting_as(&ann).await.assert_json_count(2);
+    app.get("/search?q=PRIV").acting_as(&ann).await.assert_json_count(1);
 }
 
 #[laravel::test]
@@ -503,6 +505,163 @@ async fn trials_leave_half_of_the_day_to_those_who_pay(app: Application) {
     .await
     .unwrap();
     ask().await.assert_ok();
+}
+
+#[laravel::test]
+async fn a_chat_takes_one_row_in_the_search(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "Kiln prices").await;
+    settled(&app, &user, &uid).await;
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "question-two", "content": "Is a small kiln cheaper?" }))
+        .await
+        .assert_no_content();
+    settled(&app, &user, &uid).await;
+    let second = start_chat(&app, &user, "Clay for a kiln").await;
+    settled(&app, &user, &second).await;
+
+    let hits: Value = app
+        .get("/search?q=small%20kiln")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(hits.as_array().unwrap().len(), 1, "{hits}");
+    let hits: Value = app.get("/search?q=kiln").acting_as(&user).await.assert_ok().json();
+
+    assert_eq!(hits.as_array().unwrap().len(), 2, "{hits}");
+    let hits = hits.as_array().unwrap();
+    let hit = hits.iter().find(|hit| hit["uid"] == uid.as_str()).unwrap();
+    assert_eq!(hit["title"], "\u{2}Kiln\u{3} prices");
+    assert_eq!(hit["more"], 1);
+    assert!(hit["message_id"].is_i64());
+}
+
+async fn start_temporary(app: &Application, user: &User, text: &str) -> String {
+    let created: Value = app
+        .post("/chats")
+        .acting_as(user)
+        .json(json!({ "client_id": format!("client-{text}"), "content": text, "temporary": true }))
+        .await
+        .assert_ok()
+        .json();
+    let uid = created["uid"].as_str().unwrap().to_owned();
+    settled(app, user, &uid).await;
+
+    uid
+}
+
+#[laravel::test]
+async fn a_temporary_chat_is_nowhere_until_it_is_kept(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_temporary(&app, &user, "A secret kiln").await;
+
+    app.get("/search?q=kiln").acting_as(&user).await.assert_json_count(0);
+    app.put(format!("/c/{uid}/link"))
+        .acting_as(&user)
+        .json(json!({ "mode": "live", "with_files": false, "days": 7 }))
+        .await
+        .assert_status(422);
+    app.patch(format!("/c/{uid}"))
+        .acting_as(&user)
+        .json(json!({ "temporary": false }))
+        .await
+        .assert_successful();
+
+    app.get("/search?q=kiln").acting_as(&user).await.assert_json_count(1);
+    app.put(format!("/c/{uid}/link"))
+        .acting_as(&user)
+        .json(json!({ "mode": "live", "with_files": false, "days": 7 }))
+        .await
+        .assert_ok();
+}
+
+#[laravel::test]
+async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let kept = start_chat(&app, &user, "An ordinary one").await;
+    settled(&app, &user, &kept).await;
+    let old = start_temporary(&app, &user, "make a page").await;
+    let fresh = start_temporary(&app, &user, "Still needed").await;
+    let thrown = start_temporary(&app, &user, "Throw me away").await;
+    let day_ago = now_ms() - 24 * 60 * 60 * 1000 - 1;
+    db::query!("UPDATE chats SET updated_at = {day_ago} WHERE uid IN ({old}, {kept})")
+        .update()
+        .await?;
+    app.delete(format!("/c/{thrown}"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+
+    upkeep::forget_temporary().await?;
+
+    let left: Vec<String> = db::query!("SELECT uid FROM chats ORDER BY id").select_as().await?;
+    assert_eq!(left, [kept, fresh]);
+    let traces = db::query!(
+        "SELECT (SELECT count(*) FROM artifacts) + (SELECT count(*) FROM messages WHERE chat_id NOT IN (SELECT id FROM chats))"
+    );
+    assert_eq!(traces.scalar::<i64>().await?, Some(0));
+    assert_eq!(
+        db::query!("SELECT count(*) FROM usage_calls WHERE kind = 'text' AND chat_id IS NULL AND cost_nano > 0")
+            .scalar::<i64>()
+            .await?,
+        Some(2)
+    );
+
+    let next = start_chat(&app, &user, "What is next?").await;
+    assert_eq!(settled(&app, &user, &next).await[1]["status"], "done");
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_temporary_chat_takes_only_its_own_files_with_it(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let mut uids = Vec::new();
+    for (name, with_question) in [("library.txt", "false"), ("secret.txt", "true"), ("shared.txt", "true")] {
+        let card: Value = app
+            .post("/files")
+            .acting_as(&user)
+            .form([("with_question", with_question)])
+            .attach("file", Attachment::from_data(name.as_bytes().to_vec(), name))
+            .await
+            .assert_ok()
+            .json();
+        uids.push(card["uid"].as_str().unwrap().to_owned());
+    }
+    let ask = async |id: &str, files: &[String], temporary: bool| {
+        let chat: Value = app
+            .post("/chats")
+            .acting_as(&user)
+            .json(json!({ "client_id": id, "content": "Read it", "files": files, "temporary": temporary }))
+            .await
+            .assert_ok()
+            .json();
+        let uid = chat["uid"].as_str().unwrap().to_owned();
+        settled(&app, &user, &uid).await;
+
+        uid
+    };
+    let passing = ask("client-one", &uids, true).await;
+    ask("client-two", &uids[2..], false).await;
+    app.delete(format!("/c/{passing}"))
+        .acting_as(&user)
+        .await
+        .assert_status(204);
+    app.post(format!("/c/{passing}/restore"))
+        .acting_as(&user)
+        .await
+        .assert_not_found();
+
+    upkeep::forget_temporary().await?;
+
+    let left: Vec<String> = db::query!("SELECT name FROM files ORDER BY id").select_as().await?;
+    assert_eq!(left, ["library.txt", "shared.txt"]);
+    Ok(())
 }
 
 #[laravel::test]

@@ -93,7 +93,11 @@ createServer(async (request, response) => {
         response.end(
             JSON.stringify({
                 data: [
-                    { id: 'fake-large', name: 'Fake Large' },
+                    {
+                        id: 'fake-large',
+                        name: 'Fake Large',
+                        supported_parameters: ['tools', 'reasoning', 'response_format'],
+                    },
                     { id: 'fake-small', name: 'Fake Small' },
                     { id: 'fake-image-1', name: 'Fake Brush' },
                     { id: 'sora-fake', name: 'Fake Film' },

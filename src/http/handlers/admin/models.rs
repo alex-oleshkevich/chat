@@ -63,6 +63,8 @@ pub struct ModelForm {
     purpose: Purpose,
     sees_images: bool,
     uses_tools: bool,
+    #[serde(default)]
+    thinks: bool,
     #[validate(between(0, 1_000_000_000_000))]
     unit_nano: Option<i64>,
 }
@@ -176,10 +178,10 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
         db::query!(
         "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
            long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools,
-           unit_nano, checked_at, is_default, created_at)
+           thinks, unit_nano, checked_at, is_default, created_at)
          SELECT id, {slug}, {form.name}, {form.input_pico}, {form.output_pico}, {form.cache_read_pico}, {form.cache_write_pico},
            {form.long_after_tokens}, {form.long_multiplier}, {form.context_tokens}, {form.max_output_tokens},
-           {form.purpose}, {form.sees_images}, {form.uses_tools}, {form.unit_nano}, {now},
+           {form.purpose}, {form.sees_images}, {form.uses_tools}, {form.thinks}, {form.unit_nano}, {now},
            {form.purpose} = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL), {now}
          FROM providers WHERE id = {provider_id} AND deleted_at IS NULL"
     )

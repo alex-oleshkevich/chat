@@ -12,9 +12,11 @@ import {
     ImageIcon,
     LayersIcon,
     MusicIcon,
+    NotebookPenIcon,
     PencilIcon,
     PlugIcon,
     RepeatIcon,
+    TerminalIcon,
     TriangleAlertIcon,
     VideoIcon,
     type LucideIcon,
@@ -46,6 +48,8 @@ const ICONS: Record<string, LucideIcon> = {
     remember: BrainIcon,
     forget: BrainIcon,
     plan_loop: RepeatIcon,
+    keep_finding: NotebookPenIcon,
+    run_code: TerminalIcon,
 };
 
 /** Tools answer to the model, mostly in JSON. A person needs only the reason of a failure. */

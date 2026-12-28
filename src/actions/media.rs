@@ -225,6 +225,7 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
             prompt: Some(label.to_owned()),
             model_name: Some(model.name.clone()),
             edited: !picture.from.is_empty(),
+            ..Default::default()
         },
     )
     .await
