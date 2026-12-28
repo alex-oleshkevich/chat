@@ -44,7 +44,7 @@ export async function moveChat(chat: Movable, folderId: number | null) {
 
 /** The chat was seen only by its old folder, so the person hears about that and can take it back. */
 export function tellMoved(chat: Movable) {
-    toast(t('The chat has moved with everything said in it. The memory of its old folder stayed there.'), {
+    toast(t('Chat moved.'), {
         action: { label: t('Undo'), onClick: () => void patchChat(chat, { folder_id: chat.folder_id ?? 0 }) },
     });
 }

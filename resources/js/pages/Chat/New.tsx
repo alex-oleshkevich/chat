@@ -159,11 +159,6 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                     : t('What shall we do?')}
                         </h1>
                         {temporary && <TemporaryNote />}
-                        {folder && (
-                            <p className="mx-auto max-w-[34rem] px-2 text-center text-balance text-muted-foreground">
-                                {t('What is learned here stays in the folder “:folder”.', { folder: folder.name })}
-                            </p>
-                        )}
                     </div>
                     {models.length === 0 ? (
                         <NoModels />

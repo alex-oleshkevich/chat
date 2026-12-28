@@ -160,7 +160,7 @@ export default function ShowLoop({ item, runs, shown, work, is_past, folder }: S
                         {folder && (
                             <p className="mt-1 flex items-center gap-1.5 text-muted-foreground">
                                 <FolderIcon className="size-4 shrink-0" />
-                                <span className="truncate">{t('Works in the folder “:folder”', { folder })}</span>
+                                <span className="truncate">{folder}</span>
                             </p>
                         )}
                     </header>

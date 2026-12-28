@@ -1,23 +1,25 @@
 import { Form, router } from '@inertiajs/react';
 import { FileTextIcon, PlusIcon, XIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { toast } from 'sonner';
 
 import { FilePicker, type PickerHandle } from '@/components/chat/attachments';
 import type { MenuChat } from '@/components/chat/chat-menu';
 import { Confirm } from '@/components/confirm';
-import { FormField } from '@/components/form-field';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldError } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { tellMoved } from '@/lib/chat-actions';
 import { reason, send, upload } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import type { FileCard, Folder, FolderMemory } from '@/types';
+import { cn } from 'cn';
 
 interface FolderDialogProps {
     folder: Folder | 'new' | undefined;
@@ -29,7 +31,7 @@ interface FolderDialogProps {
 export function FolderDialog({ folder, moving, onClose }: FolderDialogProps) {
     return (
         <Dialog open={folder !== undefined} onOpenChange={(next) => !next && onClose()}>
-            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
                 {folder && (
                     <FolderForm existing={folder === 'new' ? undefined : folder} moving={moving} onClose={onClose} />
                 )}
@@ -37,6 +39,9 @@ export function FolderDialog({ folder, moving, onClose }: FolderDialogProps) {
         </Dialog>
     );
 }
+
+/** One height for all tabs, so the window does not jump. */
+const PANEL = 'flex h-72 flex-col gap-4 data-hidden:hidden';
 
 interface FolderFormProps {
     existing: Folder | undefined;
@@ -47,6 +52,7 @@ interface FolderFormProps {
 function FolderForm({ existing, moving, onClose }: FolderFormProps) {
     const [removing, setRemoving] = useState(false);
     const [memory, setMemory] = useState<FolderMemory>();
+    const [tab, setTab] = useState('rules');
     const id = existing?.id;
 
     useEffect(() => {
@@ -92,46 +98,48 @@ function FolderForm({ existing, moving, onClose }: FolderFormProps) {
                         : data;
                 }}
                 onSuccess={saved}
+                onError={(errors) => errors.memory && setTab('memory')}
             >
                 {({ errors, processing }) => (
                     <>
                         <DialogHeader>
                             <DialogTitle>{existing ? t('Folder') : t('New folder')}</DialogTitle>
                         </DialogHeader>
-                        <FieldGroup>
-                            <FormField
+                        <Field data-invalid={errors.name ? true : undefined}>
+                            <Input
                                 name="name"
-                                label={t('Name')}
+                                aria-label={t('Name')}
+                                aria-invalid={errors.name ? true : undefined}
+                                aria-describedby={errors.name && 'name-error'}
+                                placeholder={t('Name')}
                                 defaultValue={existing?.name}
                                 maxLength={80}
                                 required
-                                error={errors.name}
                             />
-                            <Field>
-                                <FieldLabel htmlFor="instructions">{t('Rules for answers')}</FieldLabel>
-                                <Textarea
-                                    id="instructions"
-                                    name="instructions"
-                                    aria-describedby="instructions-hint"
-                                    className="max-h-60"
-                                    rows={4}
-                                    maxLength={20_000}
-                                    defaultValue={existing?.instructions}
-                                    placeholder={t('For example: answer briefly and in a friendly tone')}
-                                />
-                                <FieldDescription id="instructions-hint">
-                                    {t('Every chat in this folder follows them.')}
-                                </FieldDescription>
-                            </Field>
-                            {memory && <MemoryFields memory={memory} onChange={setMemory} error={errors.memory} />}
-                            {existing && <Knowledge folderId={existing.id} />}
-                        </FieldGroup>
-                        {!existing && (
-                            <p className="text-sm text-muted-foreground">
-                                {t(
-                                    'The folder will have a memory of its own. What is learned in its chats stays in them.',
-                                )}
-                            </p>
+                            {errors.name && <FieldError id="name-error">{errors.name}</FieldError>}
+                        </Field>
+                        {existing ? (
+                            <Tabs value={tab} onValueChange={setTab}>
+                                <TabsList>
+                                    <TabsTrigger value="rules">{t('Rules')}</TabsTrigger>
+                                    <TabsTrigger value="memory">{t('Memory')}</TabsTrigger>
+                                    <TabsTrigger value="files">{t('Files')}</TabsTrigger>
+                                </TabsList>
+                                {/* The form sends the rules from any tab. */}
+                                <TabsContent value="rules" keepMounted className={PANEL}>
+                                    <Rules defaultValue={existing.instructions} className="flex-1" />
+                                </TabsContent>
+                                <TabsContent value="memory" className={PANEL}>
+                                    {memory && (
+                                        <MemoryFields memory={memory} onChange={setMemory} error={errors.memory} />
+                                    )}
+                                </TabsContent>
+                                <TabsContent value="files" keepMounted className={PANEL}>
+                                    <Knowledge folderId={existing.id} />
+                                </TabsContent>
+                            </Tabs>
+                        ) : (
+                            <Rules placeholder={t('Rules for answers')} className="h-40" />
                         )}
                         <DialogFooter>
                             {existing && (
@@ -164,9 +172,7 @@ function FolderForm({ existing, moving, onClose }: FolderFormProps) {
                     })
                 }
             >
-                {t(
-                    'Its rules and memory will be deleted. The chats, files and tasks stay with you, and answers in other chats still do not look into them.',
-                )}
+                {t('The rules and the memory go away. The chats, files and tasks stay.')}
             </Confirm>
         </>
     );
@@ -181,42 +187,38 @@ interface MemoryFieldsProps {
 function MemoryFields({ memory, onChange, error }: MemoryFieldsProps) {
     return (
         <>
-            <Field data-invalid={error ? true : undefined}>
-                <FieldLabel htmlFor="memory">{t('Memory of the folder')}</FieldLabel>
-                <Textarea
-                    id="memory"
-                    dir="auto"
-                    aria-invalid={error ? true : undefined}
-                    aria-describedby={error ? 'memory-hint memory-error' : 'memory-hint'}
-                    className="max-h-60"
-                    rows={4}
-                    maxLength={20_000}
-                    placeholder={t('For example: the client pays within 14 days')}
-                    value={memory.text}
-                    onChange={(event) => onChange({ ...memory, text: event.target.value })}
-                />
-                {error && <FieldError id="memory-error">{error}</FieldError>}
-                <FieldDescription id="memory-hint">
-                    {t(
-                        'Ask to remember something in a chat of this folder, and it is added here. Other folders and chats do not see it.',
-                    )}
-                </FieldDescription>
-            </Field>
-            <Field orientation="horizontal">
-                <FieldContent>
-                    <FieldLabel htmlFor="sees-common">{t('Use the memory for all chats too')}</FieldLabel>
-                    <FieldDescription id="sees-common-hint">
-                        {t('Answers here also know what you keep in the settings. Nothing goes back there.')}
-                    </FieldDescription>
-                </FieldContent>
+            <Textarea
+                dir="auto"
+                aria-label={t('Memory of the folder')}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error && 'memory-error'}
+                className="field-sizing-fixed min-h-0 flex-1 resize-none"
+                maxLength={20_000}
+                value={memory.text}
+                onChange={(event) => onChange({ ...memory, text: event.target.value })}
+            />
+            {error && <FieldError id="memory-error">{error}</FieldError>}
+            <label className="flex items-center justify-between gap-4 pointer-coarse:min-h-11">
+                {t('Use the memory for all chats too')}
                 <Switch
-                    id="sees-common"
-                    aria-describedby="sees-common-hint"
                     checked={memory.sees_common}
                     onCheckedChange={(on) => onChange({ ...memory, sees_common: on })}
                 />
-            </Field>
+            </label>
         </>
+    );
+}
+
+function Rules({ className, ...props }: ComponentProps<typeof Textarea>) {
+    return (
+        <Textarea
+            name="instructions"
+            dir="auto"
+            aria-label={t('Rules for answers')}
+            className={cn('field-sizing-fixed min-h-0 resize-none', className)}
+            maxLength={20_000}
+            {...props}
+        />
     );
 }
 
@@ -258,10 +260,9 @@ function Knowledge({ folderId }: { folderId: number }) {
     }
 
     return (
-        <section aria-label={t('Files for answers')} className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">{t('Files for answers')}</h3>
+        <>
             {files && files.length > 0 && (
-                <ul className="max-h-48 overflow-y-auto">
+                <ul className="min-h-0 overflow-y-auto">
                     {files.map((file) => (
                         <li key={file.uid} className="flex items-center gap-2">
                             <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -289,9 +290,6 @@ function Knowledge({ folderId }: { folderId: number }) {
                 {busy ? <Spinner /> : <PlusIcon />}
                 {t('Add files')}
             </Button>
-            <p className="text-sm text-muted-foreground">
-                {t('Price lists, contracts, rules. Answers in this folder look there and name the file.')}
-            </p>
-        </section>
+        </>
     );
 }
