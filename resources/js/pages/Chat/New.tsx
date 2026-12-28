@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
+import { DepthNote } from '@/components/chat/depth';
+import { TemporaryNote, TemporarySwitch } from '@/components/chat/temporary';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { beginTalk, Talk } from '@/components/chat/talk';
 import { Bubble } from '@/components/chat/bubble';
@@ -43,6 +45,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
     const [connections, setConnections] = useState<string[] | null>(null);
     const [talking, setTalking] = useState(false);
+    const [temporary, setTemporary] = useState(false);
     const [asked, setAsked] = useState<Outgoing>();
     const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
@@ -81,6 +84,8 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                 folder_id,
                 model_id: model?.id,
                 aloud: question.aloud,
+                depth: question.depth,
+                temporary,
             });
             questionArrived();
             forgetOver();
@@ -125,11 +130,14 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}
+                {/* A folder keeps its chats, so a chat inside it cannot be temporary. */}
+                {canAsk && !folder && asked === undefined && <TemporarySwitch on={temporary} onChange={setTemporary} />}
             </Bar>
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
                 {asked !== undefined && (
                     <div className="mx-auto flex w-full max-w-[720px] flex-1 flex-col gap-6 px-2 pt-2">
                         <div className="flex flex-col items-end gap-1">
+                            <DepthNote depth={asked.depth} />
                             <QuestionFiles files={asked.files} />
                             {asked.text && <Bubble text={asked.text} />}
                         </div>
@@ -140,13 +148,18 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                     hidden={asked !== undefined}
                     className="mx-auto flex w-full max-w-[760px] flex-1 flex-col justify-end gap-8 md:justify-start md:pt-[17dvh]"
                 >
-                    <h1 className="my-auto px-2 text-center text-[clamp(26px,4vw,34px)] leading-tight font-semibold tracking-tight text-balance md:my-0">
-                        {models.length === 0
-                            ? t('The models are on their way')
-                            : name
-                              ? t('What shall we do, :name?', { name })
-                              : t('What shall we do?')}
-                    </h1>
+                    <div className="my-auto flex flex-col gap-3 md:my-0">
+                        <h1 className="px-2 text-center text-[clamp(26px,4vw,34px)] leading-tight font-semibold tracking-tight text-balance">
+                            {models.length === 0
+                                ? t('The models are on their way')
+                                : temporary
+                                  ? t('Temporary chat')
+                                  : name
+                                    ? t('What shall we do, :name?', { name })
+                                    : t('What shall we do?')}
+                        </h1>
+                        {temporary && <TemporaryNote />}
+                    </div>
                     {models.length === 0 ? (
                         <NoModels />
                     ) : (
@@ -154,7 +167,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                             <PlanOver />
                             <Composer
                                 ref={composer}
-                                draftKey={`new:${folder_id ?? 0}`}
+                                draftKey={temporary ? 'temporary:new' : `new:${folder_id ?? 0}`}
                                 models={models}
                                 modelId={model?.id ?? null}
                                 onModelChange={(id) => setLastModel(String(id))}
@@ -168,7 +181,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                 onSend={start}
                                 onTalk={async () => setTalking(await beginTalk())}
                             />
-                            {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && (
+                            {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && !temporary && (
                                 <div className="mt-4 flex flex-wrap justify-center gap-2 max-md:order-first max-md:mt-0 max-md:mb-4">
                                     <Button variant="outline" size="sm" onClick={begin(t('Draw a picture:'))}>
                                         <ImageIcon />

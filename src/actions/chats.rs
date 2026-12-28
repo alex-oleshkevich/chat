@@ -11,6 +11,8 @@ use crate::support::live::Live;
 const PAGE: usize = 40;
 const MAX_PATH: i64 = 10_000;
 const TITLE_CHARS: usize = 60;
+/// How many chats a search shows.
+const MOST_CHATS: usize = 24;
 
 #[derive(Clone, Debug, db::FromRow)]
 pub struct Chat {
@@ -26,6 +28,18 @@ pub struct Chat {
     pub workspace_id: i64,
     /// What the person may do here: owner, writer or reader.
     pub role: String,
+    /// Leaves no trace: it is in no list and goes away by itself.
+    pub temporary: bool,
+}
+
+/// How much work the person wants from an answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+pub enum Depth {
+    #[default]
+    Usual,
+    Think,
+    Research,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -61,6 +75,7 @@ pub struct MessageCard {
     pub model_name: Option<String>,
     /// The model that was asked first and did not answer.
     pub stands_in_for: Option<String>,
+    pub depth: Depth,
     pub created_at: i64,
     pub duration_ms: Option<i64>,
     #[db(json)]
@@ -173,20 +188,25 @@ pub struct Page {
     pub cursor: i64,
 }
 
+/// A chat where the words were found.
 #[derive(Debug, Serialize, db::FromRow)]
 pub struct Hit {
     pub uid: String,
+    /// The found words stand between the characters 2 and 3, here and in the snippet.
     pub title: String,
+    /// The message that fits best. None when only the title has the words.
     pub message_id: Option<i64>,
     pub snippet: String,
     pub updated_at: i64,
+    /// In how many more messages of the chat the words are.
+    pub more: i64,
 }
 
 pub async fn find(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> {
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::query!(
-        "SELECT c.id, c.uid, c.title, c.folder_id, c.model_id, c.head_id, c.seq, c.web, c.connections, c.workspace_id, a.role
+        "SELECT c.id, c.uid, c.title, c.folder_id, c.model_id, c.head_id, c.seq, c.web, c.connections, c.workspace_id, a.role, c.temporary
          FROM chats c JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
          WHERE c.uid = {uid} AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})"
     )
@@ -265,7 +285,7 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
              c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests,
              row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
            FROM chats c
-           WHERE c.kind = 'chat' AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
+           WHERE c.kind = 'chat' AND NOT c.temporary AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
              AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
                OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))))
          WHERE place <= {PORTION} ORDER BY pinned DESC, updated_at DESC"
@@ -281,7 +301,7 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
         "SELECT c.uid, c.title, c.folder_id, 0 AS pinned, c.updated_at, 0 AS answering, 1 AS mine,
            (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests
          FROM chats c
-         WHERE c.kind = 'chat' AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
+         WHERE c.kind = 'chat' AND NOT c.temporary AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
            AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS {folder_id} AND c.updated_at < {before}
          ORDER BY c.updated_at DESC LIMIT {PORTION}"
     )
@@ -429,15 +449,33 @@ pub async fn set_head(chat_id: i64, message_id: i64) -> laravel::Result<()> {
     publish(chat_id, &ChatEvent::Head { id: message_id }).await
 }
 
+/// Notes that the person asked for more than a usual answer.
+pub async fn deepen(message_id: i64, depth: Depth) -> laravel::Result<()> {
+    if depth != Depth::Usual {
+        db::query!("UPDATE messages SET depth = {depth} WHERE id = {message_id}")
+            .update()
+            .await?;
+    }
+
+    Ok(())
+}
+
 /// The files a person put into their question.
 pub async fn attach(user: &User, chat_id: i64, message_id: i64, uids: &[String]) -> laravel::Result<()> {
     for uid in uids {
         let file = files::find(user, uid).await?;
         let file_id = file.id;
         files::attach(message_id, file_id).await?;
-        db::query!("UPDATE files SET chat_id = {chat_id} WHERE id = {file_id} AND chat_id IS NULL")
-            .update()
-            .await?;
+        // A temporary chat takes its files with it, so it must not own one that is kept somewhere else.
+        db::query!(
+            "UPDATE files SET chat_id = {chat_id} WHERE id = {file_id} AND chat_id IS NULL
+               AND (NOT (SELECT temporary FROM chats WHERE id = {chat_id}) OR (with_question AND NOT starred
+                 AND NOT EXISTS (SELECT 1 FROM folder_files k WHERE k.file_id = files.id)
+                 AND NOT EXISTS (SELECT 1 FROM message_files o JOIN messages m ON m.id = o.message_id
+                   WHERE o.file_id = files.id AND m.chat_id <> {chat_id})))"
+        )
+        .update()
+        .await?;
     }
 
     Ok(())
@@ -509,29 +547,49 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     let mut hits: Vec<Hit> = db::query!(
-        "SELECT c.uid, c.title, NULL AS message_id, highlight(title_fts, 0, char(2), char(3)) AS snippet, c.updated_at
+        "SELECT c.uid, highlight(title_fts, 0, char(2), char(3)) AS title, NULL AS message_id, '' AS snippet, c.updated_at, 0 AS more
          FROM title_fts JOIN chats c ON c.id = title_fts.rowid
          WHERE title_fts MATCH {words} AND c.deleted_at IS NULL AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
              OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
-           AND c.kind = 'chat'
+           AND c.kind = 'chat' AND NOT c.temporary
          ORDER BY c.updated_at DESC LIMIT 8"
     )
     .select_as()
     .await?;
 
-    hits.extend(
-        db::query!(
-            "SELECT c.uid, c.title, m.id AS message_id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS snippet,
-               m.created_at AS updated_at
-             FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
-             WHERE message_fts MATCH {words} AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-                 OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
-               AND c.deleted_at IS NULL AND c.kind = 'chat'
-             ORDER BY rank LIMIT 24"
-        )
-        .select_as::<Hit>()
-        .await?,
-    );
+    let messages: Vec<Hit> = db::query!(
+        "WITH found AS MATERIALIZED (
+           SELECT m.id, m.chat_id, message_fts.rank AS place
+           FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
+           WHERE message_fts MATCH {words} AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
+               OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
+             AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
+         ), best AS (
+           SELECT id, chat_id, place, row_number() OVER (PARTITION BY chat_id ORDER BY place, id) AS turn,
+             count(*) OVER (PARTITION BY chat_id) - 1 AS more
+           FROM found
+         )
+         SELECT c.uid, c.title, m.id AS message_id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS snippet,
+           m.created_at AS updated_at, b.more
+         FROM best b JOIN message_fts ON message_fts.rowid = b.id JOIN messages m ON m.id = b.id
+           JOIN chats c ON c.id = b.chat_id
+         WHERE message_fts MATCH {words} AND b.turn = 1
+         ORDER BY b.place LIMIT {MOST_CHATS}"
+    )
+    .select_as()
+    .await?;
+    for found in messages {
+        match hits.iter_mut().find(|hit| hit.uid == found.uid) {
+            Some(hit) => {
+                *hit = Hit {
+                    title: std::mem::take(&mut hit.title),
+                    ..found
+                }
+            }
+            None => hits.push(found),
+        }
+    }
+    hits.truncate(MOST_CHATS);
 
     Ok(hits)
 }

@@ -61,6 +61,7 @@ interface CatalogModel {
     purpose: Purpose;
     sees_images: boolean;
     uses_tools: boolean;
+    thinks: boolean;
     unit_nano: number | null;
 }
 
@@ -585,6 +586,7 @@ function PriceForm({ provider, model, onBack, onDone }: PriceFormProps) {
                 purpose: model.purpose,
                 sees_images: model.sees_images,
                 uses_tools: model.uses_tools,
+                thinks: model.thinks,
                 unit_nano: form.has('unit') ? Math.round(Number(form.get('unit')) * 1e9) : null,
             },
             {

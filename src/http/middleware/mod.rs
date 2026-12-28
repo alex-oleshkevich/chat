@@ -19,8 +19,9 @@ pub async fn localize(auth: Auth<User>, request: Request, next: Next) -> laravel
         Some(user) => Some(user.locale),
         None => request.session()?.get::<String>("locale"),
     };
-    if let Some(locale) = LOCALES.into_iter().find(|known| chosen.as_deref() == Some(*known)) {
-        lang::set_locale(locale);
+    match LOCALES.into_iter().find(|known| chosen.as_deref() == Some(*known)) {
+        Some(locale) => lang::set_locale(locale),
+        None => lang::set_locale(request.preferred_locale()),
     }
 
     Ok(next.run(request).await)

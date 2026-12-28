@@ -62,7 +62,7 @@ export function reason(error: unknown) {
     return error instanceof Error ? error.message : t('Something went wrong. Please try again.');
 }
 
-export async function upload(file: File, parent?: string): Promise<FileCard> {
+export async function upload(file: File, parent?: string, withQuestion = false): Promise<FileCard> {
     if (file.size > MAX_UPLOAD) {
         throw new Error(t('The file is larger than 50 MB.'));
     }
@@ -70,6 +70,9 @@ export async function upload(file: File, parent?: string): Promise<FileCard> {
     form.set('file', file);
     if (parent) {
         form.set('parent', parent);
+    }
+    if (withQuestion) {
+        form.set('with_question', 'true');
     }
 
     return send<FileCard>('POST', '/files', form);

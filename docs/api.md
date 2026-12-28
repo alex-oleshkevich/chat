@@ -63,7 +63,7 @@ What is typed and not sent is the same on every device.
 
 | Request | What it does |
 |---|---|
-| `GET /drafts/{place}` | `{ "content", "version" }`. The place is the `uid` of a chat, or `new:<folder id>` for a chat that is not begun, `new:0` without a folder |
+| `GET /drafts/{place}` | `{ "content", "version" }`. The place is the `uid` of a chat, or `new:<folder id>` for a chat that is not begun, `new:0` without a folder. A temporary chat has no draft here |
 | `PUT /drafts/{place}` | `{ "content", "version" }` with the version the words were written over. An empty text removes the draft, and the spaces around a text are dropped |
 
 `PUT` always gives the draft as it stands. When its `content` is not what was sent, spaces around it aside, another device was first and nothing was saved: put the two texts together and send the result with the new `version`. Send it a second or two after the last letter and not on every one.

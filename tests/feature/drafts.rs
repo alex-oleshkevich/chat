@@ -109,3 +109,22 @@ async fn a_draft_outlives_the_trash_and_the_folder(app: Application) -> laravel:
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn a_temporary_chat_leaves_no_draft(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let chat: Value = app
+        .post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-one", "content": "A secret kiln", "temporary": true }))
+        .await
+        .assert_ok()
+        .json();
+
+    app.put(format!("/drafts/{}", chat["uid"].as_str().unwrap()))
+        .acting_as(&user)
+        .json(json!({ "content": "One more secret", "version": 0 }))
+        .await
+        .assert_not_found();
+}

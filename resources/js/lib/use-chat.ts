@@ -176,7 +176,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
     }
 
     async function ask(
-        { text: content, files, skill, form, pointed, callsAi = true, aloud }: Outgoing,
+        { text: content, files, skill, form, pointed, callsAi = true, aloud, depth }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
@@ -190,6 +190,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
             parent_id: parentId,
             answers: form?.answers,
             pointed,
+            depth,
             calls_ai: callsAi,
         };
         dispatch({ type: 'asked', question });
@@ -207,6 +208,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
                 form,
                 pointed,
                 aloud,
+                depth,
                 calls_ai: callsAi,
             }),
         );

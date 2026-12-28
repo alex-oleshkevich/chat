@@ -20,7 +20,7 @@ pub struct Place {
 
 impl Place {
     /// A chat by its uid, or `new:` with the folder where a new chat will begin and zero without one. A chat in the
-    /// trash keeps its draft, because it may come back.
+    /// trash keeps its draft, because it may come back. A temporary chat has none.
     pub async fn find(user: &User, name: &str) -> laravel::Result<Self> {
         let user_id = user.id;
         if let Some(folder) = name.strip_prefix("new:") {
@@ -39,7 +39,7 @@ impl Place {
         }
 
         let chat_id = db::query!(
-            "SELECT id FROM chats c WHERE uid = {name} AND (user_id = {user_id}
+            "SELECT id FROM chats c WHERE uid = {name} AND NOT temporary AND (user_id = {user_id}
                OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))"
         )
         .scalar::<i64>()

@@ -115,6 +115,15 @@ pub async fn index(user: Authenticated<User>, Params(uid): Params<String>) -> la
     Ok(Json(described(&chats::find(&user, &seat, &uid).await?).await?))
 }
 
+/// It would go away from the people it was shared with.
+fn refuse_temporary(chat: &Chat) -> laravel::Result<()> {
+    if chat.temporary {
+        laravel::abort!(422, "{}", lang::get!("Keep this chat first, then share it."));
+    }
+
+    Ok(())
+}
+
 async fn join(chat_id: i64, user_id: i64, role: &str) -> laravel::Result<()> {
     let now = now_ms();
     db::query!(
@@ -139,6 +148,7 @@ pub async fn store(
     let Invitation { email, role } = &form;
     let (chat_id, workspace_id, now, token) = (chat.id, chat.workspace_id, now_ms(), str::random(40));
     laravel::abort_if(*email == user.email, 422)?;
+    refuse_temporary(&chat)?;
 
     let colleague = db::query!(
         "SELECT u.id FROM members m JOIN users u ON u.id = m.user_id
@@ -235,6 +245,7 @@ pub async fn update_link(
     let (chat_id, head_id, now) = (chat.id, chat.head_id, now_ms());
     let (live, expires_at, token) = (form.mode == "live", now + form.days * DAY_MS, str::random(32));
 
+    refuse_temporary(&chat)?;
     if form.mode == "closed" {
         db::query!("DELETE FROM chat_links WHERE chat_id = {chat_id}")
             .delete()

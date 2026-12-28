@@ -440,6 +440,56 @@ await step('search', async () => {
     await page.keyboard.press('Escape');
 });
 
+await step('depth', async () => {
+    await page.goto(base);
+    await page.getByRole('button', { name: 'How to answer: Usual answer' }).click();
+    await shot('depth');
+    await page.getByRole('menuitemradio', { name: /^Think longer/ }).click();
+    await composer.fill('Is the fair worth it?');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await page.getByRole('main').getByText('Think longer').first().waitFor();
+    await answersDone();
+    await check('depth-asked');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'How to answer: Think longer' }).click();
+    await page.getByRole('menuitemradio', { name: /^Usual answer/ }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+await step('temporary', async () => {
+    await page.goto(base);
+    // The words typed before the switch go along and leave nothing on the server.
+    const drafts = async () => (await (await page.request.get(`${base}/drafts/new:0`)).json()).content;
+    const kept = page.waitForResponse(
+        (answer) => answer.request().method() === 'PUT' && answer.url().includes('/drafts/'),
+    );
+    await composer.fill('A gift nobody may know about');
+    await kept;
+    assert.equal(await drafts(), 'A gift nobody may know about');
+    await page.getByRole('button', { name: 'Temporary chat' }).click();
+    assert.equal(await composer.inputValue(), 'A gift nobody may know about');
+    await page.waitForTimeout(2500);
+    assert.equal(await drafts(), '');
+    await check('temporary-new');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await check('temporary');
+    const listed = page.getByRole('navigation').getByRole('link', { name: 'A gift nobody may know about' });
+    assert.equal(await listed.count(), 0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check('temporary-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await composer.fill('Not sent yet');
+    await page.getByRole('button', { name: 'Keep the chat' }).click();
+    await page.getByRole('button', { name: 'Share', exact: true }).waitFor();
+    await listed.waitFor();
+    assert.equal(await composer.inputValue(), 'Not sent yet');
+    await composer.fill('');
+});
+
 await step('artifact', async () => {
     await page.goto(base);
     await composer.fill('make a page about the fair');
@@ -748,10 +798,16 @@ await step('skill', async () => {
 
 await step('memory', async () => {
     await page.goto(`${base}/settings/memory`);
-    await page.getByLabel('What to remember').fill('Prices in euros');
-    await page.getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByText('Prices in euros').waitFor();
+    await page.getByRole('textbox', { name: 'How to answer you' }).fill('Answer briefly.');
+    await page.getByRole('textbox', { name: 'Memory' }).fill('Prices in euros\nLives in Gdansk');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('Saved.').waitFor();
+    await page.reload();
+    assert.equal(await page.getByRole('textbox', { name: 'Memory' }).inputValue(), 'Prices in euros\nLives in Gdansk');
     await check('memory');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('memory-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
 });
 
 await step('models', async () => {

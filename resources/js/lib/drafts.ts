@@ -211,6 +211,19 @@ export function addToDraft(key: string, words: string) {
     field?.show(readDraft(key));
 }
 
+export function forgetWords(key: string) {
+    write(key, '');
+}
+
+/** The chat has become temporary or stopped being so, and the words go to where they belong now. */
+export function moveDraft(from: string, to: string) {
+    const words = readDraft(from);
+    write(from, '');
+    if (words) {
+        addToDraft(to, words);
+    }
+}
+
 /** The draft of one place while its field is on the page. */
 export class OpenDraft {
     composing = false;

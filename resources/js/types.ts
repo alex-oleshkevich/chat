@@ -25,6 +25,8 @@ export interface Model {
     name: string;
     sees_images: boolean;
     uses_tools: boolean;
+    /** Can be asked to think longer. */
+    thinks: boolean;
     maker: string;
     /** In the short list for everybody. The rest stands under "All models". */
     featured: boolean;
@@ -71,7 +73,7 @@ export interface Step {
     tool: string;
     title: string;
     status: 'running' | 'asking' | 'done' | 'failed' | 'refused';
-    detail: { input?: string; output?: string; ask?: Ask; form?: Form; card?: Card } | null;
+    detail: { input?: string; output?: string; code?: string; ask?: Ask; form?: Form; card?: Card } | null;
 }
 
 export interface Ask {
@@ -187,6 +189,7 @@ export interface Message {
     model_name: string | null;
     /** The model that was asked first and did not answer. */
     stands_in_for: string | null;
+    depth: Depth;
     created_at: number;
     duration_ms: number | null;
     versions: number[];
@@ -217,9 +220,13 @@ export interface Pointed {
     words?: string;
 }
 
+/** How much work the person wants from an answer. */
+export type Depth = 'usual' | 'think' | 'research';
+
 export interface Outgoing {
     text: string;
     files: FileCard[];
+    depth?: Depth;
     pointed?: Pointed;
     skill?: { uid: string; title: string };
     form?: Message['form'];
