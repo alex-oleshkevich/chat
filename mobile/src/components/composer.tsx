@@ -26,6 +26,7 @@ import {
     type TextInputInstance,
 } from 'react-native';
 
+import { DepthChip, DepthRows, depthsOf } from '@/components/depth';
 import { FileChip } from '@/components/message';
 import { ModelList } from '@/components/model-list';
 import { Picture } from '@/components/picture';
@@ -37,7 +38,7 @@ import { t } from '@/lib/i18n';
 import type { Me } from '@/lib/session';
 import { float, FONTS, useColors } from '@/lib/theme';
 import { dictate, type Dictation } from '@/lib/voice';
-import type { FileCard, Message, Model, Outgoing } from '@/types';
+import type { Depth, FileCard, Message, Model, Outgoing } from '@/types';
 
 const MAX_FILES = 20;
 
@@ -63,6 +64,8 @@ interface ComposerProps {
     onWeb: (web: boolean) => void;
     answering?: boolean;
     files?: FileCard[];
+    /** How the last question of the chat was asked. */
+    depth?: Depth;
     editing?: Message;
     onEditEnd?: () => void;
     onAsk: (question: Outgoing) => Promise<boolean>;
@@ -80,6 +83,10 @@ export function Composer(props: ComposerProps) {
     const [files, setFiles] = useState<Attached[]>(
         (props.files ?? []).map((card) => ({ key: card.uid, name: card.name, card })),
     );
+    const [wanted, setDepth] = useState<Depth>(props.depth ?? 'usual');
+    const depths = depthsOf(me, model);
+    const depth = depths.includes(wanted) ? wanted : 'usual';
+    const searches = web || depth === 'research';
     const [adding, setAdding] = useState(false);
     const [choosing, setChoosing] = useState(false);
     const [sending, setSending] = useState(false);
@@ -90,6 +97,7 @@ export function Composer(props: ComposerProps) {
         if (editing) {
             typed.current = editing.content;
             setText(editing.content);
+            setDepth(editing.depth);
             input.current?.focus();
         }
     }, [editing]);
@@ -121,7 +129,7 @@ export function Composer(props: ComposerProps) {
         await Promise.all(
             entries.map(async ({ file, key }) => {
                 try {
-                    const card = await upload(file);
+                    const card = await upload(file, true);
                     setFiles((known) => known.map((one) => (one.key === key ? { ...one, card } : one)));
                 } catch (error) {
                     toast(reason(error));
@@ -161,11 +169,15 @@ export function Composer(props: ComposerProps) {
     }
 
     async function ask() {
-        const question = { text: text.trim(), files: files.flatMap(({ card }) => card ?? []) };
+        const question = { text: text.trim(), files: files.flatMap(({ card }) => card ?? []), depth };
         const before = files;
         setSending(true);
         change('');
         setFiles([]);
+        // A research takes a lot, so each one is asked for anew.
+        if (depth === 'research') {
+            setDepth('usual');
+        }
         const accepted = await onAsk(question);
         setSending(false);
         if (accepted) {
@@ -173,6 +185,7 @@ export function Composer(props: ComposerProps) {
         } else {
             change(question.text);
             setFiles(before);
+            setDepth(depth);
         }
     }
 
@@ -253,6 +266,7 @@ export function Composer(props: ComposerProps) {
                     ))}
                 </ScrollView>
             )}
+            <DepthChip depth={depth} onDrop={() => setDepth('usual')} />
             <View style={[styles.bar, float, { backgroundColor: colors.card }]}>
                 <IconButton icon={PlusIcon} label={t('Add')} onPress={() => setAdding(true)} />
                 <TextInput
@@ -316,10 +330,12 @@ export function Composer(props: ComposerProps) {
                         icon={GlobeIcon}
                         title={t('Search the internet')}
                         accessibilityRole="none"
+                        disabled={depth === 'research'}
                         onPress={() => props.onWeb(!web)}
                         end={
                             <Switch
-                                value={web}
+                                value={searches}
+                                disabled={depth === 'research'}
                                 accessibilityLabel={t('Search the internet')}
                                 trackColor={{ true: colors.brand, false: colors.fill }}
                                 onValueChange={props.onWeb}
@@ -338,6 +354,14 @@ export function Composer(props: ComposerProps) {
                         }}
                     />
                 </Card>
+                <DepthRows
+                    depths={depths}
+                    value={depth}
+                    onChange={(next) => {
+                        setDepth(next);
+                        setAdding(false);
+                    }}
+                />
             </Sheet>
             {choosing && (
                 <ModelList

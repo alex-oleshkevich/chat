@@ -22,12 +22,12 @@ import {
     type LucideIcon,
 } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Txt } from '@/components/ui';
 import { t, tn } from '@/lib/i18n';
 import { stepWords } from '@/lib/steps';
-import { useColors } from '@/lib/theme';
+import { FONTS, useColors } from '@/lib/theme';
 import type { Step } from '@/types';
 
 const ICONS: Record<string, LucideIcon> = {
@@ -64,13 +64,14 @@ function StepRow({ step }: { step: Step }) {
     const [open, setOpen] = useState(false);
     const failed = step.status === 'failed';
     const why = reasonOf(step);
+    const code = step.detail?.code;
     const Icon = failed ? TriangleAlertIcon : (ICONS[step.tool] ?? PlugIcon);
 
     return (
         <Pressable
             accessibilityRole="button"
             accessibilityState={{ expanded: open }}
-            disabled={why === '' && step.title === ''}
+            disabled={why === '' && !code && step.title === ''}
             style={{ paddingVertical: 8, gap: 4 }}
             onPress={() => setOpen(!open)}
         >
@@ -87,12 +88,37 @@ function StepRow({ step }: { step: Step }) {
                     {step.status === 'refused' && `  ${t('you said no')}`}
                 </Txt>
             </View>
+            {open && code && <Program code={code} printed={failed ? '' : (step.detail?.output ?? '')} />}
             {open && why !== '' && (
                 <Txt size="small" tone="muted" style={{ paddingLeft: 25 }}>
                     {why}
                 </Txt>
             )}
         </Pressable>
+    );
+}
+
+/** What the model counted with, so that the numbers can be checked. */
+function Program({ code, printed }: { code: string; printed: string }) {
+    const { fill } = useColors();
+    const block = (label: string, text: string, tone: 'text' | 'muted') => (
+        <ScrollView
+            nestedScrollEnabled
+            accessibilityLabel={label}
+            style={[styles.program, { backgroundColor: fill }]}
+            contentContainerStyle={{ padding: 12 }}
+        >
+            <Txt selectable size="small" tone={tone} style={{ fontFamily: FONTS.mono }}>
+                {text}
+            </Txt>
+        </ScrollView>
+    );
+
+    return (
+        <View style={{ gap: 8, paddingLeft: 25 }}>
+            {block(t('Program'), code, 'text')}
+            {printed !== '' && block(t('What it printed'), printed, 'muted')}
+        </View>
     );
 }
 
@@ -141,5 +167,6 @@ export function Steps({ steps: all, growing }: { steps: Step[]; growing: boolean
 
 const styles = StyleSheet.create({
     row: { minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 9 },
+    program: { maxHeight: 260, flexGrow: 0, borderRadius: 12 },
     list: { marginLeft: 7, paddingLeft: 14, borderLeftWidth: 1 },
 });

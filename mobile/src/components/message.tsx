@@ -23,6 +23,7 @@ import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { AskCard } from '@/components/ask-card';
 import { StepCards } from '@/components/cards';
 import { Sound } from '@/components/cards/media';
+import { DepthNote } from '@/components/depth';
 import { Markdown } from '@/components/markdown';
 import { Picture } from '@/components/picture';
 import { Steps } from '@/components/steps';
@@ -34,7 +35,7 @@ import { shortDate, t, tn } from '@/lib/i18n';
 import { problemWords } from '@/lib/steps';
 import { useColors } from '@/lib/theme';
 import { hush, readAloud } from '@/lib/voice';
-import type { FileCard, FormAnswer, Message } from '@/types';
+import type { Depth, FileCard, FormAnswer, Message } from '@/types';
 
 interface MessageViewProps {
     chatUid: string;
@@ -68,6 +69,7 @@ function Question({ message, mine, busy, onEdit, onOpenVersion, onPicture }: Mes
                 files={message.files}
                 answers={message.form?.answers}
                 skill={message.skill}
+                depth={message.depth}
                 pointed={message.pointed?.name}
                 onPicture={onPicture}
             />
@@ -93,12 +95,13 @@ interface AskedProps {
     files: FileCard[];
     answers?: FormAnswer[];
     skill?: string | null;
+    depth?: Depth;
     /** The part of an artifact the question is about. */
     pointed?: string;
     onPicture?: (file: FileCard) => void;
 }
 
-export function Asked({ text, files, answers, skill, pointed, onPicture }: AskedProps) {
+export function Asked({ text, files, answers, skill, depth, pointed, onPicture }: AskedProps) {
     const colors = useColors();
     const pictures = files.filter((file) => file.kind === 'image');
 
@@ -109,6 +112,7 @@ export function Asked({ text, files, answers, skill, pointed, onPicture }: Asked
                     {skill}
                 </Txt>
             )}
+            <DepthNote depth={depth} />
             {pictures.length > 0 && (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, justifyContent: 'flex-end' }}>
                     {pictures.map((file) => (

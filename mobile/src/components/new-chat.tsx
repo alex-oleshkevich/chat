@@ -6,6 +6,7 @@ import {
     ChevronDownIcon,
     FolderIcon,
     ImageIcon,
+    MessageCircleDashedIcon,
     PaperclipIcon,
     RepeatIcon,
 } from 'lucide-react-native';
@@ -18,7 +19,7 @@ import { Composer, type ComposerHandle } from '@/components/composer';
 import { Header } from '@/components/header';
 import { PlanOver, useOver } from '@/components/plan-over';
 import { Talk } from '@/components/talk';
-import { Button, Card, Row, Sheet, Txt } from '@/components/ui';
+import { Button, Card, IconButton, Row, Sheet, Txt } from '@/components/ui';
 import { send } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { useChats, type Me } from '@/lib/session';
@@ -47,13 +48,14 @@ export function NewChat({ me, folderId = null, file }: NewChatProps) {
     const [lastModel, setLastModel] = useKept<number | null>('model', null);
     const [web, setWeb] = useKept('web', true);
     const [folder, setFolder] = useState(folderId);
+    const [temporary, setTemporary] = useState(false);
     const [talking, setTalking] = useState(false);
     const { over, attempt } = useOver();
     const model = me.models.find((one) => one.id === lastModel) ?? me.models[0];
     // Without a real name the sign-in leaves us the beginning of the address, and nobody is called that.
     const name = me.user.email.startsWith(`${me.user.name}@`) ? undefined : me.user.name.split(' ')[0];
 
-    async function begin({ text: content, files, aloud }: Outgoing) {
+    async function begin({ text: content, files, aloud, depth }: Outgoing) {
         const uids = files.map((one) => one.uid);
 
         return attempt(
@@ -65,6 +67,8 @@ export function NewChat({ me, folderId = null, file }: NewChatProps) {
                 folder_id: folder,
                 web,
                 aloud,
+                depth,
+                temporary,
             }).then(({ uid }) => {
                 questionArrived();
                 void queries.invalidateQueries({ queryKey: ['chats'] });
@@ -99,22 +103,45 @@ export function NewChat({ me, folderId = null, file }: NewChatProps) {
 
     return (
         <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
-            <Header title={wide ? '' : t('New chat')} detail={wide ? undefined : model?.name} />
+            <Header
+                title={wide ? '' : t('New chat')}
+                detail={wide ? undefined : model?.name}
+                // A folder keeps its chats, so a chat inside it cannot be temporary.
+                end={
+                    me.models.length > 0 && folder === null ? (
+                        <IconButton
+                            raised={!wide}
+                            icon={MessageCircleDashedIcon}
+                            tone={temporary ? 'brand' : 'text'}
+                            label={t('Temporary chat')}
+                            accessibilityState={{ selected: temporary }}
+                            onPress={() => setTemporary(!temporary)}
+                        />
+                    ) : undefined
+                }
+            />
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.middle}>
                 <Txt size="display" weight="bold" accessibilityRole="header" style={{ textAlign: 'center' }}>
                     {me.models.length === 0
                         ? t('The models are on their way')
-                        : name
-                          ? t('What shall we do, :name?', { name })
-                          : t('What shall we do?')}
+                        : temporary
+                          ? t('Temporary chat')
+                          : name
+                            ? t('What shall we do, :name?', { name })
+                            : t('What shall we do?')}
                 </Txt>
-                {data !== undefined && data.folders.length > 0 && (
+                {temporary && (
+                    <Txt tone="muted" style={{ textAlign: 'center' }}>
+                        {t('It is deleted a day after the last message.')}
+                    </Txt>
+                )}
+                {!temporary && data !== undefined && data.folders.length > 0 && (
                     <FolderChoice folders={data.folders} value={folder} onChange={setFolder} />
                 )}
             </ScrollView>
             {me.models.length > 0 && (
                 <View style={[styles.foot, { paddingBottom: bottom + 10 }]}>
-                    {data !== undefined && data.chats.length < NEWCOMER_CHATS && (
+                    {!temporary && data !== undefined && data.chats.length < NEWCOMER_CHATS && (
                         <View style={styles.starters}>
                             {starters.map(({ title, ...rest }) => (
                                 <Button key={title} small kind="plain" {...rest}>

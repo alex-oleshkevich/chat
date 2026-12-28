@@ -16,6 +16,8 @@ export interface Me {
     own_keys_open: boolean;
     models: Model[];
     voice: { hears: boolean; speaks: boolean };
+    /** The service has a way to search the internet. */
+    internet: boolean;
 }
 
 export interface Notice {

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use crate::actions::{own_keys, plans, voice};
 use crate::http::handlers::folders::{self, FolderForm};
 use crate::http::handlers::{chats, library, loops};
-use crate::models::{AiModel, Seat, User};
+use crate::models::{AiModel, Job, Seat, User};
 
 /// Everything an app needs to draw its first screen.
 pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
@@ -23,6 +23,7 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
         "own_keys_open": own_keys::open().await?,
         "models": AiModel::for_chat().await?,
         "voice": voice::abilities().await?,
+        "internet": AiModel::for_job(Job::Search).await.is_ok(),
     })))
 }
 

@@ -67,13 +67,20 @@ export async function send<T = void>(method: Method, path: string, body?: unknow
     return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-async function post<T>(path: string, uri: string, fieldName: string, mimeType: string): Promise<T> {
+async function post<T>(
+    path: string,
+    uri: string,
+    fieldName: string,
+    mimeType: string,
+    parameters?: Record<string, string>,
+): Promise<T> {
     const { status, body } = await new File(uri)
         .upload(API + path, {
             httpMethod: 'POST',
             uploadType: UploadType.MULTIPART,
             fieldName,
             mimeType,
+            parameters,
             headers: { ...(await bearer()), Accept: 'application/json' },
         })
         .catch(() => {
@@ -93,11 +100,18 @@ export interface Picked {
     size?: number;
 }
 
-export async function upload({ uri, name, mime, size }: Picked): Promise<FileCard> {
+/** A file sent with a question goes away together with its chat when that is a temporary one. */
+export async function upload({ uri, name, mime, size }: Picked, withQuestion = false): Promise<FileCard> {
     if ((size ?? 0) > MAX_UPLOAD) {
         throw new Error(t('The file is larger than 50 MB.'));
     }
-    const card = await post<FileCard>('/files', uri, 'file', mime);
+    const card = await post<FileCard>(
+        '/files',
+        uri,
+        'file',
+        mime,
+        withQuestion ? { with_question: 'true' } : undefined,
+    );
     // Files from the gallery come under the names of temporary copies.
     if (name && name !== card.name) {
         await send('PATCH', `/files/${card.uid}`, { name }).catch(() => undefined);

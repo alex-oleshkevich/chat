@@ -18,7 +18,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | Gives |
 |---|---|
-| `GET /me` | person, workspace, plan with the used percent, models for the chat, whether the voice works, `own_keys_open`: people may add their own keys |
+| `GET /me` | person, workspace, plan with the used percent, models for the chat, whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
 | `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 
@@ -26,10 +26,10 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | What it does |
 |---|---|
-| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`. Gives `{ "uid" }` |
+| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message). Gives `{ "uid" }` |
 | `GET /chats/{uid}` | title, model, role of the person |
-| `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections` |
-| `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back |
+| `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat) |
+| `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
 | `GET /chats/{uid}/messages?before=<id>` | messages of the open branch, `has_more`, `cursor` |
 | `POST /chats/{uid}/messages` | asks: the same fields, `replaces` with the id of an edited question, and `pointed` with what the person has open: `{ "artifact", "name", "place", "html", "words" }`, where an empty `name` means the whole artifact |
 | `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question |
