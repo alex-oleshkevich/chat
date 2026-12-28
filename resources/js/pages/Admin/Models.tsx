@@ -88,10 +88,10 @@ const KINDS: Record<ProviderKind, string> = {
     compatible: 'OpenAI-compatible',
 };
 
-const TYPICAL_QUESTION = 3000;
-const TYPICAL_ANSWER = 700;
-const estimate = (model: Model, tokens: number) =>
-    (tokens * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000;
+/** The same ordinary answer as in `src/models/ai_model.rs`. */
+const TYPICAL_QUESTION = 9000;
+const TYPICAL_ANSWER = 800;
+const estimate = (model: Model) => (TYPICAL_QUESTION * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000;
 const perMillion = (pico: number) => money(pico * 1000);
 
 export default function ModelsPage({ providers, models, roles }: ModelsProps) {
@@ -151,7 +151,7 @@ const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] 
 
 function priceOf(model: Model) {
     if (model.purpose === 'chat') {
-        return t(':price an answer', { price: money(estimate(model, TYPICAL_QUESTION)) });
+        return t(':price an answer', { price: money(estimate(model)) });
     }
     if (model.purpose === 'embedding') {
         return t(':price per million', { price: perMillion(model.input_pico) });
@@ -715,7 +715,7 @@ function Models({ models, roles }: { models: Model[]; roles: ModelRole[] }) {
                                     </DropdownMenuItem>
                                 )}
                                 {!model.is_default &&
-                                    model.purpose === 'chat' &&
+                                    !['transcription', 'embedding'].includes(model.purpose) &&
                                     !roles.some((role) => [role.model_id, role.spare_id].includes(model.id)) && (
                                         <DropdownMenuItem
                                             onClick={() =>

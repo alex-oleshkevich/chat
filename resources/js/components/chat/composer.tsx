@@ -410,7 +410,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     {props.children}
                     <span className="flex-1" />
                     <DictateButton onWords={handle.dictate} />
-                    <ModelPicker models={models} value={modelId} onChange={props.onModelChange} />
+                    <ModelPicker models={models} value={modelId} onChange={props.onModelChange} withMedia />
                     {answering && (
                         <Button
                             type="button"

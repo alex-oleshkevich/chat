@@ -8,7 +8,7 @@ use crate::actions::artifacts::{self, Artifact};
 use crate::actions::cards;
 use crate::actions::chats::{self, ArtifactLink, MessageCard, SourceLink};
 use crate::actions::files::{self, FileCard, StoredFile};
-use crate::http::handlers::artifacts::{Wanted, export, sandboxed};
+use crate::http::handlers::artifacts::{Paper, Purpose, Wanted, export, sandboxed};
 use crate::http::handlers::files::{View, respond};
 use crate::support::clock::now_ms;
 
@@ -162,8 +162,11 @@ pub async fn artifact(Params((token, uid)): Params<(String, String)>) -> laravel
     ))
 }
 
-pub async fn raw(Params((token, uid)): Params<(String, String)>) -> laravel::Result<Response> {
-    sandboxed(artifact_of(&token, &uid).await?, false).await
+pub async fn raw(
+    Params((token, uid)): Params<(String, String)>,
+    Query(paper): Query<Paper>,
+) -> laravel::Result<Response> {
+    sandboxed(artifact_of(&token, &uid).await?, Purpose::look_or_print(paper.print)).await
 }
 
 pub async fn download(

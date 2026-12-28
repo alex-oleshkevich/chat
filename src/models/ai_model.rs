@@ -131,6 +131,9 @@ pub struct AiModel {
     /// The expected price of one picture, one second of video, a minute of listening, a thousand letters read
     /// aloud or one song.
     pub unit_nano: Option<i64>,
+    /// The seconds of video it can make, as a JSON list. Without it any length is asked for.
+    #[serde(skip)]
+    pub lengths: Option<String>,
     pub checked_at: Option<i64>,
     pub problem: Option<String>,
     #[serde(skip)]
@@ -156,7 +159,17 @@ pub struct ModelCard {
     pub weight: f64,
 }
 
+/// Tokens of an ordinary answer, as measured on real chats in December 2026. The question holds the instructions,
+/// the tools and the talk so far, with what comes from the cache counted at its lower price.
+const TYPICAL_QUESTION: i64 = 9000;
+const TYPICAL_ANSWER: i64 = 800;
+
 impl AiModel {
+    /// What an ordinary answer costs us.
+    pub fn typical_nano(&self) -> i64 {
+        (TYPICAL_QUESTION * self.input_pico + TYPICAL_ANSWER * self.output_pico) / 1000
+    }
+
     /// The models the operator works with, without the open list of the reseller.
     pub async fn featured() -> laravel::Result<Vec<Self>> {
         db::query!("SELECT * FROM available_models WHERE featured ORDER BY is_default DESC, created_at, id")
@@ -167,7 +180,7 @@ impl AiModel {
     /// Every model a person may chat with: the ones of the operator's choice first, then the rest by name.
     pub async fn for_chat() -> laravel::Result<Vec<ModelCard>> {
         db::query!(
-            "WITH chat AS (SELECT *, 2000 * input_pico + 600 * output_pico AS answer FROM available_models WHERE purpose = 'chat')
+            "WITH chat AS (SELECT *, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer FROM available_models WHERE purpose = 'chat')
              SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
                featured, sees_images, uses_tools, thinks,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
@@ -222,7 +235,7 @@ impl AiModel {
             }
             _ => {
                 let purpose = job.purpose();
-                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} ORDER BY problem IS NULL DESC, id LIMIT 1")
+                db::query!("SELECT * FROM available_models WHERE purpose = {purpose} AND featured ORDER BY problem IS NULL DESC, id LIMIT 1")
                     .select_one_as()
                     .await?
             }

@@ -567,6 +567,9 @@ await step('video', async () => {
     await composer.fill('make a video of cups');
     await composer.press('Enter');
     await page.waitForURL(/\/c\//);
+    await page.getByText('about 20 % of your plan').waitFor();
+    await shot('video-price');
+    await page.getByRole('button', { name: 'Yes, do it' }).click();
     await page.getByText('The video is being made').waitFor();
     await answersDone();
     await check('video-ordered');
@@ -741,6 +744,25 @@ await step('memory', async () => {
     await check('memory');
     await page.setViewportSize({ width: 390, height: 844 });
     await shot('memory-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+await step('models', async () => {
+    await page.goto(fair);
+    await page.getByRole('button', { name: /^Model: / }).click();
+    await page.getByRole('option', { name: 'Models for pictures, video and sound' }).click();
+    await page.waitForURL(/\/settings\/models$/);
+    await check('settings-models');
+    await page.getByRole('button', { name: 'Video: Auto · Fake Film' }).click();
+    await check('settings-models-open');
+    await page.getByRole('option', { name: /^Fake Film/ }).click();
+    await page.getByRole('button', { name: 'Video: Fake Film' }).waitFor();
+    await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Video: Fake Film' }).click();
+    await shot('settings-models-phone');
+    await page.getByRole('option', { name: /^Auto/ }).click();
+    await page.getByRole('button', { name: 'Video: Auto · Fake Film' }).waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
 });
 

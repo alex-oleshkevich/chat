@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use serde_json::json;
 
 use crate::actions::artifacts;
-use crate::http::handlers::artifacts::{Wanted, export, sandboxed};
+use crate::http::handlers::artifacts::{Paper, Purpose, Wanted, export, sandboxed};
 
 pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
     let found = artifacts::by_token(&token).await?;
@@ -17,8 +17,8 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn raw(Params(token): Params<String>) -> laravel::Result<Response> {
-    sandboxed(artifacts::by_token(&token).await?, false).await
+pub async fn raw(Params(token): Params<String>, Query(paper): Query<Paper>) -> laravel::Result<Response> {
+    sandboxed(artifacts::by_token(&token).await?, Purpose::look_or_print(paper.print)).await
 }
 
 pub async fn download(Params(token): Params<String>, Query(wanted): Query<Wanted>) -> laravel::Result<Response> {

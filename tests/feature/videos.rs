@@ -51,3 +51,27 @@ async fn a_video_of_someone_who_left_does_not_hold_up_the_others(app: Applicatio
     assert_eq!(states, ["failed", "done"]);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_video_longer_than_the_limit_allows_says_how_long_it_may_be(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("film-model", "video").await;
+    db::query!("UPDATE ai_models SET unit_nano = 1000000000 WHERE slug = 'film-model'")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 9900000000")
+        .update()
+        .await?;
+
+    let uid = start_chat(&app, &user, "make a video").await;
+
+    let answer = &settled(&app, &user, &uid).await[1];
+    assert_eq!(answer["videos"], json!([]));
+    let told = db::query!("SELECT detail FROM message_steps WHERE tool = 'make_video'")
+        .scalar::<String>()
+        .await?
+        .unwrap_or_default();
+    assert!(told.contains("enough for a video of 4 seconds"), "{told}");
+    Ok(())
+}

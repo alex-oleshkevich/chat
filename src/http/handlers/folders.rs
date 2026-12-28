@@ -14,20 +14,39 @@ pub struct FolderForm {
     name: String,
     #[validate(max_length(20_000))]
     instructions: Option<String>,
+    /// The chat this folder is made for.
+    chat: Option<String>,
 }
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Redirect> {
     let seat = Seat::of(&user).await?;
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let (name, instructions) = (&form.name, form.instructions.unwrap_or_default());
+    let chat_id = match &form.chat {
+        Some(uid) => Some(chats::own(&user, &seat, uid).await?.id),
+        None => None,
+    };
 
-    let id = db::query!(
-        "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
-         VALUES ({workspace_id}, {user_id}, {name}, {instructions}, {now}) RETURNING id"
-    )
-    .insert_returning_id()
-    .await?
-    .or_abort(500)?;
+    let id = db::transaction(async |_| {
+        let id = db::query!(
+            "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
+             VALUES ({workspace_id}, {user_id}, {name}, {instructions}, {now}) RETURNING id"
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)?;
+        if let Some(chat_id) = chat_id {
+            db::query!("UPDATE chats SET folder_id = {id} WHERE id = {chat_id}")
+                .update()
+                .await?;
+        }
+
+        Ok(id)
+    })
+    .await?;
+    if chat_id.is_some() {
+        return Ok(Redirect::back());
+    }
 
     Ok(Redirect::to(format!(
         "{}?folder={id}",

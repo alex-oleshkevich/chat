@@ -124,7 +124,10 @@ async fn a_run_whose_tools_had_no_money_says_so(app: Application) -> laravel::Re
     run_due(&app, &user, &uid).await;
 
     let reason = db::query!("SELECT reason FROM loop_runs").scalar::<String>().await?;
-    assert_eq!(reason.as_deref(), Some("Your trial is used up"));
+    assert_eq!(
+        reason.as_deref(),
+        Some("This costs more than what is left of your limit.")
+    );
 
     Ok(())
 }
@@ -524,4 +527,22 @@ async fn a_run_of_a_loop_cannot_order_more_than_it_may_spend(app: Application) -
     let ordered = db::query!("SELECT count(*) FROM videos").scalar::<i64>().await?;
     assert_eq!(ordered, Some(1));
     Ok(())
+}
+
+#[laravel::test]
+async fn a_chat_becomes_a_draft_of_a_skill(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "Compare the cups").await;
+    settled(&app, &user, &uid).await;
+
+    let draft = app
+        .post(format!("/c/{uid}/skill"))
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .json();
+
+    assert_eq!(draft["fields"][0]["label"], "Shop");
+    assert_eq!(draft["fields"][0]["options"], json!([]));
 }

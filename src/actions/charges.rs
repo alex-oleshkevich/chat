@@ -32,6 +32,25 @@ pub async fn markup(kind: &str, model: &AiModel) -> laravel::Result<i64> {
         .or_abort(500)
 }
 
+/// Refuses what costs more than the person, the service or the run of a task has left.
+pub async fn check(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<()> {
+    let room = budgets::room(work.user, model, markup(work.kind, model).await?).await?;
+    if room.nano < nano {
+        laravel::abort!(room.status, "{}", room.refusal_of(nano));
+    }
+    if let Some(answer_id) = work.message_id
+        && loops::left_in_run(answer_id).await?.is_some_and(|left| left < nano)
+    {
+        laravel::abort!(
+            409,
+            "{}",
+            lang::get!("This would cost more than one run of a task may spend.")
+        );
+    }
+
+    Ok(())
+}
+
 pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<Hold> {
     let Work {
         user,
@@ -46,19 +65,7 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     let markup = markup(kind, model).await?;
 
     let call_id = db::transaction(async |_| {
-        let room = budgets::room(user, model, markup).await?;
-        if room.nano < nano {
-            laravel::abort!(room.status, "{}", room.refusal);
-        }
-        if let Some(answer_id) = message_id
-            && loops::left_in_run(answer_id).await?.is_some_and(|left| left < nano)
-        {
-            laravel::abort!(
-                409,
-                "{}",
-                lang::get!("This would cost more than one run of a task may spend.")
-            );
-        }
+        check(work, model, nano).await?;
 
         db::query!(
             "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,

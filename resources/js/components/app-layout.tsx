@@ -30,6 +30,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     const editor = EDITORS.includes(component);
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
+    const [moving, setMoving] = useState<string>();
     const [drawer, setDrawer] = useState(false);
     const [drawerUrl, setDrawerUrl] = useState(url);
     if (drawerUrl !== url) {
@@ -75,7 +76,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 setDrawer(false);
                 setSearching(true);
             }}
-            onFolder={setFolder}
+            onFolder={(next) => {
+                setMoving(undefined);
+                setFolder(next);
+            }}
         />
     );
 
@@ -104,8 +108,13 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </SheetContent>
             </Sheet>
             <SearchPalette open={searching} onOpenChange={setSearching} />
-            <FolderDialog folder={folder} onClose={() => setFolder(undefined)} />
-            <ChatMenu onNewFolder={() => setFolder('new')} />
+            <FolderDialog folder={folder} chatUid={moving} onClose={() => setFolder(undefined)} />
+            <ChatMenu
+                onNewFolder={({ uid }) => {
+                    setMoving(uid);
+                    setFolder('new');
+                }}
+            />
             <AnswersElsewhere />
             <NewsWatch />
             <Toaster />

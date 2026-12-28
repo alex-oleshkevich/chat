@@ -1,4 +1,11 @@
-import { DownloadIcon, MessageSquarePlusIcon, PencilIcon, ScissorsIcon, VideoOffIcon } from 'lucide-react';
+import {
+    DownloadIcon,
+    FileTextIcon,
+    MessageSquarePlusIcon,
+    PencilIcon,
+    ScissorsIcon,
+    VideoOffIcon,
+} from 'lucide-react';
 import { Link } from '@inertiajs/react';
 import { useState } from 'react';
 
@@ -74,6 +81,8 @@ export function Pictures({ files: all }: { files: FileCard[] }) {
                             {t('Cut or join')}
                         </Button>
                     </div>
+                ) : file.kind === 'pdf' ? (
+                    <PaperCard key={file.uid} file={file} />
                 ) : (
                     <div key={file.uid} className="col-span-full">
                         <Sound
@@ -85,6 +94,34 @@ export function Pictures({ files: all }: { files: FileCard[] }) {
                 ),
             )}
             {shown && <PictureDialog file={shown} onClose={() => setShown(undefined)} />}
+        </div>
+    );
+}
+
+function PaperCard({ file }: { file: FileCard }) {
+    return (
+        <div className="col-span-full flex w-full max-w-md items-center gap-3 rounded-2xl border bg-card p-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
+                <FileTextIcon className="size-5" />
+            </span>
+            <a
+                href={`/files/${file.uid}`}
+                target="_blank"
+                rel="noreferrer"
+                title={file.name}
+                className="min-w-0 flex-1 truncate font-medium hover:underline"
+            >
+                {file.name}
+            </a>
+            <Button
+                variant="outline"
+                size="sm"
+                nativeButton={false}
+                render={<a href={`/files/${file.uid}?download=true`} download />}
+            >
+                <DownloadIcon />
+                {t('Download')}
+            </Button>
         </div>
     );
 }

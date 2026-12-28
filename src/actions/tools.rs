@@ -12,7 +12,9 @@ use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
 use crate::actions::chats::Depth;
+use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
+use crate::actions::exports;
 use crate::actions::files::{FileKind, StoredFile};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
@@ -24,6 +26,8 @@ use crate::support::clock::now_ms;
 
 const PAGE_CHARS: usize = 24_000;
 pub const RUN_CODE: &str = "run_code";
+/// A video that takes this part of the plan is made only after a yes.
+const MUCH_PERCENT: i64 = 10;
 
 /// What one answer may touch.
 #[derive(Clone)]
@@ -62,7 +66,8 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
-        let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact].with(cards::tool(self));
+        let mut tools =
+            ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf].with(cards::tool(self));
         if !self.rehearsal && !self.temporary {
             tools = tools.with(remember::tool()).with(forget::tool());
         }
@@ -94,7 +99,7 @@ impl Desk {
         if AiModel::for_job(Job::Music).await.is_ok() {
             tools = tools.with(make_music::tool());
         }
-        if !self.rehearsal && videos::model().await?.is_some() {
+        if !self.rehearsal && videos::model(self.user.id, None).await?.is_some() {
             tools = tools.with(make_video::tool());
         }
         // In a chat with several people the finds would be shown to all of them.
@@ -143,7 +148,8 @@ impl Desk {
         Ok(json!({ "places": places, "how_to_cite": HOW_TO_CITE }))
     }
 
-    /// True once the chat holds words written by strangers: pages, files or answers of connected services.
+    /// True once the chat holds words written by strangers: pages, files or answers of connected services. They must not
+    /// be able to change the memory or spend much, so then the person is asked first.
     async fn has_strange_words(&self) -> laravel::Result<bool> {
         let chat_id = self.chat_id;
         let found = db::query!(
@@ -157,22 +163,18 @@ impl Desk {
         Ok(found.unwrap_or(false))
     }
 
-    /// Words of strangers must not be able to change the memory or spend much, so then the person is asked first.
     async fn confirm(
         &self,
         ctx: &ToolContext,
         tool: &str,
         title: &str,
-        what: Row,
+        rows: Vec<Row>,
         to: &str,
         destroys: bool,
     ) -> laravel::Result<()> {
-        if !self.has_strange_words().await? {
-            return Ok(());
-        }
         let ask = Ask {
             title: title.to_owned(),
-            rows: vec![what],
+            rows,
             to: to.to_owned(),
             destroys,
             seen_by_all: false,
@@ -446,6 +448,9 @@ async fn make_image(
     shape: Option<String>,
     /// Ids of pictures from this chat to change or to take the look from.
     from: Option<Vec<String>>,
+    /// The name of a model, only when the person asked for that one. The usual one is their own choice.
+    #[validate(max_length(80))]
+    model: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     let mut sources = Vec::new();
@@ -453,7 +458,10 @@ async fn make_image(
         sources.push(files::find(&desk.user, &uid).await?);
     }
     let job = if sources.is_empty() { Job::Image } else { Job::ImageEdit };
-    let model = AiModel::for_job(job).await?;
+    let model = match model {
+        Some(words) => choices::named(job, &words).await?,
+        None => choices::model(desk.user.id, job).await?,
+    };
     let picture = Picture {
         prompt: &prompt,
         shape: shape.as_deref(),
@@ -545,31 +553,43 @@ async fn make_video(
     shape: Option<String>,
     /// The id of a picture from this chat to start with.
     first_picture: Option<String>,
+    /// The name of a model, only when the person asked for that one. The usual one is their own choice.
+    #[validate(max_length(80))]
+    model: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let model = videos::model()
+    let model = videos::model(desk.user.id, model.as_deref())
         .await?
         .ok_or_else(|| laravel::abort_with(422, "No model for videos is connected."))?;
+    let seconds = videos::length(&model, seconds.clamp(4, 10));
+    videos::check_room(desk, &model, seconds).await?;
+    let share = videos::share(desk.user.id, &model, seconds).await?;
     let first = match first_picture {
         Some(uid) => Some(files::find(&desk.user, &uid).await?),
         None => None,
     };
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: prompt.clone(),
-    };
-    desk.confirm(
-        &ctx,
-        "make_video",
-        &lang::get!("Make a video"),
-        what,
-        &lang::get!("Your plan"),
-        false,
-    )
-    .await?;
+    if share >= MUCH_PERCENT || desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: prompt.clone(),
+        };
+        let price = Row {
+            label: lang::get!("Price").to_string(),
+            value: lang::get!("about :share % of your plan", share = share.max(1)).to_string(),
+        };
+        desk.confirm(
+            &ctx,
+            "make_video",
+            &lang::get!("Make a video"),
+            vec![what, price],
+            &model.name,
+            false,
+        )
+        .await?;
+    }
     let scene = Scene {
         prompt: &prompt,
-        seconds: seconds.clamp(4, 10),
+        seconds,
         shape: shape.as_deref(),
         first,
     };
@@ -591,6 +611,10 @@ async fn make_video(
 /// readable by contrast, and every button and link in it must do something. Invented reviews, clients and numbers must be
 /// marked as examples.
 ///
+/// When the person wants a PDF, call make_pdf after it and do not make a second version of the page. A page that goes to paper
+/// has an @page size and print styles and keeps to the limits named in make_pdf from the start. A button may call
+/// window.print(), but a page never prints by itself.
+///
 /// To put a picture into a page write <img src="file:ID" alt="..."> with the id of a picture from this chat. When photos
 /// matter for the page, draw up to three with make_image first, without words in them.
 #[ai::tool(sequential)]
@@ -607,7 +631,7 @@ async fn create_artifact(
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     if kind == ArtifactKind::Sheet {
-        crate::actions::exports::read_sheets(&content)?;
+        exports::read_sheets(&content)?;
     }
     let author = Author {
         name: &agent.model_name,
@@ -625,6 +649,44 @@ async fn create_artifact(
     .await?;
 
     Ok(json!({ "artifact": made.uid, "version": 1, "shown_to_person": true }))
+}
+
+/// Turn a page or a document into a PDF file. Use it whenever the person asks for a PDF or for something to print, send or
+/// attach. The file appears under the answer by itself, so do not send the person to the print window of the browser.
+///
+/// A simple engine draws the PDF, not a browser, and you do not see the result. When the page breaks one of these limits,
+/// mend it with edit_artifact first, in @media print if the screen must stay as it is:
+/// - Scripts do not run and canvas stays empty. All texts and numbers must be in the HTML, and charts in SVG.
+/// - Animations do not play. What waits for one with opacity: 0 or waits for a click stays hidden, closed details too.
+/// - Not drawn at all: position: fixed, ::before and ::after with position: absolute, foreignObject in SVG. Use elements in
+///   the usual flow.
+/// - The background belongs to the element with the text. Text over a separate positioned layer can vanish.
+/// - Without effect: filter, clip-path, mask, line-clamp, outline, writing-mode.
+/// - Only Latin, Greek and Cyrillic letters. Words in any other script, such as Arabic, Hebrew, Georgian, Chinese or
+///   Japanese, leave no PDF at all. Emoji are black and white.
+/// - A table of many thousands of rows does not become a PDF. Offer a sheet instead.
+///
+/// These work: flex, grid, gradients, shadows, @page with size, margin and page numbers in @bottom-center, break-before,
+/// break-inside: avoid, and table heads repeated on every sheet of paper. Hide buttons and menus in @media print.
+///
+/// When something of the page cannot be in the PDF, tell the person what. When no PDF comes out after one repair, do not
+/// try again: say so and name Print in the download menu of the page, which uses the browser of the person.
+#[ai::tool(sequential)]
+async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
+    let desk = &agent.desk;
+    let found = artifacts::find(&desk.user, &desk.seat, &artifact, None).await?;
+    let paper = exports::on_paper(&found).await?;
+
+    let name = format!("{}.pdf", exports::file_name(&found.title).trim());
+    let origin = files::Origin {
+        chat_id: Some(desk.chat_id),
+        prompt: Some(found.title),
+        ..Default::default()
+    };
+    let file = files::store(&desk.user, &desk.seat, &name, Some("application/pdf"), paper, origin).await?;
+    files::attach(desk.answer_id, file.id).await?;
+
+    Ok(json!({ "file": file.uid, "note": file.note, "shown_to_person": true }))
 }
 
 /// Read the current text of an artifact from this chat. The person may have changed it.
@@ -656,7 +718,7 @@ async fn edit_artifact(
         _ => laravel::abort!(422, "Give edits or content."),
     };
     if found.kind == ArtifactKind::Sheet {
-        crate::actions::exports::read_sheets(&text)?;
+        exports::read_sheets(&text)?;
     }
     let author = Author {
         name: &agent.model_name,
@@ -677,19 +739,21 @@ async fn remember(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: text.clone(),
-    };
-    desk.confirm(
-        &ctx,
-        "remember",
-        &lang::get!("Remember this for all chats"),
-        what,
-        &lang::get!("Your memory"),
-        false,
-    )
-    .await?;
+    if desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: text.clone(),
+        };
+        desk.confirm(
+            &ctx,
+            "remember",
+            &lang::get!("Remember this for all chats"),
+            vec![what],
+            &lang::get!("Your memory"),
+            false,
+        )
+        .await?;
+    }
     memory::add(&desk.user, &desk.seat, &text).await?;
 
     Ok(json!({ "remembered": text }))
@@ -706,19 +770,21 @@ async fn forget(
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     memory::ensure_holds(&desk.user, &desk.seat, &text).await?;
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: text.clone(),
-    };
-    desk.confirm(
-        &ctx,
-        "forget",
-        &lang::get!("Forget this"),
-        what,
-        &lang::get!("Your memory"),
-        true,
-    )
-    .await?;
+    if desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: text.clone(),
+        };
+        desk.confirm(
+            &ctx,
+            "forget",
+            &lang::get!("Forget this"),
+            vec![what],
+            &lang::get!("Your memory"),
+            true,
+        )
+        .await?;
+    }
     memory::forget(&desk.user, &desk.seat, &text).await?;
 
     Ok(json!({ "forgotten": text }))

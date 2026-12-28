@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 use laravel::http::client;
 use laravel::validation::invalid;
 use laravel::{crypt, db, lang};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::models::{ProviderKind, Purpose};
 use crate::support::clock::now_ms;
@@ -23,9 +24,12 @@ pub struct CatalogModel {
     pub uses_tools: bool,
     pub thinks: bool,
     pub unit_nano: Option<i64>,
-    /// Everything it charges for is in its price of tokens.
+    /// The lengths of video people may ask for, as a JSON list.
     #[serde(skip)]
-    pub only_tokens: bool,
+    pub lengths: Option<String>,
+    /// It does all that is asked of a model here, and its price is known in full.
+    #[serde(skip)]
+    pub fits: bool,
 }
 
 const LEAST_CONTEXT_TOKENS: i64 = 32_000;
@@ -34,22 +38,31 @@ impl CatalogModel {
     /// Whether people may choose it without the operator having looked at it. The rest are variants and shortcuts of
     /// other models, free ones with their own limits, and those whose bill would be larger than we count.
     fn opens_to_all(&self) -> bool {
-        self.purpose == Purpose::Chat
-            && self.only_tokens
+        let priced = match self.purpose {
+            Purpose::Chat => {
+                self.context_tokens.is_some_and(|tokens| tokens >= LEAST_CONTEXT_TOKENS)
+                    && self
+                        .price
+                        .as_ref()
+                        .is_some_and(|price| price.input_pico > 0 && price.output_pico > 0)
+            }
+            Purpose::Image | Purpose::Video | Purpose::Music | Purpose::Speech => self.unit_nano.is_some(),
+            Purpose::Transcription | Purpose::Embedding => false,
+        };
+
+        priced
+            && self.fits
             && !self.slug.contains(':')
             && !["~", "openrouter/", "perplexity/"]
                 .iter()
                 .any(|start| self.slug.starts_with(start))
-            && self.context_tokens.is_some_and(|tokens| tokens >= LEAST_CONTEXT_TOKENS)
-            && self
-                .price
-                .as_ref()
-                .is_some_and(|price| price.input_pico > 0 && price.output_pico > 0)
     }
 }
 
 // The provider sizes a picture in tokens; one of about a megapixel takes this many.
 pub const PICTURE_TOKENS: f64 = 4175.0;
+// Google counts its own tokens, and far fewer of them.
+const GOOGLE_PICTURE_TOKENS: f64 = 1290.0;
 
 pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> laravel::Result<Vec<CatalogModel>> {
     let listing = match kind {
@@ -58,13 +71,15 @@ pub async fn fetch(kind: ProviderKind, base_url: &str, key: Option<&str>) -> lar
             // The model list is public, so only this call proves the key works.
             get(&format!("{base_url}/key"), kind, key).await?;
             let mut listing = get(&format!("{base_url}/models?output_modalities=all"), kind, key).await?;
-            let videos = get(&format!("{base_url}/videos/models"), kind, key).await?;
-            for video in videos["data"].as_array().into_iter().flatten() {
-                let known = listing["data"]
-                    .as_array_mut()
-                    .and_then(|models| models.iter_mut().find(|model| model["id"] == video["id"]));
-                if let Some(model) = known {
-                    model["pricing_skus"] = video["pricing_skus"].clone();
+            for what in ["images", "videos"] {
+                let details = get(&format!("{base_url}/{what}/models"), kind, key).await?;
+                for detail in details["data"].as_array().into_iter().flatten() {
+                    let known = listing["data"]
+                        .as_array_mut()
+                        .and_then(|models| models.iter_mut().find(|model| model["id"] == detail["id"]));
+                    if let Some(model) = known {
+                        model[what] = detail.clone();
+                    }
                 }
             }
             listing
@@ -114,6 +129,7 @@ pub async fn offers(kind: ProviderKind, base_url: &str, key: Option<&str>) -> la
                 price: twin.price.clone(),
                 context_tokens: model.context_tokens.or(twin.context_tokens),
                 max_output_tokens: model.max_output_tokens.or(twin.max_output_tokens),
+                lengths: twin.lengths.clone(),
                 ..*twin
             },
             None => model,
@@ -227,10 +243,54 @@ fn read_model(model: &Value) -> Option<CatalogModel> {
             .as_i64()
             .or(model["top_provider"]["max_completion_tokens"].as_i64()),
         price: listed_price(&model["pricing"]),
-        only_tokens: only_tokens(model),
+        lengths: lengths(model),
+        fits: fits(model, purpose),
         name,
         slug,
     })
+}
+
+const SCENE_SECONDS: RangeInclusive<i64> = 4..=10;
+
+/// Lengths of a scene the model can make, when it can make one of those that people order here.
+fn lengths(model: &Value) -> Option<String> {
+    let can: Vec<i64> = model["videos"]["supported_durations"]
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_i64)
+        .filter(|seconds| SCENE_SECONDS.contains(seconds))
+        .collect();
+
+    (!can.is_empty()).then(|| json!(can).to_string())
+}
+
+/// Many models of pictures and videos only change what they are given, or know neither the sizes nor the lengths that
+/// are asked for here.
+fn fits(model: &Value, purpose: Purpose) -> bool {
+    let has = |list: &Value, item: &str| {
+        list.as_array()
+            .is_some_and(|list| list.iter().any(|known| known == item))
+    };
+    let (picture, video) = (&model["images"]["supported_parameters"], &model["videos"]);
+
+    match purpose {
+        Purpose::Chat => only_tokens(model),
+        Purpose::Image => {
+            has(&picture["aspect_ratio"]["values"], "16:9") && picture["input_references"]["min"].as_i64() < Some(1)
+        }
+        Purpose::Video => {
+            let needs = video["required_input_modalities"].as_array();
+
+            lengths(model).is_some()
+                && has(&video["supported_resolutions"], "720p")
+                && has(&video["supported_frame_images"], "first_frame")
+                && needs.is_none_or(|needs| needs.iter().all(|what| what == "text"))
+        }
+        // The others are paid by the length of the sound, which nobody knows beforehand.
+        Purpose::Speech => dollars(&model["pricing"]["completion"]).is_none(),
+        Purpose::Music => true,
+        Purpose::Transcription | Purpose::Embedding => false,
+    }
 }
 
 fn only_tokens(model: &Value) -> bool {
@@ -279,10 +339,14 @@ fn request_price(model: &Value) -> Option<f64> {
 fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
     let pricing = &model["pricing"];
     let price = match purpose {
-        Purpose::Image => dollars(&pricing["image_output"])? * PICTURE_TOKENS,
+        Purpose::Image => {
+            let google = model["id"].as_str().is_some_and(|slug| slug.starts_with("google/"));
+
+            dollars(&pricing["image_output"])? * if google { GOOGLE_PICTURE_TOKENS } else { PICTURE_TOKENS }
+        }
         Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
         Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
-        Purpose::Video => second_of_video(&model["pricing_skus"])?,
+        Purpose::Video => second_of_video(&model["videos"]["pricing_skus"])?,
         Purpose::Music => request_price(model)?,
         _ => return None,
     };
@@ -417,11 +481,12 @@ pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel
                     uses_tools,
                     thinks,
                     unit_nano,
+                    lengths,
                     ..
                 } = model;
                 db::query!(
                     "UPDATE ai_models SET kind = {purpose}, sees_images = {sees_images}, uses_tools = {uses_tools},
-                       thinks = {thinks}, unit_nano = {unit_nano} WHERE id = {id}"
+                       thinks = {thinks}, unit_nano = {unit_nano}, lengths = {lengths} WHERE id = {id}"
                 )
                 .update()
                 .await?;
@@ -437,10 +502,29 @@ pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel
                 }
             }
         }
+        if kind != ProviderKind::Compatible {
+            price_by_receipts(provider_id).await?;
+        }
 
         Ok(())
     })
     .await
+}
+
+/// Lists tell the price of a picture in tokens and of its usual size only by the bill, so receipts know better.
+async fn price_by_receipts(provider_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE ai_models SET unit_nano = coalesce((
+           SELECT CASE WHEN count(*) >= 3 THEN sum(nano) * CASE ai_models.kind WHEN 'speech' THEN 1000 ELSE 1 END / sum(quantity) END
+           FROM (SELECT e.amount_nano AS nano, e.quantity FROM usage_calls c JOIN usage_entries e ON e.call_id = c.id
+             WHERE c.model_slug = ai_models.slug AND c.kind = ai_models.kind AND c.cost_source = 'provider'
+               AND c.funding = 'platform_key' AND e.quantity > 0 ORDER BY c.id DESC LIMIT 20)), unit_nano)
+         WHERE provider_id = {provider_id} AND kind IN ('image', 'video', 'speech', 'music') AND deleted_at IS NULL"
+    )
+    .update()
+    .await?;
+
+    Ok(())
 }
 
 /// Adds what the reseller has to the list of all models. One that the operator removed does not come back by itself.
@@ -462,17 +546,21 @@ async fn open_to_all(provider_id: i64, found: &[CatalogModel], now: i64) -> lara
             name,
             context_tokens,
             max_output_tokens,
+            purpose,
             sees_images,
             uses_tools,
             thinks,
+            unit_nano,
+            lengths,
             ..
         } = model;
         db::query!(
             "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
-               long_after_tokens, long_multiplier, context_tokens, max_output_tokens, sees_images, uses_tools, thinks, featured, created_at)
+               long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools, thinks,
+               unit_nano, lengths, featured, created_at)
              VALUES ({provider_id}, {slug}, {name}, {price.input_pico}, {price.output_pico}, {price.cache_read_pico},
                {price.cache_write_pico}, {price.long_after_tokens}, {price.long_multiplier}, {context_tokens},
-               {max_output_tokens}, {sees_images}, {uses_tools}, {thinks}, 0, {now})"
+               {max_output_tokens}, {purpose}, {sees_images}, {uses_tools}, {thinks}, {unit_nano}, {lengths}, 0, {now})"
         )
         .insert()
         .await?;
@@ -605,7 +693,7 @@ mod tests {
     fn models_are_told_apart_by_what_they_give() {
         let read = |gives: &str, pricing: Value, skus: Value| {
             let model = json!({ "id": "a/b", "architecture": { "input_modalities": ["text"], "output_modalities": [gives] },
-                "supported_parameters": [], "pricing": pricing, "pricing_skus": skus });
+                "supported_parameters": [], "pricing": pricing, "videos": { "pricing_skus": skus } });
             let model = read_model(&model).unwrap();
 
             (model.purpose, model.unit_nano, model.sees_images || model.uses_tools)

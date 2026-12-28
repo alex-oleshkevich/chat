@@ -36,7 +36,7 @@ import {
 } from 'react';
 import { toast } from 'sonner';
 
-import { ArtifactBody } from '@/components/artifact/body';
+import { ArtifactBody, printOf } from '@/components/artifact/body';
 import type { CodeHandle } from '@/components/artifact/code-editor';
 import { PageEditor, type EditorHandle } from '@/components/artifact/editor';
 import { Confirm } from '@/components/confirm';
@@ -90,7 +90,7 @@ interface ArtifactViewProps {
 type Mode = 'look' | 'edit' | 'code';
 
 const FORMATS: Record<ArtifactKind, Record<string, string>> = {
-    page: { html: 'HTML' },
+    page: { pdf: 'PDF', html: 'HTML' },
     document: { pdf: 'PDF', docx: 'Word', md: 'Markdown' },
     sheet: { xlsx: 'Excel' },
     drawing: { svg: 'SVG' },
@@ -451,6 +451,11 @@ export function ArtifactView({
                                     {name}
                                 </DropdownMenuItem>
                             ))}
+                            {artifact.kind === 'page' && (
+                                <DropdownMenuItem render={<a href={printOf(raw)} target="_blank" rel="noreferrer" />}>
+                                    {t('Print')}
+                                </DropdownMenuItem>
+                            )}
                         </DropdownMenuContent>
                     </DropdownMenu>
                 )}

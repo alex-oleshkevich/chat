@@ -1,11 +1,14 @@
+use std::cmp::Reverse;
 use std::time::Duration;
 
 use laravel::http::client;
 use laravel::{db, lang};
 use serde_json::{Value, json};
 
+use crate::actions::budgets;
 use crate::actions::charges::{self, Hold};
 use crate::actions::chats;
+use crate::actions::choices;
 use crate::actions::files::{self, Origin, StoredFile};
 use crate::actions::media::{self, nano};
 use crate::actions::notices::{self, Kind, Notice};
@@ -16,6 +19,8 @@ use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 
 pub const SHAPES: [&str; 3] = ["16:9", "9:16", "1:1"];
+/// The shortest video of a model that does not name its lengths.
+const SHORTEST: u32 = 4;
 const LONGEST_WAIT_MS: i64 = 60 * 60 * 1000;
 /// A ready video must fit, because by then it is paid.
 const ROOM_BYTES: i64 = 30 * 1024 * 1024;
@@ -30,10 +35,82 @@ pub struct Scene<'a> {
 }
 
 /// Only the reseller has the request for videos that is used here.
-pub async fn model() -> laravel::Result<Option<AiModel>> {
-    let model = AiModel::for_job(Job::Video).await.ok();
+pub async fn model(user_id: i64, name: Option<&str>) -> laravel::Result<Option<AiModel>> {
+    let model = match name {
+        Some(name) => Some(choices::named(Job::Video, name).await?),
+        None => choices::model(user_id, Job::Video).await.ok(),
+    };
 
     Ok(model.filter(|model| matches!(model.kind, ProviderKind::Openrouter | ProviderKind::Compatible)))
+}
+
+/// The length nearest to the wanted one that the model can make, the longer of two equally near.
+pub fn length(model: &AiModel, wanted: u32) -> u32 {
+    lengths(model)
+        .into_iter()
+        .min_by_key(|seconds| (seconds.abs_diff(wanted), Reverse(*seconds)))
+        .unwrap_or(wanted)
+}
+
+fn lengths(model: &AiModel) -> Vec<u32> {
+    model
+        .lengths
+        .as_deref()
+        .and_then(|list| serde_json::from_str(list).ok())
+        .unwrap_or_default()
+}
+
+/// The longest video this money is enough for, when the wanted one costs more.
+fn shorter(model: &AiModel, wanted: u32, nano: i64) -> Option<u32> {
+    let mut can = lengths(model);
+    if can.is_empty() {
+        can = (SHORTEST..wanted).collect();
+    }
+
+    can.into_iter()
+        .filter(|&seconds| seconds < wanted && price(model, seconds) <= nano)
+        .max()
+}
+
+fn price(model: &AiModel, seconds: u32) -> i64 {
+    model
+        .unit_nano
+        .unwrap_or(GUESSED_SECOND_NANO)
+        .saturating_mul(i64::from(seconds))
+}
+
+/// How many percent of the plan this video takes. On an own key it takes nothing.
+pub async fn share(user_id: i64, model: &AiModel, seconds: u32) -> laravel::Result<i64> {
+    let model = own_keys::prefer(user_id, model.clone()).await?;
+    if model.on_own_key {
+        return Ok(0);
+    }
+    let charged = price(&model, seconds).saturating_mul(charges::markup("video", &model).await?) / 1000;
+
+    Ok(plans::percent(charged, plans::standing(user_id).await?.inside_nano))
+}
+
+/// Refuses a video there is no money for before the person is asked for a yes to it.
+pub async fn check_room(desk: &Desk, model: &AiModel, seconds: u32) -> laravel::Result<()> {
+    let work = desk.work("video");
+    let model = own_keys::prefer(desk.user.id, model.clone()).await?;
+    let price = price(&model, seconds);
+    let room = budgets::room(&desk.user, &model, charges::markup(work.kind, &model).await?).await?;
+    if room.status == 402
+        && room.nano < price
+        && let Some(shorter) = shorter(&model, seconds, room.nano)
+    {
+        laravel::abort!(
+            402,
+            "{}",
+            lang::get!(
+                "What is left of your limit is enough for a video of :seconds seconds.",
+                seconds = shorter
+            )
+        );
+    }
+
+    charges::check(&work, &model, price).await
 }
 
 /// Orders a video. It is ready in minutes, so the answer does not wait and `collect` brings it into the chat.
@@ -41,10 +118,7 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     plans::check_space(desk.user.id, ROOM_BYTES).await?;
     let work = desk.work("video");
     let model = own_keys::prefer(desk.user.id, model).await?;
-    let price = model
-        .unit_nano
-        .unwrap_or(GUESSED_SECOND_NANO)
-        .saturating_mul(i64::from(scene.seconds));
+    let price = price(&model, scene.seconds);
 
     let mut body =
         json!({ "model": model.slug, "prompt": scene.prompt, "duration": scene.seconds, "resolution": "720p" });

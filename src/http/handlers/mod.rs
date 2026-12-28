@@ -5,6 +5,7 @@ pub mod artifacts;
 pub mod brand;
 pub mod cards;
 pub mod chats;
+pub mod choices;
 pub mod comments;
 pub mod computers;
 pub mod connections;

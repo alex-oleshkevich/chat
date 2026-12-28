@@ -18,10 +18,12 @@ import type { FileCard, Folder } from '@/types';
 
 interface FolderDialogProps {
     folder: Folder | 'new' | undefined;
+    /** The chat that goes into the new folder. */
+    chatUid?: string;
     onClose: () => void;
 }
 
-export function FolderDialog({ folder, onClose }: FolderDialogProps) {
+export function FolderDialog({ folder, chatUid, onClose }: FolderDialogProps) {
     const [removing, setRemoving] = useState(false);
     const existing = folder === 'new' ? undefined : folder;
 
@@ -33,6 +35,7 @@ export function FolderDialog({ folder, onClose }: FolderDialogProps) {
                         method={existing ? 'put' : 'post'}
                         action={existing ? `/folders/${existing.id}` : '/folders'}
                         className="flex flex-col gap-5"
+                        transform={(data) => (existing || !chatUid ? data : { ...data, chat: chatUid })}
                         onSuccess={onClose}
                     >
                         {({ errors, processing }) => (

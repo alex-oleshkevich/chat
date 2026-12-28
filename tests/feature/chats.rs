@@ -663,3 +663,32 @@ async fn a_temporary_chat_takes_only_its_own_files_with_it(app: Application) -> 
     assert_eq!(left, ["library.txt", "shared.txt"]);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_folder_made_for_a_chat_takes_it_in(app: Application) -> laravel::Result<()> {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &user, "Hello").await;
+    settled(&app, &user, &uid).await;
+
+    app.post("/folders")
+        .json(json!({ "name": "Not mine", "chat": uid }))
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+    app.post("/folders")
+        .json(json!({ "name": "Fairs", "chat": uid }))
+        .acting_as(&user)
+        .await
+        .assert_redirect();
+
+    let shelves = db::query!("SELECT f.name FROM folders f LEFT JOIN chats c ON c.folder_id = f.id AND c.uid = {uid}")
+        .select_as::<String>()
+        .await?;
+    assert_eq!(shelves, ["Fairs"]);
+    let inside = db::query!("SELECT f.name FROM chats c JOIN folders f ON f.id = c.folder_id WHERE c.uid = {uid}")
+        .scalar::<String>()
+        .await?;
+    assert_eq!(inside.as_deref(), Some("Fairs"));
+    Ok(())
+}

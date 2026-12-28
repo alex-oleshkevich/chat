@@ -8,9 +8,10 @@ use laravel::prelude::Enum;
 use tokio::task::spawn_blocking;
 
 use crate::actions::charges::Work;
+use crate::actions::choices;
 use crate::actions::files::{self, StoredFile, UNPACKING};
 use crate::actions::media::{self, Picture};
-use crate::models::{AiModel, Job};
+use crate::models::Job;
 
 const SHOWN_SIDE: u32 = 1600;
 const PAINT: [u8; 3] = [43, 89, 245];
@@ -150,7 +151,7 @@ pub async fn change(
     let prompt = format!(
         "Edit the first image. {task}\n{rules} Everything else, the framing and the proportions stay the same."
     );
-    let model = AiModel::for_job(Job::ImageEdit).await?;
+    let model = choices::model(work.user.id, Job::ImageEdit).await?;
 
     media::draw(
         work,

@@ -1,0 +1,14 @@
+<style>
+    * {
+        print-color-adjust: exact !important;
+        -webkit-print-color-adjust: exact !important;
+    }
+</style>
+<script>
+    (() => {
+        const print = window.print.bind(window);
+        // Some pages print by themselves too, and the person must not be asked twice.
+        window.print = () => navigator.userActivation?.isActive !== false && print();
+        addEventListener('load', () => document.fonts.ready.then(print));
+    })();
+</script>

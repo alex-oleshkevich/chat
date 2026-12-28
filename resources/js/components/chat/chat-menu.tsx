@@ -37,7 +37,7 @@ export type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' |
 
 export const chatMenu = Menu.createHandle<MenuChat>();
 
-export function ChatMenu({ onNewFolder }: { onNewFolder: () => void }) {
+export function ChatMenu({ onNewFolder }: { onNewFolder: (chat: MenuChat) => void }) {
     const folders = usePage().props.sidebar?.folders ?? [];
     const [renaming, setRenaming] = useState<MenuChat>();
 
@@ -96,7 +96,7 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: () => void }) {
                                                 ))}
                                             </DropdownMenuRadioGroup>
                                             <DropdownMenuSeparator />
-                                            <DropdownMenuItem onClick={onNewFolder}>
+                                            <DropdownMenuItem onClick={() => onNewFolder(chat)}>
                                                 <FolderPlusIcon />
                                                 {t('New folder')}
                                             </DropdownMenuItem>

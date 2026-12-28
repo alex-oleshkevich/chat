@@ -169,16 +169,13 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
     if known.is_some() {
         db::query!(
             "UPDATE ai_models SET featured = 1, name = {form.name},
-               is_default = NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL)
+               is_default = kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL)
              WHERE provider_id = {provider_id} AND slug = {slug} AND deleted_at IS NULL"
         )
         .update()
         .await?;
-
-        return Ok(Redirect::back());
-    }
-
-    db::query!(
+    } else {
+        db::query!(
         "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico,
            long_after_tokens, long_multiplier, context_tokens, max_output_tokens, kind, sees_images, uses_tools,
            thinks, unit_nano, checked_at, is_default, created_at)
@@ -190,6 +187,7 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
     )
     .insert()
     .await?;
+    }
     // The first model for a job takes it at once, as it would be used for it anyway.
     db::query!(
         "INSERT INTO model_roles (role, model_id)
@@ -249,7 +247,8 @@ pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> 
 /// Takes the model out of the short list. People still find it under "All models".
 pub async fn unfeature(Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let done = db::query!(
-        "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL AND kind = 'chat'
+        "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL
+           AND kind NOT IN ('transcription', 'embedding')
            AND id NOT IN (SELECT value FROM model_roles, json_each(json_array(model_id, spare_id)) WHERE value IS NOT NULL)"
     )
     .update()

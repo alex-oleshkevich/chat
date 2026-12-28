@@ -14,7 +14,7 @@ laravel-rust = { version = "0.5", features = ["ai", "database-sqlite"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "sync", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "sync", "time"] }
 tracing = "0.1"
 tokio-util = "0.7"
 futures-util = { version = "0.3", default-features = false }
@@ -42,6 +42,12 @@ async-trait = "0.1"
 pulldown-cmark = { version = "0.13.6", default-features = false }
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
 aws-lc-rs = "1"
+fulgur-core = "0.45"
+fulgur-raikiri = "0.45"
+# Only turns on the feature: PDF brings its own fonts, so a build must not need those of the system.
+fontique = { version = "0.11", default-features = false, features = ["fontconfig-dlopen"] }
+skrifa = "0.50"
+regex = "1"
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

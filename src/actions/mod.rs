@@ -10,6 +10,7 @@ pub mod cards;
 pub mod catalog;
 pub mod charges;
 pub mod chats;
+pub mod choices;
 pub mod code;
 pub mod computers;
 pub mod connections;

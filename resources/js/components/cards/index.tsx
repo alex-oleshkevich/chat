@@ -21,6 +21,20 @@ const data = () => import('./data');
 const learn = () => import('./learn');
 const work = () => import('./work');
 
+/** Takes all cards while the page has nothing to do. A release removes the old files, and a card asked for later would
+ * load the whole page again in the middle of an answer. */
+export function loadCards() {
+    const load = () => [sky, market, media, home, money, travel, data, learn, work].forEach((file) => void file());
+    if (!('requestIdleCallback' in window)) {
+        const timer = setTimeout(load, 2000);
+
+        return () => clearTimeout(timer);
+    }
+    const idle = requestIdleCallback(load);
+
+    return () => cancelIdleCallback(idle);
+}
+
 const CARDS: Record<CardName, ComponentType> = {
     weather: from(sky, 'Weather'),
     rates: from(market, 'Rates'),

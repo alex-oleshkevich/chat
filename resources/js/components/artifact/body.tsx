@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 import { Diagram } from '@/components/artifact/diagram';
 import { Sheet } from '@/components/artifact/sheet';
 import { Markdown } from '@/components/chat/markdown';
@@ -17,15 +19,7 @@ export function ArtifactBody({ artifact, raw, frameClass, onChange }: ArtifactBo
     switch (artifact.kind) {
         case 'page':
         case 'drawing':
-            return (
-                <iframe
-                    key={raw}
-                    src={raw}
-                    title={artifact.title}
-                    sandbox="allow-scripts allow-forms allow-modals"
-                    className={cn('size-full rounded-xl bg-white', frameClass)}
-                />
-            );
+            return <Framed key={raw} raw={raw} title={artifact.title} className={frameClass} />;
         case 'document':
             return (
                 <div className="size-full overflow-y-auto rounded-xl bg-card shadow-hairline">
@@ -56,6 +50,36 @@ export function ArtifactBody({ artifact, raw, frameClass, onChange }: ArtifactBo
                 </div>
             );
     }
+}
+
+/** The page in a tab of its own, where it asks to print. */
+export const printOf = (raw: string) => `${raw}${raw.includes('?') ? '&' : '?'}print=true`;
+
+function Framed({ raw, title, className }: { raw: string; title: string; className?: string }) {
+    const frame = useRef<HTMLIFrameElement>(null);
+
+    useEffect(() => {
+        const listener = ({ source, data }: MessageEvent<{ type?: string } | null>) => {
+            const asked = source === frame.current?.contentWindow && data?.type === 'print';
+            // A page may ask by itself as it opens, but only a click of the person opens a tab.
+            if (asked && navigator.userActivation?.isActive !== false) {
+                window.open(printOf(raw), '_blank', 'noopener');
+            }
+        };
+        addEventListener('message', listener);
+
+        return () => removeEventListener('message', listener);
+    }, [raw]);
+
+    return (
+        <iframe
+            ref={frame}
+            src={raw}
+            title={title}
+            sandbox="allow-scripts allow-forms allow-modals"
+            className={cn('size-full rounded-xl bg-white', className)}
+        />
+    );
 }
 
 function fence({ title, content }: Pick<Artifact, 'title' | 'content'>) {

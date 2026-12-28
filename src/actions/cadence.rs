@@ -13,16 +13,15 @@ pub enum Every {
 }
 
 /// When a loop runs, in the time zone of its owner.
+// No field has `serde(default)`: models are told that such a field may be null, and a null cannot be read back.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Schema)]
 pub struct Cadence {
     pub every: Every,
     /// Hour and minute like 09:30. For an hourly loop only the minutes matter.
     pub time: String,
-    /// Days of the week for a weekly loop: 1 is Monday, 7 is Sunday.
-    #[serde(default)]
+    /// Days of the week for a weekly loop: 1 is Monday, 7 is Sunday. Otherwise empty.
     pub weekdays: Vec<u8>,
-    /// The day of the month for a monthly loop, 1 to 31. In a shorter month it is the last day.
-    #[serde(default)]
+    /// The day of the month for a monthly loop, 1 to 31. In a shorter month it is the last day. Otherwise 1.
     pub month_day: u8,
 }
 
