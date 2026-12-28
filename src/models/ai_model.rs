@@ -70,6 +70,8 @@ pub enum Job {
     Chat,
     Fast,
     Search,
+    /// Searches and reads for a deep research. The report is written by the model of the chat.
+    Research,
     Image,
     ImageEdit,
     Video,
@@ -80,10 +82,11 @@ pub enum Job {
 }
 
 impl Job {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Chat,
         Self::Fast,
         Self::Search,
+        Self::Research,
         Self::Image,
         Self::ImageEdit,
         Self::Video,
@@ -95,7 +98,7 @@ impl Job {
 
     pub fn purpose(self) -> Purpose {
         match self {
-            Self::Chat | Self::Fast | Self::Search => Purpose::Chat,
+            Self::Chat | Self::Fast | Self::Search | Self::Research => Purpose::Chat,
             Self::Image | Self::ImageEdit => Purpose::Image,
             Self::Video => Purpose::Video,
             Self::Speech => Purpose::Speech,
@@ -162,6 +165,9 @@ pub struct ModelCard {
     /// How many times more an ordinary answer takes from the plan than one of the first model.
     pub weight: f64,
 }
+
+/// The pages of a research do not fit into less.
+pub const RESEARCH_CONTEXT: i64 = 100_000;
 
 /// Tokens of an ordinary answer, as measured on real chats in December 2026. The question holds the instructions,
 /// the tools and the talk so far, with what comes from the cache counted at its lower price.
@@ -238,6 +244,16 @@ impl AiModel {
             Job::Search => {
                 db::query!(
                     "SELECT * FROM available_models WHERE kind = 'openrouter' AND purpose = 'chat' AND featured ORDER BY input_pico LIMIT 1"
+                )
+                .select_one_as()
+                .await?
+            }
+            // A research reads a great deal, so it never falls to the usual model, which may be dear.
+            Job::Research => {
+                db::query!(
+                    "SELECT * FROM available_models WHERE purpose = 'chat' AND featured AND problem IS NULL AND uses_tools
+                       AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT LIKE '%:free'
+                     ORDER BY id IN (SELECT model_id FROM model_roles WHERE role = 'fast') DESC, input_pico, id LIMIT 1"
                 )
                 .select_one_as()
                 .await?

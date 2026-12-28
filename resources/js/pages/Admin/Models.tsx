@@ -65,7 +65,7 @@ interface CatalogModel {
     unit_nano: number | null;
 }
 
-type Job = 'fast' | 'search' | 'image_edit' | Purpose;
+type Job = 'fast' | 'search' | 'research' | 'image_edit' | Purpose;
 
 interface ModelRole {
     role: Job;
@@ -140,6 +140,7 @@ const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] 
         name: t('Internet search'),
         about: t('Finds pages for any model, works through OpenRouter'),
     },
+    { role: 'research', purpose: 'chat', name: t('Deep research'), about: t('Searches and reads pages') },
     { role: 'image', purpose: 'image', name: t('New picture'), about: t('Drawing from words') },
     { role: 'image_edit', purpose: 'image', name: t('Photo editing'), about: t('Brush and words') },
     { role: 'video', purpose: 'video', name: t('Video'), about: t('Short scenes, works through OpenRouter') },
@@ -209,7 +210,9 @@ function Roles({ roles, models }: { roles: ModelRole[]; models: Model[] }) {
                 </TableHeader>
                 <TableBody>
                     {jobs().map(({ role, purpose, name, about }) => {
-                        const fit = models.filter((model) => model.purpose === purpose);
+                        const fit = models.filter(
+                            (model) => model.purpose === purpose && (role !== 'research' || model.uses_tools),
+                        );
                         const now = roles.find((item) => item.role === role) ?? { model_id: null, spare_id: null };
                         const chosen =
                             now.model_id ??

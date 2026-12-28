@@ -18,7 +18,7 @@ import { playSample } from '@/lib/player';
 import type { Model } from '@/types';
 import { cn } from 'cn';
 
-type Role = 'image' | 'image_edit' | 'video' | 'music' | 'speech';
+type Role = 'research' | 'image' | 'image_edit' | 'video' | 'music' | 'speech';
 
 interface Offer {
     id: number;
@@ -38,6 +38,7 @@ interface Choice {
 const AUTO = 'auto';
 
 const jobs = (): Record<Role, [string, string?]> => ({
+    research: [t('Deep research')],
     image: [t('New pictures'), t('For one picture')],
     image_edit: [t('Photo editing'), t('For one change')],
     video: [t('Video'), t('For 5 seconds')],
