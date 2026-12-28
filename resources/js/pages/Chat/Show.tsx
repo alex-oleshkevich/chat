@@ -624,6 +624,14 @@ interface RetryMenuProps {
     onPick: (messageId: number, modelId: number | null) => void;
 }
 
+/** The short list of the person, or what we recommend when nothing else is left in it. */
+function offered(models: Model[], except?: string | null) {
+    const others = models.filter((model) => model.name !== except);
+    const short = others.filter((model) => model.shown);
+
+    return short.length > 0 ? short : others.filter((model) => model.featured);
+}
+
 const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuProps) {
     return (
         <DropdownMenu handle={retryMenu}>
@@ -631,14 +639,16 @@ const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuPro
                 <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
-                        {(free === undefined
-                            ? models.filter((model) => model.shown && model.name !== payload?.except)
-                            : [{ id: null, name: free }]
-                        ).map((model) => (
-                            <DropdownMenuItem key={model.id} onClick={() => payload && onPick(payload.id, model.id)}>
-                                <span className="truncate">{model.name}</span>
-                            </DropdownMenuItem>
-                        ))}
+                        {(free === undefined ? offered(models, payload?.except) : [{ id: null, name: free }]).map(
+                            (model) => (
+                                <DropdownMenuItem
+                                    key={model.id}
+                                    onClick={() => payload && onPick(payload.id, model.id)}
+                                >
+                                    <span className="truncate">{model.name}</span>
+                                </DropdownMenuItem>
+                            ),
+                        )}
                     </DropdownMenuGroup>
                 </DropdownMenuContent>
             )}
