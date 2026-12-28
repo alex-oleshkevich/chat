@@ -77,7 +77,10 @@ export default function Models({ models, choices, trial }: ModelsProps) {
     return (
         <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Models')} />
-            <div className="grid max-w-5xl items-start gap-x-12 gap-y-10 xl:grid-cols-2">
+            <div className="grid max-w-5xl grid-cols-1 items-start gap-x-12 gap-y-10 xl:grid-cols-2">
+                {models.length === 0 && choices.length === 0 && (
+                    <p className="text-muted-foreground">{t('No models are available yet.')}</p>
+                )}
                 {models.length > 0 && <ShortList models={models} />}
                 {choices.length > 0 && (
                     <section>
