@@ -24,6 +24,9 @@ pub fn routes(route: &mut Router) {
             route.post("/chats/{uid}/restore", chats::restore);
             route.get("/chats/{uid}/events", chats::events);
             route.get("/chats/{uid}/messages", messages::index);
+            route
+                .get("/chats/{uid}/search", search::inside)
+                .middleware(Throttle::per_minute(240).bucket("search"));
             route.put("/chats/{uid}/messages/{id}/open", messages::open);
             route.get("/chats/{uid}/messages/{id}/sources/{number}", messages::source);
             route.put("/chats/{uid}/messages/{id}/steps/{call}", screens::decide);

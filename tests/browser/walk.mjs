@@ -220,12 +220,45 @@ await step('voice', async () => {
     await finish.click();
     await page.waitForFunction(() => document.querySelector('textarea')?.value === 'What do we take to the fair?');
     await composer.fill('');
+    await page.waitForTimeout(400);
+    // What was said is not lost when the words do not come.
+    const kept = page.getByRole('button', { name: 'Write it down', exact: true });
+    await page.route('**/voice', (route) => route.abort());
+    offline = true;
+    await page.getByRole('button', { name: 'Say it by voice' }).click();
+    await finish.waitFor();
+    await page.waitForTimeout(600);
+    await finish.click();
+    await kept.waitFor();
+    await page.unroute('**/voice');
+    await page.reload();
+    offline = false;
+    await kept.waitFor();
+    assert.equal(await composer.inputValue(), '');
+    await check('dictation-kept');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('dictation-kept-phone');
+    await kept.click();
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === 'What do we take to the fair?');
+    await composer.fill('');
+
+    const bar = page.getByRole('group', { name: 'Reading aloud' });
+    const place = bar.getByRole('slider');
     await page.getByRole('button', { name: 'Read aloud' }).last().click();
-    const stop = page.getByRole('button', { name: 'Stop', exact: true });
-    await stop.waitFor();
-    await shot('reading');
-    await stop.click();
-    await page.getByRole('button', { name: 'Read aloud' }).last().waitFor();
+    await page.waitForFunction(() => Number(document.querySelector('[role=group] .slider')?.value) > 0.2);
+    await bar.getByRole('button', { name: 'Pause' }).click();
+    await check('reading-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await check('reading');
+    const paused = await place.inputValue();
+    await page.waitForTimeout(500);
+    assert.equal(await place.inputValue(), paused);
+    await place.fill('0');
+    assert.equal(await place.inputValue(), '0');
+    await bar.getByRole('button', { name: /^Speed 1/ }).click();
+    await bar.getByRole('button', { name: 'Speed 1.25' }).waitFor();
+    await bar.getByRole('button', { name: 'Play' }).click();
+    await bar.waitFor({ state: 'hidden' });
 });
 
 await step('photo', async () => {
@@ -354,6 +387,11 @@ await step('failure', async () => {
     await composer.press('Enter');
     await page.getByRole('alert').waitFor({ timeout: 30_000 });
     await check('failure');
+    await page.getByRole('button', { name: 'Ask another model' }).click();
+    await shot('failure-models');
+    await page.getByRole('menuitem', { name: 'Fake Small' }).click();
+    await page.getByText('2 of 2').waitFor();
+    await page.getByRole('alert').waitFor();
 });
 
 await step('folder', async () => {
@@ -372,7 +410,33 @@ await step('folder', async () => {
     await page.getByRole('main').getByRole('link', { name: 'Spring fair' }).waitFor();
 });
 
+await step('copy', async () => {
+    await page.goto(fair);
+    const answer = page.locator('[data-message-id]').filter({ hasText: 'That is all for' }).last();
+    await answer.getByRole('button', { name: 'Copy', exact: true }).click();
+    await page.getByRole('button', { name: 'Copied' }).waitFor();
+    const kinds = await page.evaluate(async () => {
+        const [item] = await navigator.clipboard.read();
+
+        return Promise.all(['text/plain', 'text/html'].map(async (type) => (await item.getType(type)).text()));
+    });
+    assert.match(kinds[0], /\*\*do not change\*\*/);
+    assert.match(kinds[1], /<strong[^>]*>do not change<\/strong>/);
+    assert.match(kinds[1], /<table[^>]*border="1"/);
+});
+
 await step('search', async () => {
+    await page.goto(fair);
+    await page.getByRole('button', { name: 'Contents and search in this chat' }).click();
+    await page.getByRole('list', { name: 'Questions' }).getByRole('button').first().waitFor();
+    await check('contents');
+    await page.getByRole('searchbox', { name: 'Find in this chat' }).fill('do not change');
+    const places = page.getByRole('list', { name: 'Found' }).getByRole('button');
+    await places.locator('mark').first().waitFor();
+    await check('contents-found');
+    await places.first().click();
+    await page.waitForFunction(() => CSS.highlights.has('found'));
+    await shot('contents-place');
     await page.keyboard.press('Control+k');
     await shot('palette');
     await page.keyboard.type('third');
@@ -763,6 +827,9 @@ await step('models', async () => {
     await shot('settings-models-phone');
     await page.getByRole('option', { name: /^Auto/ }).click();
     await page.getByRole('button', { name: 'Video: Auto · Fake Film' }).waitFor();
+    await page.getByRole('button', { name: 'Listen' }).click();
+    await page.locator('button[aria-label=Listen]:enabled').waitFor();
+    await page.getByRole('combobox', { name: 'Voice' }).waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
 });
 

@@ -1,30 +1,53 @@
 import { usePage } from '@inertiajs/react';
-import { LoaderCircleIcon, MicIcon, SquareIcon, Volume2Icon } from 'lucide-react';
+import {
+    LoaderCircleIcon,
+    MicIcon,
+    PauseIcon,
+    PlayIcon,
+    RotateCcwIcon,
+    RotateCwIcon,
+    SquareIcon,
+    Trash2Icon,
+    Volume2Icon,
+    XIcon,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 
+import { clockText, num } from '@/components/cards/parts';
 import { IconButton } from '@/components/icon-button';
+import { Button } from '@/components/ui/button';
 import { reason } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { hush, readAloud, record, type Recording } from '@/lib/voice';
+import { recordings } from '@/lib/kept-recording';
+import { player, STEP, useSpeech } from '@/lib/player';
+import { record, wordsOf, type Recording } from '@/lib/voice';
 import { cn } from 'cn';
 
 type Phase = 'idle' | 'busy' | 'on';
 
-function Face({ phase, idle: Idle }: { phase: Phase; idle: typeof MicIcon }) {
-    if (phase === 'busy') {
-        return <LoaderCircleIcon className="animate-spin" />;
-    }
-
-    return phase === 'on' ? <SquareIcon className="size-3! fill-current" /> : <Idle />;
+interface DictateButtonProps {
+    /** Where the recording is kept until it is written down. */
+    draftKey: string;
+    onWords: (words: string) => void;
 }
 
-export function DictateButton({ onWords }: { onWords: (words: string) => void }) {
+export function DictateButton({ draftKey, onWords }: DictateButtonProps) {
     const { voice } = usePage().props;
     const [phase, setPhase] = useState<Phase>('idle');
+    const [kept, setKept] = useState<File>();
     const recording = useRef<Recording>(undefined);
 
     useEffect(() => () => recording.current?.drop(), []);
+
+    useEffect(() => {
+        let ignore = false;
+        void recordings.read(draftKey).then((file) => !ignore && setKept(file));
+
+        return () => {
+            ignore = true;
+        };
+    }, [draftKey]);
 
     if (!voice?.hears) {
         return null;
@@ -32,9 +55,13 @@ export function DictateButton({ onWords }: { onWords: (words: string) => void })
 
     const handle = {
         begin: async () => {
+            player.pause();
             setPhase('busy');
             try {
-                recording.current = await record(() => void handle.finish());
+                recording.current = await record(
+                    () => void handle.finish(),
+                    (soFar) => void recordings.keep(draftKey, soFar),
+                );
                 setPhase('on');
             } catch (error) {
                 toast.error(reason(error));
@@ -43,20 +70,62 @@ export function DictateButton({ onWords }: { onWords: (words: string) => void })
         },
         finish: async () => {
             setPhase('busy');
+            const file = await recording.current?.finish();
+            recording.current = undefined;
+            if (file) {
+                setKept(file);
+                void recordings.keep(draftKey, file);
+                await handle.write(file);
+            }
+        },
+        write: async (file: File) => {
+            setPhase('busy');
             try {
-                const words = await recording.current?.finish();
+                const words = await wordsOf(file);
+                handle.forget();
                 if (words) {
                     onWords(words);
                 } else {
                     toast(t('Nothing was heard.'));
                 }
             } catch (error) {
-                toast.error(reason(error));
+                toast.error(reason(error), {
+                    description: t('Your recording is kept. Write it down again when you are ready.'),
+                });
             }
-            recording.current = undefined;
             setPhase('idle');
         },
+        forget: () => {
+            setKept(undefined);
+            void recordings.forget(draftKey);
+        },
     };
+
+    if (kept && phase === 'idle') {
+        return (
+            <span className="flex items-center rounded-full bg-brand-soft text-brand">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    title={t('Write down the kept recording')}
+                    className="rounded-full pointer-coarse:h-11"
+                    onClick={() => void handle.write(kept)}
+                >
+                    <MicIcon />
+                    {t('Write it down')}
+                </Button>
+                <IconButton
+                    type="button"
+                    label={t('Delete the kept recording')}
+                    className="rounded-full pointer-coarse:size-11"
+                    onClick={handle.forget}
+                >
+                    <Trash2Icon />
+                </IconButton>
+            </span>
+        );
+    }
 
     return (
         <IconButton
@@ -70,44 +139,104 @@ export function DictateButton({ onWords }: { onWords: (words: string) => void })
             )}
             onClick={phase === 'on' ? handle.finish : handle.begin}
         >
-            <Face phase={phase} idle={MicIcon} />
+            {phase === 'busy' && <LoaderCircleIcon className="animate-spin" />}
+            {phase === 'on' && <SquareIcon className="size-3! fill-current" />}
+            {phase === 'idle' && <MicIcon />}
         </IconButton>
     );
 }
 
 export function ReadAloudButton({ url }: { url: string }) {
     const { voice } = usePage().props;
-    const [phase, setPhase] = useState<Phase>('idle');
-    const sounding = useRef(false);
+    const speech = useSpeech(url);
+    const sounds = speech !== undefined;
 
-    useEffect(
-        () => () => {
-            if (sounding.current) {
-                hush();
-            }
-        },
-        [],
-    );
+    useEffect(() => (sounds ? player.close : undefined), [sounds]);
 
     if (!voice?.speaks) {
         return null;
     }
 
-    async function read() {
-        setPhase('busy');
-        sounding.current = true;
-        try {
-            await readAloud(url, () => setPhase('on'));
-        } catch (error) {
-            toast.error(reason(error));
-        }
-        sounding.current = false;
-        setPhase('idle');
+    return (
+        <IconButton
+            label={t('Read aloud')}
+            aria-pressed={sounds}
+            className={cn(sounds && 'text-brand')}
+            onClick={() => (sounds ? player.close() : player.open(url, (error) => toast.error(reason(error))))}
+        >
+            <Volume2Icon />
+        </IconButton>
+    );
+}
+
+/** Stays in sight while the answer that sounds is on the screen. */
+export function SpeechBar({ url }: { url: string }) {
+    const speech = useSpeech(url);
+    if (!speech) {
+        return null;
     }
+    const { playing, loading, at, whole, speed } = speech;
+    const place = Math.min(at, whole);
 
     return (
-        <IconButton label={phase === 'idle' ? t('Read aloud') : t('Stop')} onClick={phase === 'idle' ? read : hush}>
-            <Face phase={phase} idle={Volume2Icon} />
-        </IconButton>
+        <div
+            role="group"
+            data-speech
+            aria-label={t('Reading aloud')}
+            className="sticky bottom-3 z-10 flex items-center gap-1 rounded-2xl bg-popover p-1.5 text-muted-foreground shadow-float"
+        >
+            <IconButton
+                label={t('Back :count seconds', { count: STEP })}
+                className="pointer-coarse:size-11"
+                onClick={() => player.skip(-STEP)}
+            >
+                <RotateCcwIcon />
+            </IconButton>
+            <IconButton
+                label={playing ? t('Pause') : t('Play')}
+                variant="default"
+                className="rounded-full pointer-coarse:size-11"
+                onClick={player.toggle}
+            >
+                {playing && loading && <LoaderCircleIcon className="animate-spin" />}
+                {playing && !loading && <PauseIcon className="fill-current" />}
+                {!playing && <PlayIcon className="translate-x-px fill-current" />}
+            </IconButton>
+            <IconButton
+                label={t('Forward :count seconds', { count: STEP })}
+                className="pointer-coarse:size-11"
+                onClick={() => player.skip(STEP)}
+            >
+                <RotateCwIcon />
+            </IconButton>
+            <span className="w-10 shrink-0 text-end text-xs tabular-nums">{clockText(Math.floor(place))}</span>
+            <input
+                type="range"
+                dir="ltr"
+                min={0}
+                max={whole || 1}
+                step={0.1}
+                value={place}
+                aria-label={t('Place in the recording')}
+                aria-valuetext={clockText(place)}
+                className="slider mx-1 min-w-0 flex-1 pointer-coarse:h-11"
+                style={{
+                    backgroundImage: `linear-gradient(to right, var(--brand) ${(place / (whole || 1)) * 100}%, var(--input) 0)`,
+                }}
+                onChange={(event) => player.seek(event.target.valueAsNumber)}
+            />
+            <span className="w-10 shrink-0 text-xs tabular-nums max-sm:hidden">{whole > 0 && clockText(whole)}</span>
+            <button
+                type="button"
+                aria-label={t('Speed :speed', { speed: num(speed, 2) })}
+                className="h-7 min-w-11 rounded-lg px-1 text-[13px] font-medium tabular-nums hover:bg-accent hover:text-foreground pointer-coarse:h-11"
+                onClick={player.faster}
+            >
+                {`${num(speed, 2)}×`}
+            </button>
+            <IconButton label={t('Close')} className="pointer-coarse:size-11" onClick={player.close}>
+                <XIcon />
+            </IconButton>
+        </div>
     );
 }

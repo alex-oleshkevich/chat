@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { recordings } from '@/lib/kept-recording';
+
 export type Theme = 'system' | 'light' | 'dark';
 
 function subscribe(notify: () => void) {
@@ -54,4 +56,5 @@ export function clearDrafts() {
             }
         }
     }
+    void recordings.forgetAll();
 }
