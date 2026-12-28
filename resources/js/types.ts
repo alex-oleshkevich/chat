@@ -312,13 +312,6 @@ export interface Skill extends SkillDraft {
     updated_at: number;
 }
 
-declare module '@inertiajs/core' {
-    export interface InertiaConfig {
-        sharedPageProps: SharedProps;
-        flashDataType: { toast?: string; invite_link?: string };
-    }
-}
-
 export interface PlanCard {
     id: number;
     name: string;

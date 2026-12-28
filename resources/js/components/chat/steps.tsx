@@ -24,6 +24,7 @@ import { useState } from 'react';
 
 import { Spinner } from '@/components/ui/spinner';
 import { t, tn } from '@/lib/i18n';
+import { stepWords } from '@/lib/steps';
 import type { Step } from '@/types';
 import { cn } from 'cn';
 
@@ -48,68 +49,6 @@ const ICONS: Record<string, LucideIcon> = {
     keep_finding: NotebookPenIcon,
     run_code: TerminalIcon,
 };
-
-/** The folder whose memory has got the line. The answer of the tool may be cut, so only its beginning is read. */
-function folderOf(step: Step): string | undefined {
-    const name = /^\{"folder":("(?:[^"\\]|\\.)*")/.exec(step.detail?.output ?? '')?.[1];
-
-    return name && (JSON.parse(name) as string);
-}
-
-function words(step: Step): string {
-    const running = step.status === 'running';
-    switch (step.tool) {
-        case 'web_search':
-            return running ? t('Searching the internet') : t('Searched the internet');
-        case 'search_folder':
-            return running ? t('Looking in the folder') : t('Looked in the folder');
-        case 'search_past':
-            return running ? t('Looking in your chats and files') : t('Looked in your chats and files');
-        case 'read_page':
-            return running ? t('Reading a page') : t('Read a page');
-        case 'read_file':
-            return running ? t('Reading a file') : t('Read a file');
-        case 'read_earlier':
-            return running ? t('Reading the beginning of the chat') : t('Read the beginning of the chat');
-        case 'make_image':
-            return running ? t('Drawing') : t('Drew a picture');
-        case 'make_sound':
-            return running ? t('Recording') : t('Recorded');
-        case 'make_music':
-            return running ? t('Composing') : t('Composed');
-        case 'make_video':
-            return running ? t('Ordering a video') : t('Ordered a video');
-        case 'make_pdf':
-            return running ? t('Making a PDF') : t('Made a PDF');
-        case 'create_artifact':
-            return running ? t('Making') : t('Made');
-        case 'read_artifact':
-            return running ? t('Looking at the current version') : t('Looked at the current version');
-        case 'edit_artifact':
-            return running ? t('Changing') : t('Changed');
-        case 'remember': {
-            const folder = folderOf(step);
-            if (folder && !running) {
-                return t('Remembered in the folder “:folder”', { folder });
-            }
-
-            return running ? t('Remembering') : t('Remembered');
-        }
-        case 'forget':
-            return running ? t('Forgetting') : t('Forgot');
-        case 'plan_loop':
-            return running ? t('Preparing a task') : t('Prepared a task');
-        case 'keep_finding':
-            return running ? t('Noting a finding') : t('Noted a finding');
-        case 'run_code':
-            return running ? t('Running a program') : t('Ran a program');
-        default: {
-            const [, service, action] = step.tool.split('/');
-
-            return service ? `${service}: ${action}` : step.tool.replaceAll('_', ' ');
-        }
-    }
-}
 
 /** What fits in one row on a wide screen. */
 const SHORT_TITLE = 60;
@@ -150,7 +89,7 @@ function StepRow({ step }: { step: Step }) {
                 ) : (
                     <Icon className="size-4 shrink-0" />
                 )}
-                <span className="shrink-0">{words(step)}</span>
+                <span className="shrink-0">{stepWords(step)}</span>
                 {step.title && (
                     <span className={cn('min-w-0 text-foreground', open ? 'wrap-anywhere' : 'truncate')}>
                         {step.title}
@@ -214,7 +153,7 @@ export function Steps({ steps: all, growing }: { steps: Step[]; growing: boolean
                 {growing && last.status === 'running' && <Spinner className="size-4 text-brand" />}
                 <span className="truncate">
                     {growing
-                        ? `${words(last)} ${last.title}`
+                        ? `${stepWords(last)} ${last.title}`
                         : tn(steps.length, 'Done in :count step', 'Done in :count steps')}
                 </span>
                 <ChevronDownIcon className={open ? 'size-4 shrink-0 rotate-180' : 'size-4 shrink-0'} />

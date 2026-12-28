@@ -35,6 +35,7 @@ impl RequestGuard for ClerkTokens {
         if let Some(locale) = LOCALES.into_iter().find(|locale| *locale == user.locale) {
             lang::set_locale(locale);
         }
+        request.extensions_mut().insert(claims);
 
         Ok(Some(user))
     }

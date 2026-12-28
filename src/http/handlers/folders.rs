@@ -26,16 +26,16 @@ pub struct FolderForm {
     memory_at: Option<i64>,
 }
 
-pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Redirect> {
-    let seat = Seat::of(&user).await?;
+pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
+    let seat = Seat::of(user).await?;
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
-    let (name, instructions) = (&form.name, form.instructions.unwrap_or_default());
+    let (name, instructions) = (&form.name, form.instructions.as_deref().unwrap_or_default());
     let chat = match &form.chat {
-        Some(uid) => Some(chats::own(&user, &seat, uid).await?),
+        Some(uid) => Some(chats::own(user, &seat, uid).await?),
         None => None,
     };
 
-    let id = db::transaction(async |_| {
+    db::transaction(async |_| {
         let id = db::query!(
             "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
              VALUES ({workspace_id}, {user_id}, {name}, {instructions}, {now}) RETURNING id"
@@ -49,8 +49,12 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) ->
 
         Ok(id)
     })
-    .await?;
-    if chat.is_some() {
+    .await
+}
+
+pub async fn store(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Redirect> {
+    let id = make(&user, &form).await?;
+    if form.chat.is_some() {
         return Ok(Redirect::back());
     }
 
@@ -127,9 +131,15 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
 pub async fn files(user: Authenticated<User>, Params(id): Params<i64>) -> laravel::Result<Json<Vec<FileCard>>> {
     chats::check_folder(&user, &Seat::of(&user).await?, id).await?;
 
+    // A file of another person stays only while their chat is open to this one.
+    let user_id = user.id;
     let known: Vec<StoredFile> = db::query!(
         "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, NULL AS text, f.note
-         FROM folder_files k JOIN files f ON f.id = k.file_id WHERE k.folder_id = {id} AND f.deleted_at IS NULL ORDER BY f.name"
+         FROM folder_files k JOIN files f ON f.id = k.file_id
+         WHERE k.folder_id = {id} AND f.deleted_at IS NULL AND (f.user_id = {user_id} OR EXISTS (
+           SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id
+             JOIN chat_access a ON a.chat_id = m.chat_id WHERE mf.file_id = f.id AND a.user_id = {user_id}))
+         ORDER BY f.name"
     )
     .select_as()
     .await?;

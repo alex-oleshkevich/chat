@@ -4,8 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    answers, api, artifacts, chats, connections, files, folders, loops, messages, notices, screens, search, skills,
-    timezones, voice,
+    answers, api, artifacts, chats, connections, exports, files, folders, loops, messages, notices, screens, search,
+    skills, timezones, voice,
 };
 use crate::http::handlers::{attention, drafts, queue};
 
@@ -27,6 +27,9 @@ pub fn routes(route: &mut Router) {
             route.get("/chats/{uid}/messages", messages::index);
             route.put("/chats/{uid}/messages/{id}/open", messages::open);
             route.get("/chats/{uid}/messages/{id}/sources/{number}", messages::source);
+            route
+                .get("/chats/{uid}/messages/{id}/download", exports::message)
+                .middleware(Throttle::per_minute(30).bucket("downloads"));
             route.put("/chats/{uid}/messages/{id}/steps/{call}", screens::decide);
             route.delete("/chats/{uid}/answer", answers::destroy);
             route.put("/chats/{uid}/attention", attention::update);
@@ -57,10 +60,13 @@ pub fn routes(route: &mut Router) {
                     route.post("/chats/{uid}/messages/{id}/voice", voice::show);
                 });
 
-            route.post("/folders", folders::store);
-            route.put("/folders/{id}", folders::update);
+            route.post("/folders", api::store_folder);
+            route.put("/folders/{id}", api::update_folder);
+            route.delete("/folders/{id}", api::destroy_folder);
+            route.get("/folders/{id}/files", folders::files);
+            route.put("/folders/{id}/files/{uid}", folders::add_file);
+            route.delete("/folders/{id}/files/{uid}", folders::remove_file);
             route.get("/folders/{id}/memory", folders::memory);
-            route.delete("/folders/{id}", folders::destroy);
             route
                 .get("/search", search::index)
                 .middleware(Throttle::per_minute(240).bucket("search"));
@@ -96,5 +102,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/devices", notices::destroy_device);
             route.get("/wishes", api::wishes);
             route.put("/wishes", notices::update_wishes);
+            route.post("/phones", notices::store_phone);
+            route.delete("/phones", notices::destroy_phone);
         });
 }

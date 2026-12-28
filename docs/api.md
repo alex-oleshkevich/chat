@@ -18,7 +18,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | Gives |
 |---|---|
-| `GET /me` | person, workspace, plan with the used percent, models for the chat |
+| `GET /me` | person, workspace, plan with the used percent, models for the chat, whether the voice works, `own_keys_open`: people may add their own keys |
 | `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 
@@ -37,6 +37,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `DELETE /chats/{uid}/answer` | stops the answer |
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
+| `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md` |
 
 ### Questions in line
 
@@ -112,10 +113,10 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 
 ## The rest
 
-`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `GET` and `PUT /wishes` (which notices come to the devices: `answer`, `ask`, `loop`, `money`, `team`, then `show_text`, `quiet_from`, `quiet_to`, `timezone`), `POST /folders`, `PUT` and `DELETE /folders/{id}`, `GET /folders/{id}/memory`.
+`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all, or with `?about=/c/{uid}` only what is about one page), `PUT /inbox/{id}` (done), `POST` and `DELETE /phones` (`token`, the push token of Expo), `GET` and `PUT /wishes` (which notices come to the devices: `answer`, `ask`, `loop`, `money`, `team`, then `show_text`, `quiet_from`, `quiet_to`, `timezone`), `POST /folders` (`name`, `instructions`, `chat`; gives `{ "id" }`), `PUT` and `DELETE /folders/{id}`, `GET /folders/{id}/memory`, `GET /folders/{id}/files`, `PUT` and `DELETE /folders/{id}/files/{uid}`.
 
 The memory of a folder is `{ "text", "sees_common", "updated_at" }`, where `sees_common` lets its chats also know the memory for all chats. To change it, send `memory`, `sees_common` and `memory_at` (the `updated_at` you have read) with `PUT /folders/{id}`. Without `memory_at` the memory stays as it is. If a chat has added a line since then, the answer is 422 with an error in `memory`.
 
 ## Only on the website for now
 
-Making and editing loops, inviting people and sharing links, memory, photo and video editing, connecting services, plans and own keys, and switching between workspaces. The handlers exist in `src/http/handlers`, so a phone app that needs one of them only needs a line in `src/routes/api.rs`.
+Making and editing tasks, inviting people and sharing links, memory, photo and video editing, connecting services, plans and own keys, and switching between workspaces. The handlers exist in `src/http/handlers`, so a phone app that needs one of them only needs a line in `src/routes/api.rs`.

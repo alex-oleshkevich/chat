@@ -1800,5 +1800,22 @@
     "you dictate, it reads aloud": "dyktujesz, a on czyta na głos",
     "you said no": "odmówiono",
     "“:title” did not work this time": "„:title” tym razem się nie udało",
-    "“:title” is stopped after two failures": "„:title” zatrzymano po dwóch błędach"
+    "“:title” is stopped after two failures": "„:title” zatrzymano po dwóch błędach",
+    "Allow notifications in the settings of the phone.": "Zezwól na powiadomienia w ustawieniach telefonu.",
+    "Allow the camera for this app in the settings of the phone.": "Zezwól aplikacji na aparat w ustawieniach telefonu.",
+    "Allow the microphone for this app in the settings of the phone.": "Zezwól aplikacji na mikrofon w ustawieniach telefonu.",
+    "Camera": "Aparat",
+    "Clear": "Wyczyść",
+    "Continue on the site": "Kontynuuj w serwisie",
+    "Hold for more": "Przytrzymaj, aby zobaczyć działania",
+    "Notify me on this phone": "Powiadamiaj na tym telefonie",
+    "Search the internet": "Szukaj w internecie",
+    "Team": "Zespół",
+    "The page did not open.": "Strona się nie otworzyła.",
+    "The recording is long enough. Finish it.": "Nagranie jest już długie, zakończ je.",
+    "This chat is not available any more.": "Ten czat nie jest już dostępny.",
+    "To the newest message": "Do najnowszej wiadomości",
+    "Tomorrow": "Jutro",
+    "Yesterday": "Wczoraj",
+    "Chat deleted.": "Czat usunięty."
 }

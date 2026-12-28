@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 use crate::actions::push;
 use crate::support::clock::now_ms;
 
+const BODY_CHARS: usize = 300;
+
 pub struct Notice<'a> {
     pub workspace_id: i64,
     pub user_id: i64,
@@ -118,7 +120,8 @@ pub async fn tell(notice: Notice<'_>) -> laravel::Result<()> {
         needs,
     } = notice;
     let (name, now) = (kind.as_str(), now_ms());
-    let body: String = body.chars().take(300).collect();
+    let is_whole = body.chars().count() <= BODY_CHARS;
+    let body: String = body.chars().take(BODY_CHARS).collect();
 
     db::query!(
         "INSERT INTO notices (workspace_id, user_id, kind, title, body, link, ref, needs, created_at)
@@ -149,6 +152,9 @@ pub async fn tell(notice: Notice<'_>) -> laravel::Result<()> {
             body: if wishes.show_text { body } else { locked },
             link: link.to_owned(),
             unread: news(user_id).await?.len(),
+            // Nobody should say yes to words they were not shown, or to a loop, whose chat an app cannot open.
+            answers: wishes.show_text && is_whole && needs && kind == Kind::Ask && link.starts_with("/c/"),
+            reference,
         };
         task::background(async move { push::send(user_id, &message).await })?;
     }

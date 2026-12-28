@@ -1800,5 +1800,22 @@
     "you dictate, it reads aloud": "вы диктуете, он читает вслух",
     "you said no": "вы отказали",
     "“:title” did not work this time": "«:title»: в этот раз не получилось",
-    "“:title” is stopped after two failures": "«:title» остановлена после двух сбоев"
+    "“:title” is stopped after two failures": "«:title» остановлена после двух сбоев",
+    "Allow notifications in the settings of the phone.": "Разрешите уведомления в настройках телефона.",
+    "Allow the camera for this app in the settings of the phone.": "Разрешите приложению камеру в настройках телефона.",
+    "Allow the microphone for this app in the settings of the phone.": "Разрешите приложению микрофон в настройках телефона.",
+    "Camera": "Камера",
+    "Clear": "Очистить",
+    "Continue on the site": "Продолжить на сайте",
+    "Hold for more": "Удерживайте, чтобы увидеть действия",
+    "Notify me on this phone": "Присылать уведомления сюда",
+    "Search the internet": "Искать в интернете",
+    "Team": "Команда",
+    "The page did not open.": "Страница не открылась.",
+    "The recording is long enough. Finish it.": "Запись уже длинная, закончите её.",
+    "This chat is not available any more.": "Этот чат больше недоступен.",
+    "To the newest message": "К последнему сообщению",
+    "Tomorrow": "Завтра",
+    "Yesterday": "Вчера",
+    "Chat deleted.": "Чат удалён."
 }

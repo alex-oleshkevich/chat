@@ -36,6 +36,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
 import { shortDate, t, tn } from '@/lib/i18n';
+import { problemWords } from '@/lib/steps';
 import type { ArtifactLink, FileCard, FormAnswer, Message, Outgoing } from '@/types';
 
 const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
@@ -350,42 +351,8 @@ export function Thinking({ deep = false }: { deep?: boolean }) {
     );
 }
 
-function problem(message: Message) {
-    switch (message.status) {
-        case 'stopped':
-            return t('Stopped.');
-        case 'truncated':
-            return t('The answer reached the length limit of this model. Ask it to continue.');
-        case 'interrupted':
-            return t('The answer was interrupted on our side.');
-        case 'failed':
-            break;
-        default:
-            return null;
-    }
-
-    switch (message.error_code) {
-        case 'rate_limited':
-            return t('This model is busy right now. Try again in a minute or choose another one.');
-        case 'refused':
-            return t('The model declined to answer this.');
-        case 'empty':
-            return t('The model returned nothing.');
-        case 'request_rejected':
-            return t('This model could not take the request. The chat may be too long for it.');
-        case 'used_up':
-            return t('This answer took all it may spend, so it stopped here.');
-        case 'no_credit':
-            return t('Models do not answer because of a problem on our side. Your question is kept, try again later.');
-        case 'provider_down':
-            return t('The model does not respond. Try again or choose another one.');
-        default:
-            return t('This model is not available right now. Choose another one.');
-    }
-}
-
 function Ending({ message, busy, onRetry }: Pick<MessageViewProps, 'message' | 'busy' | 'onRetry'>) {
-    const text = problem(message);
+    const text = problemWords(message);
     if (!text) {
         return null;
     }
