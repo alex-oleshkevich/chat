@@ -196,9 +196,6 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
 }
 
 /// About how many ordinary answers or pictures fit into this money.
-const TYPICAL_QUESTION: i64 = 2000;
-const TYPICAL_ANSWER: i64 = 600;
-
 fn about(money: i64, one: i64) -> i64 {
     let count = money / one.max(1);
     let step = if count >= 1000 { 100 } else { 10 };
@@ -208,10 +205,7 @@ fn about(money: i64, one: i64) -> i64 {
 
 pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
     let answer = match AiModel::pick(None).await {
-        Ok(model) => {
-            let cost = (TYPICAL_QUESTION * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000;
-            cost * charges::markup("text", &model).await? / 1000
-        }
+        Ok(model) => model.typical_nano() * charges::markup("text", &model).await? / 1000,
         Err(_) => i64::MAX,
     };
     let picture = match AiModel::for_job(Job::Image).await {
