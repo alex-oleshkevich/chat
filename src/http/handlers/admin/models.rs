@@ -95,7 +95,7 @@ pub async fn store_provider(Valid(form): Valid<ProviderForm>) -> laravel::Result
     let kind = form.kind;
     let base_url = catalog::clean_url(kind, form.base_url.as_deref())?;
     let key = catalog::clean_key(kind, form.key.as_deref())?;
-    let found = catalog::fetch(kind, &base_url, key.as_deref()).await?;
+    let found = catalog::offers(kind, &base_url, key.as_deref()).await?;
 
     let name = form.name.unwrap_or_else(|| catalog::default_name(kind));
     let hint = key.as_deref().map_or("", catalog::hint);

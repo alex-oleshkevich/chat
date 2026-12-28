@@ -265,9 +265,12 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         sold("acme/large", "Acme: Large", "0.00001"),
         sold("acme/small:free", "Acme: Small (free)", "0"),
     ] });
+    let cost = json!({ "text": { "input": { "price": 2 }, "output": { "price": 2 } } });
+    let prices = json!({ "models": { "acme/small": { "cost": cost } } });
     let _api = client::fake()
         .with("https://openrouter.ai/api/v1/models*", listing)
-        .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }));
+        .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }))
+        .with("https://models.dev/*", prices);
     let names = async || {
         AiModel::for_chat().await.map(|models| {
             models
@@ -287,6 +290,14 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         [("Large".to_owned(), false), ("Small".to_owned(), false)]
     );
     assert!(AiModel::pick(None).await.is_err());
+    let costs = db::query!("SELECT input_pico FROM ai_models ORDER BY slug")
+        .select_as::<i64>()
+        .await?;
+    assert_eq!(
+        costs,
+        [10_000_000, 2_000_000],
+        "the one models.dev does not know keeps the price of the reseller"
+    );
 
     let form = json!({ "provider_id": 1, "slug": "acme/small", "name": "Small", "input_pico": 1_000_000, "output_pico": 1_000_000,
         "cache_read_pico": 0, "cache_write_pico": 0, "long_multiplier": 1, "purpose": "chat", "sees_images": false, "uses_tools": true });
@@ -302,7 +313,7 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
     );
     assert_eq!(
         (models[1].maker.as_str(), models[1].featured, models[1].weight),
-        ("acme", false, 10.0)
+        ("acme", false, 5.0)
     );
     assert_eq!(AiModel::pick(Some(models[1].id)).await?.slug, "acme/large");
 
