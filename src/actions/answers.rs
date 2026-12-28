@@ -23,7 +23,7 @@ use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::queue;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels, RUN_CODE};
-use crate::actions::{asks, cards, connections, forms, memory, own_keys, skills};
+use crate::actions::{asks, cards, connections, folders, forms, memory, own_keys, skills};
 use crate::actions::{budgets, charges, free};
 use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
@@ -1010,6 +1010,7 @@ async fn instructions(chat_id: i64, with_tools: bool) -> laravel::Result<String>
     }
     text.push_str(&Brand::of_chat(chat_id).await?.for_prompt());
     text.push_str(&memory::for_prompt(chat_id).await?);
+    text.push_str(&folders::for_prompt(chat_id).await?);
 
     Ok(text)
 }

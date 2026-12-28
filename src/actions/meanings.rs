@@ -280,8 +280,12 @@ pub fn parts(text: &str) -> Vec<String> {
 
 /// Where to look.
 pub enum Shelf {
-    /// Everything this person can open.
+    /// Everything this person can open. Only for their own search: a model must not see over the borders of folders.
     Everything { workspace_id: i64 },
+    /// The chats and files outside of all folders.
+    Common { workspace_id: i64 },
+    /// The chats of one folder with their files, and the files put into it.
+    Inside(i64),
     /// The files put into one folder.
     Folder(i64),
 }
@@ -337,11 +341,44 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
             .select_as()
             .await?
         }
+        Shelf::Common { workspace_id } => {
+            db::query!(
+                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
+                   JOIN chats c ON c.id = m.chat_id JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
+                 WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
+                   AND c.folder_id IS NULL AND NOT c.apart
+                 UNION ALL
+                 SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
+                 WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id)"
+            )
+            .select_as()
+            .await?
+        }
+        Shelf::Inside(folder_id) => {
+            db::query!(
+                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
+                   JOIN chats c ON c.id = m.chat_id
+                 WHERE c.folder_id = {folder_id} AND c.user_id = {user_id} AND c.deleted_at IS NULL AND c.kind = 'chat'
+                 UNION ALL
+                 SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
+                 WHERE f.user_id = {user_id} AND f.deleted_at IS NULL
+                   AND (EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id AND b.folder_id = {folder_id})
+                     OR EXISTS (SELECT 1 FROM message_files t JOIN messages m ON m.id = t.message_id JOIN chats c ON c.id = m.chat_id
+                       WHERE t.file_id = f.id AND c.folder_id = {folder_id} AND c.deleted_at IS NULL))"
+            )
+            .select_as()
+            .await?
+        }
         Shelf::Folder(folder_id) => {
             db::query!(
                 "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                    JOIN folder_files k ON k.file_id = f.id JOIN folders o ON o.id = k.folder_id
-                 WHERE k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL"
+                 WHERE k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL
+                   AND ((f.user_id = {user_id} AND EXISTS (SELECT 1 FROM members w
+                     WHERE w.workspace_id = f.workspace_id AND w.user_id = {user_id} AND w.disabled_at IS NULL)) OR EXISTS (
+                     SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id
+                       JOIN chat_access a ON a.chat_id = m.chat_id WHERE mf.file_id = f.id AND a.user_id = {user_id}))"
             )
             .select_as()
             .await?

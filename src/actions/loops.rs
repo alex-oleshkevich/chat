@@ -58,6 +58,10 @@ pub struct Plan {
     pub timezone: String,
     pub only_changes: bool,
     pub on: bool,
+    /// Its words came from a skill of another person.
+    pub strange: bool,
+    /// The chat it was ordered in. The task stays in the folder of that chat, with its rules, memory and border.
+    pub from_chat: Option<i64>,
 }
 
 pub async fn find(user: &User, uid: &str) -> laravel::Result<Loop> {
@@ -94,8 +98,10 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
         }
         let client_id = format!("loop-{uid}");
         let chat_id = db::query!(
-            "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, created_at, updated_at)
-             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {plan.title}, {plan.model_id}, {plan.web}, 'loop', {now}, {now})
+            "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, strange, folder_id, apart, created_at, updated_at)
+             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {plan.title}, {plan.model_id}, {plan.web}, 'loop', {plan.strange},
+               (SELECT folder_id FROM chats WHERE id = {plan.from_chat}),
+               coalesce((SELECT apart FROM chats WHERE id = {plan.from_chat}), 0), {now}, {now})
              RETURNING id"
         )
         .insert_returning_id()

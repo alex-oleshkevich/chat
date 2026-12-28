@@ -97,7 +97,9 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
             db::query!("DELETE FROM model_choices WHERE user_id = {user_id}"),
             db::query!("DELETE FROM voice_choices WHERE user_id = {user_id}"),
             db::query!("DELETE FROM memories WHERE user_id = {user_id}"),
+            db::query!("UPDATE folders SET memory = '' WHERE user_id = {user_id}"),
             db::query!("DELETE FROM push_subscriptions WHERE user_id = {user_id}"),
+            db::query!("DELETE FROM phones WHERE user_id = {user_id}"),
             db::query!("DELETE FROM queued_questions WHERE user_id = {user_id}"),
             db::query!("DELETE FROM drafts WHERE user_id = {user_id}"),
         ] {

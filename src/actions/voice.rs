@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::actions::charges::{self, Hold, Work};
 use crate::actions::{choices, media, own_keys};
-use crate::models::{AiModel, Job, ProviderKind};
+use crate::models::{AiModel, Job, ProviderKind, Purpose};
 use crate::support::clock::{DAY_MS, now_ms};
 
 /// What a minute of quiet, well packed speech weighs.
@@ -23,6 +23,19 @@ const PART_CHARS: usize = 700;
 /// The first part is short, so that the voice begins soon.
 const FIRST_CHARS: usize = 160;
 const FAIR_UNIT_NANO: i64 = 20_000_000;
+
+/// Whether people can speak to the chat and listen to it.
+pub async fn abilities() -> laravel::Result<Value> {
+    let made_for: Vec<Purpose> =
+        db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
+            .select_as()
+            .await?;
+
+    Ok(json!({
+        "hears": made_for.contains(&Purpose::Transcription),
+        "speaks": made_for.contains(&Purpose::Speech),
+    }))
+}
 
 async fn model_for(user_id: i64, job: Job) -> laravel::Result<AiModel> {
     own_keys::prefer(user_id, choices::model(user_id, job).await?).await

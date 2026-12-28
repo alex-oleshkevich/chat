@@ -8,6 +8,7 @@ import { mobile } from './s-mobile.mjs';
 import { docs } from './s-docs.mjs';
 import { skillsPage } from './s-skills.mjs';
 import { plansPage } from './s-plans.mjs';
+import { appPages } from './s-pages-more.mjs';
 const pick = (p, id) => {
     const s = p.screens.find((x) => x.id === id);
     return { ...s, id: `${id}Dark`, title: `${s.title}, тёмная тема`, dark: 1 };
@@ -31,4 +32,4 @@ const dark = {
         pick(plansPage, 'AProfit'),
     ],
 };
-export const pages = [chat, media, artifacts, team, loopsPage, admins, personal, mobile, dark, docs, skillsPage, plansPage];
+export const pages = [chat, media, artifacts, team, loopsPage, admins, personal, mobile, dark, docs, skillsPage, plansPage, ...appPages];

@@ -19,11 +19,13 @@ A screen holds only what a person needs to choose or press. Everything else hide
 
 ## Dialogs
 
-- Several kinds of content go on tabs, not one under another.
+- Several kinds of content go on tabs (`components/ui/tabs.tsx`), not one under another.
 - A dialog with long texts is wide: `sm:max-w-2xl`.
 - All tabs have one height, so the window does not jump.
 - Fields on a hidden tab must still be sent: use `keepMounted` or keep them in state. An error opens the tab it is on.
 - Creating asks only for what is needed to begin. The rest is in the settings of the thing.
+
+`components/folder-dialog.tsx` is the example.
 
 ## Before showing it
 

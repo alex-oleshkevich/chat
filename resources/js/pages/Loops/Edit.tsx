@@ -22,7 +22,7 @@ interface EditProps {
     item: Loop | null;
     models: Model[];
     text: string | null;
-    skill: { title: string; instructions: string } | null;
+    skill: { uid: string; title: string; instructions: string } | null;
 }
 
 type Draft = Omit<Loop, 'uid' | 'state' | 'next_at'>;
@@ -90,7 +90,7 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         const body = { ...draft, on };
         const { uid } = item
             ? await send<{ uid: string }>('PUT', `/loops/${item.uid}`, body)
-            : await send<{ uid: string }>('POST', '/loops', body);
+            : await send<{ uid: string }>('POST', '/loops', { ...body, skill: skill?.uid });
 
         return uid;
     }

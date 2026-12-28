@@ -16,6 +16,7 @@ const provider = process.env.PROVIDER_URL ?? 'http://127.0.0.1:4010/v1';
 const app = process.env.APP_BIN ?? './target/debug/chat';
 // Clerk sends no letters to such addresses, their code is always 424242.
 const email = `walk-${Date.now()}+clerk_test@example.com`;
+const guestEmail = `mark-${Date.now()}+clerk_test@example.com`;
 const password = `walk-${crypto.randomUUID()}`;
 
 mkdirSync(shots, { recursive: true });
@@ -460,6 +461,69 @@ await step('folder', async () => {
     await page.getByRole('main').getByRole('link', { name: 'Spring fair' }).waitFor();
 });
 
+await step('folder-memory', async () => {
+    const settings = page.getByRole('button', { name: 'Folder settings' });
+    const memory = page.getByRole('textbox', { name: 'Memory of the folder' });
+    const row = page.getByRole('button', { name: /^Winter fair/ });
+
+    await page.getByRole('button', { name: 'New folder' }).click();
+    await page.getByLabel('Name').fill('Winter fair');
+    await page.getByRole('button', { name: 'Create', exact: true }).click();
+    await page.waitForURL(/folder=/);
+    await page.getByRole('main').getByRole('button', { name: 'Winter fair' }).waitFor();
+    await check('folder-new-chat');
+    await composer.fill('Remember: the organizer pays late');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.getByText('Remembered in the folder “Winter fair”').waitFor();
+    await check('folder-remembered');
+
+    await row.hover();
+    await settings.last().click();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await memory.waitFor();
+    assert.equal(await memory.inputValue(), 'the organizer pays late');
+    await memory.fill('the organizer pays late\nThe stand is number 12');
+    await page.getByRole('switch', { name: 'Use the memory for all chats too' }).click();
+    await check('folder-memory');
+    await page.getByRole('tab', { name: 'Files' }).click();
+    await check('folder-files');
+    await page.getByRole('tab', { name: 'Rules' }).click();
+    await check('folder-rules');
+    await page.getByRole('textbox', { name: 'Rules for answers' }).fill('Answer briefly.');
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await page.setViewportSize({ width: 390, height: 700 });
+    await shot('folder-memory-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await memory.waitFor({ state: 'hidden' });
+    await row.hover();
+    await settings.last().click();
+    await page.getByRole('tab', { name: 'Memory' }).click();
+    await memory.waitFor();
+    assert.match(await memory.inputValue(), /number 12$/);
+    assert.equal(await page.getByRole('switch').isChecked(), false);
+    await page.getByRole('tab', { name: 'Rules' }).click();
+    assert.equal(await page.getByRole('textbox', { name: 'Rules for answers' }).inputValue(), 'Answer briefly.');
+    await page.keyboard.press('Escape');
+
+    const place = page.getByRole('main').getByRole('link', { name: 'Winter fair' });
+    await page.getByRole('main').getByRole('button', { name: 'Chat menu' }).click();
+    await page.getByRole('menuitem', { name: 'Move to a folder' }).click();
+    await page.getByRole('menuitemradio', { name: 'No folder' }).click();
+    const moved = page.getByText('Chat moved.');
+    await moved.waitFor();
+    await place.waitFor({ state: 'hidden' });
+    // The message comes in slowly.
+    await page.waitForTimeout(500);
+    await check('folder-moved');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await place.waitFor();
+    // A message that goes away gives the focus back.
+    await moved.waitFor({ state: 'detached' });
+});
+
 await step('copy', async () => {
     await page.goto(fair);
     const answer = page.locator('[data-message-id]').filter({ hasText: 'That is all for' }).last();
@@ -860,6 +924,52 @@ await step('skill', async () => {
     await shot('skill-answer');
 });
 
+await step('skill-link', async () => {
+    await page.goto(`${base}/skills`);
+    await page.getByRole('link', { name: 'Fair plan' }).click();
+    await page.getByRole('button', { name: 'Share', exact: true }).click();
+    await page.getByRole('button', { name: 'By email' }).click();
+    await page.getByLabel('Email', { exact: true }).fill('mark@example.com');
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('button', { name: 'Remove mark@example.com' }).waitFor();
+    await check('skill-share-email');
+    await page.getByRole('button', { name: 'Everyone with the link' }).click();
+    await page.getByLabel('Email', { exact: true }).waitFor({ state: 'hidden' });
+    await check('skill-share');
+    const address = await page.getByLabel('Link', { exact: true }).inputValue();
+
+    const visit = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    await setupClerkTestingToken({ context: visit });
+    const mark = await visit.newPage();
+    mark.setDefaultTimeout(60_000);
+    mark.on('pageerror', (error) => problems.push(`${mark.url()} ${error.stack}`));
+    await mark.goto(address);
+    await mark.getByRole('heading', { name: 'Fair plan' }).waitFor();
+    assert.equal(await mark.evaluate(() => document.documentElement.scrollWidth), 390);
+    await check('skill-page-phone', mark);
+    await mark.setViewportSize({ width: 1440, height: 900 });
+    await check('skill-page', mark);
+    await mark.getByRole('button', { name: 'Take it' }).click();
+    await mark.waitForURL(/\/login/);
+    await mark.getByLabel('Email address').fill(guestEmail);
+    await mark.getByRole('button', { name: 'Continue', exact: true }).click();
+    await mark.getByLabel('Password', { exact: true }).fill(password);
+    await mark.getByRole('button', { name: 'Continue', exact: true }).click();
+    await mark.getByRole('textbox', { name: /code/i }).pressSequentially('424242');
+    await mark.waitForURL(address);
+    await mark.getByRole('button', { name: 'Take it' }).click();
+    await mark.waitForURL(/\/\?skill=/);
+    await mark.getByLabel('City').fill('Lviv');
+    await shot('skill-taken', mark);
+    await mark.getByRole('button', { name: 'Send' }).click();
+    await mark.waitForURL(/\/c\//);
+    await visit.close();
+
+    await page.getByRole('button', { name: 'Close access' }).click();
+    await page.getByLabel('Link', { exact: true }).waitFor({ state: 'hidden' });
+    assert.equal((await page.request.get(address)).status(), 404);
+});
+
 await step('memory', async () => {
     await page.goto(`${base}/settings/memory`);
     await page.getByRole('textbox', { name: 'How to answer you' }).fill('Answer briefly.');
@@ -1182,7 +1292,8 @@ await step('sign-out', async () => {
 if (process.env.CLERK_SECRET_KEY) {
     const api = 'https://api.clerk.com/v1/users';
     const headers = { authorization: `Bearer ${process.env.CLERK_SECRET_KEY}` };
-    const known = await fetch(`${api}?email_address=${encodeURIComponent(email)}`, { headers });
+    const people = [email, guestEmail].map((address) => `email_address=${encodeURIComponent(address)}`).join('&');
+    const known = await fetch(`${api}?${people}`, { headers });
     for (const { id } of await known.json()) {
         await fetch(`${api}/${id}`, { method: 'DELETE', headers });
     }

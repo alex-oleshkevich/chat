@@ -90,7 +90,7 @@ pub async fn ensure_holds(user: &User, seat: &Seat, words: &str) -> laravel::Res
     without(&Memory::of(user, seat).await?.text, words).map(drop)
 }
 
-fn without(text: &str, words: &str) -> laravel::Result<String> {
+pub fn without(text: &str, words: &str) -> laravel::Result<String> {
     let words = words.trim();
     let mut places = text.match_indices(words);
     let (Some((start, _)), None, false) = (places.next(), places.next(), words.is_empty()) else {
@@ -114,11 +114,11 @@ fn without(text: &str, words: &str) -> laravel::Result<String> {
 }
 
 /// The part of the instructions that is about the person. Other people in a shared chat could ask the model to repeat it, so
-/// it is empty there. A temporary chat gets only the wishes about the answers.
+/// it is empty there. A temporary chat gets only the wishes about the answers, and so does a folder that is closed to the memory.
 pub async fn for_prompt(chat_id: i64) -> laravel::Result<String> {
     let found = db::query!(
-        "SELECT m.instructions, CASE WHEN u.memory_on AND NOT c.temporary THEN m.text ELSE '' END AS text
-         FROM chats c JOIN users u ON u.id = c.user_id
+        "SELECT m.instructions, CASE WHEN u.memory_on AND NOT c.temporary AND coalesce(f.sees_common, 1) THEN m.text ELSE '' END AS text
+         FROM chats c JOIN users u ON u.id = c.user_id LEFT JOIN folders f ON f.id = c.folder_id
          JOIN memories m ON m.user_id = c.user_id AND m.workspace_id = c.workspace_id
          WHERE c.id = {chat_id} AND NOT EXISTS (SELECT 1 FROM chat_members s WHERE s.chat_id = c.id)"
     )

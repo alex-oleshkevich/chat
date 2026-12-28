@@ -11,7 +11,7 @@ import { loadLanguage } from '@/lib/i18n';
 import { startInstalled } from '@/lib/installed';
 
 const alone = ['Error', 'Invitation', 'ChatInvitation', 'Admin/Login', 'Admin/Welcome'];
-const bare = ['Shared', 'Guest', 'Landing', 'Legal'];
+const bare = ['Shared', 'Guest', 'Landing', 'Legal', 'OpenSkill'];
 
 startInstalled();
 rememberPlaces();

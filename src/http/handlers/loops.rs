@@ -67,6 +67,8 @@ pub struct LoopForm {
     timezone: String,
     only_changes: bool,
     on: bool,
+    /// The skill a new task is made from.
+    skill: Option<String>,
 }
 
 #[laravel::input]
@@ -113,7 +115,7 @@ struct Understood {
 }
 
 impl LoopForm {
-    fn plan(self) -> laravel::Result<Plan> {
+    fn plan(self, strange: bool) -> laravel::Result<Plan> {
         let cadence: Cadence = serde_json::from_value(self.cadence)
             .ok()
             .filter(Cadence::is_valid)
@@ -128,6 +130,8 @@ impl LoopForm {
             timezone: self.timezone,
             only_changes: self.only_changes,
             on: self.on,
+            strange,
+            from_chat: None,
         })
     }
 }
@@ -170,7 +174,7 @@ pub async fn create(user: Authenticated<User>, Query(query): Query<NewLoop>) -> 
         "Loops/Edit",
         props! {
             item => None::<Loop>, models => AiModel::for_chat().await?, text => query.text,
-            skill => skill.map(|skill| json!({ "title": skill.title, "instructions": skill.instructions })),
+            skill => skill.map(|skill| json!({ "uid": skill.uid, "title": skill.title, "instructions": skill.instructions })),
         },
     ))
 }
@@ -204,7 +208,11 @@ pub async fn understand(
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<LoopForm>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
-    let uid = loops::create(&user, &seat, form.plan()?).await?;
+    let strange = match &form.skill {
+        Some(uid) => skills::find(&user, &seat, uid).await?.taken,
+        None => false,
+    };
+    let uid = loops::create(&user, &seat, form.plan(strange)?).await?;
 
     Ok(Json(json!({ "uid": uid })))
 }
@@ -257,11 +265,14 @@ pub async fn show(
         None => None,
     };
     let is_past = past.is_some();
+    let folder = db::query!("SELECT f.name FROM chats c JOIN folders f ON f.id = c.folder_id WHERE c.id = {chat_id}")
+        .scalar::<String>()
+        .await?;
 
     Ok(inertia::render(
         "Loops/Show",
         props! {
-            item, runs, shown, work, is_past,
+            item, runs, shown, work, is_past, folder,
         },
     ))
 }
@@ -281,7 +292,7 @@ pub async fn update(
     Valid(form): Valid<LoopForm>,
 ) -> laravel::Result<Json<Value>> {
     let item = loops::find(&user, &uid).await?;
-    loops::change(&item, form.plan()?).await?;
+    loops::change(&item, form.plan(false)?).await?;
 
     Ok(Json(json!({ "uid": uid })))
 }

@@ -2,9 +2,10 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::actions::notices::Wishes;
-use crate::actions::plans;
+use crate::actions::{own_keys, plans, voice};
+use crate::http::handlers::folders::{self, FolderForm};
 use crate::http::handlers::{chats, library, loops};
-use crate::models::{AiModel, Seat, User};
+use crate::models::{AiModel, Job, Seat, User};
 
 /// Everything an app needs to draw its first screen.
 pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
@@ -18,8 +19,12 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
             "name": standing.plan.as_ref().map(|plan| &plan.name),
             "percent": standing.percent(),
             "until": standing.until,
+            "own_keys": standing.own_keys,
         },
+        "own_keys_open": own_keys::open().await?,
         "models": AiModel::for_chat().await?,
+        "voice": voice::abilities().await?,
+        "internet": AiModel::for_job(Job::Search).await.is_ok(),
     })))
 }
 
@@ -34,6 +39,27 @@ pub async fn chat(user: Authenticated<User>, Params(uid): Params<String>) -> lar
     let chat = crate::actions::chats::find(&user, &seat, &uid).await?;
 
     Ok(Json(chats::card(&chat, &user).await?))
+}
+
+// The website goes to another page after these three, and an app only needs to know that it is done.
+pub async fn store_folder(user: Authenticated<User>, Valid(form): Valid<FolderForm>) -> laravel::Result<Json<Value>> {
+    Ok(Json(json!({ "id": folders::make(&user, &form).await? })))
+}
+
+pub async fn update_folder(
+    user: Authenticated<User>,
+    id: Params<i64>,
+    form: Valid<FolderForm>,
+) -> laravel::Result<StatusCode> {
+    let _ = folders::update(user, id, form).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn destroy_folder(user: Authenticated<User>, id: Params<i64>) -> laravel::Result<StatusCode> {
+    let _ = folders::destroy(user, id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn library(user: Authenticated<User>, Query(shelf): Query<library::Shelf>) -> laravel::Result<Json<Value>> {

@@ -16,6 +16,7 @@ use crate::actions::connectors::{self, Client, Secret, Trouble};
 use crate::actions::files::{self, Origin};
 use crate::actions::logos;
 use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::skills;
 use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -75,9 +76,10 @@ pub struct Action {
 }
 
 impl Action {
-    /// What deletes or cannot be undone is asked about even when the person allowed the rest.
-    pub fn must_ask(&self) -> bool {
-        self.permission != "auto" || (self.destroys && !self.reads_only)
+    /// What deletes or cannot be undone is asked about even when the person allowed the rest. So is whatever changes
+    /// anything in a chat that follows a skill of another person.
+    pub fn must_ask(&self, strange: bool) -> bool {
+        self.permission != "auto" || ((self.destroys || strange) && !self.reads_only)
     }
 }
 
@@ -450,7 +452,7 @@ async fn by_model(
         return Ok("This is a trial run, so nothing was sent. In a real run this action would happen now.".to_owned());
     }
     let seen_by_all = desk.room && !connection.shared;
-    if action.must_ask() || seen_by_all {
+    if seen_by_all || action.must_ask(skills::is_strange(desk.chat_id).await?) {
         let ask = question(connection, action, &input, seen_by_all);
         let decision = asks::ask(desk, call_id, label, ask).await?;
         if let Some(words) = decision.refusal() {

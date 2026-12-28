@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 
 import { NewsDot, NewsWatch, useNews } from '@/components/bell';
 import { Broken } from '@/components/broken';
-import { ChatMenu } from '@/components/chat/chat-menu';
+import { ChatMenu, type MenuChat } from '@/components/chat/chat-menu';
 import { FolderDialog } from '@/components/folder-dialog';
 import { IconButton } from '@/components/icon-button';
 import { OfflineBar } from '@/components/install';
@@ -32,7 +32,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     const editor = EDITORS.includes(component);
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
-    const [moving, setMoving] = useState<string>();
+    const [moving, setMoving] = useState<MenuChat>();
     const [drawer, setDrawer] = useState(false);
     const [drawerUrl, setDrawerUrl] = useState(url);
     if (drawerUrl !== url) {
@@ -121,10 +121,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
                 </SheetContent>
             </Sheet>
             <SearchPalette open={searching} onOpenChange={setSearching} />
-            <FolderDialog folder={folder} chatUid={moving} onClose={() => setFolder(undefined)} />
+            <FolderDialog folder={folder} moving={moving} onClose={() => setFolder(undefined)} />
             <ChatMenu
-                onNewFolder={({ uid }) => {
-                    setMoving(uid);
+                onNewFolder={(chat) => {
+                    setMoving(chat);
                     setFolder('new');
                 }}
             />

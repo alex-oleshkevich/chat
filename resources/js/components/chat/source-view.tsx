@@ -6,14 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
+import { closest, type Source } from '@/lib/sources';
 import type { Message } from '@/types';
-
-interface Source {
-    url: string;
-    title: string;
-    text: string;
-    read_at: number;
-}
 
 interface SourceViewProps {
     chatUid: string;
@@ -23,22 +17,6 @@ interface SourceViewProps {
     sentence: string;
     onNumber: (number: number) => void;
     onClose: () => void;
-}
-
-const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
-
-/** The paragraph that shares the most words with the sentence. */
-function closest(paragraphs: string[], sentence: string) {
-    const wanted = wordsOf(sentence);
-    let best = { index: -1, score: 1 };
-    paragraphs.forEach((paragraph, index) => {
-        const score = [...wordsOf(paragraph)].filter((word) => wanted.has(word)).length;
-        if (score > best.score) {
-            best = { index, score };
-        }
-    });
-
-    return best.index;
 }
 
 export function SourceView({ chatUid, message, number, sentence, onNumber, onClose }: SourceViewProps) {

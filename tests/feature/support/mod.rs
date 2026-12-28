@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use app::actions::accounts;
@@ -69,26 +71,41 @@ pub async fn connect_model() -> i64 {
     .unwrap()
 }
 
+/// Requests by the address of the provider, because every test has its own.
+static TOLD: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(Mutex::default);
+
+/// Everything the models were told since the last look: instructions, messages, results of tools and lists of tools.
+pub async fn told() -> String {
+    let url = db::query!("SELECT base_url FROM providers LIMIT 1")
+        .scalar::<String>()
+        .await
+        .unwrap()
+        .unwrap();
+
+    TOLD.lock().unwrap().remove(&url).unwrap_or_default().join("\n")
+}
+
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
-/// has not changed, euros in the memory are told, a talk by voice is answered "out loud", and
+/// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
 /// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
 /// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
 
+    let base = url.clone();
     tokio::spawn(async move {
         while let Ok((socket, _)) = listener.accept().await {
-            tokio::spawn(serve(socket));
+            tokio::spawn(serve(socket, base.clone()));
         }
     });
 
     url
 }
 
-async fn serve(mut socket: TcpStream) {
+async fn serve(mut socket: TcpStream, base: String) {
     let mut request = Vec::new();
     let body = loop {
         let mut chunk = [0; 4096];
@@ -113,6 +130,10 @@ async fn serve(mut socket: TcpStream) {
             break body;
         }
     };
+    // Every text gets a vector of its own, so only the talks can carry words from place to place.
+    if body["messages"].is_array() {
+        TOLD.lock().unwrap().entry(base).or_default().push(body.to_string());
+    }
     if let Some(texts) = body["input"].as_array() {
         let near = |text: &str, words: &[&str]| f32::from(u8::from(words.iter().any(|word| text.contains(word))));
         let data: Vec<Value> = texts
@@ -187,7 +208,11 @@ async fn serve(mut socket: TcpStream) {
     let delta = |text: &str| json!({ "choices": [{ "delta": { "content": text } }] });
     let usage =
         json!({ "prompt_tokens": 100, "completion_tokens": 10, "prompt_tokens_details": { "cached_tokens": 40 } });
-    let wish = if question.contains("make a page") {
+    let wish = if let Some(call) = question.strip_prefix("please ") {
+        let (tool, arguments) = call.split_once(' ').unwrap();
+
+        Some((tool, serde_json::from_str(arguments).unwrap()))
+    } else if question.contains("make a page") {
         Some((
             "create_artifact",
             json!({ "kind": "page", "title": "Cups", "content": "<h1>Cups</h1>" }),
@@ -227,6 +252,8 @@ async fn serve(mut socket: TcpStream) {
         ))
     } else if let Some((_, file)) = question.split_once("look into ") {
         Some(("read_file", json!({ "file": file.trim() })))
+    } else if let Some((_, address)) = question.split_once("open the page ") {
+        Some(("read_page", json!({ "url": address.split_whitespace().next() })))
     } else if let Some((_, artifact)) = question.split_once("make a PDF of ") {
         let calls: Vec<Value> = artifact
             .split(',')

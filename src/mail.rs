@@ -7,3 +7,11 @@ pub struct Invited {
     pub inviter: String,
     pub url: String,
 }
+
+#[derive(Mailable)]
+#[mail(subject = "{inviter} shares a skill with you")]
+pub struct SkillShared {
+    pub inviter: String,
+    pub title: String,
+    pub url: String,
+}
