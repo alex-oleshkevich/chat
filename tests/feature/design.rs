@@ -297,3 +297,22 @@ async fn a_page_becomes_a_pdf(app: Application) {
         app.get(&address).acting_as(&stranger).await.assert_not_found();
     }
 }
+
+#[laravel::test]
+async fn unusual_signs_do_not_spoil_a_pdf(app: Application) {
+    let user = person("ann@example.com").await;
+    let uid = page(&app, &user).await;
+    let content =
+        "<details open><summary>Size</summary>π 😀 \u{e000}</details><ul style=\"list-style: circle\"><li>Cup</ul>";
+
+    app.post(format!("/artifacts/{uid}/versions"))
+        .json(json!({ "content": content }))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+
+    app.get(format!("/artifacts/{uid}/download?format=pdf"))
+        .acting_as(&user)
+        .await
+        .assert_ok();
+}

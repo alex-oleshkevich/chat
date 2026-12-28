@@ -528,8 +528,8 @@ async fn make_video(
 /// marked as examples.
 ///
 /// When the person wants a PDF, call make_pdf after it and do not make a second version of the page. A page that goes to paper
-/// has an @page size and print styles. Scripts do not run in the PDF, and ::before and ::after with a position are not drawn,
-/// so make its charts of SVG and its marks of elements. A button may call window.print(), but a page never prints by itself.
+/// has an @page size and print styles and keeps to the limits named in make_pdf from the start. A button may call
+/// window.print(), but a page never prints by itself.
 ///
 /// To put a picture into a page write <img src="file:ID" alt="..."> with the id of a picture from this chat. When photos
 /// matter for the page, draw up to three with make_image first, without words in them.
@@ -569,6 +569,24 @@ async fn create_artifact(
 
 /// Turn a page or a document into a PDF file. Use it whenever the person asks for a PDF or for something to print, send or
 /// attach. The file appears under the answer by itself, so do not send the person to the print window of the browser.
+///
+/// A simple engine draws the PDF, not a browser, and you do not see the result. When the page breaks one of these limits,
+/// mend it with edit_artifact first, in @media print if the screen must stay as it is:
+/// - Scripts do not run and canvas stays empty. All texts and numbers must be in the HTML, and charts in SVG.
+/// - Animations do not play. What waits for one with opacity: 0 or waits for a click stays hidden, closed details too.
+/// - Not drawn at all: position: fixed, ::before and ::after with position: absolute, foreignObject in SVG. Use elements in
+///   the usual flow.
+/// - The background belongs to the element with the text. Text over a separate positioned layer can vanish.
+/// - Without effect: filter, clip-path, mask, line-clamp, outline, writing-mode.
+/// - Only Latin, Greek and Cyrillic letters. Words in any other script, such as Arabic, Hebrew, Georgian, Chinese or
+///   Japanese, leave no PDF at all. Emoji are black and white.
+/// - A table of many thousands of rows does not become a PDF. Offer a sheet instead.
+///
+/// These work: flex, grid, gradients, shadows, @page with size, margin and page numbers in @bottom-center, break-before,
+/// break-inside: avoid, and table heads repeated on every sheet of paper. Hide buttons and menus in @media print.
+///
+/// When something of the page cannot be in the PDF, tell the person what. When no PDF comes out after one repair, do not
+/// try again: say so and name Print in the download menu of the page, which uses the browser of the person.
 #[ai::tool(sequential)]
 async fn make_pdf(agent: &ChatAgent, artifact: String) -> laravel::Result<Value> {
     let desk = &agent.desk;

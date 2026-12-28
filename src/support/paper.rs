@@ -7,7 +7,7 @@ use std::{env, fs, io};
 use fulgur_core::{AssetBundle, Config, Margin};
 use fulgur_raikiri::{RenderOptions, render_html_with_options};
 use laravel::lang;
-use regex::Regex;
+use regex::{Captures, Regex};
 use skrifa::{FontRef, MetadataProvider};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -17,6 +17,8 @@ use tokio::time::timeout;
 /// The argument that turns this program into the renderer.
 pub const COMMAND: &str = "paper";
 const FONTS: &str = "resources/fonts";
+/// What browsers do by themselves and the renderer does not.
+const BROWSER_STYLES: &str = "[hidden] { display: none } summary { list-style: none }";
 const LONGEST: Duration = Duration::from_secs(20);
 
 static ROOM: Semaphore = Semaphore::const_new(2);
@@ -80,8 +82,9 @@ pub fn command() -> ExitCode {
 fn draw() -> Result<(), Box<dyn std::error::Error>> {
     let mut html = String::new();
     io::stdin().read_to_string(&mut html)?;
-    let html = with_plain_headings(&with_our_fonts(&html));
-    let fonts = fonts_of(&html)?;
+    let html = with_plain_headings(&with_our_fonts(&with_width_of_paper(&html)));
+    let mut fonts = fonts_of(&html)?;
+    fonts.add_css(BROWSER_STYLES);
     let html = without_strange_signs(&html, &fonts)?;
     let config = Config {
         margin: Margin::uniform_mm(10.0),
@@ -100,6 +103,42 @@ fn draw() -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     Ok(io::stdout().write_all(&paper)?)
+}
+
+/// The renderer takes every sheet for a phone 480 pixels wide, and does not know the width of the sheet inside of clamp().
+fn with_width_of_paper(html: &str) -> String {
+    let lying = Regex::new(r"@page[^{]*\{[^}]*\blandscape\b").unwrap().is_match(html);
+    let width = if lying { 1123.0 } else { 794.0 };
+    let limit = Regex::new(r"\(\s*(min|max)-width\s*:\s*([\d.]+)(px|r?em)\s*\)").unwrap();
+    let share = Regex::new(r"([\d.]+)vw\b").unwrap();
+    let number = |found: &Captures, place: usize| found[place].parse::<f64>().unwrap_or_default();
+
+    let html = Regex::new(r"@media[^{]*")
+        .unwrap()
+        .replace_all(html, |rule: &Captures| {
+            limit
+                .replace_all(&rule[0], |found: &Captures| {
+                    let pixels = number(found, 2) * if &found[3] == "px" { 1.0 } else { 16.0 };
+                    let fits = if &found[1] == "min" {
+                        width >= pixels
+                    } else {
+                        width <= pixels
+                    };
+                    if fits { "(min-width:0)" } else { "(max-width:0)" }
+                })
+                .into_owned()
+        });
+
+    Regex::new(r"\b(?:clamp|min|max)\([^;{}]*")
+        .unwrap()
+        .replace_all(&html, |sizes: &Captures| {
+            share
+                .replace_all(&sizes[0], |found: &Captures| {
+                    format!("{:.2}px", number(found, 1) * width / 100.0)
+                })
+                .into_owned()
+        })
+        .into_owned()
 }
 
 /// The server has no fonts but ours, and every unknown one turns into Inter.
@@ -163,4 +202,22 @@ fn fonts_of(html: &str) -> Result<AssetBundle, Box<dyn std::error::Error>> {
     }
 
     Ok(fonts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sheet_of_paper_is_not_a_phone() {
+        let phone = "@media (max-width: 640px) { p { color: red } }";
+        assert_eq!(with_width_of_paper(phone), "@media (max-width:0) { p { color: red } }");
+        let table = "@media print and (min-width: 48em) { p { font-size: clamp(1rem, 5vw, 3rem) } }";
+        assert_eq!(
+            with_width_of_paper(table),
+            "@media print and (min-width:0) { p { font-size: clamp(1rem, 39.70px, 3rem) } }"
+        );
+        let wide = "@page { size: A4 landscape } @media (min-width: 1000px) { p { max-width: 50vw } }";
+        assert!(with_width_of_paper(wide).ends_with("@media (min-width:0) { p { max-width: 50vw } }"));
+    }
 }
