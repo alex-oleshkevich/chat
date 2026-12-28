@@ -327,7 +327,8 @@ pub async fn dressed(artifact: &Artifact) -> laravel::Result<String> {
             html = html.replace(&mark, &picture);
         }
     }
-    if FONTS.iter().any(|font| html.contains(font)) {
+    let written = html.to_ascii_lowercase();
+    if FONTS.iter().any(|font| written.contains(&font.to_ascii_lowercase())) {
         // The editor takes everything marked like this out of the page before it is saved.
         let link = format!(
             "<link rel=\"stylesheet\" href=\"{}all.css\" data-inspector>",

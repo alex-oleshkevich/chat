@@ -135,7 +135,7 @@ async fn a_page_shows_pictures_of_its_author_and_our_fonts(app: Application) {
     };
     let (mine, foreign) = (upload(&user).await, upload(&stranger).await);
     let html = format!(
-        "<head><style>h1{{font-family:Onest}}</style></head><img src=\"file:{mine}\"><img src=\"file:{foreign}\">"
+        "<head><style>h1{{font-family:onest}}</style></head><img src=\"file:{mine}\"><img src=\"file:{foreign}\">"
     );
     let save = async |content: String| {
         app.post(format!("/artifacts/{uid}/versions"))
