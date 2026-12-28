@@ -1,6 +1,6 @@
 use laravel::prelude::*;
 
-use crate::actions::chats::{self, Hit};
+use crate::actions::chats::{self, Hit, Mark};
 use crate::actions::meanings::{self, Find, Shelf};
 use crate::models::{Seat, User};
 
@@ -36,4 +36,22 @@ pub async fn meaning(user: Authenticated<User>, Query(query): Query<SearchText>)
     finds.truncate(MOST_SHOWN);
 
     Ok(Json(finds))
+}
+
+/// The questions of one chat, or the places where the words are.
+pub async fn inside(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Query(query): Query<SearchText>,
+) -> laravel::Result<Json<Vec<Mark>>> {
+    let seat = Seat::of(&user).await?;
+    let chat = chats::find(&user, &seat, &uid).await?;
+    let text: String = query.q.chars().take(200).collect();
+    let marks = if text.trim().is_empty() {
+        chats::questions(&chat).await?
+    } else {
+        chats::find_in(&chat, &text).await?
+    };
+
+    Ok(Json(marks))
 }

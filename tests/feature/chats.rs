@@ -222,7 +222,54 @@ async fn a_long_chat_opens_from_its_end(app: Application) -> laravel::Result<()>
         (older["messages"].as_array().unwrap().len(), older["has_more"].as_bool()),
         (22, Some(false))
     );
+
+    let first = older["messages"][0]["id"].clone();
+    let back: Value = app
+        .get(format!("/c/{uid}/messages?before={}&until={first}", page[39]["id"]))
+        .acting_as(&user)
+        .await
+        .json();
+    assert_eq!(back["messages"].as_array().unwrap().len(), 61);
+
+    let questions: Value = app.get(format!("/c/{uid}/search")).acting_as(&user).await.json();
+    assert_eq!(questions.as_array().unwrap().len(), 61);
+    assert_eq!(questions[0]["text"], "First question");
+    let found: Value = app
+        .get(format!("/c/{uid}/search?q=first"))
+        .acting_as(&user)
+        .await
+        .json();
+    assert_eq!(found.as_array().unwrap().len(), 1);
+    assert_eq!(found[0]["text"], "\u{2}First\u{3} question");
+    let stranger = person("bob@example.com").await;
+    app.get(format!("/c/{uid}/search?q=first"))
+        .acting_as(&stranger)
+        .await
+        .assert_status(404);
     Ok(())
+}
+
+#[laravel::test]
+async fn a_search_in_a_chat_sees_only_the_open_version(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "A plain question").await;
+    let first = settled(&app, &user, &uid).await;
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-edited", "content": "Better wording", "replaces": first[0]["id"] }))
+        .await
+        .assert_status(204);
+    settled(&app, &user, &uid).await;
+
+    for (words, count) in [("plain", 0), ("wording", 1)] {
+        let found: Value = app
+            .get(format!("/c/{uid}/search?q={words}"))
+            .acting_as(&user)
+            .await
+            .json();
+        assert_eq!(found.as_array().unwrap().len(), count, "{words}");
+    }
 }
 
 #[laravel::test]
@@ -589,6 +636,12 @@ async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Applicatio
     let fresh = start_temporary(&app, &user, "Still needed").await;
     let thrown = start_temporary(&app, &user, "Throw me away").await;
     let day_ago = now_ms() - 24 * 60 * 60 * 1000 - 1;
+    db::query!(
+        "INSERT INTO speeches (uid, message_id, part, model_id, voice, mime, created_at)
+         SELECT c.uid, c.head_id, 0, 1, 'alloy', 'audio/mpeg', {day_ago} FROM chats c"
+    )
+    .insert()
+    .await?;
     db::query!("UPDATE chats SET updated_at = {day_ago} WHERE uid IN ({old}, {kept})")
         .update()
         .await?;
@@ -601,6 +654,8 @@ async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Applicatio
 
     let left: Vec<String> = db::query!("SELECT uid FROM chats ORDER BY id").select_as().await?;
     assert_eq!(left, [kept, fresh]);
+    let sounds: Vec<String> = db::query!("SELECT uid FROM speeches ORDER BY id").select_as().await?;
+    assert_eq!(sounds, left);
     let traces = db::query!(
         "SELECT (SELECT count(*) FROM artifacts) + (SELECT count(*) FROM messages WHERE chat_id NOT IN (SELECT id FROM chats))"
     );

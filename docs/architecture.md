@@ -56,6 +56,7 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 - The platform's day limit applies to everything paid with our keys. The tightest limit counts.
 - Paddle takes the payments. Its signed letters to `/webhooks/paddle` are the only source of truth about a subscription; an older letter never undoes a newer one. An unpaid renewal keeps the plan for seven days.
 - Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.
+- The sound of an answer is kept for 30 days in `speeches`, one file per part, model and voice, so hearing it again asks nobody and costs nothing. `forget-old-speech` removes the old ones and those of deleted answers.
 - `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Plans are counted from these rows, and deleting a chat does not remove them.
 - An answer that ended before the provider reported its usage is billed by an estimate and marked `estimated`.
 

@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 
 import { RefusedError, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { recordings } from '@/lib/kept-recording';
 
 /**
  * Words that are typed and not sent yet. They live in this browser first, so typing never waits for anything, and a
@@ -361,6 +362,7 @@ export function claimDrafts(user: number | undefined) {
 }
 
 function forget() {
+    void recordings.forgetAll();
     waiting.forEach(({ timer }) => clearTimeout(timer));
     waiting.clear();
     for (const store of [localStorage, sessionStorage]) {
