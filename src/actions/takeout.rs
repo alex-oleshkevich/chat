@@ -178,6 +178,30 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
         }
     }
 
+    let unsent: Vec<(Option<String>, String)> = db::query!(
+        "SELECT c.title, w.content FROM (
+           SELECT chat_id, content, 1 AS step, id FROM drafts WHERE user_id = {user_id}
+           UNION ALL
+           SELECT chat_id, json_extract(question, '$.content'), 0, id FROM queued_questions WHERE user_id = {user_id}) w
+         LEFT JOIN chats c ON c.id = w.chat_id
+         WHERE w.chat_id IS NULL OR (c.deleted_at IS NULL AND (c.workspace_id = {workspace_id} OR c.user_id <> {user_id}) AND NOT c.temporary)
+         ORDER BY w.chat_id, w.step, w.id"
+    )
+    .select_as()
+    .await?;
+    let unsent: String = unsent
+        .iter()
+        .map(|(title, words)| {
+            let title = title.clone().unwrap_or_else(|| lang::get!("New chat").to_string());
+
+            format!("# {title}\n\n{words}\n\n")
+        })
+        .collect();
+    if !unsent.is_empty() {
+        let name = format!("{}.md", lang::get!("Not sent yet"));
+        parcel.add(&name, unsent.as_bytes()).await?;
+    }
+
     let Parcel { zip, pipe, sender, .. } = parcel;
     zip.finish()?;
 

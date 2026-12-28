@@ -3,7 +3,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, upkeep, videos, voice};
+use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, queue, upkeep, videos, voice};
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
@@ -40,6 +40,10 @@ pub fn configure() -> ApplicationBuilder {
             ticks
                 .every(10.seconds(), answers::recover)
                 .name("recover-answers")
+                .when(|host| host.is_server());
+            ticks
+                .every(10.seconds(), queue::tick)
+                .name("send-queued-questions")
                 .when(|host| host.is_server());
             ticks
                 .every(10.seconds(), loops::tick)

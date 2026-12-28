@@ -14,8 +14,10 @@ import { Sidebar } from '@/components/sidebar';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Toaster } from '@/components/ui/sonner';
 import { TIMEZONE } from '@/lib/cadence';
+import { claimDrafts, watchDrafts } from '@/lib/drafts';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { moveOldLines } from '@/lib/line';
 import type { Folder } from '@/types';
 import { cn } from 'cn';
 
@@ -43,6 +45,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
             toast(flash.toast);
         }
     }, [flash]);
+
+    const userId = props.user?.id;
+    useEffect(() => {
+        if (userId === undefined) {
+            return;
+        }
+        claimDrafts(userId);
+        void moveOldLines();
+
+        return watchDrafts();
+    }, [userId]);
 
     // Tasks made in a chat run by the clock of the person.
     useEffect(() => {

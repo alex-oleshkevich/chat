@@ -1,5 +1,13 @@
 import { Link, router, usePage } from '@inertiajs/react';
-import { BellIcon, CircleHelpIcon, RepeatIcon, UsersIcon, WalletIcon, type LucideIcon } from 'lucide-react';
+import {
+    BellIcon,
+    CircleHelpIcon,
+    MessageSquareTextIcon,
+    RepeatIcon,
+    UsersIcon,
+    WalletIcon,
+    type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -14,7 +22,7 @@ import { cn } from 'cn';
 
 interface Notice {
     id: number;
-    kind: 'ask' | 'loop' | 'money' | 'team';
+    kind: 'answer' | 'ask' | 'loop' | 'money' | 'team';
     title: string;
     body: string;
     link: string;
@@ -24,6 +32,7 @@ interface Notice {
 }
 
 const ICONS: Record<Notice['kind'], LucideIcon> = {
+    answer: MessageSquareTextIcon,
     ask: CircleHelpIcon,
     loop: RepeatIcon,
     money: WalletIcon,

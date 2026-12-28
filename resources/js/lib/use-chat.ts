@@ -4,6 +4,7 @@ import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from
 import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
 import { send } from '@/lib/http';
 import { forgetOver, report } from '@/lib/plan';
+import type { Line } from '@/lib/line';
 import type { MessagePage, Outgoing } from '@/types';
 
 const HIDDEN_TAB_DELAY = 250;
@@ -15,7 +16,7 @@ export interface Company {
     typing: boolean;
 }
 
-function newId() {
+export function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join(
         '',
     );
@@ -35,7 +36,7 @@ export function questionArrived() {
     unsure = undefined;
 }
 
-export function useChat(uid: string, page: MessagePage) {
+export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => void) {
     const [state, dispatch] = useReducer(reduce, page, open);
     const [company, setCompany] = useState<Company[]>([]);
     const path = useMemo(() => branch(state), [state]);
@@ -44,6 +45,8 @@ export function useChat(uid: string, page: MessagePage) {
     const loadingOlder = useRef(false);
     const starting = useRef<Promise<unknown>>(undefined);
     const cursor = useEffectEvent(() => state.cursor);
+    const showLine = useEffectEvent(onLine);
+    const [tab] = useState(newId);
 
     useEffect(() => {
         if (!lost) {
@@ -97,7 +100,7 @@ export function useChat(uid: string, page: MessagePage) {
         const receive = (seq: string, event: ServerEvent) => {
             last = Number(seq);
             waiting.push({ ...event, seq: last });
-            // Hidden tabs get no animation frames, so a timer keeps the queue of questions moving there.
+            // Hidden tabs get no animation frames, so a timer keeps the chat moving there.
             if (document.hidden) {
                 timer ||= window.setTimeout(flush, HIDDEN_TAB_DELAY);
             } else {
@@ -105,8 +108,16 @@ export function useChat(uid: string, page: MessagePage) {
             }
         };
 
+        // The server calls the person back to a long answer only when the chat is not on their screen.
+        const tellAttention = () =>
+            void send('PUT', `${base}/attention`, { tab, away: document.hidden }, undefined, true).catch(
+                () => undefined,
+            );
+
         const connect = () => {
-            source = new EventSource(`${base}/events?after=${last}`);
+            source = new EventSource(`${base}/events?after=${last}&tab=${tab}`);
+            source.addEventListener('open', () => document.hidden && tellAttention());
+            source.addEventListener('queue', (event: MessageEvent<string>) => showLine(JSON.parse(event.data) as Line));
             source.addEventListener('chat', (event: MessageEvent<string>) =>
                 receive(event.lastEventId, JSON.parse(event.data) as ServerEvent),
             );
@@ -125,6 +136,7 @@ export function useChat(uid: string, page: MessagePage) {
 
         connect();
         document.addEventListener('visibilitychange', flush);
+        document.addEventListener('visibilitychange', tellAttention);
 
         return () => {
             source.close();
@@ -132,8 +144,9 @@ export function useChat(uid: string, page: MessagePage) {
             cancelAnimationFrame(frame);
             clearTimeout(timer);
             document.removeEventListener('visibilitychange', flush);
+            document.removeEventListener('visibilitychange', tellAttention);
         };
-    }, [base, lost]);
+    }, [base, lost, tab]);
 
     async function attempt(work: Promise<unknown>) {
         try {

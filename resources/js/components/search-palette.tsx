@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/command';
 import { send } from '@/lib/http';
 import { shortDate, t, tn } from '@/lib/i18n';
-import { drafts } from '@/lib/storage';
+import { addToDraft } from '@/lib/drafts';
 
 interface Hit {
     uid: string;
@@ -182,13 +182,8 @@ function Search({ onClose }: { onClose: () => void }) {
                                 <CommandItem
                                     value="answer"
                                     onSelect={() => {
-                                        drafts.write('new:0', query);
-                                        // The open field would write its own text over the draft when it goes away.
-                                        if (location.pathname === '/') {
-                                            location.assign('/');
-                                        } else {
-                                            go('/');
-                                        }
+                                        addToDraft('new:0', query);
+                                        go('/');
                                     }}
                                 >
                                     <SparklesIcon />
