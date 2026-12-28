@@ -384,10 +384,11 @@ async fn send(socket: &mut TcpStream, payload: &Value) -> std::io::Result<()> {
 }
 
 pub async fn start_chat(app: &Application, user: &User, text: &str) -> String {
+    let client_id: String = format!("client-{text}").chars().take(64).collect();
     let response = app
         .post("/chats")
         .acting_as(user)
-        .json(json!({ "client_id": format!("client-{text}"), "content": text }))
+        .json(json!({ "client_id": client_id, "content": text }))
         .await;
     let created: Value = response.assert_ok().json();
 
