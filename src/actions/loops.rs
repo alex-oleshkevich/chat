@@ -398,13 +398,14 @@ struct Ended {
     status: String,
     error_code: Option<String>,
     content: String,
+    reason: Option<String>,
     retried: bool,
     locale: String,
 }
 
 async fn close_runs() -> laravel::Result<()> {
     let ended: Vec<Ended> = db::query!(
-        "SELECT r.id, l.user_id, m.id AS message_id, m.status, m.error_code, m.content, coalesce(r.reason = 'retried', 0) AS retried, u.locale
+        "SELECT r.id, l.user_id, m.id AS message_id, m.status, m.error_code, m.content, r.reason, coalesce(r.reason = 'retried', 0) AS retried, u.locale
          FROM loop_runs r JOIN messages m ON m.id = r.message_id JOIN loops l ON l.id = r.loop_id JOIN users u ON u.id = l.user_id
          WHERE r.status = 'running' AND m.status <> 'streaming'"
     )
@@ -430,8 +431,8 @@ async fn close_runs() -> laravel::Result<()> {
                 let reason = match code.as_str() {
                     "refused" => lang::get!("The model declined to answer this."),
                     "used_up" => lang::get!("This answer took all it may spend, so it stopped here."),
-                    "empty" => match refused_for_money(run.user_id, run.message_id).await? {
-                        Some(refusal) => refusal,
+                    "empty" => match run.reason.filter(|_| !run.retried) {
+                        Some(refusal) => refusal.into(),
                         None => lang::get!("The model returned nothing."),
                     },
                     _ => lang::get!("The model does not respond. Try again or choose another one."),
@@ -444,21 +445,15 @@ async fn close_runs() -> laravel::Result<()> {
     Ok(())
 }
 
-/// Why the tools of a run had no money, in the words they were refused with.
-async fn refused_for_money(user_id: i64, message_id: i64) -> laravel::Result<Option<String>> {
-    let user = User::find_or_fail(user_id).await?;
-    let Ok(model) = AiModel::pick(None).await else {
-        return Ok(None);
-    };
-    let refusal = budgets::room(&user, &model, 1000).await?.refusal;
-    let too_dear = budgets::too_dear();
-
+/// Why a tool of the run that writes this answer had no money. The model may say nothing after that.
+pub async fn keep_reason(answer_id: i64, refusal: &str) -> laravel::Result<()> {
     db::query!(
-        "SELECT detail ->> 'output' FROM message_steps
-         WHERE message_id = {message_id} AND status = 'failed' AND detail ->> 'output' IN ({refusal}, {too_dear}) LIMIT 1"
+        "UPDATE loop_runs SET reason = {refusal} WHERE message_id = {answer_id} AND status = 'running' AND reason IS NULL"
     )
-    .scalar::<String>()
-    .await
+    .update()
+    .await?;
+
+    Ok(())
 }
 
 async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {

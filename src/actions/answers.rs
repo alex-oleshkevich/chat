@@ -314,6 +314,7 @@ pub async fn begin(
         room: chats::is_room(chat_id).await?,
         sessions: Arc::default(),
         drawn: Arc::default(),
+        papers: Arc::default(),
     };
     let tool_chars = if model.uses_tools {
         TOOL_CHARS + connections::weight(&desk).await?

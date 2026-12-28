@@ -785,6 +785,7 @@ dependencies = [
  "infer",
  "jsonwebtoken",
  "laravel-rust",
+ "lopdf 0.45.0",
  "mimalloc",
  "pdf-extract",
  "pulldown-cmark",

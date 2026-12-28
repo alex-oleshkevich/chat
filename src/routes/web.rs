@@ -156,7 +156,9 @@ pub fn routes(route: &mut Router) {
             route.get("/a/{uid}", artifacts::open);
             route.get("/artifacts/{uid}", artifacts::show);
             route.get("/artifacts/{uid}/raw", artifacts::raw);
-            route.get("/artifacts/{uid}/download", artifacts::download);
+            route
+                .get("/artifacts/{uid}/download", artifacts::download)
+                .middleware(Throttle::per_minute(30).bucket("downloads"));
             route.patch("/artifacts/{uid}", artifacts::update);
             route
                 .post("/artifacts/{uid}/versions", artifacts::store)

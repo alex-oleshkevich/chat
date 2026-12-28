@@ -100,7 +100,7 @@ export function Pictures({ files: all }: { files: FileCard[] }) {
 
 function PaperCard({ file }: { file: FileCard }) {
     return (
-        <div className="col-span-full flex w-full max-w-md items-center gap-3 rounded-2xl border bg-card p-3">
+        <div className="col-span-full flex w-full max-w-md min-w-0 items-center gap-3 rounded-2xl border bg-card p-3">
             <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand">
                 <FileTextIcon className="size-5" />
             </span>
