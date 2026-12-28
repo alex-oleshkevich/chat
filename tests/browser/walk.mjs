@@ -1008,6 +1008,7 @@ await step('models', async () => {
     await page.locator('button[aria-label=Listen]:enabled').waitFor();
     await page.getByRole('combobox', { name: 'Voice' }).waitFor();
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Deep research: Auto · Fake Small' }).waitFor();
 
     // New chats start with the starred model, and a hidden one leaves the short list.
     const starred = page.getByRole('button', { name: 'Start new chats with Fake Small' });

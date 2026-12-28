@@ -246,3 +246,36 @@ async fn new_chats_start_with_the_main_model(app: Application) -> laravel::Resul
     assert_eq!(model_id, Some(mine));
     Ok(())
 }
+
+#[laravel::test]
+async fn a_research_is_done_by_a_model_that_can_and_is_not_dear(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let usual = connect_model().await;
+    let cheap = add_model("cheap", "chat").await;
+    let small = add_model("small-window", "chat").await;
+    let talker = add_model("talker", "chat").await;
+    let free = add_model("acme/gift:free", "chat").await;
+    db::query!(
+        "UPDATE ai_models SET uses_tools = id <> {talker}, context_tokens = iif(id = {small}, 32000, 200000),
+           input_pico = CASE id WHEN {usual} THEN 5000000 WHEN {cheap} THEN 500000 ELSE 0 END"
+    )
+    .update()
+    .await?;
+
+    assert_eq!(choices::model(user.id, Job::Research).await?.id, cheap);
+
+    for unfit in [small, talker, free] {
+        app.put("/settings/models/research")
+            .acting_as(&user)
+            .json(json!({ "model_id": unfit }))
+            .await
+            .assert_status(422);
+    }
+    app.put("/settings/models/research")
+        .acting_as(&user)
+        .json(json!({ "model_id": usual }))
+        .await
+        .assert_status(204);
+    assert_eq!(choices::model(user.id, Job::Research).await?.id, usual);
+    Ok(())
+}

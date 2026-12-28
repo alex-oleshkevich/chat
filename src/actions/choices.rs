@@ -3,10 +3,17 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::plans;
-use crate::models::{AiModel, Job, User};
+use crate::models::{AiModel, Job, RESEARCH_CONTEXT, User};
 
 /// Work for which people may choose a model of their own.
-pub const JOBS: [Job; 5] = [Job::Image, Job::ImageEdit, Job::Video, Job::Music, Job::Speech];
+pub const JOBS: [Job; 6] = [
+    Job::Image,
+    Job::ImageEdit,
+    Job::Video,
+    Job::Music,
+    Job::Speech,
+    Job::Research,
+];
 
 /// The seconds of video whose price people see before they choose.
 const SCENE_SECONDS: i64 = 5;
@@ -49,11 +56,12 @@ pub async fn all(user: &User) -> laravel::Result<Vec<Choice>> {
 }
 
 async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
-    let (purpose, edits) = (job.purpose(), job == Job::ImageEdit);
+    let (purpose, edits, research) = (job.purpose(), job == Job::ImageEdit, job == Job::Research);
     let units = if job == Job::Video { SCENE_SECONDS } else { 1 };
 
     db::query!(
-        "WITH fit AS (SELECT * FROM available_models WHERE purpose = {purpose} AND problem IS NULL AND (sees_images OR NOT {edits}))
+        "WITH fit AS (SELECT * FROM available_models WHERE purpose = {purpose} AND problem IS NULL AND (sees_images OR NOT {edits})
+             AND (NOT {research} OR (uses_tools AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT LIKE '%:free')))
          SELECT f.id, f.name, f.featured,
            CASE f.kind WHEN 'openrouter' THEN substr(f.slug, 1, max(instr(f.slug, '/') - 1, 0)) ELSE '' END AS maker,
            CASE WHEN {inside} > 0 THEN 0.1 * f.unit_nano * {units} * k.permille / {inside} END AS percent
