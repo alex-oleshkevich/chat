@@ -1,6 +1,5 @@
 use app::actions::artifacts::Pointed;
-use app::actions::files::{self, Origin};
-use app::models::{Seat, User};
+use app::models::User;
 use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
