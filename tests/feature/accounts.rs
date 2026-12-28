@@ -42,6 +42,27 @@ async fn a_blocked_account_is_signed_out(app: Application) -> laravel::Result<()
 }
 
 #[laravel::test]
+async fn a_guest_reads_in_the_language_of_the_browser_until_they_choose(app: Application) {
+    for (browser, page) in [
+        ("ru-RU,ru;q=0.9,en;q=0.8", "ru"),
+        ("be,uk;q=0.8", "uk"),
+        ("de-DE", "en"),
+    ] {
+        app.get("/")
+            .header("accept-language", browser)
+            .await
+            .assert_ok()
+            .assert_see_html(&format!(r#"<html lang="{page}">"#));
+    }
+
+    app.get("/")
+        .with_session(json!({ "locale": "en" }))
+        .header("accept-language", "ru-RU")
+        .await
+        .assert_see_html(r#"<html lang="en">"#);
+}
+
+#[laravel::test]
 async fn the_chosen_language_is_kept(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
 

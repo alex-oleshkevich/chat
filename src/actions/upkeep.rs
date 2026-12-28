@@ -2,7 +2,7 @@ use std::path::Path;
 
 use laravel::db;
 
-use crate::actions::files;
+use crate::actions::{files, notices, voice};
 use crate::support::clock::{DAY_MS, now_ms};
 
 const JOURNAL_MS: i64 = 10 * 60 * 1000;
@@ -51,6 +51,81 @@ pub async fn empty_trash() -> laravel::Result<()> {
         db::query!("DELETE FROM chats WHERE deleted_at < {before}")
             .delete()
             .await?;
+
+        Ok(())
+    })
+    .await
+}
+
+/// Temporary chats nobody wrote to for a day, and those their person deleted.
+pub async fn forget_temporary() -> laravel::Result<()> {
+    let (now, before) = (now_ms(), now_ms() - DAY_MS);
+    // From here on nobody can write to the chat or keep it.
+    db::query!(
+        "UPDATE chats SET deleted_at = {now} WHERE temporary AND deleted_at IS NULL AND updated_at < {before}
+           AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = chats.id AND m.status = 'streaming')"
+    )
+    .update()
+    .await?;
+    // A video that is being made is paid for when it is ready.
+    let over: Vec<(i64, String)> = db::query!(
+        "SELECT id, uid FROM chats c WHERE temporary AND deleted_at IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming')
+           AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.chat_id = c.id AND v.status = 'making')"
+    )
+    .select_as()
+    .await?;
+    if over.is_empty() {
+        return Ok(());
+    }
+    for (id, uid) in over {
+        erase_chat(id).await?;
+        notices::forget(&format!("/c/{uid}")).await?;
+    }
+    voice::forget_old().await?;
+
+    Ok(())
+}
+
+/// Everything that was said, attached and made in the chat. The sums of the bill stay, and so does what the person keeps in
+/// favorites, in a folder or in another chat or has given to others.
+async fn erase_chat(chat_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "UPDATE files SET chat_id = NULL WHERE chat_id = {chat_id} AND (starred
+           OR EXISTS (SELECT 1 FROM folder_files k WHERE k.file_id = files.id)
+           OR EXISTS (SELECT 1 FROM message_files o JOIN messages m ON m.id = o.message_id
+             WHERE o.file_id = files.id AND m.chat_id <> {chat_id}))"
+    )
+    .update()
+    .await?;
+    db::query!("UPDATE artifacts SET chat_id = NULL WHERE chat_id = {chat_id} AND (starred OR access <> 'private')")
+        .update()
+        .await?;
+    let files: Vec<String> = db::query!("SELECT uid FROM files WHERE chat_id = {chat_id}")
+        .select_as()
+        .await?;
+    for uid in files {
+        files::erase(&uid).await?;
+    }
+
+    db::transaction(async |_| {
+        db::query!("DELETE FROM artifacts WHERE chat_id = {chat_id}")
+            .delete()
+            .await?;
+        // The database gives the numbers of the newest rows out again, and a new answer must not meet an old bill.
+        db::query!("UPDATE usage_calls SET chat_id = NULL, message_id = NULL WHERE chat_id = {chat_id}")
+            .update()
+            .await?;
+        db::query!("DELETE FROM connection_calls WHERE chat_id = {chat_id}")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM chat_events WHERE chat_id = {chat_id}")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM messages WHERE chat_id = {chat_id}")
+            .delete()
+            .await?;
+        db::query!("DELETE FROM chats WHERE id = {chat_id}").delete().await?;
 
         Ok(())
     })

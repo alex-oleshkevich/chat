@@ -16,6 +16,7 @@ pub struct Upload {
     file: UploadedFile,
     /// The picture this one was made from.
     parent: Option<String>,
+    with_question: Option<bool>,
 }
 
 #[laravel::query]
@@ -52,6 +53,7 @@ pub async fn store(
     let origin = Origin {
         parent_id: parent,
         edited: parent.is_some(),
+        with_question: form.with_question.unwrap_or(false),
         ..Origin::default()
     };
 

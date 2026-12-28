@@ -126,7 +126,7 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
                 <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] p-0" aria-label={name}>
                     <Command defaultValue={String(choice.chosen ?? AUTO)}>
                         <CommandInput placeholder={t('Find a model')} />
-                        <CommandList className="max-h-96 p-1">
+                        <CommandList className="max-h-[min(24rem,calc(var(--available-height)-3.5rem))] p-1">
                             <CommandEmpty>{t('Nothing found')}</CommandEmpty>
                             <CommandItem
                                 value={AUTO}
@@ -207,10 +207,7 @@ function VoiceRow() {
 
     return (
         <li className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3.5">
-            <div>
-                <h3 className="font-medium">{t('Voice')}</h3>
-                <p className="text-[13px] text-muted-foreground">{t('It reads the answers and talks with you.')}</p>
-            </div>
+            <h3 className="font-medium">{t('Voice')}</h3>
             <div className="flex w-64 gap-2 max-sm:w-full">
                 <Button variant="outline" size="icon" aria-label={t('Listen')} disabled={asking} onClick={listen}>
                     {asking ? <LoaderCircleIcon className="animate-spin" /> : <Volume2Icon />}

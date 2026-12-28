@@ -11,7 +11,7 @@ use serde_json::json;
 use tokio::time::{Instant, timeout_at};
 
 use crate::actions::answers::{self, Terms};
-use crate::actions::chats::{self, Shelf};
+use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::{accounts, files, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
@@ -46,6 +46,11 @@ pub struct NewChat {
     connections: Option<Vec<String>>,
     folder_id: Option<i64>,
     model_id: Option<i64>,
+    #[serde(default)]
+    depth: Depth,
+    /// Keep the chat out of every list and forget it in a day.
+    #[serde(default)]
+    temporary: bool,
 }
 
 #[laravel::input]
@@ -57,6 +62,8 @@ pub struct ChatPatch {
     archived: Option<bool>,
     /// Zero takes the chat out of its folder.
     folder_id: Option<i64>,
+    /// False makes an ordinary chat of a temporary one.
+    temporary: Option<bool>,
     model_id: Option<i64>,
     /// The connections switched on here.
     #[validate(max_items(50))]
@@ -131,7 +138,7 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { client_id, content, files, skill, web, aloud, connections, folder_id, model_id } = &form;
+            let NewChat { client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, temporary } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
@@ -142,22 +149,26 @@ pub async fn store(
             if let Some(uid) = known {
                 return Ok((uid, None));
             }
+            let folder_id = folder_id.filter(|_| !temporary);
             if let Some(folder_id) = folder_id {
-                chats::check_folder(&user, &seat, *folder_id).await?;
+                chats::check_folder(&user, &seat, folder_id).await?;
             }
 
             let model = AiModel::pick(*model_id).await?;
             let (uid, title) = (str::ulid().to_string().to_lowercase(), chats::title_from(content));
             let web = web.unwrap_or(true);
             let chat_id = db::query!(
-                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, connections, named, created_at, updated_at)
-                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {web}, {connections}, 0, {now}, {now})
+                "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, connections, named, temporary,
+                   created_at, updated_at)
+                 VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {model.id}, {web}, {connections}, {temporary}, {temporary},
+                   {now}, {now})
                  RETURNING id"
             )
             .insert_returning_id()
             .await?
             .or_abort(500)?;
             let question_id = chats::ask(user.id, chat_id, None, client_id, content).await?;
+            chats::deepen(question_id, *depth).await?;
             chats::attach(&user, chat_id, question_id, files).await?;
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
@@ -242,6 +253,11 @@ pub async fn update(
                 .update()
                 .await?;
         }
+        if patch.temporary == Some(false) {
+            db::query!("UPDATE chats SET temporary = 0, named = 0 WHERE id = {chat_id} AND temporary = 1")
+                .update()
+                .await?;
+        }
         if let Some(connections) = &patch.connections {
             let connections = serde_json::to_string(connections)?;
             db::query!("UPDATE chats SET connections = {connections} WHERE id = {chat_id}")
@@ -286,7 +302,8 @@ pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> 
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     let restored = db::query!(
-        "UPDATE chats SET deleted_at = NULL WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id}"
+        "UPDATE chats SET deleted_at = NULL
+         WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id} AND NOT temporary"
     )
     .update()
     .await?;
@@ -408,7 +425,7 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
     .await?;
 
     Ok(json!({
-        "public": public,
+        "public": public, "temporary": chat.temporary,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),

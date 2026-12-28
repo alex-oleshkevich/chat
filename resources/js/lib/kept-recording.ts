@@ -36,7 +36,12 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
 }
 
 export const recordings = {
-    keep: (key: string, file: File) => run('readwrite', (store) => store.put({ file, at: Date.now() }, key)),
+    /** What was said in a temporary chat is never put on the disk, so it goes away with the page. */
+    async keep(key: string, file: File) {
+        if (!key.startsWith('temporary:')) {
+            await run('readwrite', (store) => store.put({ file, at: Date.now() }, key));
+        }
+    },
     forget: (key: string) => run('readwrite', (store) => store.delete(key)),
     forgetAll: () => run('readwrite', (store) => store.clear()),
     async read(key: string) {

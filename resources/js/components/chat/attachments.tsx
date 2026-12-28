@@ -31,7 +31,7 @@ export function useAttachments(initial: FileCard[]) {
                 const preview = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
                 setPending((known) => [...known, { key, name: file.name, preview }]);
                 try {
-                    const card = await upload(file);
+                    const card = await upload(file, undefined, true);
                     setFiles((known) => [...known, card]);
                 } catch (error) {
                     toast.error(`${file.name}: ${reason(error)}`);
