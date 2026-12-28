@@ -2,9 +2,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Notifications from 'expo-notifications';
 import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect } from 'react';
+import { AppState } from 'react-native';
 
 import { send } from '@/lib/api';
 import { TIMEZONE } from '@/lib/cadence';
+import { drafts } from '@/lib/drafts';
 import { useKept } from '@/lib/storage';
 import type { ChatItem, Folder, Loop, Model, Role, RunStatus } from '@/types';
 
@@ -106,7 +108,7 @@ export function useSeen(address: string) {
     }, [seen, here, refresh]);
 }
 
-/** Keeps the number on the icon of the app and the clock of the person right. */
+/** Keeps the number on the icon of the app, the clock of the person and their unsent words right. */
 export function useUpkeep(me: Me | undefined) {
     const count = useNews().pages.length;
     const signedIn = me !== undefined;
@@ -122,6 +124,14 @@ export function useUpkeep(me: Me | undefined) {
             void send('PUT', '/timezone', { timezone: TIMEZONE }).catch(() => undefined);
         }
     }, [elsewhere]);
+    useEffect(() => {
+        if (!signedIn) {
+            return;
+        }
+        const watching = AppState.addEventListener('change', drafts.refresh);
+
+        return () => watching.remove();
+    }, [signedIn]);
 }
 
 /** The models of the short list: chosen by the service, added by the person on this device, and the one in use. */

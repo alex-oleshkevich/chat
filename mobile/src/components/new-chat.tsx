@@ -154,7 +154,7 @@ export function NewChat({ me, folderId = null, file }: NewChatProps) {
                     <Composer
                         ref={composer}
                         me={me}
-                        draftKey={`new:${folderId ?? 0}`}
+                        draftKey={temporary ? 'temporary:new' : `new:${folderId ?? 0}`}
                         files={file && [{ kind: 'image', ...file } as FileCard]}
                         model={model}
                         onModel={setLastModel}

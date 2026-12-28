@@ -6,11 +6,11 @@ import { useState } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { attempt } from '@/components/toast';
-import { Button, Card, IconButton, Sheet, Txt } from '@/components/ui';
-import { send, upload } from '@/lib/api';
+import { Button, Card, IconButton, Row, Segments, Sheet, Toggle, Txt, Waiting } from '@/components/ui';
+import { reason, send, upload } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { FONTS, useColors } from '@/lib/theme';
-import type { FileCard, Folder } from '@/types';
+import type { FileCard, Folder, FolderMemory } from '@/types';
 
 interface FolderSheetProps {
     folder: Folder | 'new';
@@ -19,12 +19,26 @@ interface FolderSheetProps {
     onClose: () => void;
 }
 
+type Tab = 'rules' | 'memory' | 'files';
+
 export function FolderSheet({ folder, chatUid, onClose }: FolderSheetProps) {
+    const colors = useColors();
     const router = useRouter();
     const queries = useQueryClient();
     const existing = folder === 'new' ? undefined : folder;
     const [name, setName] = useState(existing?.name ?? '');
     const [instructions, setInstructions] = useState(existing?.instructions ?? '');
+    const [tab, setTab] = useState<Tab>('rules');
+    const loaded = useQuery({
+        queryKey: ['folder memory', existing?.id],
+        enabled: existing !== undefined,
+        // The memory of a moment ago cannot be saved over the one of now.
+        gcTime: 0,
+        staleTime: Infinity,
+        queryFn: () => send<FolderMemory>('GET', `/folders/${existing?.id}/memory`),
+    });
+    const [edited, setEdited] = useState<FolderMemory>();
+    const memory = edited ?? loaded.data;
     const [removing, setRemoving] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -41,7 +55,14 @@ export function FolderSheet({ folder, chatUid, onClose }: FolderSheetProps) {
     async function save() {
         const body = { name: name.trim(), instructions, chat: chatUid };
         if (existing) {
-            return change(send('PUT', `/folders/${existing.id}`, body));
+            // A memory that has not come yet is not sent, so it stays as it is.
+            const about = memory && {
+                memory: memory.text,
+                sees_common: memory.sees_common,
+                memory_at: memory.updated_at,
+            };
+
+            return change(send('PUT', `/folders/${existing.id}`, { ...body, ...about }));
         }
         await change(
             send<{ id: number }>('POST', '/folders', body).then(async ({ id }) => {
@@ -89,15 +110,53 @@ export function FolderSheet({ folder, chatUid, onClose }: FolderSheetProps) {
             <Field autoFocus={!existing} label={t('Name')} value={name} maxLength={80} onChangeText={setName} />
             {existing && (
                 <>
-                    <Field
-                        multiline
-                        label={t('Rules for answers')}
-                        value={instructions}
-                        maxLength={20_000}
-                        style={{ minHeight: 100, maxHeight: 220, textAlignVertical: 'top' }}
-                        onChangeText={setInstructions}
+                    <Segments<Tab>
+                        label={t('Folder')}
+                        value={tab}
+                        options={{ rules: t('Rules'), memory: t('Memory'), files: t('Files') }}
+                        onChange={setTab}
                     />
-                    <Knowledge folderId={existing.id} />
+                    <View style={styles.panel}>
+                        {tab === 'rules' && (
+                            <Field
+                                multiline
+                                label={t('Rules for answers')}
+                                value={instructions}
+                                maxLength={20_000}
+                                style={styles.long}
+                                onChangeText={setInstructions}
+                            />
+                        )}
+                        {tab === 'memory' && !memory && loaded.error && <Txt tone="muted">{reason(loaded.error)}</Txt>}
+                        {tab === 'memory' && !memory && !loaded.error && <Waiting />}
+                        {tab === 'memory' && memory && (
+                            <>
+                                <Field
+                                    multiline
+                                    label={t('Memory of the folder')}
+                                    value={memory.text}
+                                    maxLength={20_000}
+                                    style={styles.long}
+                                    onChangeText={(text) => setEdited({ ...memory, text })}
+                                />
+                                <Card>
+                                    <Row
+                                        title={t('Use the memory for all chats too')}
+                                        accessibilityRole="none"
+                                        onPress={() => setEdited({ ...memory, sees_common: !memory.sees_common })}
+                                        end={
+                                            <Toggle
+                                                value={memory.sees_common}
+                                                label={t('Use the memory for all chats too')}
+                                                onChange={(sees_common) => setEdited({ ...memory, sees_common })}
+                                            />
+                                        }
+                                    />
+                                </Card>
+                            </>
+                        )}
+                        {tab === 'files' && <Knowledge folderId={existing.id} />}
+                    </View>
                 </>
             )}
         </Sheet>
@@ -181,6 +240,9 @@ function Knowledge({ folderId }: { folderId: number }) {
 }
 
 const styles = StyleSheet.create({
+    // One height for all three, so the sheet does not jump.
+    panel: { height: 260, gap: 10 },
+    long: { flex: 1, textAlignVertical: 'top' },
     field: {
         minHeight: 48,
         paddingHorizontal: 14,

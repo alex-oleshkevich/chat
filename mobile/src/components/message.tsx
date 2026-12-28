@@ -12,7 +12,6 @@ import {
     MousePointerClickIcon,
     PencilIcon,
     RefreshCwIcon,
-    SquareIcon,
     VideoIcon,
     Volume2Icon,
     type LucideIcon,
@@ -27,14 +26,13 @@ import { DepthNote } from '@/components/depth';
 import { Markdown } from '@/components/markdown';
 import { Picture } from '@/components/picture';
 import { Steps } from '@/components/steps';
-import { attempt, toast } from '@/components/toast';
+import { attempt } from '@/components/toast';
 import { Button, Card, IconButton, Row, Sheet, Txt } from '@/components/ui';
 import { shareAnswer, shareFile } from '@/components/viewer';
-import { reason } from '@/lib/api';
 import { shortDate, t, tn } from '@/lib/i18n';
+import { player, useSounds } from '@/lib/player';
 import { problemWords } from '@/lib/steps';
 import { useColors } from '@/lib/theme';
-import { hush, readAloud } from '@/lib/voice';
 import type { Depth, FileCard, FormAnswer, Message } from '@/types';
 
 interface MessageViewProps {
@@ -44,6 +42,8 @@ interface MessageViewProps {
     busy: boolean;
     mine: boolean;
     speaks: boolean;
+    /** The person has just come here from the contents or the search. */
+    found: boolean;
     onSource: (message: Message, number: number, sentence: string) => void;
     onPicture: (file: FileCard) => void;
     onOpenVersion: (id: number) => void;
@@ -53,7 +53,13 @@ interface MessageViewProps {
 }
 
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
-    return props.message.role === 'user' ? <Question {...props} /> : <Answer {...props} />;
+    const { brandSoft } = useColors();
+
+    return (
+        <View style={props.found && [styles.found, { backgroundColor: brandSoft }]}>
+            {props.message.role === 'user' ? <Question {...props} /> : <Answer {...props} />}
+        </View>
+    );
 });
 
 function Question({ message, mine, busy, onEdit, onOpenVersion, onPicture }: MessageViewProps) {
@@ -189,6 +195,7 @@ function Answer({
     const growing = message.status === 'streaming';
     const working = message.steps.some((step) => step.status === 'running' || step.status === 'asking');
     const problem = growing ? null : problemWords(message);
+    const broken = message.status === 'failed' || message.status === 'interrupted';
     const latest = useRef({ message, onSource });
     useEffect(() => {
         latest.current = { message, onSource };
@@ -285,10 +292,15 @@ function Answer({
                     <Txt size="small" tone={message.status === 'failed' ? 'bad' : 'muted'}>
                         {problem}
                     </Txt>
-                    {(message.status === 'failed' || message.status === 'interrupted') && (
-                        <Button small kind="plain" disabled={busy} onPress={() => onRetry(message)}>
-                            {t('Try again')}
-                        </Button>
+                    {broken && (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                            <Button small kind="plain" disabled={busy} onPress={() => onRetry(message)}>
+                                {t('Try again')}
+                            </Button>
+                            <Button small kind="plain" disabled={busy} onPress={() => onRetryWith(message)}>
+                                {t('Ask another model')}
+                            </Button>
+                        </View>
                     )}
                 </View>
             )}
@@ -322,13 +334,15 @@ function Answer({
                         <Aloud path={`/chats/${chatUid}/messages/${message.id}/voice`} />
                     )}
                     {message.content !== '' && <Save chatUid={chatUid} id={message.id} />}
-                    <IconButton
-                        small
-                        icon={RefreshCwIcon}
-                        label={t('Another answer')}
-                        disabled={busy}
-                        onPress={() => onRetryWith(message)}
-                    />
+                    {!broken && (
+                        <IconButton
+                            small
+                            icon={RefreshCwIcon}
+                            label={t('Another answer')}
+                            disabled={busy}
+                            onPress={() => onRetryWith(message)}
+                        />
+                    )}
                 </View>
             )}
             {message.summary && <Summary text={message.summary} />}
@@ -493,45 +507,22 @@ function Copy({ text }: { text: string }) {
 }
 
 function Aloud({ path }: { path: string }) {
-    const [phase, setPhase] = useState<'idle' | 'busy' | 'on'>('idle');
-    const sounding = useRef(false);
-
-    useEffect(
-        () => () => {
-            if (sounding.current) {
-                hush();
-            }
-        },
-        [],
-    );
-
-    async function read() {
-        if (phase === 'on') {
-            return hush();
-        }
-        setPhase('busy');
-        sounding.current = true;
-        try {
-            await readAloud(path, () => setPhase('on'));
-        } catch (error) {
-            toast(reason(error));
-        }
-        sounding.current = false;
-        setPhase('idle');
-    }
+    const sounds = useSounds(path);
 
     return (
         <IconButton
             small
-            icon={phase === 'on' ? SquareIcon : Volume2Icon}
-            busy={phase === 'busy'}
-            label={phase === 'on' ? t('Stop') : t('Read aloud')}
-            onPress={() => void read()}
+            icon={Volume2Icon}
+            tone={sounds ? 'brand' : 'muted'}
+            label={t('Read aloud')}
+            accessibilityState={{ selected: sounds }}
+            onPress={() => (sounds ? player.close() : void player.open(path))}
         />
     );
 }
 
 const styles = StyleSheet.create({
+    found: { margin: -10, padding: 10, borderRadius: 20 },
     bubble: { borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 16, paddingVertical: 10 },
     chip: {
         flexDirection: 'row',

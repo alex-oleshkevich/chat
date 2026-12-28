@@ -46,5 +46,6 @@ Load the relevant skill under `.agents/skills/` when working on these areas:
 - `ai-sdk` — AI agents, tools, structured output, streaming chat, conversations, embeddings, media generation, classification, and AI fakes.
 - `testing-laravel-rust-apps` — Writing feature tests, database/factory/seeder setup, faking subsystems, and testing jobs and scheduled code directly.
 - `designing-screens` — What may stand on a screen, dialog or mockup, and what is clutter. Load it before any change a person sees.
+- `web-style`, `admin-style`, `mobile-style` — How the website, the admin area and the app look: colors, text, sizes, parts. Load the one you are changing, together with `designing-screens`.
 - `inertia-frontend` — Building Inertia v3 + React + TypeScript pages, forms, shared props, and Vite Plus assets.
 - `upgrading-laravel-rust` — Upgrading `laravel-rust` to the latest release and applying applicable changes from the bundled `docs/upgrade.md`.

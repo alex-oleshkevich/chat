@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { IconButton, Txt, type TxtProps } from '@/components/ui';
+import { IconButton, Slider, Txt, type TxtProps } from '@/components/ui';
 import { num } from '@/lib/numbers';
 import { useKept } from '@/lib/storage';
 import { FONTS, useColors, useSeries, type Colors } from '@/lib/theme';
@@ -242,14 +242,10 @@ interface SlideProps {
 }
 
 export function Slide({ label, shown, value, min, max, step, onChange }: SlideProps) {
-    const colors = useColors();
-    const wide = useRef(1);
-    const share = Math.max(0, Math.min(1, (value - min) / (max - min)));
     const set = (next: number) => {
         const rounded = min + Math.round((next - min) / step) * step;
         onChange(Number(Math.max(min, Math.min(max, rounded)).toFixed(4)));
     };
-    const point = (x: number) => set(min + (x / wide.current) * (max - min));
 
     return (
         <View>
@@ -261,43 +257,7 @@ export function Slide({ label, shown, value, min, max, step, onChange }: SlidePr
                     {shown}
                 </Num>
             </View>
-            <View
-                accessible
-                accessibilityRole="adjustable"
-                accessibilityLabel={label}
-                accessibilityValue={{ text: shown }}
-                accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-                onAccessibilityAction={({ nativeEvent }) =>
-                    set(value + (nativeEvent.actionName === 'increment' ? step : -step))
-                }
-                style={{ height: 38, justifyContent: 'center' }}
-                onLayout={({ nativeEvent }) => {
-                    wide.current = nativeEvent.layout.width;
-                }}
-                onStartShouldSetResponder={() => true}
-                onMoveShouldSetResponder={() => true}
-                onResponderTerminationRequest={() => false}
-                // The yes keeps the chat from moving under the finger.
-                onResponderGrant={({ nativeEvent }) => {
-                    point(nativeEvent.locationX);
-
-                    return true;
-                }}
-                onResponderMove={({ nativeEvent }) => point(nativeEvent.locationX)}
-            >
-                <View pointerEvents="none" style={[styles.track, { backgroundColor: colors.edge }]}>
-                    <View
-                        style={{ width: `${share * 100}%`, height: 6, borderRadius: 3, backgroundColor: colors.brand }}
-                    />
-                </View>
-                <View
-                    pointerEvents="none"
-                    style={[
-                        styles.knob,
-                        { left: `${share * 100}%`, backgroundColor: colors.card, borderColor: colors.brand },
-                    ]}
-                />
-            </View>
+            <Slider label={label} shown={shown} value={value} min={min} max={max} step={step} onChange={set} />
         </View>
     );
 }
@@ -460,8 +420,6 @@ export const styles = StyleSheet.create({
     stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 18 },
     between: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
     row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-    track: { height: 6, borderRadius: 3 },
-    knob: { position: 'absolute', width: 22, height: 22, marginLeft: -11, borderRadius: 11, borderWidth: 2 },
     box: {
         width: 20,
         height: 20,

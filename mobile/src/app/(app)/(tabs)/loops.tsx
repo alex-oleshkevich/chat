@@ -2,13 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { PlusIcon, RepeatIcon } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, Switch, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
 
 import { NewsDot } from '@/components/bell';
 import { PageTitle } from '@/components/header';
 import { BAR_ROOM } from '@/components/tab-bar';
 import { attempt } from '@/components/toast';
-import { Button, Card, Nothing, Txt, Waiting } from '@/components/ui';
+import { Button, Card, Nothing, Toggle, Txt, Waiting } from '@/components/ui';
 import { reason, send } from '@/lib/api';
 import { describe } from '@/lib/cadence';
 import { t } from '@/lib/i18n';
@@ -100,12 +100,11 @@ function TaskCard({ item }: { item: Task }) {
                     {capital(item.state === 'paused' ? t('off') : describe(item.cadence))}
                 </Txt>
             </Pressable>
-            <Switch
+            <Toggle
                 value={on}
                 disabled={turning !== undefined}
-                accessibilityLabel={item.title}
-                trackColor={{ true: colors.brand, false: colors.edge }}
-                onValueChange={(next) => void turn(next)}
+                label={item.title}
+                onChange={(next) => void turn(next)}
             />
         </Card>
     );

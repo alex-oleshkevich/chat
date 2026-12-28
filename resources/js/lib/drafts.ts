@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { RefusedError, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { recordings } from '@/lib/kept-recording';
+import { merge } from '@/lib/merge';
 
 /**
  * Words that are typed and not sent yet. They live in this browser first, so typing never waits for anything, and a
@@ -87,21 +88,6 @@ function write(key: string, words: string) {
     const base = about.base ?? before;
     keep(key, text, { version: about.version, base: base === text ? undefined : base });
     sendSoon(key);
-}
-
-/** Puts two texts together so that nothing typed is lost. */
-export function merge(base: string, mine: string, theirs: string) {
-    if (mine === base || theirs.startsWith(mine) || theirs.endsWith(mine)) {
-        return theirs;
-    }
-    if (theirs === base || mine.startsWith(theirs) || mine.endsWith(theirs)) {
-        return mine;
-    }
-    if (base && theirs.includes(base)) {
-        return theirs.replace(base, () => mine);
-    }
-
-    return `${theirs}\n\n${mine}`;
 }
 
 function sendSoon(key: string, delay = SEND_AFTER) {
