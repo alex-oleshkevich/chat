@@ -121,7 +121,7 @@ function Row({ choice, onChoose }: { choice: Choice; onChoose: (id: number | nul
                 <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] p-0" aria-label={name}>
                     <Command defaultValue={String(choice.chosen ?? AUTO)}>
                         <CommandInput placeholder={t('Find a model')} />
-                        <CommandList className="max-h-96 p-1">
+                        <CommandList className="max-h-[min(24rem,calc(var(--available-height)-3.5rem))] p-1">
                             <CommandEmpty>{t('Nothing found')}</CommandEmpty>
                             <CommandItem
                                 value={AUTO}
