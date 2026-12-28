@@ -1,12 +1,13 @@
-import { CheckIcon, ChevronRightIcon, SearchIcon, XIcon } from 'lucide-react-native';
+import { CheckIcon, ChevronRightIcon, XIcon } from 'lucide-react-native';
 import { useState } from 'react';
-import { TextInput, View } from 'react-native';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 
+import { SearchField } from '@/components/search';
 import { Button, Card, IconButton, Row, Sheet, Txt } from '@/components/ui';
 import { t } from '@/lib/i18n';
 import { useShortList } from '@/lib/session';
-import { FONTS, useColors } from '@/lib/theme';
+import { useColors } from '@/lib/theme';
 import { go } from '@/lib/visit';
 import type { Model } from '@/types';
 
@@ -54,26 +55,7 @@ export function ModelList({ title, models, value, withMedia, onChoose, onClose }
             }
         >
             {(all || short.length >= SEARCH_FROM) && (
-                <View
-                    style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 9,
-                        paddingHorizontal: 14,
-                        borderRadius: 14,
-                        backgroundColor: colors.card,
-                    }}
-                >
-                    <SearchIcon size={18} color={colors.muted} />
-                    <TextInput
-                        value={text}
-                        placeholder={t('Find a model')}
-                        accessibilityLabel={t('Find a model')}
-                        placeholderTextColor={colors.muted}
-                        style={{ flex: 1, minHeight: 46, color: colors.text, fontFamily: FONTS.normal, fontSize: 16 }}
-                        onChangeText={setText}
-                    />
-                </View>
+                <SearchField value={text} label={t('Find a model')} onChange={setText} />
             )}
             <Card>
                 {shown.map((model) => (

@@ -1,11 +1,12 @@
 import type { LucideIcon } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 import {
     ActivityIndicator,
     Modal,
     Pressable,
     ScrollView,
     StyleSheet,
+    Switch,
     Text,
     View,
     type PressableProps,
@@ -180,6 +181,126 @@ export function Row({ icon: Icon, title, detail, tone = 'text', end, ...rest }: 
     );
 }
 
+interface SegmentsProps<T extends string> {
+    label: string;
+    value: T;
+    options: Record<T, string>;
+    onChange: (value: T) => void;
+}
+
+/** Two to five kinds of one thing, one of them open. */
+export function Segments<T extends string>({ label, value, options, onChange }: SegmentsProps<T>) {
+    const colors = useColors();
+
+    return (
+        <View
+            accessibilityRole="tablist"
+            accessibilityLabel={label}
+            style={[styles.segments, { backgroundColor: colors.card }]}
+        >
+            {(Object.entries(options) as [T, string][]).map(([key, name]) => (
+                <Pressable
+                    key={key}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: key === value }}
+                    style={[styles.segment, styles.center, key === value && { backgroundColor: colors.fill }]}
+                    onPress={() => onChange(key)}
+                >
+                    <Txt size="small" weight="medium" tone={key === value ? 'text' : 'muted'} numberOfLines={1}>
+                        {name}
+                    </Txt>
+                </Pressable>
+            ))}
+        </View>
+    );
+}
+
+interface ToggleProps {
+    label: string;
+    value: boolean;
+    disabled?: boolean;
+    onChange: (value: boolean) => void;
+}
+
+export function Toggle({ label, value, disabled, onChange }: ToggleProps) {
+    const colors = useColors();
+
+    return (
+        <Switch
+            value={value}
+            disabled={disabled}
+            accessibilityLabel={label}
+            trackColor={{ true: colors.brand, false: colors.edge }}
+            // Without it Android paints the knob with a color of its own.
+            thumbColor="#ffffff"
+            onValueChange={onChange}
+        />
+    );
+}
+
+interface SliderProps {
+    label: string;
+    /** The value in words. */
+    shown: string;
+    value: number;
+    min: number;
+    max: number;
+    /** How far one press of a screen reader goes. */
+    step: number;
+    onChange: (value: number) => void;
+    /** The finger is lifted. */
+    onEnd?: (value: number) => void;
+}
+
+export function Slider({ label, shown, value, min, max, step, onChange, onEnd }: SliderProps) {
+    const colors = useColors();
+    const wide = useRef(1);
+    const last = useRef(value);
+    const share = `${Math.max(0, Math.min(1, (value - min) / (max - min || 1))) * 100}%` as const;
+    const set = (next: number) => {
+        last.current = Math.max(min, Math.min(max, next));
+        onChange(last.current);
+    };
+    const point = (x: number) => set(min + (x / wide.current) * (max - min));
+
+    return (
+        <View
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={label}
+            accessibilityValue={{ text: shown }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={({ nativeEvent }) => {
+                set(value + (nativeEvent.actionName === 'increment' ? step : -step));
+                onEnd?.(last.current);
+            }}
+            style={{ height: 38, justifyContent: 'center' }}
+            onLayout={({ nativeEvent }) => {
+                wide.current = nativeEvent.layout.width;
+            }}
+            onStartShouldSetResponder={() => true}
+            onMoveShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            // The yes keeps the chat from moving under the finger.
+            onResponderGrant={({ nativeEvent }) => {
+                point(nativeEvent.locationX);
+
+                return true;
+            }}
+            onResponderMove={({ nativeEvent }) => point(nativeEvent.locationX)}
+            onResponderRelease={() => onEnd?.(last.current)}
+        >
+            <View pointerEvents="none" style={[styles.track, { backgroundColor: colors.edge }]}>
+                <View style={[styles.track, { width: share, backgroundColor: colors.brand }]} />
+            </View>
+            <View
+                pointerEvents="none"
+                style={[styles.knob, { left: share, backgroundColor: colors.card, borderColor: colors.brand }]}
+            />
+        </View>
+    );
+}
+
 const PILLS = {
     quiet: ['fill', 'muted'],
     brand: ['brandSoft', 'brand'],
@@ -238,12 +359,14 @@ interface SheetProps {
     children: ReactNode;
     /** Stands beside the title. */
     end?: ReactNode;
-    /** Stays under the text that scrolls. */
+    /** Stays over what scrolls. */
+    head?: ReactNode;
+    /** Stays under what scrolls. */
     footer?: ReactNode;
 }
 
 /** Comes from below on a phone and stands in the middle of a tablet. */
-export function Sheet({ open, title, onClose, children, end, footer }: SheetProps) {
+export function Sheet({ open, title, onClose, children, end, head, footer }: SheetProps) {
     const colors = useColors();
     const { bottom } = useSafeAreaInsets();
 
@@ -282,6 +405,7 @@ export function Sheet({ open, title, onClose, children, end, footer }: SheetProp
                         </Txt>
                         {end}
                     </View>
+                    {head && <View style={{ paddingBottom: 12 }}>{head}</View>}
                     <ScrollView
                         keyboardShouldPersistTaps="handled"
                         style={{ flexGrow: 0 }}
@@ -319,6 +443,10 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 13,
     },
+    segments: { flexDirection: 'row', padding: 3, borderRadius: 16 },
+    segment: { flex: 1, minHeight: 44, paddingHorizontal: 8, borderRadius: 13 },
+    track: { height: 6, borderRadius: 3 },
+    knob: { position: 'absolute', width: 22, height: 22, marginLeft: -11, borderRadius: 11, borderWidth: 2 },
     pill: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 10, alignSelf: 'flex-start' },
     nothing: {
         alignItems: 'center',

@@ -1,18 +1,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowDownIcon, EllipsisIcon, MessageCircleIcon } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { FlatList, Modal, StyleSheet, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatMenu } from '@/components/chat-list';
 import { Composer, type ComposerHandle } from '@/components/composer';
+import { Contents } from '@/components/contents';
 import { Header } from '@/components/header';
 import { ModelList } from '@/components/model-list';
 import { PlanOver, useOver } from '@/components/plan-over';
 import { Asked, MessageView, Thinking } from '@/components/message';
 import { Queue } from '@/components/queue';
+import { SpeechBar } from '@/components/speech-bar';
 import { SourceView, type Cited } from '@/components/source-view';
 import { Talk } from '@/components/talk';
 import { toast } from '@/components/toast';
@@ -38,9 +40,12 @@ interface Card {
     me: number;
 }
 
+/** How long the message somebody came to is lit. */
+const LIT_MS = 2500;
+
 export default function ChatScreen() {
     const router = useRouter();
-    const { uid, talk } = useLocalSearchParams<{ uid: string; talk?: string }>();
+    const { uid, talk, at } = useLocalSearchParams<{ uid: string; talk?: string; at?: string }>();
     const { data: me } = useMe();
     const { data, error, refetch } = useQuery({
         queryKey: ['chat', uid],
@@ -82,7 +87,7 @@ export default function ChatScreen() {
         );
     }
 
-    return <OpenChat key={uid} me={me} card={data.card} page={data.page} beginsTalking={talk === '1'} />;
+    return <OpenChat key={uid} me={me} card={data.card} page={data.page} beginsTalking={talk === '1'} at={at} />;
 }
 
 interface OpenChatProps {
@@ -90,9 +95,11 @@ interface OpenChatProps {
     card: Card;
     page: MessagePage;
     beginsTalking: boolean;
+    /** The message a notice or the search points to. */
+    at: string | undefined;
 }
 
-function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
+function OpenChat({ me, card, page, beginsTalking, at }: OpenChatProps) {
     const { uid } = card;
     const colors = useColors();
     const router = useRouter();
@@ -107,6 +114,8 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
     const [picture, setPicture] = useState<FileCard>();
     const [editing, setEditing] = useState<Message>();
     const [menu, setMenu] = useState(false);
+    const [contents, setContents] = useState(false);
+    const [target, setTarget] = useState<{ id: number }>();
     const [again, setAgain] = useState<Message>();
     const [away, setAway] = useState(false);
     const [talking, setTalking] = useState(beginsTalking);
@@ -145,6 +154,38 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
         (message: Message, number: number, sentence: string) => setCited({ message, number, sentence }),
         [],
     );
+
+    const goTo = async (id: number) => {
+        if (await latest.current.loadUntil(id)) {
+            setTarget({ id });
+        }
+    };
+    const come = useEffectEvent(goTo);
+    useEffect(() => {
+        if (at) {
+            void come(Number(at));
+        }
+    }, [at]);
+
+    const place = target ? path.length - 1 - path.findIndex((message) => message.id === target.id) : -1;
+    const show = useEffectEvent(() => {
+        // The message may have come a moment ago, so the list has to learn of it first.
+        if (place >= 0 && place < path.length) {
+            list.current?.scrollToIndex({ index: place, viewPosition: 0.5, animated: false });
+        }
+    });
+    useEffect(() => {
+        if (!target) {
+            return;
+        }
+        const frame = requestAnimationFrame(show);
+        const timer = setTimeout(() => setTarget(undefined), LIT_MS);
+
+        return () => {
+            cancelAnimationFrame(frame);
+            clearTimeout(timer);
+        };
+    }, [target]);
 
     const ask = (question: Outgoing) => {
         list.current?.scrollToOffset({ offset: 0, animated: true });
@@ -192,6 +233,11 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                     maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 60 }}
                     scrollEventThrottle={100}
                     onScroll={({ nativeEvent }) => setAway(nativeEvent.contentOffset.y > 400)}
+                    // The rows on the way have no height yet, so it comes near first and then goes on.
+                    onScrollToIndexFailed={({ index, averageItemLength }) => {
+                        list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+                        setTimeout(show, 60);
+                    }}
                     onEndReachedThreshold={0.6}
                     onEndReached={() => void chat.loadOlder()}
                     contentContainerStyle={styles.list}
@@ -218,6 +264,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                             busy={answering || reads}
                             mine={item.user_id === null || item.user_id === card.me}
                             speaks={me.voice.speaks}
+                            found={target?.id === item.id}
                             onSource={cite}
                             onPicture={setPicture}
                             onOpenVersion={openVersion}
@@ -227,46 +274,49 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                         />
                     )}
                 />
-                {away && (
-                    <IconButton
-                        raised
-                        icon={ArrowDownIcon}
-                        label={t('To the newest message')}
-                        style={[styles.down, { bottom: bottom + 84 }]}
-                        onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
-                    />
-                )}
-                {!reads && (
-                    <View style={[styles.foot, { paddingBottom: bottom + 10 }]}>
-                        {usedUp !== undefined && <PlanOver me={me} words={usedUp} />}
-                        <Queue
-                            questions={line.questions}
-                            paused={line.paused}
-                            reason={line.reason}
-                            onResume={() => void line.resume(web, modelId)}
-                            onRemove={(id) => void line.remove(id)}
-                            onEdit={(question) =>
-                                void line.remove(question.id).then((out) => out && composer.current?.put(question))
-                            }
+                <View style={[styles.foot, { paddingBottom: bottom + 10 }]}>
+                    {away && (
+                        <IconButton
+                            raised
+                            icon={ArrowDownIcon}
+                            label={t('To the newest message')}
+                            style={styles.down}
+                            onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
                         />
-                        <Composer
-                            ref={composer}
-                            me={me}
-                            draftKey={uid}
-                            model={model}
-                            onModel={setModelId}
-                            web={web}
-                            onWeb={setWeb}
-                            answering={answering}
-                            depth={lastDepth === 'research' ? 'usual' : lastDepth}
-                            editing={editing}
-                            onEditEnd={() => setEditing(undefined)}
-                            onAsk={submit}
-                            onStop={() => void chat.stop()}
-                            onTalk={() => setTalking(true)}
-                        />
-                    </View>
-                )}
+                    )}
+                    <SpeechBar />
+                    {!reads && (
+                        <>
+                            {usedUp !== undefined && <PlanOver me={me} words={usedUp} />}
+                            <Queue
+                                questions={line.questions}
+                                paused={line.paused}
+                                reason={line.reason}
+                                onResume={() => void line.resume(web, modelId)}
+                                onRemove={(id) => void line.remove(id)}
+                                onEdit={(question) =>
+                                    void line.remove(question.id).then((out) => out && composer.current?.put(question))
+                                }
+                            />
+                            <Composer
+                                ref={composer}
+                                me={me}
+                                draftKey={card.temporary ? `temporary:${uid}` : uid}
+                                model={model}
+                                onModel={setModelId}
+                                web={web}
+                                onWeb={setWeb}
+                                answering={answering}
+                                depth={lastDepth === 'research' ? 'usual' : lastDepth}
+                                editing={editing}
+                                onEditEnd={() => setEditing(undefined)}
+                                onAsk={submit}
+                                onStop={() => void chat.stop()}
+                                onTalk={() => setTalking(true)}
+                            />
+                        </>
+                    )}
+                </View>
             </KeyboardAvoidingView>
             {wide && source && <View style={[styles.side, { borderLeftColor: colors.line }]}>{source}</View>}
             {!wide && (
@@ -283,7 +333,11 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
             {again && (
                 <ModelList
                     title={t('Answer again with')}
-                    models={me.models}
+                    models={
+                        again.status === 'failed' || again.status === 'interrupted'
+                            ? me.models.filter(({ name }) => name !== again.model_name)
+                            : me.models
+                    }
                     onChoose={(id) => again.parent_id !== null && void chat.retry(again.parent_id, id)}
                     onClose={() => setAgain(undefined)}
                 />
@@ -303,7 +357,9 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                 }
                 onClose={() => setMenu(false)}
                 onAway={() => router.replace('/')}
+                onContents={() => setContents(true)}
             />
+            {contents && <Contents uid={uid} onFind={(id) => void goTo(id)} onClose={() => setContents(false)} />}
             {talking && (
                 <Talk
                     chatUid={uid}
@@ -335,6 +391,6 @@ const styles = StyleSheet.create({
         gap: 22,
     },
     foot: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 6 },
-    down: { position: 'absolute', alignSelf: 'center' },
+    down: { position: 'absolute', bottom: '100%', marginBottom: 6, alignSelf: 'center' },
     side: { width: 360, borderLeftWidth: StyleSheet.hairlineWidth },
 });

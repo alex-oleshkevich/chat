@@ -26,6 +26,7 @@ import { Face } from '@/components/sidebar';
 import { attempt, toast } from '@/components/toast';
 import { Card, Line, Row, Txt } from '@/components/ui';
 import { t } from '@/lib/i18n';
+import { drafts } from '@/lib/drafts';
 import { canPush, register, unregister } from '@/lib/push';
 import { useMe } from '@/lib/session';
 import { useColors } from '@/lib/theme';
@@ -73,7 +74,7 @@ export default function Account() {
 
     async function leave() {
         setLeaving(true);
-        await unregister().catch(() => undefined);
+        await Promise.allSettled([unregister(), drafts.save()]);
         if (!(await attempt(signOut()))) {
             register(false).catch(() => undefined);
         }

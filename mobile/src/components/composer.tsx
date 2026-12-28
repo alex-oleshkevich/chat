@@ -16,22 +16,14 @@ import {
     XIcon,
 } from 'lucide-react-native';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import {
-    ActivityIndicator,
-    ScrollView,
-    StyleSheet,
-    Switch,
-    TextInput,
-    View,
-    type TextInputInstance,
-} from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { DepthChip, DepthRows, depthsOf } from '@/components/depth';
 import { FileChip } from '@/components/message';
 import { ModelList } from '@/components/model-list';
 import { Picture } from '@/components/picture';
 import { attempt, toast } from '@/components/toast';
-import { Card, IconButton, Line, Row, Sheet, Txt } from '@/components/ui';
+import { Card, IconButton, Line, Row, Sheet, Toggle, Txt } from '@/components/ui';
 import { reason, upload, type Picked } from '@/lib/api';
 import { drafts } from '@/lib/drafts';
 import { t } from '@/lib/i18n';
@@ -82,6 +74,7 @@ export function Composer(props: ComposerProps) {
     const [text, setText] = useState(drafts.get(draftKey) ?? '');
     // The words that a dictation is added to when it is ready.
     const typed = useRef(text);
+    const place = useRef(draftKey);
     const [files, setFiles] = useState<Attached[]>(
         (props.files ?? []).map((card) => ({ key: card.uid, name: card.name, card })),
     );
@@ -104,6 +97,23 @@ export function Composer(props: ComposerProps) {
         }
     }, [editing]);
     useEffect(() => () => dictating.current?.drop(), []);
+
+    const isEditing = editing !== undefined;
+    useEffect(() => {
+        if (place.current !== draftKey) {
+            drafts.move(place.current, draftKey);
+            place.current = draftKey;
+        }
+        if (isEditing) {
+            return;
+        }
+        const show = (words: string) => {
+            typed.current = words;
+            setText(words);
+        };
+
+        return drafts.open(draftKey, show);
+    }, [draftKey, isEditing]);
 
     const uploading = files.some((file) => !file.card);
     const ready = (text.trim() !== '' || files.length > 0) && !uploading && !sending;
@@ -344,12 +354,11 @@ export function Composer(props: ComposerProps) {
                         disabled={depth === 'research'}
                         onPress={() => props.onWeb(!web)}
                         end={
-                            <Switch
+                            <Toggle
                                 value={searches}
                                 disabled={depth === 'research'}
-                                accessibilityLabel={t('Search the internet')}
-                                trackColor={{ true: colors.brand, false: colors.fill }}
-                                onValueChange={props.onWeb}
+                                label={t('Search the internet')}
+                                onChange={props.onWeb}
                             />
                         }
                     />

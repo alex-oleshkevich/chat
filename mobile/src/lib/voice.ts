@@ -22,7 +22,7 @@ const OPTIONS = {
 };
 const LONGEST_MS = 10 * 60_000;
 
-async function listenMode(on: boolean) {
+export async function listenMode(on: boolean) {
     await setAudioModeAsync({ allowsRecording: on, playsInSilentMode: true, interruptionMode: 'doNotMix' });
 }
 
@@ -116,6 +116,7 @@ interface Piece {
     /** Nothing while this part of the answer is still being written. */
     sound: string | null;
     parts: number;
+    letters: number[];
 }
 
 const WAIT_MS = 300;
@@ -123,23 +124,22 @@ const WAIT_MS = 300;
 let player: AudioPlayer | undefined;
 let playing: AbortController | undefined;
 
+const others: (() => void)[] = [];
+
+/** What else stops when the person begins to speak or another sound begins. */
+export const onHush = (stop: () => void) => void others.push(stop);
+
 export function hush() {
     playing?.abort();
+    others.forEach((stop) => stop());
 }
 
 /** Reads an answer aloud part by part. Only one answer sounds at a time. */
 export async function readAloud(path: string, onSound: () => void = () => undefined): Promise<void> {
     playing?.abort();
     const { signal } = (playing = new AbortController());
-    const load = async (part: number): Promise<{ uri: string; parts: number }> => {
-        for (;;) {
-            const { sound, parts } = await send<Piece>('POST', path, { part }, signal);
-            if (sound !== null) {
-                return { uri: keep(sound, part), parts };
-            }
-            await pause(WAIT_MS, signal);
-        }
-    };
+    // Two names in turn, because one still sounds.
+    const load = (part: number) => loadPart(path, part, signal, `answer-${part % 2}`);
 
     try {
         await listenMode(false);
@@ -158,11 +158,22 @@ export async function readAloud(path: string, onSound: () => void = () => undefi
     }
 }
 
-// The players of phones read files and not data addresses. Two names in turn, because one still sounds.
-function keep(sound: string, part: number) {
+/** A part of an answer as a file, as soon as its voice is made. */
+export async function loadPart(path: string, part: number, signal: AbortSignal, name: string) {
+    for (;;) {
+        const { sound, ...about } = await send<Piece>('POST', path, { part }, signal);
+        if (sound !== null) {
+            return { ...about, uri: keep(sound, name) };
+        }
+        await pause(WAIT_MS, signal);
+    }
+}
+
+// The players of phones read files and not data addresses.
+function keep(sound: string, name: string) {
     const [head, data] = sound.split(',');
     const ending = head.includes('wav') ? 'wav' : head.includes('ogg') ? 'ogg' : 'mp3';
-    const file = copyAt('voice', `answer-${part % 2}.${ending}`);
+    const file = copyAt('voice', `${name}.${ending}`);
     file.create({ overwrite: true });
     file.writeSync(data, { encoding: 'base64' });
 

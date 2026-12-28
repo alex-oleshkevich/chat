@@ -7,6 +7,8 @@ description: Keeps the screens, dialogs and mockups of this app free of needless
 
 A screen holds only what a person needs to choose or press. Everything else hides the main action.
 
+How it looks is in `web-style` for the website, `admin-style` for the admin area and `mobile-style` for the app.
+
 ## Text
 
 - No explanation under a clear name. If a name needs one, find a better name.

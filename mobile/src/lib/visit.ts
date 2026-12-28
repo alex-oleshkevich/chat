@@ -9,7 +9,10 @@ export function go(router: ImperativeRouter, link: string, title = '') {
     const chat = chatOf(link);
     const place = PLACES.find((path) => path === link);
     if (chat) {
-        router.navigate({ pathname: '/c/[uid]', params: { uid: chat.uid } });
+        router.navigate({
+            pathname: '/c/[uid]',
+            params: { uid: chat.uid, ...(chat.message ? { at: String(chat.message) } : {}) },
+        });
     } else if (place) {
         router.navigate(place);
     } else {

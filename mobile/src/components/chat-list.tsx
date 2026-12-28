@@ -8,6 +8,7 @@ import {
     FolderIcon,
     FolderOpenIcon,
     FolderPlusIcon,
+    ListIcon,
     MessageSquareIcon,
     PencilIcon,
     PinIcon,
@@ -16,22 +17,13 @@ import {
     SearchIcon,
     Trash2Icon,
     UsersIcon,
-    XIcon,
 } from 'lucide-react-native';
 import { useDeferredValue, useState } from 'react';
-import {
-    ActivityIndicator,
-    FlatList,
-    Pressable,
-    RefreshControl,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-} from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View } from 'react-native';
 
 import { NewsDot } from '@/components/bell';
 import { FolderSheet } from '@/components/folder-sheet';
+import { Marked, SearchField } from '@/components/search';
 import { attempt, toast } from '@/components/toast';
 import { Button, Card, IconButton, Line, Nothing, Row, Sheet, Txt, Waiting } from '@/components/ui';
 import { reason, send } from '@/lib/api';
@@ -49,23 +41,6 @@ interface Found {
     message_id?: number | null;
     /** In how many more messages of the chat the words are. */
     more: number;
-}
-
-/** The server puts the found words between two control characters. */
-function Marked({ text }: { text: string }) {
-    const { text: color } = useColors();
-    const plain = text.replace(/\]\([^)]*\)?|[*_`#[\]|]+/g, '').replace(/\s+/g, ' ');
-
-    return plain.split('\u0002').map((piece, index) => {
-        const [marked, rest] = index === 0 ? ['', piece] : piece.split('\u0003');
-
-        return (
-            <Text key={index}>
-                {marked !== '' && <Text style={{ color, fontFamily: FONTS.medium }}>{marked}</Text>}
-                {rest}
-            </Text>
-        );
-    });
 }
 
 /** Pinned chats first, then by the days a person remembers. */
@@ -187,7 +162,8 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
         setPulled(false);
     }
 
-    const open = (uid: string) => router.navigate({ pathname: '/c/[uid]', params: { uid } });
+    const open = (uid: string, at?: number | null) =>
+        router.navigate({ pathname: '/c/[uid]', params: { uid, ...(at ? { at: String(at) } : {}) } });
 
     function draw(line: Line) {
         switch (line.type) {
@@ -246,19 +222,7 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
 
     return (
         <View style={{ flex: 1 }}>
-            <View style={[styles.search, { backgroundColor: colors.card }]}>
-                <SearchIcon size={18} color={colors.muted} />
-                <TextInput
-                    value={text}
-                    placeholder={t('Search')}
-                    placeholderTextColor={colors.muted}
-                    accessibilityLabel={t('Search')}
-                    returnKeyType="search"
-                    style={{ flex: 1, paddingVertical: 10, color: colors.text, fontFamily: FONTS.normal, fontSize: 16 }}
-                    onChangeText={setText}
-                />
-                {text !== '' && <IconButton small icon={XIcon} label={t('Clear')} onPress={() => setText('')} />}
-            </View>
+            <SearchField value={text} label={t('Search')} style={{ marginHorizontal: 16 }} onChange={setText} />
             {query !== '' ? (
                 <FlatList
                     data={found.data ?? []}
@@ -286,7 +250,7 @@ export function ChatList({ current, bottom = 24 }: ChatListProps) {
                                     </>
                                 )
                             }
-                            onPress={() => open(item.uid)}
+                            onPress={() => open(item.uid, item.message_id)}
                         />
                     )}
                 />
@@ -418,9 +382,11 @@ interface ChatMenuProps {
     onClose: () => void;
     /** The chat was put away while it is open. */
     onAway?: () => void;
+    /** The way to the questions of the chat, when it is open. */
+    onContents?: () => void;
 }
 
-export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
+export function ChatMenu({ chat, onClose, onAway, onContents }: ChatMenuProps) {
     const colors = useColors();
     const router = useRouter();
     const queries = useQueryClient();
@@ -454,10 +420,23 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
         return null;
     }
     const base = `/chats/${chat.uid}`;
+    const contents = onContents && (
+        <Card>
+            <Row
+                icon={ListIcon}
+                title={t('Contents and search in this chat')}
+                onPress={() => {
+                    close();
+                    onContents();
+                }}
+            />
+        </Card>
+    );
 
     if (chat.temporary) {
         return (
             <Sheet open title={t('Temporary chat')} onClose={close}>
+                {contents}
                 <Card>
                     <Row
                         icon={BookmarkIcon}
@@ -474,7 +453,7 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
                         onPress={() =>
                             void change(send('DELETE', base)).then((gone) => {
                                 if (gone) {
-                                    drafts.delete(chat.uid);
+                                    drafts.set(`temporary:${chat.uid}`, '');
                                     onAway?.();
                                     toast(t('The chat is deleted for good.'));
                                 }
@@ -533,6 +512,7 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
 
     return (
         <Sheet open title={chat.title || t('New chat')} onClose={close}>
+            {contents}
             <Card>
                 <Row
                     icon={UsersIcon}
@@ -596,16 +576,6 @@ export function ChatMenu({ chat, onClose, onAway }: ChatMenuProps) {
 }
 
 const styles = StyleSheet.create({
-    search: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 9,
-        marginHorizontal: 16,
-        paddingLeft: 14,
-        paddingRight: 4,
-        minHeight: 44,
-        borderRadius: 14,
-    },
     title: {
         minHeight: 40,
         marginTop: 6,

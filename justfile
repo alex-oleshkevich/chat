@@ -10,6 +10,10 @@ setup:
     grep -q '^APP_KEY=.' .env || cargo run -- key:generate
     cargo run -- migrate
 
+# Install the agent skills pinned in apm.yml into .agents/skills
+install-skills *args:
+    uvx --from apm-cli==0.40.2 apm install "$@"
+
 # Server and frontend with reload: http://localhost:8000
 dev:
     #!/usr/bin/env bash
