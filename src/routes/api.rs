@@ -7,6 +7,7 @@ use crate::http::handlers::{
     answers, api, artifacts, chats, connections, files, folders, loops, messages, notices, screens, search, skills,
     timezones, voice,
 };
+use crate::http::handlers::{attention, drafts, queue};
 
 pub fn routes(route: &mut Router) {
     route
@@ -31,6 +32,17 @@ pub fn routes(route: &mut Router) {
             route.get("/chats/{uid}/messages/{id}/sources/{number}", messages::source);
             route.put("/chats/{uid}/messages/{id}/steps/{call}", screens::decide);
             route.delete("/chats/{uid}/answer", answers::destroy);
+            route.put("/chats/{uid}/attention", attention::update);
+            route.get("/chats/{uid}/queue", queue::index);
+            route
+                .post("/chats/{uid}/queue", queue::store)
+                .middleware(Throttle::per_minute(120).bucket("queue"));
+            route.put("/chats/{uid}/queue", queue::update);
+            route.delete("/chats/{uid}/queue/{client_id}", queue::destroy);
+            route.get("/drafts/{place}", drafts::show);
+            route
+                .put("/drafts/{place}", drafts::update)
+                .middleware(Throttle::per_minute(240).bucket("drafts"));
             route
                 .middleware(Throttle::per_minute(60).bucket("answers"))
                 .group(|route| {
@@ -84,5 +96,7 @@ pub fn routes(route: &mut Router) {
             route.put("/inbox/{id}", notices::close);
             route.post("/devices", notices::store_device);
             route.delete("/devices", notices::destroy_device);
+            route.get("/wishes", api::wishes);
+            route.put("/wishes", notices::update_wishes);
         });
 }

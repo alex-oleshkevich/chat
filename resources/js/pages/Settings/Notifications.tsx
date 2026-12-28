@@ -18,6 +18,7 @@ import { useInstall } from '@/lib/installed';
 import { canPush, subscribe, subscription, unsubscribe } from '@/lib/push';
 
 interface Wishes {
+    answer: boolean;
     ask: boolean;
     loop: boolean;
     money: boolean;
@@ -27,11 +28,12 @@ interface Wishes {
     quiet_to: string;
 }
 
-type Topic = 'ask' | 'loop' | 'money' | 'team';
+type Topic = 'answer' | 'ask' | 'loop' | 'money' | 'team';
 
 export default function Notifications({ wishes, push_key }: { wishes: Wishes; push_key: string }) {
     const [wanted, setWanted] = useState(wishes);
-    const topics: Record<Topic, [string, string]> = {
+    const topics: Record<Topic, [string, string?]> = {
+        answer: [t('An answer is ready')],
         ask: [t('My decision is needed'), t('An action waits for your yes')],
         loop: [t('A task brought news or failed'), t('Without changes we do not write')],
         money: [t('Spending'), t('Limits and requests to raise them')],
@@ -61,12 +63,14 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
                             {t('We write only when something is needed from you or what you waited for is ready.')}
                         </p>
                         <ul className="divide-y border-y">
-                            {(Object.entries(topics) as [Topic, [string, string]][]).map(([topic, [title, about]]) => (
+                            {(Object.entries(topics) as [Topic, [string, string?]][]).map(([topic, [title, about]]) => (
                                 <li key={topic}>
                                     <label className="flex items-center justify-between gap-4 py-2.5">
                                         <span>
                                             <span className="block font-medium">{title}</span>
-                                            <span className="text-[13px] text-muted-foreground">{about}</span>
+                                            {about && (
+                                                <span className="text-[13px] text-muted-foreground">{about}</span>
+                                            )}
                                         </span>
                                         <Switch
                                             checked={wanted[topic]}

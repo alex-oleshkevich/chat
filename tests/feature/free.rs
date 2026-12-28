@@ -192,6 +192,42 @@ async fn free_answers_of_a_day_are_counted(app: Application) -> laravel::Result<
 }
 
 #[laravel::test]
+async fn questions_in_line_go_on_for_free_when_the_person_says_so(app: Application) {
+    let (user, _) = guest_of_gemma().await;
+    trial(TRIAL).await;
+    let uid = start_chat(&app, &user, "What is new?").await;
+    settled(&app, &user, &uid).await;
+
+    trial(0).await;
+    for text in ["And now?", "And then?"] {
+        app.post(format!("/c/{uid}/queue"))
+            .acting_as(&user)
+            .json(json!({ "client_id": format!("client-{text}"), "content": text }))
+            .await
+            .assert_ok();
+    }
+    assert_eq!(settled(&app, &user, &uid).await.len(), 2);
+
+    app.put(format!("/c/{uid}/queue"))
+        .acting_as(&user)
+        .json(json!({ "free": true }))
+        .await
+        .assert_ok();
+    let mut messages = Vec::new();
+    for _ in 0..200 {
+        messages = settled(&app, &user, &uid).await;
+        if messages.len() == 6 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(
+        (&messages[3]["model_name"], &messages[5]["model_name"]),
+        (&json!("gemma"), &json!("gemma"))
+    );
+}
+
+#[laravel::test]
 async fn the_spare_free_model_stands_in_openly(app: Application) -> laravel::Result<()> {
     let (user, _) = guest_of_gemma().await;
     let uid = begin(&app, &user, "broken").await;

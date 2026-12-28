@@ -14,6 +14,7 @@ import { usePage } from '@inertiajs/react';
 import {
     memo,
     useEffect,
+    useEffectEvent,
     useImperativeHandle,
     useRef,
     useState,
@@ -52,12 +53,12 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
+import { claimDrafts, moveDraft, OpenDraft, readDraft } from '@/lib/drafts';
+import type { Waiting } from '@/lib/line';
 import { useFree } from '@/lib/plan';
-import { drafts, usePreference } from '@/lib/storage';
+import { usePreference } from '@/lib/storage';
 import type { Depth, FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
 import { cn } from 'cn';
-
-const DRAFT_DELAY = 300;
 
 export interface ComposerHandle {
     focus: () => void;
@@ -85,7 +86,8 @@ interface ComposerProps {
     pointed?: Pointed;
     onLetGo?: () => void;
     listSide?: 'above' | 'below';
-    onSend: (question: Outgoing) => void;
+    /** False when the question was refused and has come back. */
+    onSend: (question: Outgoing) => Promise<boolean>;
     answering?: boolean;
     onStop?: () => unknown;
     /** Begins a conversation by voice. */
@@ -102,16 +104,32 @@ function calledSkill(text: string) {
 const TYPING_EVERY = 2500;
 const CALL = /(^|\s)@/;
 const NO_FILES: FileCard[] = [];
+const EMPTY_SKILL = {
+    about: '',
+    instructions: '',
+    fields: [],
+    number: 0,
+    shared: false,
+    mine: false,
+    author: '',
+    updated_at: 0,
+};
 const touch = matchMedia('(pointer: coarse)');
 
 export const Composer = memo(function Composer(props: ComposerProps) {
     const { draftKey, models, modelId, onSend, answering = false, disabled = false } = props;
-    const { voice, internet } = usePage().props;
+    const { user, voice, internet } = usePage().props;
     // The text lives in the field itself: a letter must not cost a render.
-    const [empty, setEmpty] = useState(() => !drafts.read(draftKey).trim());
+    const [saved] = useState(() => {
+        claimDrafts(user?.id);
+
+        return readDraft(draftKey);
+    });
+    const [empty, setEmpty] = useState(!saved);
     const [enterKey] = usePreference<'send' | 'newline'>('enter', 'send');
     const input = useRef<HTMLTextAreaElement>(null);
-    const draftTimer = useRef(0);
+    const draft = useRef<OpenDraft>(undefined);
+    const place = useRef(draftKey);
     const picker = useRef<PickerHandle>(null);
     const attached = useAttachments(props.files ?? NO_FILES);
     const [skill, setSkill] = useState(props.skill ?? null);
@@ -119,7 +137,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const [called, setCalled] = useState<string>();
     const list = useRef<SkillListHandle>(null);
     const typedAt = useRef(0);
-    const [callsAi, setCallsAi] = useState(() => CALL.test(drafts.read(draftKey)));
+    const [callsAi, setCallsAi] = useState(() => CALL.test(saved));
 
     const free = useFree(props.room);
     const chosen = models.find((candidate) => candidate.id === modelId);
@@ -137,38 +155,53 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
 
     function noteChange() {
+        draft.current?.note();
+        showChange();
+        if (props.room && input.current?.value.trim() && Date.now() - typedAt.current > TYPING_EVERY) {
+            typedAt.current = Date.now();
+            props.onTyping?.();
+        }
+    }
+
+    function showChange() {
         const text = input.current?.value ?? '';
         setEmpty(!text.trim());
         setCalled(calledSkill(text));
         if (props.room) {
             setCallsAi(CALL.test(text));
-            if (text.trim() && Date.now() - typedAt.current > TYPING_EVERY) {
-                typedAt.current = Date.now();
-                props.onTyping?.();
-            }
         }
-        clearTimeout(draftTimer.current);
-        draftTimer.current = window.setTimeout(() => drafts.write(draftKey, text), DRAFT_DELAY);
     }
 
+    const showDraft = useEffectEvent(showChange);
     useEffect(() => {
-        const field = input.current;
+        if (!input.current) {
+            return;
+        }
+        if (place.current !== draftKey) {
+            moveDraft(place.current, draftKey);
+            place.current = draftKey;
+        }
+        const open = new OpenDraft(draftKey, input.current, showDraft);
+        draft.current = open;
+        open.show(readDraft(draftKey));
 
-        return () => {
-            clearTimeout(draftTimer.current);
-            drafts.write(draftKey, field?.value ?? '');
-        };
+        return () => open.close();
     }, [draftKey]);
 
     useImperativeHandle(props.ref, () => ({
         focus: () => input.current?.focus(),
         attach: (files) => (files ? void attached.add(files) : picker.current?.open()),
-        put({ text, files, depth }) {
+        put({ text, files, skill: used, depth }) {
             const field = input.current;
             if (depth) {
                 setDepth(depth);
             }
             attached.set((known) => [...known, ...files]);
+            if (used) {
+                // Its fields are filled in and stand in the text already.
+                setSkill({ ...EMPTY_SKILL, ...used });
+                setFilled({});
+            }
             if (field) {
                 field.value = field.value.trim() ? `${text}\n\n${field.value}` : text;
                 field.focus();
@@ -186,15 +219,15 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             }
             field.value = '';
             noteChange();
-            drafts.write(draftKey, '');
             const words = skill ? [toWords(skill.fields, filled), text].filter(Boolean).join('\n\n') : text;
-            onSend({
+            const sending = onSend({
                 text: words || skill?.title || '',
                 files: attached.files,
                 depth,
                 callsAi: !props.room || skill !== null || CALL.test(text),
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
             });
+            void draft.current?.leave(text, sending);
             attached.set([]);
             setSkill(null);
             setFilled({});
@@ -306,7 +339,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 autoFocus={!touch.matches}
                 rows={1}
                 dir="auto"
-                defaultValue={drafts.read(draftKey)}
+                defaultValue={saved}
                 disabled={disabled}
                 aria-label={t('Message')}
                 placeholder={
@@ -464,14 +497,15 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 });
 
 interface QueueProps {
-    questions: Outgoing[];
+    questions: Waiting[];
     paused: boolean;
-    onEdit: (index: number) => void;
-    onRemove: (index: number) => void;
+    reason: string | null;
+    onEdit: (question: Waiting) => void;
+    onRemove: (id: string) => void;
     onResume: () => void;
 }
 
-export function Queue({ questions, paused, onEdit, onRemove, onResume }: QueueProps) {
+export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }: QueueProps) {
     if (questions.length === 0) {
         return null;
     }
@@ -488,18 +522,19 @@ export function Queue({ questions, paused, onEdit, onRemove, onResume }: QueuePr
                     <span className="truncate text-muted-foreground">{t('one by one, Stop pauses them')}</span>
                 )}
             </header>
+            {paused && reason && <p className="pb-1 text-muted-foreground">{reason}</p>}
             <ol className="max-h-36 overflow-y-auto">
-                {questions.map((question, index) => (
-                    <li key={`${index}-${question.text}`} className="flex items-center gap-1">
+                {questions.map((question) => (
+                    <li key={question.id} className="flex items-center gap-1">
                         <button
                             type="button"
                             className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start"
                             title={t('Edit')}
-                            onClick={() => onEdit(index)}
+                            onClick={() => onEdit(question)}
                         >
                             {question.text || question.files.map((file) => file.name).join(', ')}
                         </button>
-                        <IconButton label={t('Remove from the line')} onClick={() => onRemove(index)}>
+                        <IconButton label={t('Remove from the line')} onClick={() => onRemove(question.id)}>
                             <XIcon />
                         </IconButton>
                     </li>

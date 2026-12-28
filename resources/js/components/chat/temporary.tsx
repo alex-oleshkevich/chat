@@ -6,9 +6,9 @@ import { IconButton } from '@/components/icon-button';
 import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
 import { patchChat } from '@/lib/chat-actions';
+import { forgetWords } from '@/lib/drafts';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { forgetTexts } from '@/lib/storage';
 import { cn } from 'cn';
 
 export function TemporarySwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
@@ -49,7 +49,7 @@ export function TemporaryActions({ uid }: { uid: string }) {
         try {
             await send('DELETE', `/c/${uid}`);
             // The composer writes its text down once more when it leaves the page.
-            router.visit('/', { onFinish: () => setTimeout(() => forgetTexts(uid)) });
+            router.visit('/', { onFinish: () => setTimeout(() => forgetWords(`temporary:${uid}`)) });
             toast(t('The chat is deleted for good.'));
         } catch (error) {
             toast.error(reason(error));

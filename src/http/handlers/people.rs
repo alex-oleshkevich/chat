@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::chats::{self, Chat};
 use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::queue;
 use crate::models::{Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::live::Live;
@@ -214,6 +215,7 @@ pub async fn destroy(
     db::query!("DELETE FROM chat_members WHERE chat_id = {chat_id} AND user_id = {id}")
         .delete()
         .await?;
+    queue::clear(chat_id, id).await?;
     live.wake(chat_id);
 
     Ok(Json(described(&chat).await?))

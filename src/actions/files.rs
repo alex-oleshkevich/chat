@@ -212,6 +212,15 @@ pub async fn attach(message_id: i64, file_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
+pub async fn discard(id: i64) -> laravel::Result<()> {
+    let now = now_ms();
+    db::query!("UPDATE files SET deleted_at = {now} WHERE id = {id} AND deleted_at IS NULL")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
 pub async fn of_message(message_id: i64) -> laravel::Result<Vec<StoredFile>> {
     db::query!(
         "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note

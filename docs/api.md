@@ -39,6 +39,36 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
 
+### Questions in line
+
+While an answer is being written, further questions wait on the server and go out one by one, with every app closed.
+
+| Request | What it does |
+|---|---|
+| `GET /chats/{uid}/queue` | the questions of this person that wait here |
+| `POST /chats/{uid}/queue` | adds one: the same fields as a question, except `replaces`. When nothing is being answered it goes out at once. `?paused=true` keeps it until the person goes on |
+| `PUT /chats/{uid}/queue` | goes on after a pause. `model_id` and `web`, when given, are used for all that wait |
+| `DELETE /chats/{uid}/queue/{client_id}` | takes one out. `404` means it has gone to the chat already, so to edit a question take it out first and then add it again |
+
+`GET`, `POST` and `PUT` give the line:
+
+```
+{ "questions": […], "paused": false, "reason": null, "status": null, "others": 0 }
+```
+
+A question has the fields it was asked with, `files` and `skill` as cards, and `created_at`. The line is `paused` after an answer that failed, was stopped or was cut, until another one ends well or the person goes on. It is also paused when a question was refused: then `reason` says why in the person's language and `status` is the code, `402` for a used up plan. `others` counts the questions of other people in a shared chat; their words are never shown.
+
+### Drafts
+
+What is typed and not sent is the same on every device.
+
+| Request | What it does |
+|---|---|
+| `GET /drafts/{place}` | `{ "content", "version" }`. The place is the `uid` of a chat, or `new:<folder id>` for a chat that is not begun, `new:0` without a folder. A temporary chat has no draft here |
+| `PUT /drafts/{place}` | `{ "content", "version" }` with the version the words were written over. An empty text removes the draft, and the spaces around a text are dropped |
+
+`PUT` always gives the draft as it stands. When its `content` is not what was sent, spaces around it aside, another device was first and nothing was saved: put the two texts together and send the result with the new `version`. Send it a second or two after the last letter and not on every one.
+
 `client_id` is made by the app, 8 to 64 letters. Sending the same one again does not ask twice, so a request may be repeated after a lost connection.
 
 ## Live events
@@ -49,10 +79,13 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 |---|---|
 | `chat` | a change, by its `type`: `message` (whole message), `delta` (more words), `thinking`, `step` (a tool), `draft` (a piece of an artifact being written), `head` (the open branch), `title` |
 | `people` | who is in the chat and who is typing |
+| `queue` | the line of this person, in the form above. It comes first after connecting and then on every change |
 | `reset` | the cursor is too old, read the messages again |
 | `gone` | the person has no access any more |
 
 A message with a `summary` is where a long chat was folded: the model goes on with this text instead of the messages above it.
+
+A person is called back by a notice when an answer took half a minute or longer and the chat is on none of their screens. An open stream counts as a screen. An app that goes to the background closes the stream, or adds `&tab=<name>` to its address and sends `PUT /chats/{uid}/attention` with `{ "tab": "<name>", "away": true }`, and `false` when it is back.
 
 The types of messages and events are in `resources/js/types.ts` and `resources/js/lib/chat.ts`; the website uses the same ones.
 
@@ -80,7 +113,7 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 
 ## The rest
 
-`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
+`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all), `PUT /inbox/{id}` (done), `GET` and `PUT /wishes` (which notices come to the devices: `answer`, `ask`, `loop`, `money`, `team`, then `show_text`, `quiet_from`, `quiet_to`, `timezone`), `POST /folders`, `PUT` and `DELETE /folders/{id}`.
 
 ## Only on the website for now
 

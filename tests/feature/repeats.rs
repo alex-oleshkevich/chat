@@ -133,6 +133,30 @@ async fn a_run_whose_tools_had_no_money_says_so(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn a_run_with_money_for_a_shorter_video_says_so(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("film-model", "video").await;
+    db::query!("UPDATE ai_models SET unit_nano = 1000000000 WHERE slug = 'film-model'")
+        .update()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 9900000000")
+        .update()
+        .await?;
+    let uid = plan(&app, &user, "say nothing and make a video", false).await;
+
+    run_due(&app, &user, &uid).await;
+
+    let reason = db::query!("SELECT reason FROM loop_runs").scalar::<String>().await?;
+    assert_eq!(
+        reason.as_deref(),
+        Some("What is left of your limit is enough for a video of 4 seconds.")
+    );
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_run_leaves_money_for_its_own_searches(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;

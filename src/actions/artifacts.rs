@@ -17,6 +17,8 @@ const MAX_CONTENT: usize = 2_000_000;
 /// Stands in a page before the id of a picture, so versions stay small.
 const PICTURE: &str = "file:";
 const MOST_PICTURES: usize = 30;
+/// A page may name one picture many times, and each time it is written in full.
+const HEAVIEST: usize = 40 * 1024 * 1024;
 const ULID_LEN: usize = 26;
 /// The fonts a page may name, all with Latin and Cyrillic letters. They lie in `public/fonts`.
 const FONTS: [&str; 16] = [
@@ -321,9 +323,12 @@ pub async fn dressed(artifact: &Artifact) -> laravel::Result<String> {
         return Ok(html);
     }
     for (mark, picture) in pictures(artifact).await? {
-        html = html.replace(&mark, &picture);
+        if html.len() + html.matches(&mark).count() * picture.len() <= HEAVIEST {
+            html = html.replace(&mark, &picture);
+        }
     }
-    if FONTS.iter().any(|font| html.contains(font)) {
+    let written = html.to_ascii_lowercase();
+    if FONTS.iter().any(|font| written.contains(&font.to_ascii_lowercase())) {
         // The editor takes everything marked like this out of the page before it is saved.
         let link = format!(
             "<link rel=\"stylesheet\" href=\"{}all.css\" data-inspector>",

@@ -231,7 +231,7 @@ async fn paid_work_takes_its_cost_with_the_markup_from_the_plan(_app: Applicatio
     assert_eq!((standing.spent_nano, standing.settled_nano), (21_000_000, 21_000_000));
     assert_eq!(reports::costs(Some(id), "").await?.ai_nano, 7_000_000);
 
-    db::query!("UPDATE platform SET trial_nano = 21000000 + 119999999, own_keys_open = 1")
+    db::query!("UPDATE platform SET trial_nano = 21000000 + 29999999, own_keys_open = 1")
         .update()
         .await?;
     assert!(media::search(&work, "weather").await.is_err());

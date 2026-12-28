@@ -8,6 +8,7 @@ use crate::http::handlers::{
     messages, notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, timezones,
     videos, voice, webhooks, workspaces,
 };
+use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
 
 pub fn routes(route: &mut Router) {
@@ -114,6 +115,18 @@ pub fn routes(route: &mut Router) {
             route.delete("/c/{uid}/invites/{id}", people::destroy_invite);
             route.put("/c/{uid}/link", people::update_link);
             route.post("/c/{uid}/typing", people::typing);
+            route.put("/c/{uid}/attention", attention::update);
+
+            route.get("/c/{uid}/queue", queue::index);
+            route
+                .post("/c/{uid}/queue", queue::store)
+                .middleware(Throttle::per_minute(120).bucket("queue"));
+            route.put("/c/{uid}/queue", queue::update);
+            route.delete("/c/{uid}/queue/{client_id}", queue::destroy);
+            route.get("/drafts/{place}", drafts::show);
+            route
+                .put("/drafts/{place}", drafts::update)
+                .middleware(Throttle::per_minute(240).bucket("drafts"));
 
             route.get("/connections", connections::index);
             route.get("/connections/list", connections::list);
@@ -159,7 +172,9 @@ pub fn routes(route: &mut Router) {
             route.get("/a/{uid}", artifacts::open);
             route.get("/artifacts/{uid}", artifacts::show);
             route.get("/artifacts/{uid}/raw", artifacts::raw);
-            route.get("/artifacts/{uid}/download", artifacts::download);
+            route
+                .get("/artifacts/{uid}/download", artifacts::download)
+                .middleware(Throttle::per_minute(30).bucket("downloads"));
             route.patch("/artifacts/{uid}", artifacts::update);
             route
                 .post("/artifacts/{uid}/versions", artifacts::store)

@@ -24,12 +24,23 @@ interface SidePanelProps {
     children: ReactNode;
 }
 
+const CLOSING_MS = 250;
+
 export function SidePanel({ whole, roomy, children }: SidePanelProps) {
     const open = children !== null;
     const [gone, setGone] = useState(!open);
     if (open && gone) {
         setGone(false);
     }
+    // Out of the whole screen nothing slides, so the end of the movement cannot be waited for.
+    useEffect(() => {
+        if (open) {
+            return;
+        }
+        const timer = setTimeout(() => setGone(true), CLOSING_MS);
+
+        return () => clearTimeout(timer);
+    }, [open]);
     if (!open && gone) {
         return null;
     }
@@ -46,11 +57,6 @@ export function SidePanel({ whole, roomy, children }: SidePanelProps) {
                           open ? cn('me-2', roomy ? 'w-[58%]' : 'w-95') : 'w-0 opacity-0',
                       )
             }
-            onTransitionEnd={({ target, currentTarget, propertyName }) => {
-                if (target === currentTarget && propertyName === 'width' && !open) {
-                    setGone(true);
-                }
-            }}
         >
             <Kept>
                 {open && (
