@@ -51,7 +51,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                         </SelectGroup>
                     </SelectContent>
                 </Select>
-                <nav aria-label={title} className="hidden w-54 shrink-0 flex-col gap-1 ps-3.5 pb-4 md:flex">
+                <nav aria-label={title} className="hidden w-58 shrink-0 flex-col gap-1 ps-3.5 pb-4 md:flex">
                     {sections.map(({ href, icon: Icon, name }) => (
                         <Link
                             key={href}
@@ -59,7 +59,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                             prefetch
                             aria-current={path === href ? 'page' : undefined}
                             className={cn(
-                                'flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 whitespace-nowrap hover:bg-accent pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:text-muted-foreground',
+                                'flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 whitespace-nowrap hover:bg-accent pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
                                 path === href && 'bg-accent font-medium',
                             )}
                         >

@@ -57,7 +57,7 @@ pub async fn items(user: &User, shelf: &Shelf) -> laravel::Result<(Vec<Item>, bo
              AND v.number = (SELECT max(number) FROM artifact_versions WHERE artifact_id = a.id)
            WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL) i
          LEFT JOIN chats c ON c.id = i.chat_id AND c.deleted_at IS NULL
-         WHERE ({kind} = '' OR i.shelf = {kind}) AND (NOT {starred} OR i.starred = 1)
+         WHERE coalesce(i.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) AND ({kind} = '' OR i.shelf = {kind}) AND (NOT {starred} OR i.starred = 1)
            AND ({text} = '' OR instr(lower(i.words), {text}) > 0 OR instr(i.words, {shelf.q}) > 0)
          ORDER BY i.updated_at DESC LIMIT {more} OFFSET {offset}"
     )

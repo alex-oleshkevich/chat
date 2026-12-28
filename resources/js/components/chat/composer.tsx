@@ -32,6 +32,7 @@ import {
     type PickerHandle,
 } from '@/components/chat/attachments';
 import { ConnectionItems, ConnectionsButton } from '@/components/chat/connections-button';
+import { DepthButton, DepthSection, useDepths } from '@/components/chat/depth';
 import { ModelPicker } from '@/components/chat/model-picker';
 import {
     missing,
@@ -53,7 +54,7 @@ import {
 import { t } from '@/lib/i18n';
 import { useFree } from '@/lib/plan';
 import { drafts, usePreference } from '@/lib/storage';
-import type { FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
+import type { Depth, FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
 import { cn } from 'cn';
 
 const DRAFT_DELAY = 300;
@@ -78,6 +79,8 @@ interface ComposerProps {
     onTyping?: () => void;
     files?: FileCard[];
     skill?: Skill | null;
+    /** How the last question of the chat was asked. */
+    depth?: Depth;
     /** What the person has open and selected beside the chat. */
     pointed?: Pointed;
     onLetGo?: () => void;
@@ -119,7 +122,12 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const [callsAi, setCallsAi] = useState(() => CALL.test(drafts.read(draftKey)));
 
     const free = useFree(props.room);
-    const model = free?.ready ? free.model : models.find((candidate) => candidate.id === modelId);
+    const chosen = models.find((candidate) => candidate.id === modelId);
+    const model = free?.ready ? free.model : chosen;
+    const depths = useDepths(free ? undefined : chosen);
+    const [wanted, setDepth] = useState<Depth>(props.depth ?? 'usual');
+    const depth = depths.includes(wanted) ? wanted : 'usual';
+    const searches = props.web || depth === 'research';
     const uploading = attached.pending.length > 0;
     const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
     const hasWords = !empty || attached.files.length > 0 || skill !== null;
@@ -155,8 +163,11 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     useImperativeHandle(props.ref, () => ({
         focus: () => input.current?.focus(),
         attach: (files) => (files ? void attached.add(files) : picker.current?.open()),
-        put({ text, files }) {
+        put({ text, files, depth }) {
             const field = input.current;
+            if (depth) {
+                setDepth(depth);
+            }
             attached.set((known) => [...known, ...files]);
             if (field) {
                 field.value = field.value.trim() ? `${text}\n\n${field.value}` : text;
@@ -180,12 +191,17 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             onSend({
                 text: words || skill?.title || '',
                 files: attached.files,
+                depth,
                 callsAi: !props.room || skill !== null || CALL.test(text),
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
             });
             attached.set([]);
             setSkill(null);
             setFilled({});
+            // A research takes a lot, so each one is asked for anew.
+            if (wanted === 'research') {
+                setDepth('usual');
+            }
         },
         pick: (chosen: Skill) => {
             if (input.current) {
@@ -325,7 +341,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                                 </IconButton>
                             }
                         />
-                        <DropdownMenuContent side="top" className="w-64">
+                        <DropdownMenuContent side="top" className="w-72">
                             <DropdownMenuItem onClick={() => picker.current?.open()}>
                                 <PaperclipIcon />
                                 {t('Add files')}
@@ -340,6 +356,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                                     onChange={props.onConnectionsChange}
                                 />
                             )}
+                            <DepthSection depths={depths} value={depth} onChange={setDepth} />
                         </DropdownMenuContent>
                     </DropdownMenu>
                     <IconButton
@@ -363,12 +380,13 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            aria-pressed={props.web}
+                            aria-pressed={searches}
+                            disabled={depth === 'research'}
                             aria-label={t('Internet')}
-                            title={props.web ? t('May search the internet') : t('Without the internet')}
+                            title={searches ? t('May search the internet') : t('Without the internet')}
                             className={cn(
                                 'rounded-full pointer-coarse:h-11',
-                                props.web
+                                searches
                                     ? 'bg-brand-soft text-brand hover:bg-brand-soft hover:text-brand'
                                     : 'text-muted-foreground',
                             )}
@@ -378,6 +396,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                             <span className="hidden @lg:inline">{t('Internet')}</span>
                         </Button>
                     )}
+                    <DepthButton depths={depths} value={depth} onChange={setDepth} />
                     {model?.uses_tools && props.onConnectionsChange && (
                         <ConnectionsButton chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
                     )}

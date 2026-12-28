@@ -1,136 +1,123 @@
-import { Head, Link, router } from '@inertiajs/react';
-import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Head } from '@inertiajs/react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
-import { IconButton } from '@/components/icon-button';
 import { SectionHead, Sectioned } from '@/components/section-nav';
 import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
 import { reason, send } from '@/lib/http';
-import { shortDate, t } from '@/lib/i18n';
+import { count, t } from '@/lib/i18n';
+import { cn } from 'cn';
 
-const MOST_LETTERS = 300;
-
-interface Fact {
-    id: number;
+interface Memory {
     text: string;
-    chat_uid: string | null;
+    instructions: string;
     updated_at: number;
 }
 
-async function attempt(work: Promise<unknown>) {
-    try {
-        await work;
-        router.reload({ only: ['facts', 'on'] });
-    } catch (error) {
-        toast.error(reason(error));
-    }
+interface MemoryProps {
+    memory: Memory;
+    on: boolean;
+    most: number;
+    most_instructions: number;
 }
 
-export default function Memory({ facts, on }: { facts: Fact[]; on: boolean }) {
-    const [editing, setEditing] = useState<number>();
+export default function MemoryPage({ memory, on, most, most_instructions: mostInstructions }: MemoryProps) {
+    const [saved, setSaved] = useState(memory);
+    const [text, setText] = useState(memory.text);
+    const [instructions, setInstructions] = useState(memory.instructions);
+    const [remembers, setRemembers] = useState(on);
+    const [saving, setSaving] = useState(false);
+    const isChanged = text !== saved.text || instructions !== saved.instructions;
+    const fits = lettersOf(text) <= most && lettersOf(instructions) <= mostInstructions;
 
-    function add(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault();
-        const form = event.currentTarget;
-        const text = new FormData(form).get('text') as string;
-        void attempt(send('POST', '/settings/memory', { text }));
-        form.reset();
+    async function save() {
+        setSaving(true);
+        try {
+            const next = { text, instructions };
+            const { updated_at } = await send<{ updated_at: number }>('PUT', '/settings/memory', {
+                ...next,
+                updated_at: saved.updated_at,
+            });
+            setSaved({ ...next, updated_at });
+            toast(t('Saved.'));
+        } catch (error) {
+            toast.error(reason(error));
+        } finally {
+            setSaving(false);
+        }
+    }
+
+    async function turn(next: boolean) {
+        setRemembers(next);
+        try {
+            await send('PUT', '/settings/memory/on', { on: next });
+        } catch (error) {
+            setRemembers(!next);
+            toast.error(reason(error));
+        }
     }
 
     return (
         <Sectioned title={t('Settings')} sections={useMySections()}>
-            <Head title={t('Memory')} />
-            <div className="max-w-2xl">
-                <SectionHead title={t('Memory')}>
-                    <label className="flex items-center gap-2.5">
-                        {t('Remember')}
-                        <Switch
-                            checked={on}
-                            onCheckedChange={(next) => attempt(send('PUT', '/settings/memory', { on: next }))}
-                        />
-                    </label>
-                </SectionHead>
-                <p className="-mt-1 mb-5 text-muted-foreground">
-                    {t(
-                        'Everything the models remember about you is here. A new line appears when you add it or ask to remember something in a chat. Shared chats never see this list.',
-                    )}
-                </p>
-                <form className="mb-4 flex gap-2" onSubmit={add}>
-                    <Input
-                        name="text"
-                        required
-                        maxLength={MOST_LETTERS}
+            <Head title={t('Instructions and memory')} />
+            <div className="flex max-w-2xl flex-col gap-8">
+                <section>
+                    <SectionHead title={t('How to answer you')} />
+                    <Textarea
                         dir="auto"
-                        aria-label={t('What to remember')}
-                        placeholder={t('For example: prices in euros, answers without exclamation marks')}
+                        aria-label={t('How to answer you')}
+                        className="max-h-[30vh] min-h-28"
+                        placeholder={t('For example: answer briefly, start with the main thing, prices in euros')}
+                        value={instructions}
+                        onChange={(event) => setInstructions(event.target.value)}
                     />
-                    <Button type="submit" className="h-10">
-                        <PlusIcon />
-                        {t('Add')}
-                    </Button>
-                </form>
-                <ul className="divide-y">
-                    {facts.map((fact) =>
-                        editing === fact.id ? (
-                            <li key={fact.id} className="py-2.5">
-                                <form
-                                    className="flex gap-2"
-                                    onSubmit={(event) => {
-                                        event.preventDefault();
-                                        const text = new FormData(event.currentTarget).get('text');
-                                        setEditing(undefined);
-                                        void attempt(send('PUT', `/settings/memory/${fact.id}`, { text }));
-                                    }}
-                                >
-                                    <Input
-                                        name="text"
-                                        autoFocus
-                                        required
-                                        maxLength={MOST_LETTERS}
-                                        dir="auto"
-                                        aria-label={t('What to remember')}
-                                        defaultValue={fact.text}
-                                    />
-                                    <Button type="submit" className="h-10">
-                                        {t('Save')}
-                                    </Button>
-                                </form>
-                            </li>
-                        ) : (
-                            <li key={fact.id} className="flex items-center gap-2 py-2.5">
-                                <p dir="auto" className="min-w-0 flex-1 wrap-anywhere">
-                                    {fact.text}
-                                    {fact.chat_uid && (
-                                        <Link
-                                            href={`/c/${fact.chat_uid}`}
-                                            className="ms-2 text-[13px] text-muted-foreground hover:text-foreground"
-                                        >
-                                            {t('from a chat')}
-                                        </Link>
-                                    )}
-                                </p>
-                                <time className="px-2 text-[13px] whitespace-nowrap text-muted-foreground">
-                                    {shortDate(fact.updated_at)}
-                                </time>
-                                <IconButton label={t('Edit')} onClick={() => setEditing(fact.id)}>
-                                    <PencilIcon />
-                                </IconButton>
-                                <IconButton
-                                    label={t('Forget')}
-                                    onClick={() => attempt(send('DELETE', `/settings/memory/${fact.id}`))}
-                                >
-                                    <Trash2Icon />
-                                </IconButton>
-                            </li>
-                        ),
-                    )}
-                </ul>
-                {facts.length === 0 && <p className="text-muted-foreground">{t('Nothing is remembered yet.')}</p>}
+                    <Room letters={lettersOf(instructions)} most={mostInstructions} />
+                </section>
+                <section>
+                    <SectionHead title={t('Memory')}>
+                        <Switch aria-label={t('Use the memory')} checked={remembers} onCheckedChange={turn} />
+                    </SectionHead>
+                    <Textarea
+                        dir="auto"
+                        aria-label={t('Memory')}
+                        className="max-h-[45vh] min-h-64"
+                        placeholder={t('For example: I run a coffee shop in Gdansk, my daughter is allergic to nuts')}
+                        value={text}
+                        onChange={(event) => setText(event.target.value)}
+                    />
+                    <Room letters={lettersOf(text)} most={most} />
+                </section>
+                <Button
+                    className="self-start pointer-coarse:h-11"
+                    disabled={saving || !isChanged || !fits}
+                    onClick={save}
+                >
+                    {t('Save')}
+                </Button>
             </div>
         </Sectioned>
+    );
+}
+
+/** As the server counts them, where a smile is one letter. */
+function lettersOf(text: string) {
+    return Array.from(text).length;
+}
+
+/** Quiet until the room is nearly used up. A paste is never cut, so the person decides what to take out. */
+function Room({ letters, most }: { letters: number; most: number }) {
+    if (letters < most * 0.8) {
+        return null;
+    }
+
+    return (
+        <p className={cn('mt-2 text-[13px]', letters > most ? 'text-destructive' : 'text-muted-foreground')}>
+            {letters > most
+                ? t('Too long by :count letters', { count: count(letters - most) })
+                : t(':count of :most letters', { count: count(letters), most: count(most) })}
+        </p>
     );
 }

@@ -18,10 +18,11 @@ import { lazy, memo, Suspense, useCallback, useState, type KeyboardEvent } from 
 import { StepCards } from '@/components/cards';
 import { AskCard } from '@/components/chat/ask-card';
 import { FileChip } from '@/components/chat/attachments';
+import { DepthNote } from '@/components/chat/depth';
 import { Bubble } from '@/components/chat/bubble';
 import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
-import { ArtifactCards, OrderedVideos, Pictures } from '@/components/chat/produced';
+import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
 import { ReadAloudButton } from '@/components/chat/voice';
 import { Monogram } from '@/components/sidebar';
@@ -169,6 +170,7 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
                     {message.skill}
                 </span>
             )}
+            <DepthNote depth={message.depth} />
             <QuestionFiles files={message.files} />
             <PointedPart pointed={message.pointed} />
             {message.form ? (
@@ -225,6 +227,7 @@ export function Answer(props: MessageViewProps) {
                 />
             )}
             <Pictures files={message.files} />
+            <MadeFiles files={message.files} />
             <OrderedVideos videos={message.videos} />
             <ArtifactCards links={message.artifacts} onOpen={onArtifact} />
             {message.screens.map((link) => (

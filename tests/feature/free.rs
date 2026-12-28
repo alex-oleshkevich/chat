@@ -118,6 +118,23 @@ async fn a_free_answer_spends_nothing_around_it(app: Application) -> laravel::Re
 }
 
 #[laravel::test]
+async fn a_free_answer_never_thinks_long(app: Application) -> laravel::Result<()> {
+    let (user, _) = guest_of_gemma().await;
+    db::query!("UPDATE ai_models SET thinks = 1").update().await?;
+
+    let chat: Value = app
+        .post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-hard", "content": "A hard one", "free": true, "depth": "think" }))
+        .await
+        .assert_ok()
+        .json();
+    let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+    assert_eq!(messages[1]["content"], "Hello world after 1 turns");
+    Ok(())
+}
+
+#[laravel::test]
 async fn crumbs_of_a_plan_pay_for_nothing(_app: Application) -> laravel::Result<()> {
     let (user, _) = guest_of_gemma().await;
     trial(2_000_000).await;

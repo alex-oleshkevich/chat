@@ -4,6 +4,10 @@ use crate::actions::chats::{self, Hit};
 use crate::actions::meanings::{self, Find, Shelf};
 use crate::models::{Seat, User};
 
+/// One chat or file often takes several of the best places, and it is shown once.
+const MOST_PLACES: usize = 24;
+const MOST_SHOWN: usize = 8;
+
 #[laravel::query]
 pub struct SearchText {
     #[default]
@@ -23,7 +27,13 @@ pub async fn meaning(user: Authenticated<User>, Query(query): Query<SearchText>)
     let shelf = Shelf::Everything {
         workspace_id: seat.workspace_id,
     };
-    let finds = meanings::find(user.id, &shelf, &text, 8).await?;
+    let mut finds: Vec<Find> = Vec::new();
+    for (_, find) in meanings::find(user.id, &shelf, &text, MOST_PLACES).await? {
+        if !finds.iter().any(|known| known.is_beside(&find)) {
+            finds.push(find);
+        }
+    }
+    finds.truncate(MOST_SHOWN);
 
-    Ok(Json(finds.into_iter().map(|(_, find)| find).collect()))
+    Ok(Json(finds))
 }

@@ -13,15 +13,18 @@ import {
     CommandShortcut,
 } from '@/components/ui/command';
 import { send } from '@/lib/http';
-import { shortDate, t } from '@/lib/i18n';
+import { shortDate, t, tn } from '@/lib/i18n';
 import { drafts } from '@/lib/storage';
 
 interface Hit {
     uid: string;
     title: string;
     message_id: number | null;
+    /** Empty when only the title has the words. */
     snippet: string;
     updated_at: number;
+    /** In how many more messages of the chat the words are. */
+    more: number;
 }
 
 interface Place {
@@ -70,9 +73,7 @@ function Search({ onClose }: { onClose: () => void }) {
     const query = text.trim();
     const near =
         places.text === query
-            ? places.places.filter(
-                  (place) => !found.hits.some((hit) => hit.message_id === place.message_id && hit.message_id),
-              )
+            ? places.places.filter((place) => place.file_uid || !found.hits.some((hit) => hit.uid === place.chat_uid))
             : [];
 
     useEffect(() => {
@@ -121,17 +122,26 @@ function Search({ onClose }: { onClose: () => void }) {
                         <CommandGroup>
                             {found.hits.map((hit) => (
                                 <CommandItem
-                                    key={`${hit.uid}-${hit.message_id}`}
-                                    value={`${hit.uid}-${hit.message_id}`}
+                                    key={hit.uid}
+                                    value={hit.uid}
                                     onSelect={() => go(`/c/${hit.uid}${hit.message_id ? `?at=${hit.message_id}` : ''}`)}
                                 >
                                     <span className="flex min-w-0 flex-1 flex-col">
                                         <span className="truncate font-medium">
-                                            {hit.message_id ? hit.title : <Marked text={hit.snippet} />}
+                                            <Marked text={hit.title} />
                                         </span>
                                         {hit.message_id && (
                                             <span className="line-clamp-2 text-muted-foreground">
                                                 <Marked text={hit.snippet} />
+                                            </span>
+                                        )}
+                                        {hit.more > 0 && (
+                                            <span className="text-xs text-muted-foreground">
+                                                {tn(
+                                                    hit.more,
+                                                    'and in :count more message',
+                                                    'and in :count more messages',
+                                                )}
                                             </span>
                                         )}
                                     </span>

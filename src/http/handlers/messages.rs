@@ -3,7 +3,8 @@ use laravel::prelude::*;
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::artifacts::Pointed;
-use crate::actions::{chats, skills};
+use crate::actions::chats::{self, Depth};
+use crate::actions::skills;
 use crate::models::{AiModel, Seat, User};
 
 #[laravel::query]
@@ -28,6 +29,8 @@ pub struct NewMessage {
     skill: Option<String>,
     web: Option<bool>,
     model_id: Option<i64>,
+    #[serde(default)]
+    depth: Depth,
     /// The person speaks and listens instead of typing and reading.
     #[serde(default)]
     aloud: bool,
@@ -107,6 +110,7 @@ pub async fn store(
                 form,
                 pointed,
                 aloud,
+                depth,
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
             let chat_id = chat.id;
@@ -135,6 +139,7 @@ pub async fn store(
             };
             let model = AiModel::pick(model_id.or(chat.model_id)).await?;
             let question_id = chats::ask(user.id, chat_id, parent, client_id, content).await?;
+            chats::deepen(question_id, *depth).await?;
             if let Some(form) = form {
                 let form = form.to_string();
                 laravel::abort_if(form.len() > 40_000, 422)?;
