@@ -130,7 +130,7 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
                             <Button
                                 variant="ghost"
                                 size="sm"
-                                className="-mb-2 justify-self-start text-destructive"
+                                className="-ms-3 -mb-2 justify-self-start text-destructive"
                                 onClick={() => change(send<Access>('DELETE', `${base}/link`))}
                             >
                                 {t('Close access')}

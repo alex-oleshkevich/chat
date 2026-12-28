@@ -16,6 +16,7 @@ const provider = process.env.PROVIDER_URL ?? 'http://127.0.0.1:4010/v1';
 const app = process.env.APP_BIN ?? './target/debug/chat';
 // Clerk sends no letters to such addresses, their code is always 424242.
 const email = `walk-${Date.now()}+clerk_test@example.com`;
+const guestEmail = `mark-${email}`;
 const password = `walk-${crypto.randomUUID()}`;
 
 mkdirSync(shots, { recursive: true });
@@ -723,7 +724,7 @@ await step('skill-link', async () => {
     await check('skill-page', mark);
     await mark.getByRole('button', { name: 'Take it' }).click();
     await mark.waitForURL(/\/login/);
-    await mark.getByLabel('Email address').fill(`mark-${email}`);
+    await mark.getByLabel('Email address').fill(guestEmail);
     await mark.getByRole('button', { name: 'Continue', exact: true }).click();
     await mark.getByLabel('Password', { exact: true }).fill(password);
     await mark.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -1021,7 +1022,8 @@ await step('sign-out', async () => {
 if (process.env.CLERK_SECRET_KEY) {
     const api = 'https://api.clerk.com/v1/users';
     const headers = { authorization: `Bearer ${process.env.CLERK_SECRET_KEY}` };
-    const known = await fetch(`${api}?email_address=${encodeURIComponent(email)}`, { headers });
+    const people = [email, guestEmail].map((address) => `email_address=${encodeURIComponent(address)}`).join('&');
+    const known = await fetch(`${api}?${people}`, { headers });
     for (const { id } of await known.json()) {
         await fetch(`${api}/${id}`, { method: 'DELETE', headers });
     }

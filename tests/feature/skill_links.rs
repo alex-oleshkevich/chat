@@ -48,7 +48,9 @@ async fn take(app: &Application, user: &User, page: &str, number: i64) -> String
 }
 
 async fn skills(app: &Application, user: &User) -> Vec<Value> {
-    app.get("/skills/list").acting_as(user).await.assert_ok().json()
+    let list = app.get("/skills/list").acting_as(user).await.assert_ok().json();
+
+    list.as_array().unwrap().clone()
 }
 
 async fn ask(app: &Application, user: &User, skill: &str) -> (String, Vec<Value>) {
@@ -71,9 +73,9 @@ async fn a_skill_open_to_everyone_is_read_by_a_guest_and_taken_with_an_account(a
     let uid = skill(&app, &ann, "Answer the review").await;
     let page = open(&app, &ann, &uid, true).await;
 
-    let shown = app.get(&page).await.assert_ok();
-    assert!(shown.text().contains("Answer the review") && shown.text().contains("noindex"));
-    assert!(!shown.text().contains("ann@example.com") && !shown.text().contains(r#""author""#));
+    let shown = app.get(&page).await.assert_ok().text();
+    assert!(shown.contains("Answer the review") && shown.contains("noindex"));
+    assert!(!shown.contains("ann@example.com") && !shown.contains(r#""author""#));
     app.post(&page)
         .form([("number", "1")])
         .await
@@ -122,7 +124,7 @@ async fn a_skill_for_chosen_people_opens_only_for_them(app: Application) {
             .json(json!({ "email": "Bob@Example.com" }))
             .await
             .assert_ok()
-            .json::<Value>()
+            .json()
     };
     invite().await;
     let access = invite().await;
@@ -133,8 +135,8 @@ async fn a_skill_for_chosen_people_opens_only_for_them(app: Application) {
     assert!(letters[0].mailable().url.ends_with(&page));
 
     app.get(&page).await.assert_redirect_to(format!("{page}/enter"));
-    let refused = app.get(&page).acting_as(&eve).await.assert_ok();
-    assert!(!refused.text().contains("Reviews"));
+    let refused = app.get(&page).acting_as(&eve).await.assert_ok().text();
+    assert!(!refused.contains("Reviews"));
     app.post(&page)
         .acting_as(&eve)
         .form([("number", "1")])
