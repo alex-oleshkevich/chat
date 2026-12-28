@@ -102,16 +102,18 @@ pub async fn speak(work: &Work<'_>, message_id: i64, part: usize, text: &str) ->
 
     let (sound, mime) = say(work, &model, &manner, text).await?;
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
-    storage::put(&path(&uid), sound.clone()).await?;
-    // The one that was there before has lost its sound, or somebody asked for the same part at the same moment.
-    db::query!(
+    // The one that is there has lost its sound, or somebody asked for the same part at the same moment. Its address stays,
+    // so that no sound is left without a row.
+    let uid: String = db::query!(
         "INSERT INTO speeches (uid, message_id, part, model_id, voice, mime, created_at)
          VALUES ({uid}, {message_id}, {part}, {model.id}, {manner.voice}, {mime}, {now})
-         ON CONFLICT (message_id, part, model_id, voice) DO UPDATE SET uid = excluded.uid, mime = excluded.mime,
-           created_at = excluded.created_at"
+         ON CONFLICT (message_id, part, model_id, voice) DO UPDATE SET mime = excluded.mime, created_at = excluded.created_at
+         RETURNING uid"
     )
-    .insert()
-    .await?;
+    .scalar()
+    .await?
+    .or_abort(500)?;
+    storage::put(&path(&uid), sound.clone()).await?;
 
     Ok(playable(&sound, mime))
 }

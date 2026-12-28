@@ -1,8 +1,8 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
 use app::actions::{upkeep, voice};
-use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
+use laravel::{db, storage};
 use serde_json::Value;
 
 async fn spent(kind: &str) -> Option<i64> {
@@ -135,6 +135,24 @@ async fn sounds_of_deleted_answers_are_forgotten(app: Application) {
 
     voice::forget_old().await.unwrap();
     assert_eq!(kept().await, Some(1));
+    // A lost sound is made again in the same place.
+    let uid_of = async || {
+        db::query!("SELECT uid FROM speeches")
+            .scalar::<String>()
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let lost = uid_of().await;
+    storage::delete(&format!("speech/{}/{lost}", &lost[lost.len() - 2..]))
+        .await
+        .unwrap();
+    app.post(format!("/c/{uid}/messages/{answer}/voice"))
+        .acting_as(&user)
+        .json(json!({ "part": 0 }))
+        .await
+        .assert_ok();
+    assert_eq!((uid_of().await, calls("speech").await), (lost, 2));
     db::query!("UPDATE chats SET deleted_at = 1").update().await.unwrap();
     upkeep::empty_trash().await.unwrap();
     voice::forget_old().await.unwrap();
