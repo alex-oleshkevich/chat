@@ -19,6 +19,8 @@ use crate::actions::own_keys;
 use crate::actions::photos::Place;
 use crate::models::{AiModel, Job, ProviderKind};
 
+// A search costs about 7.5 million. A research sends several at once, and a trial must have room for all of them.
+const SEARCH_HOLD_NANO: i64 = 10_000_000;
 pub const SHAPES: [&str; 7] = ["1:1", "4:5", "3:4", "2:3", "3:2", "16:9", "9:16"];
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
@@ -325,7 +327,7 @@ pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchR
         "usage": { "include": true },
     });
 
-    let hold = charges::hold(work, &model, 40_000_000).await?;
+    let hold = charges::hold(work, &model, SEARCH_HOLD_NANO).await?;
     let answer = match call(&model, "/chat/completions", &body, Duration::from_secs(60)).await {
         Ok(answer) => answer,
         Err(error) => {
