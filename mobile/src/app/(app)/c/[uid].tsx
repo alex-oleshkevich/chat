@@ -7,11 +7,12 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ChatMenu } from '@/components/chat-list';
-import { Composer } from '@/components/composer';
+import { Composer, type ComposerHandle } from '@/components/composer';
 import { Header } from '@/components/header';
 import { ModelList } from '@/components/model-list';
 import { PlanOver, useOver } from '@/components/plan-over';
 import { Asked, MessageView, Thinking } from '@/components/message';
+import { Queue } from '@/components/queue';
 import { SourceView, type Cited } from '@/components/source-view';
 import { Talk } from '@/components/talk';
 import { toast } from '@/components/toast';
@@ -19,6 +20,7 @@ import { Button, IconButton, Nothing, Waiting } from '@/components/ui';
 import { Viewer } from '@/components/viewer';
 import { reason, send } from '@/lib/api';
 import { t } from '@/lib/i18n';
+import { useLine } from '@/lib/line';
 import { useChats, useMe, useSeen, type Me } from '@/lib/session';
 import { useColors, useWide } from '@/lib/theme';
 import { useChat } from '@/lib/use-chat';
@@ -98,6 +100,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
     const queries = useQueryClient();
     const { bottom } = useSafeAreaInsets();
     const list = useRef<FlatList<Message>>(null);
+    const composer = useRef<ComposerHandle>(null);
     const [modelId, setModelId] = useState(card.model_id);
     const [web, setWeb] = useState(card.web);
     const [cited, setCited] = useState<Cited>();
@@ -115,10 +118,15 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
     const { over, attempt } = useOver();
     useSeen(`/c/${uid}`);
 
-    const chat = useChat(uid, page, attempt, () => {
-        toast(t('This chat is not available any more.'));
-        void queries.invalidateQueries({ queryKey: ['chats'] });
-        router.replace('/');
+    const line = useLine(uid, attempt);
+    const usedUp = over ?? line.over;
+    const chat = useChat(uid, page, attempt, {
+        onLine: line.set,
+        onGone: () => {
+            toast(t('This chat is not available any more.'));
+            void queries.invalidateQueries({ queryKey: ['chats'] });
+            router.replace('/');
+        },
     });
     const { path, asking, answering, thinking } = chat;
 
@@ -144,6 +152,11 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
         return chat.ask(question, web, modelId, editing?.id);
     };
     const answer = path.at(-1)?.role === 'assistant' ? path.at(-1) : undefined;
+    const submit = (question: Outgoing) => {
+        const waits = answering || (line.questions.length > 0 && !line.paused);
+
+        return waits && !editing ? line.add(question, web, modelId) : ask(question);
+    };
     const lastDepth = path.filter((message) => message.role === 'user').at(-1)?.depth;
     const source = cited && (
         <SourceView
@@ -225,8 +238,19 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                 )}
                 {!reads && (
                     <View style={[styles.foot, { paddingBottom: bottom + 10 }]}>
-                        {over !== undefined && <PlanOver me={me} words={over} />}
+                        {usedUp !== undefined && <PlanOver me={me} words={usedUp} />}
+                        <Queue
+                            questions={line.questions}
+                            paused={line.paused}
+                            reason={line.reason}
+                            onResume={() => void line.resume(web, modelId)}
+                            onRemove={(id) => void line.remove(id)}
+                            onEdit={(question) =>
+                                void line.remove(question.id).then((out) => out && composer.current?.put(question))
+                            }
+                        />
                         <Composer
+                            ref={composer}
                             me={me}
                             draftKey={uid}
                             model={model}
@@ -237,7 +261,7 @@ function OpenChat({ me, card, page, beginsTalking }: OpenChatProps) {
                             depth={lastDepth === 'research' ? 'usual' : lastDepth}
                             editing={editing}
                             onEditEnd={() => setEditing(undefined)}
-                            onAsk={ask}
+                            onAsk={submit}
                             onStop={() => void chat.stop()}
                             onTalk={() => setTalking(true)}
                         />

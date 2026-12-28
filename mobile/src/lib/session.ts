@@ -22,7 +22,7 @@ export interface Me {
 
 export interface Notice {
     id: number;
-    kind: 'ask' | 'loop' | 'money' | 'team';
+    kind: 'answer' | 'ask' | 'loop' | 'money' | 'team';
     title: string;
     body: string;
     link: string;
