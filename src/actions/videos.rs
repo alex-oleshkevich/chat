@@ -46,7 +46,8 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     let model = own_keys::prefer(desk.user.id, model).await?;
     let second = model.unit_nano.unwrap_or(GUESSED_SECOND_NANO);
     let price = second.saturating_mul(i64::from(scene.seconds));
-    let room = budgets::room(&desk.user, &model).await?;
+    let markup = charges::markup(work.kind, &model).await?;
+    let room = budgets::room(&desk.user, &model, markup).await?;
     let affordable = room.nano / second.max(1);
     if room.status == 402 && (i64::from(SHORTEST)..i64::from(scene.seconds)).contains(&affordable) {
         laravel::abort!(
