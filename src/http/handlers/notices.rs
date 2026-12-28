@@ -1,6 +1,7 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use serde::Serialize;
 use serde_json::json;
 
@@ -177,13 +178,10 @@ pub async fn destroy_device(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn store_phone(
-    user: Authenticated<User>,
-    request: Request,
-    Valid(phone): Valid<Phone>,
-) -> laravel::Result<StatusCode> {
+pub async fn store_phone(user: Authenticated<User>, form: ValidRequest<Phone>) -> laravel::Result<StatusCode> {
+    let (phone, request) = form.into_parts();
     laravel::abort_unless(phones::is_token(&phone.token), 422)?;
-    let claims = request.extensions().get::<Claims>().or_abort(401)?;
+    let claims = request.extension::<Claims>().or_abort(401)?;
     phones::add(user.id, &phone.token, &claims.sid).await?;
 
     Ok(StatusCode::NO_CONTENT)
