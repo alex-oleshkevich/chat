@@ -26,6 +26,14 @@ flowchart LR
 
 A question sent again after a lost reply keeps its `client_id`, so it is asked and billed once.
 
+## Questions in line and drafts
+
+A question asked while an answer is being written goes to `queued_questions` as it was asked. When an answer ends, its writer sends the next one: the row is deleted and the message is added in one transaction, so a question is never lost and never asked twice. The `send-queued-questions` tick does the same for what a restart left behind. A server that is closing begins nothing new. The chat has one line for everybody, and each person sees only their own part of it: the journal says `queue`, and every reader gets their own questions instead of this event.
+
+The line stands still after an answer that failed, was stopped or was cut. A question that was refused (`held`) stops the line of its author alone, until they go on.
+
+`drafts` holds what is typed and not sent. The browser keeps it first, in `localStorage`, and sends it 1.5 s after the last letter, at least every 10 s. A version guards it: when another device was first, the server gives its text back and `lib/drafts.ts` puts the two together. The words of a question stay in the draft until the server has the question. Signing out sends what is left and wipes the browser, and so does another person who signs in.
+
 ## Branches
 
 A message knows its parent. Editing a question or asking again adds a sibling, and `chats.head_id` points at the end of the branch on screen. Nothing is overwritten.
@@ -64,6 +72,8 @@ A question asked there carries `pointed`: the open artifact and the selected ele
 ## News
 
 `notices` holds what happened without the person looking: a loop brought news, somebody wrote, a decision is needed. The bell in the menu is there only while such a notice is open. Opening the page a notice leads to reads it; one that needs a decision stays until the decision is made.
+
+A person hears that an answer is ready when they waited for half a minute or longer, nothing more of theirs is on its way in this chat, and the chat is on none of their screens. `Live` knows the open pages by their event streams, and a page says when it is hidden (`PUT /c/{uid}/attention`).
 
 ## Installed app
 

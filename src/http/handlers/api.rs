@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use serde_json::{Value, json};
 
+use crate::actions::notices::Wishes;
 use crate::actions::{own_keys, plans, voice};
 use crate::http::handlers::folders::{self, FolderForm};
 use crate::http::handlers::{chats, library, loops};
@@ -69,4 +70,8 @@ pub async fn library(user: Authenticated<User>, Query(shelf): Query<library::She
 
 pub async fn loops(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
     Ok(Json(json!({ "items": loops::items(&user).await? })))
+}
+
+pub async fn wishes(user: Authenticated<User>) -> laravel::Result<Json<Wishes>> {
+    Ok(Json(Wishes::of(user.id).await?))
 }

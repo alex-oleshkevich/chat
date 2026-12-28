@@ -27,6 +27,8 @@ pub struct Item {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct WishesForm {
+    /// Not sent by a page that was opened before there was such a wish.
+    answer: Option<bool>,
     ask: bool,
     #[serde(rename = "loop")]
     loops: bool,
@@ -121,6 +123,7 @@ pub async fn close(user: Authenticated<User>, Params(id): Params<i64>) -> larave
 pub async fn update_wishes(user: Authenticated<User>, Valid(form): Valid<WishesForm>) -> laravel::Result<StatusCode> {
     let user_id = user.id;
     let WishesForm {
+        answer,
         ask,
         loops,
         money,
@@ -131,7 +134,12 @@ pub async fn update_wishes(user: Authenticated<User>, Valid(form): Valid<WishesF
         timezone,
     } = form;
     laravel::now().in_tz(&timezone).ok().or_abort(422)?;
+    let answer = match answer {
+        Some(answer) => answer,
+        None => Wishes::of(user_id).await?.answer,
+    };
     let wishes = serde_json::to_string(&Wishes {
+        answer,
         ask,
         loops,
         money,

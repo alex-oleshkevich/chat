@@ -167,7 +167,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                             <PlanOver />
                             <Composer
                                 ref={composer}
-                                draftKey={`new:${folder_id ?? 0}`}
+                                draftKey={temporary ? 'temporary:new' : `new:${folder_id ?? 0}`}
                                 models={models}
                                 modelId={model?.id ?? null}
                                 onModelChange={(id) => setLastModel(String(id))}

@@ -211,7 +211,8 @@ addEventListener('push', (event) => {
                 body,
                 icon: '/icons/192.png',
                 badge: '/icons/badge.png',
-                tag: link,
+                // A newer notice about the same page takes the place of the older one.
+                tag: link.split('?')[0],
                 renotify: true,
                 data: { link },
             }),
@@ -228,7 +229,8 @@ addEventListener('notificationclick', (event) => {
 
 async function show(link) {
     const pages = await clients.matchAll({ type: 'window' });
-    const known = pages.find((page) => page.url.endsWith(link)) ?? pages[0];
+    const { pathname } = new URL(link, location.origin);
+    const known = pages.find((page) => new URL(page.url).pathname === pathname) ?? pages[0];
     if (!known) {
         return clients.openWindow(link);
     }
