@@ -8,6 +8,7 @@ import {
     LockIcon,
     PaletteIcon,
     PlugIcon,
+    SparklesIcon,
     SquareSlashIcon,
     UserIcon,
 } from 'lucide-react';
@@ -22,6 +23,7 @@ export function useMySections(): SectionLink[] {
         { href: '/settings', icon: UserIcon, name: t('Profile and look') },
         { href: '/settings/access', icon: LockIcon, name: t('Sign-in and security') },
         { href: '/settings/plan', icon: GaugeIcon, name: t('Plan') },
+        { href: '/settings/models', icon: SparklesIcon, name: t('Models') },
         ...(own_keys_open ? [{ href: '/settings/keys', icon: KeyRoundIcon, name: t('My own keys') }] : []),
         { href: '/skills', icon: SquareSlashIcon, name: t('Skills') },
         { href: '/connections', icon: PlugIcon, name: t('Connections') },

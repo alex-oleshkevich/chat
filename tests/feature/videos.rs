@@ -60,7 +60,7 @@ async fn a_video_longer_than_the_limit_allows_says_how_long_it_may_be(app: Appli
     db::query!("UPDATE ai_models SET unit_nano = 1000000000 WHERE slug = 'film-model'")
         .update()
         .await?;
-    db::query!("UPDATE platform SET trial_nano = 4900000000")
+    db::query!("UPDATE platform SET trial_nano = 9900000000")
         .update()
         .await?;
 

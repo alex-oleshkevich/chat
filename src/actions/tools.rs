@@ -11,6 +11,7 @@ use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
+use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::exports;
 use crate::actions::files::{FileKind, StoredFile};
@@ -23,6 +24,8 @@ use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
 const PAGE_CHARS: usize = 24_000;
+/// A video that takes this part of the plan is made only after a yes.
+const MUCH_PERCENT: i64 = 10;
 
 /// What one answer may touch.
 #[derive(Clone)]
@@ -85,7 +88,7 @@ impl Desk {
         if AiModel::for_job(Job::Music).await.is_ok() {
             tools = tools.with(make_music::tool());
         }
-        if !self.rehearsal && videos::model().await?.is_some() {
+        if !self.rehearsal && videos::model(self.user.id, None).await?.is_some() {
             tools = tools.with(make_video::tool());
         }
         // In a chat with several people the finds would be shown to all of them.
@@ -134,7 +137,8 @@ impl Desk {
         Ok(json!({ "places": places, "how_to_cite": HOW_TO_CITE }))
     }
 
-    /// True once the chat holds words written by strangers: pages, files or answers of connected services.
+    /// True once the chat holds words written by strangers: pages, files or answers of connected services. They must not
+    /// be able to change the memory or spend much, so then the person is asked first.
     async fn has_strange_words(&self) -> laravel::Result<bool> {
         let chat_id = self.chat_id;
         let found = db::query!(
@@ -148,22 +152,18 @@ impl Desk {
         Ok(found.unwrap_or(false))
     }
 
-    /// Words of strangers must not be able to change the memory or spend much, so then the person is asked first.
     async fn confirm(
         &self,
         ctx: &ToolContext,
         tool: &str,
         title: &str,
-        what: Row,
+        rows: Vec<Row>,
         to: &str,
         destroys: bool,
     ) -> laravel::Result<()> {
-        if !self.has_strange_words().await? {
-            return Ok(());
-        }
         let ask = Ask {
             title: title.to_owned(),
-            rows: vec![what],
+            rows,
             to: to.to_owned(),
             destroys,
             seen_by_all: false,
@@ -383,6 +383,9 @@ async fn make_image(
     shape: Option<String>,
     /// Ids of pictures from this chat to change or to take the look from.
     from: Option<Vec<String>>,
+    /// The name of a model, only when the person asked for that one. The usual one is their own choice.
+    #[validate(max_length(80))]
+    model: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     let mut sources = Vec::new();
@@ -390,7 +393,10 @@ async fn make_image(
         sources.push(files::find(&desk.user, &uid).await?);
     }
     let job = if sources.is_empty() { Job::Image } else { Job::ImageEdit };
-    let model = AiModel::for_job(job).await?;
+    let model = match model {
+        Some(words) => choices::named(job, &words).await?,
+        None => choices::model(desk.user.id, job).await?,
+    };
     let picture = Picture {
         prompt: &prompt,
         shape: shape.as_deref(),
@@ -482,31 +488,43 @@ async fn make_video(
     shape: Option<String>,
     /// The id of a picture from this chat to start with.
     first_picture: Option<String>,
+    /// The name of a model, only when the person asked for that one. The usual one is their own choice.
+    #[validate(max_length(80))]
+    model: Option<String>,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let model = videos::model()
+    let model = videos::model(desk.user.id, model.as_deref())
         .await?
         .ok_or_else(|| laravel::abort_with(422, "No model for videos is connected."))?;
+    let seconds = videos::length(&model, seconds.clamp(4, 10));
+    videos::check_room(desk, &model, seconds).await?;
+    let share = videos::share(desk.user.id, &model, seconds).await?;
     let first = match first_picture {
         Some(uid) => Some(files::find(&desk.user, &uid).await?),
         None => None,
     };
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: prompt.clone(),
-    };
-    desk.confirm(
-        &ctx,
-        "make_video",
-        &lang::get!("Make a video"),
-        what,
-        &lang::get!("Your plan"),
-        false,
-    )
-    .await?;
+    if share >= MUCH_PERCENT || desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: prompt.clone(),
+        };
+        let price = Row {
+            label: model.name.clone(),
+            value: lang::get!("about :share % of your plan", share = share.max(1)).to_string(),
+        };
+        desk.confirm(
+            &ctx,
+            "make_video",
+            &lang::get!("Make a video"),
+            vec![what, price],
+            &lang::get!("Your plan"),
+            false,
+        )
+        .await?;
+    }
     let scene = Scene {
         prompt: &prompt,
-        seconds: seconds.clamp(videos::SHORTEST, videos::LONGEST),
+        seconds,
         shape: shape.as_deref(),
         first,
     };
@@ -658,19 +676,21 @@ async fn remember(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: text.clone(),
-    };
-    desk.confirm(
-        &ctx,
-        "remember",
-        &lang::get!("Remember this for all chats"),
-        what,
-        &lang::get!("Your memory"),
-        false,
-    )
-    .await?;
+    if desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: text.clone(),
+        };
+        desk.confirm(
+            &ctx,
+            "remember",
+            &lang::get!("Remember this for all chats"),
+            vec![what],
+            &lang::get!("Your memory"),
+            false,
+        )
+        .await?;
+    }
     let id = facts::add(&desk.user, &desk.seat, &text, Some(desk.chat_id)).await?;
 
     Ok(json!({ "remembered": id }))
@@ -685,19 +705,21 @@ async fn forget(
     fact: i64,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
-    let what = Row {
-        label: lang::get!("What").to_string(),
-        value: facts::text(&desk.user, fact).await?,
-    };
-    desk.confirm(
-        &ctx,
-        "forget",
-        &lang::get!("Forget this"),
-        what,
-        &lang::get!("Your memory"),
-        true,
-    )
-    .await?;
+    if desk.has_strange_words().await? {
+        let what = Row {
+            label: lang::get!("What").to_string(),
+            value: facts::text(&desk.user, fact).await?,
+        };
+        desk.confirm(
+            &ctx,
+            "forget",
+            &lang::get!("Forget this"),
+            vec![what],
+            &lang::get!("Your memory"),
+            true,
+        )
+        .await?;
+    }
     facts::forget(&desk.user, fact).await?;
 
     Ok(json!({ "forgotten": fact }))

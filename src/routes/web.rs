@@ -3,8 +3,8 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, answers, artifacts, brand, cards, chats, comments, computers, connections, elements, exports, files,
-    folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory, messages,
+    admin, answers, artifacts, brand, cards, chats, choices, comments, computers, connections, elements, exports,
+    files, folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory, messages,
     notices, people, photos, plans, screens, search, sessions, settings, shared, skills, takeout, timezones, videos,
     voice, webhooks, workspaces,
 };
@@ -243,6 +243,8 @@ pub fn routes(route: &mut Router) {
             route.put("/settings/memory", memory::turn);
             route.put("/settings/memory/{id}", memory::update);
             route.delete("/settings/memory/{id}", memory::destroy);
+            route.get("/settings/models", choices::index);
+            route.put("/settings/models/{role}", choices::update);
             route.get("/settings/notifications", notices::edit_wishes);
             route.put("/settings/notifications", notices::update_wishes);
 

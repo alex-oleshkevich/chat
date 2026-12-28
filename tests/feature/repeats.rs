@@ -123,7 +123,10 @@ async fn a_run_whose_tools_had_no_money_says_so(app: Application) -> laravel::Re
     run_due(&app, &user, &uid).await;
 
     let reason = db::query!("SELECT reason FROM loop_runs").scalar::<String>().await?;
-    assert_eq!(reason.as_deref(), Some("Your trial is used up"));
+    assert_eq!(
+        reason.as_deref(),
+        Some("This costs more than what is left of your limit.")
+    );
 
     Ok(())
 }

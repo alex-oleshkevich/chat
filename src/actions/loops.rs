@@ -447,13 +447,14 @@ async fn refused_for_money(user_id: i64, message_id: i64) -> laravel::Result<Opt
         return Ok(None);
     };
     let refusal = budgets::room(&user, &model, 1000).await?.refusal;
-    let refused = db::query!(
-        "SELECT count(*) FROM message_steps WHERE message_id = {message_id} AND status = 'failed' AND detail ->> 'output' = {refusal}"
-    )
-    .scalar::<i64>()
-    .await?;
+    let too_dear = budgets::too_dear();
 
-    Ok((refused.unwrap_or(0) > 0).then_some(refusal))
+    db::query!(
+        "SELECT detail ->> 'output' FROM message_steps
+         WHERE message_id = {message_id} AND status = 'failed' AND detail ->> 'output' IN ({refusal}, {too_dear}) LIMIT 1"
+    )
+    .scalar::<String>()
+    .await
 }
 
 async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {

@@ -374,6 +374,15 @@ async fn a_loop_above_the_plan_does_not_start(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
+async fn plans_promise_as_many_answers_as_real_chats_take(_app: Application) -> laravel::Result<()> {
+    connect_model().await;
+
+    let answers: Vec<_> = plans::cards().await?.iter().map(|plan| plan.answers).collect();
+    assert_eq!(answers, [300, 610, 1500, 3000]);
+    Ok(())
+}
+
+#[laravel::test]
 async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) -> laravel::Result<()> {
     let id = person("ann@example.com").await.id;
     db::query!(
