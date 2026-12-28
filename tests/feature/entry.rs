@@ -238,8 +238,8 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
         "inbox",
         &format!("chats/{uid}"),
         &format!("chats/{uid}/messages"),
-        &format!("chats/{uid}/queue"),
         &format!("chats/{uid}/messages/1/download?format=md"),
+        &format!("chats/{uid}/queue"),
     ] {
         app.get(format!("/api/v1/{path}"))
             .header("authorization", &of_app)

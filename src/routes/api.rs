@@ -100,9 +100,9 @@ pub fn routes(route: &mut Router) {
             route.put("/inbox/{id}", notices::close);
             route.post("/devices", notices::store_device);
             route.delete("/devices", notices::destroy_device);
-            route.get("/wishes", api::wishes);
-            route.put("/wishes", notices::update_wishes);
             route.post("/phones", notices::store_phone);
             route.delete("/phones", notices::destroy_phone);
+            route.get("/wishes", api::wishes);
+            route.put("/wishes", notices::update_wishes);
         });
 }
