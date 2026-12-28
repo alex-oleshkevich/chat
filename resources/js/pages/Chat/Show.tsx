@@ -618,6 +618,14 @@ interface RetryMenuProps {
     onPick: (messageId: number, modelId: number) => void;
 }
 
+/** The short list of the person, or what we recommend when nothing else is left in it. */
+function offered(models: Model[], except?: string | null) {
+    const others = models.filter((model) => model.name !== except);
+    const short = others.filter((model) => model.shown);
+
+    return short.length > 0 ? short : others.filter((model) => model.featured);
+}
+
 const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
     return (
         <DropdownMenu handle={retryMenu}>
@@ -625,16 +633,11 @@ const RetryMenu = memo(function RetryMenu({ models, onPick }: RetryMenuProps) {
                 <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
-                        {models
-                            .filter((model) => model.shown && model.name !== payload?.except)
-                            .map((model) => (
-                                <DropdownMenuItem
-                                    key={model.id}
-                                    onClick={() => payload && onPick(payload.id, model.id)}
-                                >
-                                    <span className="truncate">{model.name}</span>
-                                </DropdownMenuItem>
-                            ))}
+                        {offered(models, payload?.except).map((model) => (
+                            <DropdownMenuItem key={model.id} onClick={() => payload && onPick(payload.id, model.id)}>
+                                <span className="truncate">{model.name}</span>
+                            </DropdownMenuItem>
+                        ))}
                     </DropdownMenuGroup>
                 </DropdownMenuContent>
             )}
