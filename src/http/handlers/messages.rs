@@ -10,6 +10,8 @@ use crate::models::{AiModel, Seat, User};
 #[laravel::query]
 pub struct Older {
     before: Option<i64>,
+    /// Everything back to this message at once.
+    until: Option<i64>,
 }
 
 #[laravel::input]
@@ -54,7 +56,7 @@ pub async fn index(
     let page = db::transaction(async |_| {
         let chat = chats::find(&user, &seat, &uid).await?;
 
-        chats::page(&chat, query.before, None).await
+        chats::page(&chat, query.before, query.until).await
     })
     .await?;
 

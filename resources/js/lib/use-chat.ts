@@ -225,6 +225,20 @@ export function useChat(uid: string, page: MessagePage, free = false) {
         loadingOlder.current = false;
     }
 
+    /** Loads everything back to this message, so that the page can go to it. */
+    async function loadUntil(id: number) {
+        const oldest = path[0];
+        if (!oldest || path.some((message) => message.id === id)) {
+            return true;
+        }
+
+        return attempt(
+            send<MessagePage>('GET', `${base}/messages?before=${oldest.id}&until=${id}`).then((older) =>
+                dispatch({ type: 'page', page: older, at_head: false }),
+            ),
+        );
+    }
+
     return {
         path,
         company,
@@ -235,6 +249,7 @@ export function useChat(uid: string, page: MessagePage, free = false) {
         hasMore: path[0] !== undefined && path[0].parent_id !== null,
         ask,
         loadOlder,
+        loadUntil,
         retry: (id: number, modelId: number | null) =>
             start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId, free })),
         openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),

@@ -323,7 +323,8 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                                 : t('Ask or set a task')
                 }
                 className="field-sizing-content max-h-[40dvh] min-h-7 w-full resize-none bg-transparent pr-1.5 text-base leading-normal outline-none placeholder:text-muted-foreground"
-                onChange={noteChange}
+                // React's own onChange misses a change after words were put in by voice.
+                onInput={noteChange}
                 onKeyDown={handle.keyDown}
                 onPaste={handle.paste}
             />
@@ -413,7 +414,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     )}
                     {props.children}
                     <span className="flex-1" />
-                    <DictateButton onWords={handle.dictate} />
+                    <DictateButton draftKey={draftKey} onWords={handle.dictate} />
                     {!free?.ready && (
                         <ModelPicker models={models} value={modelId} onChange={props.onModelChange} withMedia />
                     )}

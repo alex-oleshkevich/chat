@@ -51,6 +51,7 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 - A free answer costs nothing: no title, no summary, no search by meaning, no paid tools. It needs the consent of the person, because free models learn from what they get, so there are none in chats with other people.
 - OpenRouter limits free requests for the whole account: 20 a minute and 1000 a day, or 50 a day until ten credits were bought. So a person gets `platform.free_answers` a day, and an answer takes at most four steps.
 - Before a request the possible cost is held, and `max_tokens` is what the money left can pay for. One answer takes at most a third of it, so parallel chats fit the limit together.
+- The sound of an answer is kept for 30 days in `speeches`, one file per part, model and voice, so hearing it again asks nobody and costs nothing. `forget-old-speech` removes the old ones and those of deleted answers.
 - `usage_calls` has one row per provider request and `usage_entries` one row per meter with the price of that moment. Plans are counted from these rows, and deleting a chat does not remove them.
 - An answer that ended before the provider reported its usage is billed by an estimate and marked `estimated`.
 

@@ -1,6 +1,6 @@
 use laravel::http::UploadedFile;
 use laravel::prelude::*;
-use laravel::task;
+use laravel::{lang, task};
 use serde_json::{Value, json};
 
 use crate::actions::charges::Work;
@@ -59,6 +59,7 @@ pub async fn show(
         return Ok(Json(json!({ "sound": null, "parts": parts.len() + 1 })));
     }
     let text = parts.get(form.part).or_abort(404)?.clone();
+    let letters: Vec<usize> = parts.iter().map(|part| part.chars().count()).collect();
     let sound = task::spawn(async move {
         let work = Work {
             user: &user,
@@ -69,9 +70,49 @@ pub async fn show(
             kind: "speech",
         };
 
-        voice::speak(&work, &text).await
+        voice::speak(&work, id, form.part, &text).await
     })
     .await??;
 
-    Ok(Json(json!({ "sound": sound, "parts": parts.len() })))
+    Ok(Json(
+        json!({ "sound": sound, "parts": parts.len(), "letters": letters }),
+    ))
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct VoiceForm {
+    #[validate(required, max_length(100))]
+    voice: String,
+}
+
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Json<voice::Voices>> {
+    Ok(Json(voice::voices(user.id).await?))
+}
+
+pub async fn update(user: Authenticated<User>, Valid(form): Valid<VoiceForm>) -> laravel::Result<StatusCode> {
+    voice::choose_voice(user.id, &form.voice).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Says a short phrase in the voice of the person, because the names of voices tell nothing.
+pub async fn sample(Authenticated(user): Authenticated<User>) -> laravel::Result<Json<Value>> {
+    let seat = Seat::of(&user).await?;
+    let phrase = lang::get!("Hello! This is how I will read the answers to you.").to_string();
+    let (sound, mime) = task::spawn(async move {
+        let work = Work {
+            user: &user,
+            seat: &seat,
+            chat_id: None,
+            message_id: None,
+            origin: "voice",
+            kind: "speech",
+        };
+
+        voice::sound(&work, &phrase).await
+    })
+    .await??;
+
+    Ok(Json(json!({ "sound": voice::playable(&sound, mime) })))
 }
