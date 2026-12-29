@@ -68,9 +68,6 @@ jobs:
         name: Publish
         needs: build
         runs-on: ubuntu-latest
-        env:
-            DENREI_API_KEY: ${{ secrets.DENREI_API_KEY }}
-            DENREI_WORKSPACE: ${{ vars.DENREI_WORKSPACE }}
         permissions:
             contents: write
             id-token: write
@@ -91,6 +88,16 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
                   GH_REPO: ${{ github.repository }}
 
+    # Its own job, so that a failure here can be run again after the release exists.
+    record:
+        name: Record in Denrei
+        needs: publish
+        runs-on: ubuntu-latest
+        permissions: {}
+        env:
+            DENREI_API_KEY: ${{ secrets.DENREI_API_KEY }}
+            DENREI_WORKSPACE: ${{ vars.DENREI_WORKSPACE }}
+        steps:
             - name: Record the release in Denrei
               if: env.DENREI_API_KEY != '' && env.DENREI_WORKSPACE != ''
               run: |
@@ -98,6 +105,8 @@ jobs:
                   version=${GITHUB_REF_NAME#v}
                   id=$(curl --fail-with-body --silent --show-error --header "Authorization: Bearer $DENREI_API_KEY" \
                       --get --data-urlencode "version=$version" "$releases" |
-                      jq -er 'if length == 1 then .[0].release_id else error("Expected one release with this version") end')
+                      jq -er --arg version "$version" \
+                      'if length == 1 and (.[0].version | ascii_downcase) == ($version | ascii_downcase)
+                       then .[0].release_id else error("Expected one release with this version") end')
                   curl --fail-with-body --silent --show-error --header "Authorization: Bearer $DENREI_API_KEY" \
                       --header 'Content-Type: application/json' --data '{}' "$releases/$id/ship"

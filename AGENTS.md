@@ -18,7 +18,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 ## Commands
 
-- Everything CI checks: `just check`
+- Lint, format, type and test checks: `just check` (CI also builds the frontend and walks it in a browser)
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets`
@@ -49,7 +49,6 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 Load the relevant skill under `.agents/skills/` when working on these areas:
 
 - `live-testing` — Running the app for a walk in a browser beside other sessions: own ports, database and stand-in model provider.
-
 - `writing-laravel-rust-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
 - `database-and-models` — Models, typed queries, relationships, forward-only migrations, schema builder, and factories.
 - `validation-and-input` — Typed request bodies (`Valid<T>`), query structs (`Query<T>`), authorization hooks, and custom rules.
