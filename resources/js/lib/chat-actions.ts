@@ -13,6 +13,7 @@ type Patch = Partial<{
     temporary: false;
     model_id: number;
     connections: string[];
+    compare: number[];
 }>;
 
 type Target = Pick<ChatItem, 'uid'>;

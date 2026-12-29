@@ -1,4 +1,5 @@
 pub mod clerk;
 pub mod company;
+pub mod comparison;
 mod database;
 pub mod paddle;

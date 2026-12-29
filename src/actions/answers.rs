@@ -24,7 +24,8 @@ use crate::actions::queue;
 use crate::actions::small::{self, Titled};
 use crate::actions::tools::{Desk, Labels, RUN_CODE};
 use crate::actions::{asks, cards, connections, folders, forms, memory, own_keys, skills};
-use crate::actions::{budgets, charges, free};
+use crate::actions::{budgets, charges, comparisons, free};
+use crate::config::comparison::Comparison;
 use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -41,8 +42,12 @@ pub struct Terms {
     pub aloud: bool,
     /// Nothing may leave the service or stay in it.
     pub rehearsal: bool,
+    /// The answer may look things up and change nothing.
+    pub reads_only: bool,
     /// The person knows that a free model answers if their plan is used up.
     pub free: bool,
+    /// The model the chat keeps while a free one answers instead of it.
+    pub stands_for: Option<i64>,
 }
 
 impl Terms {
@@ -53,12 +58,16 @@ impl Terms {
             most_nano: None,
             kind: "text",
             rehearsal: false,
+            reads_only: false,
             free: false,
+            stands_for: None,
         }
     }
 }
 
 const FLUSH_EVERY: Duration = Duration::from_millis(33);
+/// Several answers write at once, and every piece of text is a transaction.
+const FLUSH_BESIDE_EVERY: Duration = Duration::from_millis(100);
 const DRAFT_PIECE: usize = 160;
 const CODE_CHARS: usize = 12_000;
 const MAX_ANSWER_BYTES: usize = 2_000_000;
@@ -99,6 +108,17 @@ impl std::fmt::Display for UsedUp {
     }
 }
 
+#[derive(Debug)]
+struct Silent;
+
+impl std::error::Error for Silent {}
+
+impl std::fmt::Display for Silent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the model said nothing for too long")
+    }
+}
+
 pub struct ChatAgent {
     pub instructions: String,
     pub model_name: String,
@@ -121,6 +141,8 @@ pub struct Run {
     answer_id: i64,
     call_id: i64,
     model: AiModel,
+    /// The next questions of the chat go to this one.
+    chosen_id: i64,
     depth: Depth,
     markup: i64,
     max_tokens: u32,
@@ -135,6 +157,14 @@ pub struct Run {
 impl Run {
     pub fn answer_id(&self) -> i64 {
         self.answer_id
+    }
+
+    fn flush_every(&self) -> Duration {
+        if self.desk.reads_only {
+            FLUSH_BESIDE_EVERY
+        } else {
+            FLUSH_EVERY
+        }
     }
 
     /// The person has waited since this moment when the question stood in a line first.
@@ -295,26 +325,49 @@ pub async fn begin(
     model: AiModel,
     terms: Terms,
 ) -> laravel::Result<Run> {
-    open(user, seat, chat_id, question_id, model, terms, None).await
+    chats::ensure_idle(chat_id).await?;
+    let run = open(
+        weigh(user, seat, chat_id, question_id, model, terms, 1).await?,
+        terms.kind,
+        None,
+    )
+    .await?;
+    chats::publish_message(chat_id, question_id).await?;
+    chats::publish_message(chat_id, run.answer_id).await?;
+    lead(&run).await?;
+
+    Ok(run)
 }
 
-/// `chosen` is the model the chat keeps while a free one answers instead of it.
-async fn open(
+/// Makes this answer the end of the open branch.
+pub(super) async fn lead(run: &Run) -> laravel::Result<()> {
+    let (chat_id, answer_id, model_id, now) = (run.chat_id, run.answer_id, run.chosen_id, now_ms());
+    db::query!(
+        "UPDATE chats SET head_id = {answer_id}, model_id = {model_id}, updated_at = {now} WHERE id = {chat_id}"
+    )
+    .update()
+    .await?;
+
+    chats::publish(chat_id, &ChatEvent::Head { id: answer_id }).await
+}
+
+/// Counts what an answer may cost and refuses it when there is no money. `parts` is how many answers share the money left.
+pub(super) async fn weigh(
     user: &User,
     seat: &Seat,
     chat_id: i64,
     question_id: i64,
     model: AiModel,
     terms: Terms,
-    chosen: Option<i64>,
+    parts: i64,
 ) -> laravel::Result<Run> {
-    chats::ensure_idle(chat_id).await?;
-    let free = chosen.is_some();
+    let free = terms.stands_for.is_some();
     let model = if free {
         model
     } else {
         own_keys::prefer(user.id, model).await?
     };
+    let chosen_id = terms.stands_for.unwrap_or(model.id);
     let (depth, temporary) = db::query!(
         "SELECT m.depth, c.temporary FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = {question_id}"
     )
@@ -349,6 +402,7 @@ async fn open(
         depth,
         temporary,
         rehearsal: terms.rehearsal,
+        reads_only: terms.reads_only,
         unattended: terms.kind == "loop",
         aloud: terms.aloud,
         room: chats::is_room(chat_id).await?,
@@ -363,11 +417,12 @@ async fn open(
     };
     let input_tokens = estimate_tokens(words + tool_chars) * 3 / 2;
     let markup = charges::markup(terms.kind, &model).await?;
-    let room = if free {
+    let mut room = if free {
         budgets::Room::free()
     } else {
         budgets::room(user, &model, markup).await?
     };
+    room.nano /= parts;
     // The rest of the money is for the searches and pictures of this very answer.
     let share = match terms.most_nano {
         Some(most) if model.uses_tools => most.min(room.nano / 3),
@@ -387,6 +442,13 @@ async fn open(
         None => answer_tokens(model.price().affordable_output(input_tokens, room.nano)),
     };
     if affordable < LEAST_ANSWER_TOKENS {
+        if parts > 1 && room.nano > 0 {
+            laravel::abort!(
+                409,
+                "{}",
+                lang::get!("There is not enough left to ask all these models. Choose fewer or lighter ones.")
+            );
+        }
         if room.status == 402
             && room.nano > 0
             && !model.is_default
@@ -407,7 +469,12 @@ async fn open(
             && terms.free
             && let Some(spare) = free::model(user.id, chat_id).await?
         {
-            return Box::pin(open(user, seat, chat_id, question_id, spare, terms, Some(model.id))).await;
+            let terms = Terms {
+                stands_for: Some(model.id),
+                ..terms
+            };
+
+            return Box::pin(weigh(user, seat, chat_id, question_id, spare, terms, 1)).await;
         }
         laravel::abort!(room.status, "{}", room.refusal);
     }
@@ -427,9 +494,42 @@ async fn open(
         once
     };
 
-    let (now, call_kind) = (now_ms(), terms.kind);
-    let funding = if free { "free" } else { model.funding() };
-    let (workspace_id, user_id) = (seat.workspace_id, user.id);
+    Ok(Run {
+        chat_id,
+        question_id,
+        answer_id: 0,
+        call_id: 0,
+        model,
+        chosen_id,
+        depth,
+        markup,
+        max_tokens: u32::try_from(output_tokens).unwrap_or(MAX_ANSWER_TOKENS),
+        tool_chars,
+        // Even a free step wants something to be held.
+        hold_nano: Arc::new(AtomicI64::new(hold.max(1))),
+        desk,
+        free,
+        asked_at: 0,
+    })
+}
+
+/// One of the answers of a comparison.
+#[derive(Clone, Copy)]
+pub(super) struct Place {
+    pub comparison_id: i64,
+    pub number: i64,
+}
+
+/// Sets the money aside and creates the empty answer.
+pub(super) async fn open(run: Run, call_kind: &str, place: Option<Place>) -> laravel::Result<Run> {
+    let (chat_id, question_id, markup) = (run.chat_id, run.question_id, run.markup);
+    let (workspace_id, user_id) = (run.desk.seat.workspace_id, run.desk.user.id);
+    let (now, hold) = (now_ms(), run.hold_nano.load(Ordering::Relaxed));
+    let funding = if run.free { "free" } else { run.model.funding() };
+    let (comparison_id, number) = (
+        place.map(|place| place.comparison_id),
+        place.map_or(0, |place| place.number),
+    );
     let AiModel {
         id: model_id,
         name,
@@ -437,11 +537,12 @@ async fn open(
         provider_name,
         slug,
         ..
-    } = &model;
+    } = &run.model;
 
     let answer_id = db::query!(
-        "INSERT INTO messages (chat_id, user_id, parent_id, role, content, status, model_id, model_name, created_at)
-         VALUES ({chat_id}, {user_id}, {question_id}, 'assistant', '', 'streaming', {model_id}, {name}, {now}) RETURNING id"
+        "INSERT INTO messages (chat_id, user_id, parent_id, role, content, status, model_id, model_name, comparison_id, place, created_at)
+         VALUES ({chat_id}, {user_id}, {question_id}, 'assistant', '', 'streaming', {model_id}, {name}, {comparison_id}, {number}, {now})
+         RETURNING id"
     )
     .insert_returning_id()
     .await?
@@ -457,31 +558,17 @@ async fn open(
     .await?
     .or_abort(500)?;
 
-    let kept = chosen.unwrap_or(*model_id);
-    db::query!("UPDATE chats SET head_id = {answer_id}, model_id = {kept}, updated_at = {now} WHERE id = {chat_id}")
-        .update()
-        .await?;
-
-    chats::publish_message(chat_id, question_id).await?;
-    chats::publish_message(chat_id, answer_id).await?;
-    chats::publish(chat_id, &ChatEvent::Head { id: answer_id }).await?;
     queue::turned(chat_id).await?;
 
     Ok(Run {
-        chat_id,
-        question_id,
         answer_id,
         call_id,
-        model,
-        depth,
-        markup,
-        max_tokens: u32::try_from(output_tokens).unwrap_or(MAX_ANSWER_TOKENS),
-        tool_chars,
-        // Even a free step wants something to be held.
-        hold_nano: Arc::new(AtomicI64::new(hold.max(1))),
-        desk: Desk { answer_id, ..desk },
-        free,
+        desk: Desk {
+            answer_id,
+            ..run.desk.clone()
+        },
         asked_at: now,
+        ..run
     })
 }
 
@@ -505,15 +592,16 @@ fn count_chars(messages: &[Message]) -> usize {
 }
 
 // Detached from the request: a client that hangs up after the commit must not leave an answer nobody writes.
-pub async fn launch<T, W>(work: W) -> laravel::Result<T>
+pub async fn launch<T, R, W>(work: W) -> laravel::Result<T>
 where
     T: Send + 'static,
-    W: Future<Output = laravel::Result<(T, Option<Run>)>> + Send + 'static,
+    R: IntoIterator<Item = Run, IntoIter: Send> + Send + 'static,
+    W: Future<Output = laravel::Result<(T, R)>> + Send + 'static,
 {
     task::spawn(async move {
-        let (value, run) = work.await?;
+        let (value, runs) = work.await?;
 
-        if let Some(mut run) = run {
+        for mut run in runs {
             let live: Inject<Live> = laravel::resolve().await?;
             let cancel = live.started(run.answer_id);
 
@@ -532,20 +620,23 @@ where
                 if let Err(error) = queue::go_on(run.chat_id, None).await {
                     tracing::error!(%error, chat_id = run.chat_id, "the questions in line do not go on");
                 }
-                // A title and a summary cost money, so they wait until the plan is there again.
-                if !run.free {
-                    name_chat(&run).await?;
-                }
-                if let Err(error) = call_back(&run).await {
-                    tracing::error!(%error, chat_id = run.chat_id, "the person is not told about the answer");
-                }
-                if !run.free
-                    && let Err(error) = fold(&run).await
-                {
-                    tracing::info!(%error, chat_id = run.chat_id, "a long chat goes on without a summary");
+                // Of several answers to one question only the last one does what the chat needs once.
+                if !matches!(settled, Ok(false)) {
+                    // A title and a summary cost money, so they wait until the plan is there again.
+                    if !run.free {
+                        name_chat(&run).await?;
+                    }
+                    if let Err(error) = call_back(&run).await {
+                        tracing::error!(%error, chat_id = run.chat_id, "the person is not told about the answer");
+                    }
+                    if !run.free
+                        && let Err(error) = fold(&run).await
+                    {
+                        tracing::info!(%error, chat_id = run.chat_id, "a long chat goes on without a summary");
+                    }
                 }
 
-                settled
+                settled.map(drop)
             })?;
         }
 
@@ -556,7 +647,8 @@ where
 
 /// Tells a person who has gone away that an answer they waited for is ready.
 async fn call_back(run: &Run) -> laravel::Result<()> {
-    let (chat_id, answer_id, user) = (run.chat_id, run.answer_id, &run.desk.user);
+    let (chat_id, user) = (run.chat_id, &run.desk.user);
+    let answer_id = comparisons::seen_at(run.answer_id).await?;
     let live: Inject<Live> = laravel::resolve().await?;
     // A scheduled task tells about itself.
     if run.desk.unattended
@@ -596,7 +688,8 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     let Ending::Failed(error) = &outcome.ending else {
         return Ok(None);
     };
-    if outcome.responded || failure_code(error) == "request_rejected" {
+    // In a comparison another model under this name would only repeat its neighbour.
+    if run.desk.reads_only || outcome.responded || failure_code(error) == "request_rejected" {
         return Ok(None);
     }
     let job = if run.free { Job::Free } else { Job::Chat };
@@ -658,15 +751,17 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
 /// Gives a new chat a title by its first answer. Until then it carries the first words of the question.
 async fn name_chat(run: &Run) -> laravel::Result<()> {
     let (chat_id, answer_id, question_id) = (run.chat_id, run.answer_id, run.question_id);
-    let new = db::query!(
-        "SELECT c.id FROM chats c JOIN messages m ON m.id = {answer_id} WHERE c.id = {chat_id} AND c.named = 0 AND m.status = 'done'
-           AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')"
+    // In a comparison the last answer may have failed when others are fine.
+    let ready = db::query!(
+        "SELECT m.id FROM chats c JOIN messages m ON m.parent_id = {question_id} AND m.role = 'assistant' AND m.status = 'done'
+         WHERE c.id = {chat_id} AND c.named = 0 AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')
+         ORDER BY m.id = {answer_id} DESC, m.id LIMIT 1"
     )
     .scalar::<i64>()
     .await?;
-    if new.is_none() {
+    let Some(answer_id) = ready else {
         return Ok(());
-    }
+    };
     let words = db::query!(
         "SELECT substr(q.content, 1, 2000) || char(10) || substr(a.content, 1, 1000) FROM messages q JOIN messages a ON a.id = {answer_id}
          WHERE q.id = {question_id}"
@@ -1033,6 +1128,10 @@ const ALOUD_RULES: &str = "\n\nThis is a conversation by voice: the person speak
      marks. The words of the person came through speech recognition, so guess what a strange word was meant to be. If they ask \
      for something to look at, make it with a tool and say in a few words what it is.";
 
+const READS_ONLY_RULES: &str = "\n\nSeveral models answer this question side by side and the person chooses between them. Answer in \
+     words. Here you can look things up and cannot make files, pictures or tasks, send or change anything. If the person wants \
+     that, write what you can in words and say that it can be made after they switch the comparison off.";
+
 const UNATTENDED_RULES: &str = "\n\nThis task runs by schedule and nobody watches it. The person sees only what you write at the \
      end, so always finish with the whole result in words, even when some pages or tools did not work.";
 
@@ -1158,6 +1257,9 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
     if run.desk.aloud {
         instructions.push_str(ALOUD_RULES);
     }
+    if run.desk.reads_only {
+        instructions.push_str(READS_ONLY_RULES);
+    }
     if run.desk.unattended {
         instructions.push_str(UNATTENDED_RULES);
     }
@@ -1268,7 +1370,7 @@ struct Writer<'a> {
 impl Writer<'_> {
     fn due(&self) -> Duration {
         self.flushed_at
-            .map_or(Duration::ZERO, |at| FLUSH_EVERY.saturating_sub(at.elapsed()))
+            .map_or(Duration::ZERO, |at| self.run.flush_every().saturating_sub(at.elapsed()))
     }
 
     async fn step(
@@ -1408,6 +1510,8 @@ async fn write(
     };
     let mut ending = Ending::Finished(FinishReason::Stop);
     let mut failure = None;
+    let patience = tokio::time::sleep(*Comparison::current().patience);
+    tokio::pin!(patience);
 
     loop {
         tokio::select! {
@@ -1419,6 +1523,10 @@ async fn write(
                 break;
             }
             () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.flush().await?,
+            () = &mut patience, if run.desk.reads_only && !outcome.responded => {
+                failure = Some(Silent.into());
+                break;
+            }
             event = stream.next() => match event {
                 Some(Ok(Event::TextDelta { delta, .. })) => {
                     outcome.responded = true;
@@ -1575,7 +1683,8 @@ async fn made_something(answer_id: i64) -> laravel::Result<bool> {
     Ok(made.unwrap_or(0) > 0)
 }
 
-async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
+/// False while other answers to the same question are still being written.
+async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<bool> {
     let silent = outcome.answer_chars == 0 && !made_something(run.answer_id).await?;
     let (status, error_code, label) = match &outcome.ending {
         Ending::Finished(FinishReason::ContentFilter) => ("failed", Some("refused"), "refused"),
@@ -1607,7 +1716,7 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
 
     db::transaction(async |_| {
         if !finish(answer_id, status, error_code).await? {
-            return Ok(());
+            return Ok(true);
         }
         charge(call_id, label, bill).await?;
         db::query!("UPDATE usage_calls SET raw_usage = {raw}, model_served = {served} WHERE id = {call_id}")
@@ -1622,8 +1731,13 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<()> {
             .await?;
 
         chats::publish_message(chat_id, answer_id).await?;
+        let last = chats::active_answers(chat_id).await?.is_empty();
+        if last {
+            comparisons::leave_failed(chat_id, answer_id).await?;
+        }
+        queue::turned(chat_id).await?;
 
-        queue::turned(chat_id).await
+        Ok(last)
     })
     .await
 }
@@ -1716,6 +1830,9 @@ pub async fn recover(live: Inject<Live>) -> laravel::Result<()> {
             }
 
             chats::publish_message(cut.chat_id, id).await?;
+            if chats::active_answers(cut.chat_id).await?.is_empty() {
+                comparisons::leave_failed(cut.chat_id, id).await?;
+            }
 
             queue::turned(cut.chat_id).await
         })

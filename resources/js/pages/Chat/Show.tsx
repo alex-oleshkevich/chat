@@ -8,6 +8,7 @@ import { ArtifactView, type ArtifactHandle } from '@/components/artifact/artifac
 import { DraftView } from '@/components/artifact/draft';
 import { Back } from '@/components/back';
 import { chatMenu } from '@/components/chat/chat-menu';
+import { Comparison } from '@/components/chat/comparison';
 import { Contents } from '@/components/chat/contents';
 import { DepthNote } from '@/components/chat/depth';
 import { TemporaryActions, TemporaryNote } from '@/components/chat/temporary';
@@ -46,6 +47,7 @@ import { patchChat } from '@/lib/chat-actions';
 import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { offered } from '@/lib/models';
 import { forgetOver, useFree } from '@/lib/plan';
 import { savePage } from '@/lib/installed';
 import { useLine } from '@/lib/line';
@@ -71,25 +73,31 @@ interface ShowProps {
         temporary: boolean;
         me: number;
         connections: string[] | null;
+        /** The models that answer together here. */
+        compare: number[];
     };
     page: MessagePage;
     at: number | null;
     share: boolean;
     models: Model[];
+    answer_percent: number | null;
 }
 
 type Aside =
     | { type: 'source'; messageId: number; number: number; sentence: string }
     | { type: 'artifact'; uid: string };
 
-export default function Show({ chat, page, at, share, models }: ShowProps) {
+export default function Show({ chat, page, at, share, models, answer_percent }: ShowProps) {
     const free = useFree(chat.room);
     const line = useLine(chat.uid, free?.ready);
     const talk = useChat(chat.uid, page, line.set, free?.ready);
-    const { path, asking, answering, ask, retry, openVersion } = talk;
+    const { path, together, asking, answering, ask, retry, openVersion } = talk;
     const [modelId, setModelId] = useState(chat.model_id);
     const [web, setWeb] = useState(chat.web);
     const [connections, setConnections] = useState(chat.connections);
+    const [chosen, setCompare] = useState(chat.compare);
+    const left = chosen.filter((id) => models.some((candidate) => candidate.id === id));
+    const compare = left.length > 1 ? left : [];
     const [sharing, setSharing] = useState(share);
     const [goesOn] = useState(isTalking);
     const [talking, setTalking] = useState(goesOn);
@@ -108,6 +116,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
     const composer = useRef<ComposerHandle>(null);
 
     const model = models.find((candidate) => candidate.id === modelId) ?? models[0];
+    const last = path.at(-1);
     const lastDepth = path.findLast((message) => message.role === 'user')?.depth;
 
     // A new artifact opens by itself, as the person asked for it a moment ago.
@@ -179,6 +188,13 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         await patchChat(chat, { connections: uids });
     }
 
+    async function chooseCompare(ids: number[]) {
+        setCompare(ids);
+        if (chat.role === 'owner') {
+            await patchChat(chat, { compare: ids });
+        }
+    }
+
     // An answer changes the page on every frame, so everything else must get the same handlers each time.
     const handle = useStable({
         submit,
@@ -186,6 +202,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         letGo: () => (work.current ? work.current.letGo() : setPointed(undefined)),
         chooseModel,
         chooseConnections,
+        chooseCompare,
         share: () => setSharing(true),
         shared: () => {
             setSharing(false);
@@ -204,15 +221,22 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         },
         openArtifact: ({ uid }: ArtifactLink) =>
             uid !== shown && unlessUnsaved(() => (studio ? enter(uid) : setAside({ type: 'artifact', uid }))),
-        stop: talk.stop,
+        stop: () => talk.stop(),
+        stopOne: (id: number) => talk.stop(id),
+        pick: async (answer: Message) => {
+            if (await talk.pick(answer.comparison!.id, answer.id)) {
+                setModelId(answer.model_id);
+            }
+        },
         talk: async () => setTalking(await beginTalk()),
         openVersion,
         loadUntil: talk.loadUntil,
         retry: (id: number) => retry(id, model?.id ?? null),
         retryWith: retry,
+        retrySame: (id: number) => retry(id, null),
         edit: async (id: number, text: string) => {
             const old = path.find((message) => message.id === id);
-            const question = { text, files: old?.files ?? [], depth: old?.depth };
+            const question = { text, files: old?.files ?? [], depth: old?.depth, compare: free ? [] : compare };
             if (!(await ask(question, web, model?.id ?? null, id))) {
                 composer.current?.put(question);
             }
@@ -239,7 +263,10 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
         setAlone(false);
         go('');
     };
-    const cited = aside?.type === 'source' ? path.find((message) => message.id === aside.messageId) : undefined;
+    const cited =
+        aside?.type === 'source'
+            ? [...path, ...[...together.values()].flat()].find((message) => message.id === aside.messageId)
+            : undefined;
     const source = aside && cited && (
         <SourceView
             chatUid={chat.uid}
@@ -311,36 +338,57 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                             onShare={handle.share}
                         />
                     )}
-                    <MessageScroller className="group/scroller flex-1">
+                    <MessageScroller className="@container/chat group/scroller flex-1">
                         <MessageScrollerViewport aria-label={t('Messages')}>
                             <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
                                 {chat.temporary && !talk.hasMore && <TemporaryNote />}
                                 {talk.hasMore && <Older onVisible={talk.loadOlder} />}
-                                {path.map((message) => (
-                                    <MessageScrollerItem
-                                        key={message.id}
-                                        messageId={String(message.id)}
-                                        scrollAnchor={message.role === 'user'}
-                                    >
-                                        <MessageView
-                                            chatUid={chat.uid}
-                                            onSource={handle.openSource}
-                                            onArtifact={handle.openArtifact}
-                                            message={message}
-                                            thinking={talk.thinking === message.id}
-                                            busy={answering}
-                                            onOpenVersion={handle.openVersion}
-                                            onEdit={handle.edit}
-                                            onRetry={handle.retry}
-                                            onForm={reader ? undefined : handle.submit}
-                                            last={message === path.at(-1) && line.questions.length === 0}
-                                            sent={answersTo(message, answers)}
-                                            room={chat.room}
-                                            mine={message.user_id === null || message.user_id === chat.me}
-                                            reader={reader}
-                                        />
-                                    </MessageScrollerItem>
-                                ))}
+                                {path.map((message) => {
+                                    const view = {
+                                        chatUid: chat.uid,
+                                        onSource: handle.openSource,
+                                        onArtifact: handle.openArtifact,
+                                        busy: answering,
+                                        onOpenVersion: handle.openVersion,
+                                        onEdit: handle.edit,
+                                        onRetry: handle.retry,
+                                        reader,
+                                    };
+                                    const compared = together.get(message.id) ?? [];
+
+                                    return (
+                                        <MessageScrollerItem
+                                            key={compared.length > 1 ? `c${message.comparison?.id}` : message.id}
+                                            messageId={String(message.id)}
+                                            scrollAnchor={message.role === 'user'}
+                                        >
+                                            {compared.length > 1 ? (
+                                                <Comparison
+                                                    {...view}
+                                                    onRetry={handle.retrySame}
+                                                    answers={compared}
+                                                    picked={message}
+                                                    thinking={talk.thinking}
+                                                    last={message === last}
+                                                    wanted={at}
+                                                    onStop={handle.stopOne}
+                                                    onPick={handle.pick}
+                                                />
+                                            ) : (
+                                                <MessageView
+                                                    {...view}
+                                                    message={message}
+                                                    thinking={talk.thinking.has(message.id)}
+                                                    onForm={reader ? undefined : handle.submit}
+                                                    last={message === last && line.questions.length === 0}
+                                                    sent={answersTo(message, answers)}
+                                                    room={chat.room}
+                                                    mine={message.user_id === null || message.user_id === chat.me}
+                                                />
+                                            )}
+                                        </MessageScrollerItem>
+                                    );
+                                })}
                                 {asking && (
                                     <MessageScrollerItem
                                         key={asking.client_id}
@@ -406,6 +454,9 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                     connections={connections}
                                     onConnectionsChange={chat.role === 'owner' ? handle.chooseConnections : undefined}
                                     depth={lastDepth === 'think' ? 'think' : undefined}
+                                    compare={compare}
+                                    onCompareChange={handle.chooseCompare}
+                                    answerPercent={answer_percent}
                                     room={chat.room}
                                     onTyping={handle.tellTyping}
                                     onSend={handle.say}
@@ -445,13 +496,15 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                     answering={answering}
                     goesOn={goesOn}
                     onSay={(question) => ask(question, web, model?.id ?? null)}
-                    onStop={talk.stop}
+                    onStop={handle.stop}
                     onClose={() => setTalking(false)}
                 />
             )}
             <RetryMenu models={models} free={free?.ready ? free.model.name : undefined} onPick={handle.retryWith} />
             {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={handle.shared} />}
-            {at !== null && <OpenAt id={at} />}
+            {at !== null && (
+                <OpenAt id={path.find(({ id }) => together.get(id)?.some((answer) => answer.id === at))?.id ?? at} />
+            )}
         </MessageScrollerProvider>
     );
 }
@@ -626,14 +679,6 @@ interface RetryMenuProps {
     /** The only one that answers while the plan is used up. */
     free?: string;
     onPick: (messageId: number, modelId: number | null) => void;
-}
-
-/** The short list of the person, or what we recommend when nothing else is left in it. */
-function offered(models: Model[], except?: string | null) {
-    const others = models.filter((model) => model.name !== except);
-    const short = others.filter((model) => model.shown);
-
-    return short.length > 0 ? short : others.filter((model) => model.featured);
 }
 
 const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuProps) {

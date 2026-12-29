@@ -3,10 +3,10 @@ use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, 
 use laravel::prelude::*;
 
 use crate::http::handlers::{
-    admin, answers, artifacts, brand, cards, chats, choices, comments, computers, connections, consents, elements,
-    exports, files, folders, guests, imports, installed, invitations, legal, library, locales, loops, members, memory,
-    messages, notices, open_skills, people, photos, picks, plans, screens, search, sessions, settings, shared,
-    skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
+    admin, answers, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections, consents,
+    differences, elements, exports, files, folders, guests, imports, installed, invitations, legal, library, locales,
+    loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, screens, search, sessions,
+    settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
 };
 use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
@@ -76,6 +76,7 @@ pub fn routes(route: &mut Router) {
                     route.post("/chats", chats::store);
                     route.post("/c/{uid}/messages", messages::store);
                     route.post("/c/{uid}/messages/{id}/answers", answers::store);
+                    route.post("/c/{uid}/comparisons/{id}/differences", differences::store);
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
@@ -99,6 +100,7 @@ pub fn routes(route: &mut Router) {
             route.put("/c/{uid}/messages/{id}/open", messages::open);
             route.get("/c/{uid}/messages/{id}/sources/{number}", messages::source);
             route.delete("/c/{uid}/answer", answers::destroy);
+            route.put("/c/{uid}/comparisons/{id}", comparisons::update);
             route.put("/c/{uid}/messages/{id}/steps/{call}", screens::decide);
             route.get("/c/{uid}/messages/{id}/screens/{call}", screens::show);
             route.put("/c/{uid}/messages/{id}/screens/{call}", screens::measure);

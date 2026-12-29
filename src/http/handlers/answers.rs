@@ -3,7 +3,7 @@ use laravel::db;
 use laravel::prelude::*;
 
 use crate::actions::answers::{self, Terms};
-use crate::actions::chats;
+use crate::actions::{chats, comparisons};
 use crate::models::{AiModel, Seat, User};
 use crate::support::live::Live;
 
@@ -28,12 +28,18 @@ pub async fn store(
             let chat = chats::to_write(&user, &seat, &uid).await?;
             let seat = chats::payer(&user, &chat).await?;
             let message = chats::message(chat.id, id).await?;
+            if form.model_id.is_none()
+                && let Some(run) = comparisons::again(&user, &seat, chat.id, &message, chat.web).await?
+            {
+                return Ok((StatusCode::NO_CONTENT, Some(run)));
+            }
             let question_id = if message.role == "assistant" {
                 message.parent_id.or_abort(404)?
             } else {
                 message.id
             };
-            let model = AiModel::pick(form.model_id.or(chat.model_id)).await?;
+            let compared = message.comparison.as_ref().and(message.model_id);
+            let model = AiModel::pick(form.model_id.or(compared).or(chat.model_id)).await?;
             let terms = Terms {
                 free: form.free,
                 ..Terms::chat(chat.web)
@@ -47,16 +53,25 @@ pub async fn store(
     .await
 }
 
+#[laravel::query]
+pub struct Which {
+    /// One of several answers. Without it all of them stop.
+    id: Option<i64>,
+}
+
 pub async fn destroy(
     user: Authenticated<User>,
     Params(uid): Params<String>,
+    Query(which): Query<Which>,
     live: Inject<Live>,
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
     let chat = chats::to_write(&user, &seat, &uid).await?;
 
-    if let Some(answer_id) = chats::active_answer(chat.id).await? {
-        live.stop(answer_id);
+    for answer_id in chats::active_answers(chat.id).await? {
+        if which.id.is_none_or(|id| id == answer_id) {
+            live.stop(answer_id);
+        }
     }
 
     Ok(StatusCode::NO_CONTENT)

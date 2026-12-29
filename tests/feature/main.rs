@@ -2,6 +2,7 @@ mod accounts;
 mod admins;
 mod chats;
 mod choices;
+mod comparisons;
 mod design;
 mod drafts;
 mod entry;

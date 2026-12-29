@@ -171,10 +171,7 @@ pub async fn line(chat_id: i64, user: &User, seat: &Seat) -> laravel::Result<Lin
     let held = waiting
         .iter()
         .find_map(|(_, held, status, _)| held.clone().map(|held| (held, *status)));
-    let stuck = match last_status(chat_id).await?.as_deref() {
-        None | Some("done" | "streaming") => false,
-        Some(_) => true,
-    };
+    let stuck = is_stuck(chat_id).await?;
 
     let mut questions = Vec::with_capacity(waiting.len());
     for (question, _, _, created_at) in waiting {
@@ -214,6 +211,9 @@ async fn described(mut question: Value, created_at: i64, user: &User, seat: &Sea
 
 /// True while more answers for this person are on their way here.
 pub async fn is_busy(chat_id: i64, user_id: i64) -> laravel::Result<bool> {
+    if is_stuck(chat_id).await? {
+        return Ok(false);
+    }
     let busy = db::query!(
         "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND status = 'streaming' AND user_id = {user_id})
            OR (SELECT count(*) > 0 AND count(held) = 0 FROM queued_questions WHERE chat_id = {chat_id} AND user_id = {user_id})"
@@ -253,11 +253,28 @@ async fn announce(chat_id: i64) -> laravel::Result<()> {
     chats::publish(chat_id, &ChatEvent::Queue).await
 }
 
-/// An answer that failed or was stopped holds the line: the next question may lean on it.
+/// An answer that failed or was stopped holds the line: the next question may lean on it. So do several answers
+/// among which nobody has chosen yet.
 async fn last_status(chat_id: i64) -> laravel::Result<Option<String>> {
-    db::query!("SELECT status FROM messages WHERE chat_id = {chat_id} AND role = 'assistant' ORDER BY id DESC LIMIT 1")
-        .scalar::<String>()
-        .await
+    db::query!(
+        "SELECT CASE
+           WHEN EXISTS (SELECT 1 FROM messages s WHERE s.chat_id = {chat_id} AND s.status = 'streaming') THEN 'streaming'
+           WHEN k.id IS NULL THEN m.status
+           WHEN k.decided OR EXISTS (SELECT 1 FROM messages n JOIN messages a ON a.id = n.parent_id
+             WHERE a.comparison_id = k.id) THEN p.status
+           ELSE 'undecided' END
+         FROM messages m LEFT JOIN comparisons k ON k.id = m.comparison_id LEFT JOIN messages p ON p.id = k.picked_id
+         WHERE m.chat_id = {chat_id} AND m.role = 'assistant' ORDER BY m.id DESC LIMIT 1"
+    )
+    .scalar::<String>()
+    .await
+}
+
+async fn is_stuck(chat_id: i64) -> laravel::Result<bool> {
+    Ok(!matches!(
+        last_status(chat_id).await?.as_deref(),
+        None | Some("done" | "streaming")
+    ))
 }
 
 async fn next(chat_id: i64, insisted_by: Option<i64>) -> laravel::Result<Option<Next>> {
@@ -299,7 +316,7 @@ pub fn go_on(
                 continue;
             };
             // Somebody else has asked first, so the question waits on.
-            if chats::active_answer(chat_id).await?.is_some() {
+            if !chats::active_answers(chat_id).await?.is_empty() {
                 return Ok(());
             }
             let status = error.status();
@@ -352,14 +369,11 @@ async fn hold(chat_id: i64, id: i64, reason: &str, status: i64) -> laravel::Resu
 
 /// Goes on where a restart of the server cut the line.
 pub async fn tick() -> laravel::Result<()> {
-    let ready = db::query!(
-        "SELECT DISTINCT chat_id FROM queued_questions q WHERE held IS NULL AND coalesce((SELECT m.status FROM messages m
-           WHERE m.chat_id = q.chat_id AND m.role = 'assistant' ORDER BY m.id DESC LIMIT 1), 'done') = 'done'"
-    )
-    .select_as::<i64>()
-    .await?;
+    let waiting = db::query!("SELECT DISTINCT chat_id FROM queued_questions WHERE held IS NULL")
+        .select_as::<i64>()
+        .await?;
 
-    for chat_id in ready {
+    for chat_id in waiting {
         go_on(chat_id, None).await?;
     }
 

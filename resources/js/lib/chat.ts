@@ -16,7 +16,7 @@ export interface ChatState {
     known: ReadonlyMap<number, Message>;
     head: number | null;
     asking: Question | null;
-    thinking: number | null;
+    thinking: ReadonlySet<number>;
     draft: Draft | null;
     /** The number of the last event already applied. */
     cursor: number;
@@ -46,10 +46,10 @@ export function open(page: MessagePage): ChatState {
     const last = page.messages.at(-1);
 
     return {
-        known: new Map(page.messages.map((message) => [message.id, message])),
+        known: new Map([...page.beside, ...page.messages].map((message) => [message.id, message])),
         head: last?.id ?? null,
         asking: null,
-        thinking: null,
+        thinking: new Set(),
         draft: null,
         cursor: page.cursor,
         lost: false,
@@ -67,7 +67,7 @@ export function reduce(state: ChatState, action: Action): ChatState {
             return { ...state, lost: true };
         case 'page': {
             const known = new Map(state.known);
-            for (const message of action.page.messages) {
+            for (const message of [...action.page.beside, ...action.page.messages]) {
                 known.set(message.id, message);
             }
             if (!action.at_head) {
@@ -91,7 +91,8 @@ export function reduce(state: ChatState, action: Action): ChatState {
 
 function applyAll(state: ChatState, events: Numbered[]): ChatState {
     const known = new Map(state.known);
-    let { head, asking, thinking, draft, cursor, lost } = state;
+    const thinking = new Set(state.thinking);
+    let { head, asking, draft, cursor, lost } = state;
 
     for (const event of events) {
         if (event.seq <= cursor) {
@@ -102,15 +103,14 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
             case 'message': {
                 const { message } = event;
                 known.set(message.id, message);
-                for (const id of message.versions) {
+                const hidden = message.comparison && message.comparison.picked_id !== message.id;
+                for (const id of hidden ? [] : message.versions) {
                     const version = known.get(id);
-                    if (version && version.versions.length !== message.versions.length) {
+                    if (version && version.versions.join() !== message.versions.join()) {
                         known.set(id, { ...version, versions: message.versions });
                     }
                 }
-                if (thinking === message.id) {
-                    thinking = null;
-                }
+                thinking.delete(message.id);
                 if (draft?.id === message.id && !isMaking(message, draft)) {
                     draft = null;
                 }
@@ -121,7 +121,7 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
                 if (message) {
                     known.set(event.id, { ...message, content: message.content + event.text });
                 }
-                thinking = null;
+                thinking.delete(event.id);
                 break;
             }
             case 'step': {
@@ -131,11 +131,11 @@ function applyAll(state: ChatState, events: Numbered[]): ChatState {
                     const steps = [...rest, event.step].sort((one, other) => one.seq - other.seq);
                     known.set(event.id, { ...message, steps });
                 }
-                thinking = null;
+                thinking.delete(event.id);
                 break;
             }
             case 'thinking':
-                thinking = event.id;
+                thinking.add(event.id);
                 break;
             case 'draft':
                 draft = {
@@ -191,6 +191,32 @@ export function branch(state: ChatState): Message[] {
 
     return path.reverse();
 }
+
+/** The answers given together with those of the branch, by the number of the one that stands in it. */
+export function compared(state: ChatState, path: Message[]): ReadonlyMap<number, Message[]> {
+    const shown = path.filter((message) => message.comparison);
+    if (shown.length === 0) {
+        return NONE;
+    }
+
+    return new Map(
+        shown.map((message) => {
+            // An answer asked for again stands in the place of the old one.
+            const places = new Map<number, Message>();
+            for (const other of state.known.values()) {
+                if (other.comparison?.id === message.comparison?.id) {
+                    const { place } = other.comparison!;
+                    const older = places.get(place);
+                    places.set(place, older && older.id > other.id ? older : other);
+                }
+            }
+
+            return [message.id, [...places].sort(([one], [other]) => one - other).map(([, answer]) => answer)];
+        }),
+    );
+}
+
+const NONE: ReadonlyMap<number, Message[]> = new Map();
 
 function known(state: ChatState, id: number | null) {
     return id === null ? undefined : state.known.get(id);

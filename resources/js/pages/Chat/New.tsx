@@ -32,6 +32,7 @@ const NEWCOMER_CHATS = 3;
 
 interface NewProps {
     models: Model[];
+    answer_percent: number | null;
     folder_id: number | null;
     files: FileCard[];
     skill: Skill | null;
@@ -39,7 +40,7 @@ interface NewProps {
     ready: SkillDraft[];
 }
 
-export default function New({ models, folder_id, files, skill, own, ready }: NewProps) {
+export default function New({ models, answer_percent, folder_id, files, skill, own, ready }: NewProps) {
     const { user, sidebar } = usePage().props;
     // Without a real name Clerk leaves us the beginning of the address, and nobody is called that.
     const name = user && !user.email.startsWith(`${user.name}@`) ? user.name.split(' ')[0] : undefined;
@@ -47,6 +48,7 @@ export default function New({ models, folder_id, files, skill, own, ready }: New
     const [picked, setPicked] = useState<number>();
     const [web, setWeb] = usePreference<'on' | 'off'>('web', 'on');
     const [connections, setConnections] = useState<string[] | null>(null);
+    const [compare, setCompare] = useState<number[]>([]);
     const [talking, setTalking] = useState(false);
     const [temporary, setTemporary] = useState(false);
     const [asked, setAsked] = useState<Outgoing>();
@@ -119,6 +121,7 @@ export default function New({ models, folder_id, files, skill, own, ready }: New
                 model_id: model?.id,
                 aloud: question.aloud,
                 depth: question.depth,
+                compare: question.compare,
                 temporary,
             });
             questionArrived();
@@ -212,6 +215,9 @@ export default function New({ models, folder_id, files, skill, own, ready }: New
                                 onWebChange={(on) => setWeb(on ? 'on' : 'off')}
                                 connections={connections}
                                 onConnectionsChange={setConnections}
+                                compare={compare}
+                                onCompareChange={setCompare}
+                                answerPercent={answer_percent}
                                 files={files}
                                 skill={skill}
                                 listSide={wide ? 'below' : 'above'}

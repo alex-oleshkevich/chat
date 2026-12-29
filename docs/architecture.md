@@ -38,6 +38,17 @@ The line stands still after an answer that failed, was stopped or was cut. A que
 
 A message knows its parent. Editing a question or asking again adds a sibling, and `chats.head_id` points at the end of the branch on screen. Nothing is overwritten.
 
+## Comparisons
+
+Two or three models can answer one question at once. Their answers are siblings with the same `messages.comparison_id` and a `place` each; `comparisons.picked_id` is the one the chat goes on with, the first until the person chooses. The versions of a message leave the unchosen ones out, and a page brings them in `beside`.
+
+- The money for all of them is weighed before the first one starts, so either all answer or none.
+- Compared answers only look things up: what one of them made or sent would be made or sent several times.
+- Each stops and fails alone. A model silent for `COMPARISON_PATIENCE` seconds is dropped for free, and no other model stands in for it.
+- The title and the summary of the chat are made once, after the last answer.
+- The questions in line wait for the choice: the next one goes to the answer the person takes.
+- The small model looks for the differences only when somebody opens them. The result is kept with the numbers of the answers, so another try of one answer makes it look again.
+
 ## Long chats
 
 When what the model reads grows over about 48,000 tokens, the small model sums up its beginning after the answer. `summaries` holds the text under the last message it covers, so another branch has its own. The person still sees every message and a line with the summary; the model gets the summary, the last messages, and a tool to read the exact old words. What does not fit the window of the model is left out with a note to it.

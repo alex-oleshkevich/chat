@@ -1,11 +1,12 @@
 import { usePage } from '@inertiajs/react';
-import { GaugeIcon, LightbulbIcon, TelescopeIcon, type LucideIcon } from 'lucide-react';
+import { ColumnsIcon, GaugeIcon, LightbulbIcon, TelescopeIcon, type LucideIcon } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuGroup,
+    DropdownMenuItem,
     DropdownMenuRadioGroup,
     DropdownMenuRadioItem,
     DropdownMenuSeparator,
@@ -36,23 +37,33 @@ interface DepthProps {
     depths: Depth[];
     value: Depth;
     onChange: (depth: Depth) => void;
+    /** Opens the choice of models that answer together. */
+    onCompare?: () => void;
 }
 
-function DepthItems({ depths, value, onChange }: DepthProps) {
+function DepthItems({ depths, value, onChange, onCompare }: DepthProps) {
     return (
         <DropdownMenuGroup>
-            <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
-                {depths.map((depth) => {
-                    const Icon = ICONS[depth];
+            {depths.length > 1 && (
+                <DropdownMenuRadioGroup value={value} onValueChange={onChange}>
+                    {depths.map((depth) => {
+                        const Icon = ICONS[depth];
 
-                    return (
-                        <DropdownMenuRadioItem closeOnClick key={depth} value={depth} className="gap-2.5">
-                            <Icon className="text-muted-foreground" />
-                            {nameOf(depth)}
-                        </DropdownMenuRadioItem>
-                    );
-                })}
-            </DropdownMenuRadioGroup>
+                        return (
+                            <DropdownMenuRadioItem closeOnClick key={depth} value={depth} className="gap-2.5">
+                                <Icon className="text-muted-foreground" />
+                                {nameOf(depth)}
+                            </DropdownMenuRadioItem>
+                        );
+                    })}
+                </DropdownMenuRadioGroup>
+            )}
+            {onCompare && (
+                <DropdownMenuItem className="gap-2.5" onClick={onCompare}>
+                    <ColumnsIcon className="text-muted-foreground" />
+                    {t('Compare models')}
+                </DropdownMenuItem>
+            )}
         </DropdownMenuGroup>
     );
 }
@@ -60,7 +71,7 @@ function DepthItems({ depths, value, onChange }: DepthProps) {
 /** Where there is little room the choice is a part of the menu behind the plus. */
 export function DepthSection(props: DepthProps) {
     return (
-        props.depths.length > 1 && (
+        (props.depths.length > 1 || props.onCompare) && (
             <>
                 <DropdownMenuSeparator />
                 <DepthItems {...props} />
@@ -70,12 +81,12 @@ export function DepthSection(props: DepthProps) {
 }
 
 export function DepthButton(props: DepthProps) {
-    const { depths, value } = props;
-    if (depths.length < 2) {
+    const { depths, value, onCompare } = props;
+    if (depths.length < 2 && !onCompare) {
         return null;
     }
     const usual = value === 'usual';
-    const Icon = ICONS[usual ? depths[1] : value];
+    const Icon = ICONS[usual ? (depths[1] ?? 'usual') : value];
 
     return (
         <DropdownMenu>

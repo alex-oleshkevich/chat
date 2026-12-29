@@ -120,6 +120,42 @@ async fn finds_in_other_chats_stay_with_the_owner(app: Application) {
             .collect();
         assert_eq!(numbers, known);
     }
+
+    let compared = db::query!(
+        "INSERT INTO comparisons (question_id, picked_id, created_at) SELECT parent_id, id, 1 FROM messages WHERE id = {answer} RETURNING id"
+    )
+    .insert_returning_id()
+    .await
+    .unwrap()
+    .unwrap();
+    db::query!("UPDATE messages SET comparison_id = {compared} WHERE id = {answer}")
+        .update()
+        .await
+        .unwrap();
+    let other = db::query!(
+        "INSERT INTO messages (chat_id, parent_id, role, content, status, created_at, comparison_id, place)
+         SELECT chat_id, parent_id, role, 'Another answer', 'done', 1, {compared}, 1 FROM messages WHERE id = {answer} RETURNING id"
+    )
+    .insert_returning_id()
+    .await
+    .unwrap()
+    .unwrap();
+    db::query!(
+        "INSERT INTO sources (message_id, number, url, title, text, read_at) VALUES ({other}, 1, {own}, 'Page', 'Words', 1)"
+    )
+    .insert()
+    .await
+    .unwrap();
+    for (who, known) in [(&owner, 1), (&guest, 0)] {
+        let page: Value = app
+            .get(format!("{base}/messages"))
+            .acting_as(who)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(page["beside"][0]["sources"].as_array().unwrap().len(), known, "{page}");
+    }
+
     let source = format!("{base}/messages/{answer}/sources/1");
     app.get(&source).acting_as(&owner).await.assert_ok();
     app.get(&source).acting_as(&guest).await.assert_not_found();
@@ -198,6 +234,7 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
             answer_id: 0,
             web: false,
             rehearsal: false,
+            reads_only: false,
             drawn: Default::default(),
             papers: Default::default(),
             unattended: false,

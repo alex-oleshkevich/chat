@@ -371,12 +371,22 @@ fn plain(text: &str) -> String {
         .to_lowercase()
 }
 
+fn offered(desk: &Desk, connection: &Connection, action: &Action) -> bool {
+    if !action.for_model || action.permission == "never" {
+        return false;
+    }
+    // Several models would ask the person about the same thing one after another.
+    let must_ask = action.must_ask(true) || (desk.room && !connection.shared);
+
+    !desk.reads_only || (action.reads_only && !must_ask)
+}
+
 /// How many letters the descriptions of the tools take in a request to the model.
 pub async fn weight(desk: &Desk) -> laravel::Result<usize> {
     let mut letters = 0;
     for connection in at_hand(desk).await? {
         for action in actions(connection.id).await? {
-            if action.for_model && action.permission != "never" {
+            if offered(desk, &connection, &action) {
                 letters += action.name.len() + action.about.len() + action.input_schema.to_string().len();
             }
         }
@@ -394,7 +404,7 @@ pub async fn tools(desk: &Desk) -> laravel::Result<(Vec<Tool<ChatAgent>>, HashMa
             prefix = plain(&host_of(&connection.url));
         }
         for action in actions(connection.id).await? {
-            if !action.for_model || action.permission == "never" || tools.len() >= MOST_TOOLS {
+            if !offered(desk, &connection, &action) || tools.len() >= MOST_TOOLS {
                 continue;
             }
             let mut name: String = format!("{prefix}_{}", plain(&action.name)).chars().take(60).collect();

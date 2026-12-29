@@ -69,6 +69,18 @@ const forms = {
         fields: [{ label: 'City', kind: 'line', required: true, options: [] }],
     },
     title: { title: 'What to take to the fair' },
+    rows: {
+        rows: [
+            {
+                about: 'What to do first',
+                said: [
+                    { words: 'Look at the numbers', quote: 'Start with the numbers that do not change' },
+                    { words: 'Check the rules', quote: 'check the rules' },
+                ],
+                odd: 0,
+            },
+        ],
+    },
 };
 
 // One blue dot.

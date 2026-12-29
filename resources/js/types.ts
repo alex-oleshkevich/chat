@@ -204,6 +204,8 @@ export interface Message {
     created_at: number;
     duration_ms: number | null;
     versions: number[];
+    /** Set when other models answered the same question together with this one. */
+    comparison: { id: number; place: number; picked_id: number | null; decided: boolean } | null;
     files: FileCard[];
     steps: Step[];
     sources: { number: number; url: string; title: string }[];
@@ -238,6 +240,8 @@ export interface Outgoing {
     text: string;
     files: FileCard[];
     depth?: Depth;
+    /** The models that answer together. */
+    compare?: number[];
     pointed?: Pointed;
     skill?: { uid: string; title: string };
     form?: Message['form'];
@@ -247,8 +251,22 @@ export interface Outgoing {
     aloud?: boolean;
 }
 
+/** Where the answers of a comparison differ. */
+export interface Differences {
+    answers: number[];
+    rows: {
+        about: string;
+        /** One entry for every answer. An empty quote means the words were not found in it. */
+        said: { words: string; quote: string }[];
+        /** The number of the answer that stands alone. Zero when none does. */
+        odd: number;
+    }[];
+}
+
 export interface MessagePage {
     messages: Message[];
+    /** The other answers of the comparisons among these messages. */
+    beside: Message[];
     has_more: boolean;
     cursor: number;
 }

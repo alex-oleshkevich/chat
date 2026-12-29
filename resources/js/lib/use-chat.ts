@@ -1,7 +1,7 @@
 import { router } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react';
 
-import { branch, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
+import { branch, compared, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
 import { send } from '@/lib/http';
 import { forgetOver, report } from '@/lib/plan';
 import type { Line } from '@/lib/line';
@@ -40,6 +40,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
     const [state, dispatch] = useReducer(reduce, page, open);
     const [company, setCompany] = useState<Company[]>([]);
     const path = useMemo(() => branch(state), [state]);
+    const together = useMemo(() => compared(state, path), [state, path]);
     const base = `/c/${uid}`;
     const { lost } = state;
     const loadingOlder = useRef(false);
@@ -170,15 +171,16 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
         return started;
     }
 
-    async function stop() {
+    /** Without a number all the answers stop. */
+    async function stop(id?: number) {
         // The server has nothing to stop until the question reaches it.
         await starting.current;
 
-        return attempt(send('DELETE', `${base}/answer`));
+        return attempt(send('DELETE', `${base}/answer${id === undefined ? '' : `?id=${id}`}`));
     }
 
     async function ask(
-        { text: content, files, skill, form, pointed, callsAi = true, aloud, depth }: Outgoing,
+        { text: content, files, skill, form, pointed, callsAi = true, aloud, depth, compare }: Outgoing,
         web: boolean,
         modelId: number | null,
         replaces?: number,
@@ -212,6 +214,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
                 pointed,
                 aloud,
                 depth,
+                compare,
                 calls_ai: callsAi,
             }),
         );
@@ -254,17 +257,23 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
 
     return {
         path,
+        /** The answers of every comparison in the branch. */
+        together,
         company,
         asking: state.asking,
         thinking: state.thinking,
         draft: state.draft,
-        answering: state.asking?.calls_ai === true || path.some((message) => message.status === 'streaming'),
+        answering:
+            state.asking?.calls_ai === true ||
+            [...path, ...[...together.values()].flat()].some((message) => message.status === 'streaming'),
         hasMore: path[0] !== undefined && path[0].parent_id !== null,
         ask,
         loadOlder,
         loadUntil,
         retry: (id: number, modelId: number | null) =>
             start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId, free })),
+        pick: (comparisonId: number, answerId: number) =>
+            attempt(send('PUT', `${base}/comparisons/${comparisonId}`, { answer_id: answerId })),
         openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),
         stop,
     };

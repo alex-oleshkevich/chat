@@ -12,6 +12,7 @@ pub mod charges;
 pub mod chats;
 pub mod choices;
 pub mod code;
+pub mod comparisons;
 pub mod computers;
 pub mod connections;
 pub mod connectors;

@@ -274,6 +274,9 @@
     & li::marker {
         color: var(--muted-foreground);
     }
+    & ::highlight(quote) {
+        background-color: var(--mark);
+    }
     & strong {
         font-weight: 600;
     }

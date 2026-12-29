@@ -14,7 +14,7 @@ use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
 use crate::actions::skills::{Draft, Skill};
-use crate::actions::{accounts, choices, files, notices, plans, skills};
+use crate::actions::{accounts, choices, comparisons, files, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Job, Seat, User};
@@ -55,6 +55,10 @@ pub struct NewChat {
     model_id: Option<i64>,
     #[serde(default)]
     depth: Depth,
+    /// The models that answer together. Empty when there is one answer.
+    #[validate(max_items(3))]
+    #[serde(default)]
+    compare: Vec<i64>,
     /// Keep the chat out of every list and forget it in a day.
     #[serde(default)]
     temporary: bool,
@@ -75,6 +79,9 @@ pub struct ChatPatch {
     /// The connections switched on here.
     #[validate(max_items(50))]
     connections: Option<Vec<String>>,
+    /// The models that answer together here. An empty list switches the comparison off.
+    #[validate(max_items(3))]
+    compare: Option<Vec<i64>>,
 }
 
 #[laravel::query]
@@ -142,7 +149,15 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
 
     Ok(inertia::render(
         "Chat/New",
-        props! { models => AiModel::for_chat(Some(user.id)).await?, folder_id => query.folder, files, skill, own, ready },
+        props! {
+            models => AiModel::for_chat(Some(user.id)).await?,
+            answer_percent => comparisons::share(&user).await?,
+            folder_id => query.folder,
+            files,
+            skill,
+            own,
+            ready,
+        },
     ))
 }
 
@@ -154,7 +169,7 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, temporary } = &form;
+            let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, compare, temporary } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
@@ -163,7 +178,7 @@ pub async fn store(
                 .scalar::<String>()
                 .await?;
             if let Some(uid) = known {
-                return Ok((uid, None));
+                return Ok((uid, Vec::new()));
             }
             let folder_id = folder_id.filter(|_| !temporary);
             if let Some(folder_id) = folder_id {
@@ -187,15 +202,24 @@ pub async fn store(
             .await?
             .or_abort(500)?;
             let question_id = chats::ask(user.id, chat_id, None, client_id, content).await?;
-            chats::deepen(question_id, *depth).await?;
+            comparisons::remember(chat_id, compare).await?;
+            let compare = comparisons::together(&user, compare, *free).await?;
+            if compare.is_empty() {
+                chats::deepen(question_id, *depth).await?;
+            }
             chats::attach(&user, chat_id, question_id, files).await?;
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
             }
+            if !compare.is_empty() {
+                let runs = comparisons::begin(&user, &seat, chat_id, question_id, compare, web).await?;
+
+                return Ok((uid, runs));
+            }
             let terms = Terms { aloud: *aloud, free: *free, ..Terms::chat(web) };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
-            Ok((uid, Some(run)))
+            Ok((uid, vec![run]))
         })
         .await
     })
@@ -210,18 +234,22 @@ pub async fn show(
     Query(query): Query<ShowPage>,
 ) -> laravel::Result<Page> {
     let seat = Seat::of(&user).await?;
-    if let Some(message_id) = query.at {
+    let at = match query.at {
+        Some(message_id) => Some(comparisons::seen_at(message_id).await?),
+        None => None,
+    };
+    if let Some(message_id) = at {
         let chat = chats::find(&user, &seat, &uid).await?;
         if chat.role != "reader"
             && !chats::is_open(&chat, message_id).await?
-            && chats::active_answer(chat.id).await?.is_none()
+            && chats::active_answers(chat.id).await?.is_empty()
         {
             chats::open_version(chat.id, message_id).await?;
         }
     }
     let (chat, page) = db::transaction(async |_| {
         let chat = chats::find(&user, &seat, &uid).await?;
-        let page = chats::page(&chat, None, query.at).await?;
+        let page = chats::page(&chat, None, at).await?;
 
         Ok((chat, page))
     })
@@ -235,6 +263,7 @@ pub async fn show(
             at => query.at,
             share => query.share,
             models => AiModel::for_chat(Some(user.id)).await?,
+            answer_percent => comparisons::share(&user).await?,
         },
     ))
 }
@@ -281,6 +310,9 @@ pub async fn update(
                 .update()
                 .await?;
         }
+        if let Some(compare) = &patch.compare {
+            comparisons::remember(chat_id, compare).await?;
+        }
         if let Some(model_id) = patch.model_id {
             AiModel::pick(Some(model_id)).await?;
             db::query!("UPDATE chats SET model_id = {model_id} WHERE id = {chat_id}")
@@ -303,7 +335,7 @@ pub async fn destroy(
     let seat = Seat::of(&user).await?;
     let (chat_id, now) = (chats::own(&user, &seat, &uid).await?.id, now_ms());
 
-    if let Some(answer_id) = chats::active_answer(chat_id).await? {
+    for answer_id in chats::active_answers(chat_id).await? {
         live.stop(answer_id);
     }
     db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
@@ -455,9 +487,13 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
     )
     .scalar::<bool>()
     .await?;
+    let compare: Vec<i64> = match &chat.compare {
+        Some(models) if chat.role == "owner" => serde_json::from_str(models)?,
+        _ => Vec::new(),
+    };
 
     Ok(json!({
-        "public": public, "temporary": chat.temporary,
+        "public": public, "compare": compare, "temporary": chat.temporary,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),

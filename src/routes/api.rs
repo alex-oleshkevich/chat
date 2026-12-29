@@ -4,8 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    answers, api, artifacts, chats, choices, connections, exports, files, folders, loops, messages, notices, picks,
-    screens, search, skills, timezones, voice,
+    answers, api, artifacts, chats, choices, comparisons, connections, differences, exports, files, folders, loops,
+    messages, notices, picks, screens, search, skills, timezones, voice,
 };
 use crate::http::handlers::{attention, drafts, queue};
 
@@ -37,6 +37,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(30).bucket("downloads"));
             route.put("/chats/{uid}/messages/{id}/steps/{call}", screens::decide);
             route.delete("/chats/{uid}/answer", answers::destroy);
+            route.put("/chats/{uid}/comparisons/{id}", comparisons::update);
             route.put("/chats/{uid}/attention", attention::update);
             route.get("/chats/{uid}/queue", queue::index);
             route
@@ -54,6 +55,7 @@ pub fn routes(route: &mut Router) {
                     route.post("/chats", chats::store);
                     route.post("/chats/{uid}/messages", messages::store);
                     route.post("/chats/{uid}/messages/{id}/answers", answers::store);
+                    route.post("/chats/{uid}/comparisons/{id}/differences", differences::store);
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))

@@ -48,7 +48,7 @@ export const retryMenu = Menu.createHandle<{
     except?: string | null;
 }>();
 
-interface MessageViewProps {
+export interface MessageViewProps {
     chatUid: string;
     onSource: (messageId: number, number: number, sentence: string) => void;
     onArtifact: (link: ArtifactLink) => void;
@@ -67,6 +67,8 @@ interface MessageViewProps {
     reader?: boolean;
     /** Only the result: without the way to it and the name of the model. */
     plain?: boolean;
+    /** One of several answers that stand side by side, with its name above it. */
+    beside?: boolean;
 }
 
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
@@ -198,6 +200,7 @@ export function Answer(props: MessageViewProps) {
         sent,
         reader,
         plain,
+        beside,
     } = props;
     const base = `/c/${chatUid}/messages/${message.id}`;
     const growing = message.status === 'streaming';
@@ -252,13 +255,14 @@ export function Answer(props: MessageViewProps) {
                     busy={busy}
                     reader={reader}
                     room={props.room}
+                    beside={beside}
                     onRetry={onRetry}
                     onForm={last ? onForm : undefined}
                 />
             )}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
-                    {!plain && (
+                    {!plain && !beside && (
                         <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                             <SparklesIcon className="size-3.5 shrink-0" />
                             <span className="truncate">
@@ -282,13 +286,13 @@ export function Answer(props: MessageViewProps) {
                         </button>
                     )}
                     <div className="ms-auto flex items-center text-muted-foreground">
-                        <Versions message={message} busy={busy} onOpen={onOpenVersion} />
+                        {!beside && <Versions message={message} busy={busy} onOpen={onOpenVersion} />}
                         {message.content !== '' && (
                             <CopyButton onCopy={() => copyAnswer(message.content, message.sources)} />
                         )}
-                        {message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
-                        {message.content !== '' && <SaveMenu base={`${base}/download`} />}
-                        {!reader && (
+                        {!beside && message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
+                        {!beside && message.content !== '' && <SaveMenu base={`${base}/download`} />}
+                        {!reader && !beside && (
                             <Menu.Trigger
                                 handle={retryMenu}
                                 payload={{ id: message.id }}
@@ -342,9 +346,9 @@ export function SaveMenu({ base }: { base: string }) {
     );
 }
 
-type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'onRetry' | 'onForm'>;
+type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'beside' | 'onRetry' | 'onForm'>;
 
-function Ending({ message, busy, reader, room, onRetry, onForm }: EndingProps) {
+function Ending({ message, busy, reader, room, beside, onRetry, onForm }: EndingProps) {
     const alone = useFree(room)?.ready;
     const text = problemWords(message, alone);
     if (!text) {
@@ -380,7 +384,7 @@ function Ending({ message, busy, reader, room, onRetry, onForm }: EndingProps) {
                     <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(message.id)}>
                         {t('Try again')}
                     </Button>
-                    {!alone && (
+                    {!beside && !alone && (
                         <Menu.Trigger
                             handle={retryMenu}
                             payload={{ id: message.id, except: message.model_name }}

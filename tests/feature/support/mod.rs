@@ -90,7 +90,7 @@ pub async fn told() -> String {
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
 /// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
 /// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
-/// The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
+/// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -176,7 +176,8 @@ async fn serve(mut socket: TcpStream, base: String) {
         .unwrap_or_default()
         .to_owned();
 
-    if question.contains("broken") && body["model"] != "spare-model" {
+    let model = body["model"].as_str().unwrap_or_default();
+    if (question.contains("broken") && model != "spare-model") || model == "broken-model" {
         let _ = socket
             .write_all(b"HTTP/1.1 401 Unauthorized\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
             .await;
@@ -195,6 +196,10 @@ async fn serve(mut socket: TcpStream, base: String) {
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
             "summary": "They compare cups",
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
+            "rows": [
+                { "about": "Greeting", "said": [{ "words": "To the world", "quote": "hello  **world**" }, { "words": "To nobody", "quote": "Goodbye" }], "odd": 2 },
+                { "about": "Tone", "said": [{ "words": "Warm", "quote": "" }, { "words": "warm", "quote": "" }], "odd": 0 },
+            ],
             "about": "Watches prices", "instructions": "Compare the prices",
             "fields": [{ "label": "Shop", "kind": "line", "required": true, "options": options }],
         });
@@ -312,7 +317,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         let _ = socket.write_all(b"data: [DONE]\n\n").await;
         return;
     }
-    if question.contains("silent") {
+    if question.contains("silent") || model == "silent-model" {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
     if question.contains("limit") {
@@ -356,7 +361,7 @@ async fn serve(mut socket: TcpStream, base: String) {
     if body["reasoning_effort"] == "high" {
         let _ = send(&mut socket, &delta(" with effort")).await;
     }
-    if question.contains("slow") {
+    if question.contains("slow") || model == "slow-model" {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }
     let _ = send(

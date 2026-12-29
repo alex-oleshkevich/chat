@@ -269,3 +269,34 @@ async fn a_free_model_is_not_chosen_like_the_others(app: Application) -> laravel
     assert!(free::offer(user.id).await?.is_none());
     Ok(())
 }
+
+#[laravel::test]
+async fn a_free_model_answers_alone_instead_of_a_comparison(app: Application) {
+    let (user, _) = guest_of_gemma().await;
+    let models = [
+        count!("SELECT id FROM ai_models WHERE slug <> 'gemma'"),
+        add_model("second-model", "chat").await,
+    ];
+    trial(TRIAL).await;
+    let uid = start_chat(&app, &user, "What is new?").await;
+    settled(&app, &user, &uid).await;
+
+    trial(0).await;
+    let ask = async |text: &str, free: bool| {
+        app.post(format!("/c/{uid}/messages"))
+            .acting_as(&user)
+            .json(json!({ "client_id": format!("client-{text}"), "content": text, "free": free, "compare": models }))
+            .await
+    };
+    ask("And now?", false).await.assert_status(402);
+    ask("And now?", true).await.assert_no_content();
+    let messages = settled(&app, &user, &uid).await;
+    assert_eq!(
+        (&messages[3]["model_name"], &messages[3]["comparison"]),
+        (&json!("gemma"), &Value::Null)
+    );
+
+    trial(TRIAL).await;
+    ask("And together?", true).await.assert_no_content();
+    assert_ne!(settled(&app, &user, &uid).await[5]["comparison"], Value::Null);
+}

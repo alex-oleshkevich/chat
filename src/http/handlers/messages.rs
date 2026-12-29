@@ -6,7 +6,7 @@ use crate::actions::answers::{self, Terms};
 use crate::actions::artifacts::Pointed;
 use crate::actions::chats::{self, Depth};
 use crate::actions::queue::{self, Queued};
-use crate::actions::skills;
+use crate::actions::{comparisons, skills};
 use crate::models::{AiModel, Seat, User};
 
 #[laravel::query]
@@ -36,6 +36,10 @@ pub struct NewMessage {
     model_id: Option<i64>,
     #[serde(default)]
     depth: Depth,
+    /// The models that answer together. Empty when there is one answer.
+    #[validate(max_items(3))]
+    #[serde(default)]
+    compare: Vec<i64>,
     /// The person speaks and listens instead of typing and reading.
     #[serde(default)]
     aloud: bool,
@@ -140,13 +144,14 @@ pub async fn ask(
                 pointed,
                 aloud,
                 depth,
+                compare,
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
             let chat_id = chat.id;
             if let Some(queued) = queued
                 && !queue::take(chat_id, queued.id).await?
             {
-                return Ok((StatusCode::NO_CONTENT, None));
+                return Ok((StatusCode::NO_CONTENT, Vec::new()));
             }
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
 
@@ -154,7 +159,7 @@ pub async fn ask(
                 .scalar::<i64>()
                 .await?;
             if known.is_some() {
-                return Ok((StatusCode::NO_CONTENT, None));
+                return Ok((StatusCode::NO_CONTENT, Vec::new()));
             }
 
             if calls_ai {
@@ -173,7 +178,10 @@ pub async fn ask(
             };
             let model = AiModel::pick(model_id.or(chat.model_id)).await?;
             let question_id = chats::ask(user.id, chat_id, parent, client_id, content).await?;
-            chats::deepen(question_id, *depth).await?;
+            let compare = comparisons::together(&user, compare, *free).await?;
+            if compare.is_empty() {
+                chats::deepen(question_id, *depth).await?;
+            }
             if let Some(form) = form {
                 let form = form.to_string();
                 laravel::abort_if(form.len() > 40_000, 422)?;
@@ -202,9 +210,18 @@ pub async fn ask(
             if !calls_ai {
                 chats::set_head(chat_id, question_id).await?;
 
-                return Ok((StatusCode::NO_CONTENT, None));
+                return Ok((StatusCode::NO_CONTENT, Vec::new()));
             }
             let seat = chats::payer(&user, &chat).await?;
+            let asked_at = queued.map(|queued| queued.asked_at);
+            if !compare.is_empty() {
+                let runs = comparisons::begin(&user, &seat, chat_id, question_id, compare, web).await?;
+
+                return Ok((
+                    StatusCode::NO_CONTENT,
+                    runs.into_iter().map(|run| run.asked_at(asked_at)).collect(),
+                ));
+            }
             let terms = Terms {
                 aloud: *aloud,
                 free: *free,
@@ -212,7 +229,7 @@ pub async fn ask(
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
-            Ok((StatusCode::NO_CONTENT, Some(run.asked_at(queued.map(|queued| queued.asked_at)))))
+            Ok((StatusCode::NO_CONTENT, vec![run.asked_at(asked_at)]))
         })
         .await
     })
@@ -223,7 +240,7 @@ pub async fn open(user: Authenticated<User>, Params((uid, id)): Params<(String, 
     let seat = Seat::of(&user).await?;
     let chat = chats::to_write(&user, &seat, &uid).await?;
 
-    chats::open_version(chat.id, id).await?;
+    chats::open_version(chat.id, comparisons::seen_at(id).await?).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

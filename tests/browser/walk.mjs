@@ -44,7 +44,8 @@ page.on('console', (message) => {
 page.on('pageerror', (error) => problems.push(`${page.url()} ${error.stack}`));
 
 const composer = page.getByRole('textbox', { name: 'Message', exact: true });
-const answersDone = () => page.getByRole('button', { name: 'Stop', exact: true }).waitFor({ state: 'hidden' });
+// Several answers have a button each, and the last one stops them all.
+const answersDone = () => page.getByRole('button', { name: 'Stop', exact: true }).last().waitFor({ state: 'hidden' });
 
 async function shot(name, on = page) {
     await on.waitForTimeout(250);
@@ -587,6 +588,30 @@ await step('depth', async () => {
     await page.getByRole('button', { name: 'How to answer: Think longer' }).click();
     await page.getByRole('menuitemradio', { name: /^Usual answer/ }).click();
     await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+await step('compare', async () => {
+    await page.goto(base);
+    await page.getByRole('button', { name: 'How to answer: Usual answer' }).click();
+    await page.getByRole('menuitem', { name: 'Compare models' }).click();
+    const choices = page.getByRole('dialog').getByRole('checkbox');
+    await choices.nth(0).click();
+    await choices.nth(1).click();
+    await check('compare-choice');
+    await page.getByRole('button', { name: 'Turn on', exact: true }).click();
+    await composer.fill('Which fair is better?');
+    await composer.press('Enter');
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+    await page.getByRole('button', { name: 'Differences' }).waitFor();
+    await check('compare');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check('compare-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Choose', exact: true }).click();
+    await page.getByRole('button', { name: '1 more answer' }).waitFor();
+    await page.getByRole('button', { name: 'Turn off the comparison' }).click();
 });
 
 await step('temporary', async () => {

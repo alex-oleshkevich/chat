@@ -28,16 +28,18 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | What it does |
 |---|---|
-| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message). Gives `{ "uid" }` |
+| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), and `compare` with the ids of two or three models that answer together. Gives `{ "uid" }` |
 | `GET /chats/{uid}` | title, model, role of the person |
-| `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat) |
+| `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat), `compare` (empty switches the comparison off) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
-| `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `has_more`, `cursor`. With `until` it gives everything back to that message at once |
+| `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `beside` with the other answers of its comparisons, `has_more`, `cursor`. With `until` it gives everything back to that message at once |
 | `GET /chats/{uid}/search?q=<words>` | the places of the open branch with these words: `id`, `text`, `created_at`. The words in `text` stand between `\u0002` and `\u0003`. Without `q` it gives every question |
 | `POST /chats/{uid}/messages` | asks: the same fields, `replaces` with the id of an edited question, and `pointed` with what the person has open: `{ "artifact", "name", "place", "html", "words" }`, where an empty `name` means the whole artifact |
-| `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question |
+| `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question. Without a `model_id` a compared answer is written again in its place |
 | `PUT /chats/{uid}/messages/{id}/open` | opens another version |
-| `DELETE /chats/{uid}/answer` | stops the answer |
+| `DELETE /chats/{uid}/answer` | stops the answer. `?id=` stops one of several |
+| `PUT /chats/{uid}/comparisons/{id}` | the person chose `answer_id`, and the chat goes on with it |
+| `POST /chats/{uid}/comparisons/{id}/differences` | where the answers differ: `answers` with their ids and `rows` of `{ "about", "said": [{ "words", "quote" }], "odd" }`, where `odd` is the number of the answer that stands alone, or 0 |
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
 | `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md` |
@@ -59,7 +61,7 @@ While an answer is being written, further questions wait on the server and go ou
 { "questions": […], "paused": false, "reason": null, "status": null, "others": 0 }
 ```
 
-A question has the fields it was asked with, `files` and `skill` as cards, and `created_at`. The line is `paused` after an answer that failed, was stopped or was cut, until another one ends well or the person goes on. It is also paused when a question was refused: then `reason` says why in the person's language and `status` is the code, `402` for a used up plan. `others` counts the questions of other people in a shared chat; their words are never shown.
+A question has the fields it was asked with, `files` and `skill` as cards, and `created_at`. The line is `paused` after an answer that failed, was stopped or was cut, until another one ends well or the person goes on. After several models answered together it is paused until the person chooses an answer. It is also paused when a question was refused: then `reason` says why in the person's language and `status` is the code, `402` for a used up plan. `others` counts the questions of other people in a shared chat; their words are never shown.
 
 ### Drafts
 
@@ -71,6 +73,8 @@ What is typed and not sent is the same on every device.
 | `PUT /drafts/{place}` | `{ "content", "version" }` with the version the words were written over. An empty text removes the draft, and the spaces around a text are dropped |
 
 `PUT` always gives the draft as it stands. When its `content` is not what was sent, spaces around it aside, another device was first and nothing was saved: put the two texts together and send the result with the new `version`. Send it a second or two after the last letter and not on every one.
+
+A compared answer has `comparison`: `{ "id", "place", "picked_id", "decided" }`. Until the person decides, the chat goes on with `picked_id`, which is the first answer. When `free` is sent and the plan is used up, one free model answers instead of all of them.
 
 `client_id` is made by the app, 8 to 64 letters. Sending the same one again does not ask twice, so a request may be repeated after a lost connection.
 

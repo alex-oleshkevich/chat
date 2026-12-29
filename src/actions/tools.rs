@@ -43,6 +43,8 @@ pub struct Desk {
     /// The chat leaves no trace, so the memory, other chats and tasks are out of reach.
     pub temporary: bool,
     pub rehearsal: bool,
+    /// Several models answer the same question, and what one of them does would be done several times.
+    pub reads_only: bool,
     /// Nobody looks at the answer while it is written.
     pub unattended: bool,
     pub aloud: bool,
@@ -70,8 +72,16 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
-        let mut tools =
-            ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf].with(cards::tool(self));
+        if self.reads_only {
+            return self.with_services(self.lookups().await?).await;
+        }
+        let mut tools = self
+            .lookups()
+            .await?
+            .with(create_artifact::tool())
+            .with(edit_artifact::tool())
+            .with(make_pdf::tool())
+            .with(cards::tool(self));
         let keeps = !self.temporary && self.place().await? != Place::Nowhere;
         if !self.rehearsal && keeps {
             tools = tools.with(remember::tool()).with(forget::tool());
@@ -79,15 +89,6 @@ impl Desk {
         // A task whose words name a schedule would plan itself again on every run.
         if !self.unattended && keeps {
             tools = tools.with(plan_loop::tool());
-        }
-        if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
-            tools = tools.with(read_earlier::tool());
-        }
-        if self.web {
-            tools = tools.with(read_page::tool());
-            if AiModel::for_job(Job::Search).await.is_ok() {
-                tools = tools.with(web_search::tool());
-            }
         }
         if self.depth == Depth::Research {
             tools = tools.with(keep_finding::tool());
@@ -107,6 +108,34 @@ impl Desk {
         if !self.rehearsal && videos::model(self.user.id, None).await?.is_some() {
             tools = tools.with(make_video::tool());
         }
+        if !self.unattended {
+            tools = tools.with(forms::tool());
+        }
+
+        self.with_services(tools).await
+    }
+
+    async fn with_services(&self, mut tools: Tools<ChatAgent>) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
+        let (services, labels) = connections::tools(self).await?;
+        for tool in services {
+            tools = tools.with(tool);
+        }
+
+        Ok((tools, labels))
+    }
+
+    /// What only finds and reads.
+    async fn lookups(&self) -> laravel::Result<Tools<ChatAgent>> {
+        let mut tools = ai::tools![read_file, read_artifact];
+        if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
+            tools = tools.with(read_earlier::tool());
+        }
+        if self.web {
+            tools = tools.with(read_page::tool());
+            if AiModel::for_job(Job::Search).await.is_ok() {
+                tools = tools.with(web_search::tool());
+            }
+        }
         // In a chat with several people the finds would be shown to all of them.
         if !self.room && !self.temporary && meanings::model().await?.is_some() {
             tools = tools.with(search_past::tool());
@@ -114,15 +143,8 @@ impl Desk {
                 tools = tools.with(search_folder::tool());
             }
         }
-        if !self.unattended {
-            tools = tools.with(forms::tool());
-        }
-        let (services, labels) = connections::tools(self).await?;
-        for tool in services {
-            tools = tools.with(tool);
-        }
 
-        Ok((tools, labels))
+        Ok(tools)
     }
 
     /// Tools that cost the service nothing, for an answer of a free model. A new tool gets here only by hand.

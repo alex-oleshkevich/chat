@@ -20,6 +20,7 @@ pub fn configure() -> ApplicationBuilder {
             ("CLERK_WEBHOOK_SECRET", "whsec_c2VjcmV0"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
+            ("COMPARISON_PATIENCE", "3"),
             ("COMPANY_NAME", "Cups Ltd"),
             ("COMPANY_ADDRESS", "1 Clay street"),
             ("COMPANY_EMAIL", "help@cups.test"),

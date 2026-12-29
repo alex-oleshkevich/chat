@@ -33,6 +33,7 @@ import {
     useAttachments,
     type PickerHandle,
 } from '@/components/chat/attachments';
+import { CompareButton, CompareDialog } from '@/components/chat/compare';
 import { ConnectionItems, ConnectionsButton } from '@/components/chat/connections-button';
 import { DepthButton, DepthSection, useDepths } from '@/components/chat/depth';
 import { ModelPicker } from '@/components/chat/model-picker';
@@ -85,6 +86,10 @@ interface ComposerProps {
     skill?: Skill | null;
     /** How the last question of the chat was asked. */
     depth?: Depth;
+    /** The models that answer together. Empty when one answers. */
+    compare: number[];
+    onCompareChange: (ids: number[]) => void;
+    answerPercent: number | null;
     /** What the person has open and selected beside the chat. */
     pointed?: Pointed;
     onLetGo?: () => void;
@@ -147,7 +152,13 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const model = free?.ready ? free.model : chosen;
     const depths = useDepths(free ? undefined : chosen);
     const [wanted, setDepth] = useState<Depth>(props.depth ?? 'usual');
-    const depth = depths.includes(wanted) ? wanted : 'usual';
+    const [choosing, setChoosing] = useState(false);
+    // Only one free model answers.
+    const together = free ? [] : models.filter((candidate) => props.compare.includes(candidate.id));
+    const comparing = together.length > 1;
+    const depth = !comparing && depths.includes(wanted) ? wanted : 'usual';
+    const asked = comparing ? together : model ? [model] : [];
+    const usesTools = asked.some((candidate) => candidate.uses_tools);
     const searches = props.web || depth === 'research';
     const uploading = attached.pending.length > 0;
     const lacks = skill ? missing(skill.fields, filled, attached.files.length) : undefined;
@@ -155,7 +166,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
     const talks =
         !answering && !hasWords && !disabled && !free && props.onTalk !== undefined && voice?.hears && voice.speaks;
-    const blind = model?.sees_images === false && attached.files.some(needsEyes);
+    const blind = asked.some((candidate) => !candidate.sees_images) && attached.files.some(needsEyes);
 
     function noteChange() {
         draft.current?.note();
@@ -228,6 +239,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 text: words || skill?.title || '',
                 files: attached.files,
                 depth,
+                compare: comparing ? together.map((candidate) => candidate.id) : [],
                 callsAi: !props.room || skill !== null || CALL.test(text),
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
             });
@@ -299,6 +311,13 @@ export const Composer = memo(function Composer(props: ComposerProps) {
         },
     };
 
+    const ways = {
+        depths,
+        value: depth,
+        onChange: setDepth,
+        onCompare: models.length > 1 && !free ? () => setChoosing(true) : undefined,
+    };
+
     return (
         <form
             className="relative flex flex-col gap-2 rounded-4xl bg-card pt-3.5 pr-2.5 pb-2.5 pl-4 shadow-composer"
@@ -336,6 +355,15 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                         <XIcon />
                     </IconButton>
                 </p>
+            )}
+            {choosing && (
+                <CompareDialog
+                    models={models}
+                    chosen={together.map((candidate) => candidate.id)}
+                    answerPercent={props.answerPercent}
+                    onChoose={props.onCompareChange}
+                    onClose={() => setChoosing(false)}
+                />
             )}
             {blind && <BlindWarning />}
             <textarea
@@ -388,13 +416,13 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                                 <SquareSlashIcon />
                                 {t('Skills')}
                             </DropdownMenuItem>
-                            {model?.uses_tools && props.onConnectionsChange && (
+                            {usesTools && props.onConnectionsChange && (
                                 <ConnectionItems
                                     chosen={props.connections ?? null}
                                     onChange={props.onConnectionsChange}
                                 />
                             )}
-                            <DepthSection depths={depths} value={depth} onChange={setDepth} />
+                            {!comparing && <DepthSection {...ways} />}
                         </DropdownMenuContent>
                     </DropdownMenu>
                     <IconButton
@@ -413,7 +441,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     >
                         <SquareSlashIcon />
                     </IconButton>
-                    {model?.uses_tools && internet && !free && (
+                    {usesTools && internet && !free && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -434,8 +462,16 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                             <span className="hidden @lg:inline">{t('Internet')}</span>
                         </Button>
                     )}
-                    <DepthButton depths={depths} value={depth} onChange={setDepth} />
-                    {model?.uses_tools && props.onConnectionsChange && (
+                    {comparing ? (
+                        <CompareButton
+                            count={together.length}
+                            onOpen={() => setChoosing(true)}
+                            onOff={() => props.onCompareChange([])}
+                        />
+                    ) : (
+                        <DepthButton {...ways} />
+                    )}
+                    {usesTools && props.onConnectionsChange && (
                         <ConnectionsButton chosen={props.connections ?? null} onChange={props.onConnectionsChange} />
                     )}
                     {props.room && (
@@ -452,7 +488,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     {props.children}
                     <span className="flex-1" />
                     <DictateButton draftKey={draftKey} onWords={handle.dictate} />
-                    {!free?.ready && (
+                    {!comparing && !free?.ready && (
                         <ModelPicker models={models} value={modelId} onChange={props.onModelChange} withSettings />
                     )}
                     {answering && (

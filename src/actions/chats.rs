@@ -25,6 +25,8 @@ pub struct Chat {
     pub seq: i64,
     pub web: bool,
     pub connections: Option<String>,
+    /// The models that answer together here, as a JSON list.
+    pub compare: Option<String>,
     pub workspace_id: i64,
     /// What the person may do here: owner, writer or reader.
     pub role: String,
@@ -80,6 +82,9 @@ pub struct MessageCard {
     pub duration_ms: Option<i64>,
     #[db(json)]
     pub versions: Vec<i64>,
+    /// Set when other models answered the same question together with this one.
+    #[db(json)]
+    pub comparison: Option<ComparisonLink>,
     #[db(json)]
     pub files: Vec<FileCard>,
     #[db(json)]
@@ -132,6 +137,16 @@ pub fn event_without_finds(payload: String) -> String {
 /// True for a source from the person's own chats and files, not from the internet.
 pub fn is_find(url: &str) -> bool {
     url.starts_with(laravel::config().app.url.trim_end_matches('/'))
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ComparisonLink {
+    pub id: i64,
+    pub place: i64,
+    /// The answer the chat goes on with.
+    pub picked_id: Option<i64>,
+    /// The person chose it. Until then it is the first one.
+    pub decided: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -210,6 +225,8 @@ pub enum ChatEvent {
 #[derive(Debug, Serialize)]
 pub struct Page {
     pub messages: Vec<MessageCard>,
+    /// The other answers of the comparisons among these messages.
+    pub beside: Vec<MessageCard>,
     pub has_more: bool,
     /// The last event already included in these messages.
     pub cursor: i64,
@@ -233,7 +250,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str) -> laravel::Result<Chat> 
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::query!(
-        "SELECT c.id, c.uid, c.title, c.folder_id, c.model_id, c.head_id, c.seq, c.web, c.connections, c.workspace_id, a.role, c.temporary
+        "SELECT c.id, c.uid, c.title, c.folder_id, c.model_id, c.head_id, c.seq, c.web, c.connections, c.compare, c.workspace_id, a.role, c.temporary
          FROM chats c JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
          WHERE c.uid = {uid} AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})"
     )
@@ -384,6 +401,7 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
     let Some(start) = start else {
         return Ok(Page {
             messages: Vec::new(),
+            beside: Vec::new(),
             has_more: false,
             cursor: chat.seq,
         });
@@ -399,16 +417,40 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         None => path(chat_id, start, PAGE as i64).await?,
     };
     let has_more = messages.first().is_some_and(|first| first.parent_id.is_some());
-    let messages = match chat.role == "owner" {
+    let beside = beside(&messages).await?;
+    let shown = |messages: Vec<MessageCard>| match chat.role == "owner" {
         true => messages,
         false => messages.into_iter().map(MessageCard::without_finds).collect(),
     };
 
     Ok(Page {
-        messages,
+        beside: shown(beside),
+        messages: shown(messages),
         has_more,
         cursor: chat.seq,
     })
+}
+
+async fn beside(messages: &[MessageCard]) -> laravel::Result<Vec<MessageCard>> {
+    let comparisons: Vec<i64> = messages
+        .iter()
+        .filter_map(|message| Some(message.comparison.as_ref()?.id))
+        .collect();
+    if comparisons.is_empty() {
+        return Ok(Vec::new());
+    }
+    let shown: Vec<i64> = messages.iter().map(|message| message.id).collect();
+    let (comparisons, shown) = (serde_json::to_string(&comparisons)?, serde_json::to_string(&shown)?);
+
+    // An answer asked for again stands in the place of the old one.
+    db::query!(
+        "SELECT c.*, NULL AS summary FROM message_cards c
+         WHERE c.id IN (SELECT max(id) FROM messages WHERE comparison_id IN (SELECT value FROM json_each({comparisons}))
+             GROUP BY comparison_id, place)
+           AND c.id NOT IN (SELECT value FROM json_each({shown})) ORDER BY c.id"
+    )
+    .select_as()
+    .await
 }
 
 /// A place in the open branch of a chat.
@@ -597,16 +639,17 @@ pub async fn is_room(chat_id: i64) -> laravel::Result<bool> {
 }
 
 pub async fn ensure_idle(chat_id: i64) -> laravel::Result<()> {
-    if active_answer(chat_id).await?.is_some() {
+    if !active_answers(chat_id).await?.is_empty() {
         laravel::abort!(409, "{}", lang::get!("Wait for the answer or stop it."));
     }
 
     Ok(())
 }
 
-pub async fn active_answer(chat_id: i64) -> laravel::Result<Option<i64>> {
-    db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND status = 'streaming'")
-        .scalar::<i64>()
+/// The answers being written now. Several models can answer one question together.
+pub async fn active_answers(chat_id: i64) -> laravel::Result<Vec<i64>> {
+    db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND status = 'streaming' ORDER BY place")
+        .select_as::<i64>()
         .await
 }
 
@@ -615,26 +658,32 @@ pub async fn open_version(chat_id: i64, message_id: i64) -> laravel::Result<()> 
         ensure_idle(chat_id).await?;
         message(chat_id, message_id).await?;
 
-        let tip = db::query!(
-            "WITH RECURSIVE down(id, depth) AS (
-               VALUES ({message_id}, 0)
-               UNION ALL
-               SELECT (SELECT max(m.id) FROM messages m WHERE m.chat_id = {chat_id} AND m.parent_id = d.id), d.depth + 1
-               FROM down d WHERE d.id IS NOT NULL
-             )
-             SELECT id FROM down WHERE id IS NOT NULL ORDER BY depth DESC LIMIT 1"
-        )
-        .scalar::<i64>()
-        .await?
-        .or_abort(404)?;
-
-        db::query!("UPDATE chats SET head_id = {tip} WHERE id = {chat_id}")
-            .update()
-            .await?;
-
-        publish(chat_id, &ChatEvent::Head { id: tip }).await
+        go_to(chat_id, message_id).await
     })
     .await
+}
+
+/// Opens the newest branch that goes through this message.
+pub async fn go_to(chat_id: i64, message_id: i64) -> laravel::Result<()> {
+    let tip = db::query!(
+        "WITH RECURSIVE down(id, depth) AS (
+           VALUES ({message_id}, 0)
+           UNION ALL
+           SELECT (SELECT max(m.id) FROM messages m LEFT JOIN comparisons k ON k.id = m.comparison_id
+             WHERE m.chat_id = {chat_id} AND m.parent_id = d.id AND (k.id IS NULL OR k.picked_id = m.id)), d.depth + 1
+           FROM down d WHERE d.id IS NOT NULL
+         )
+         SELECT id FROM down WHERE id IS NOT NULL ORDER BY depth DESC LIMIT 1"
+    )
+    .scalar::<i64>()
+    .await?
+    .or_abort(404)?;
+
+    db::query!("UPDATE chats SET head_id = {tip} WHERE id = {chat_id}")
+        .update()
+        .await?;
+
+    publish(chat_id, &ChatEvent::Head { id: tip }).await
 }
 
 pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec<Hit>> {
