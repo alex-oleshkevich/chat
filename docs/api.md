@@ -30,7 +30,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | Request | What it does |
 |---|---|
 | `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), `compare` with the ids of two or three models that answer together, and `free` (the person knows that a free model answers when the plan is used up; without it that is `402`, and chats with other people never go on for free). Gives `{ "uid" }` |
-| `GET /chats/{uid}` | title, model, role of the person |
+| `GET /chats/{uid}` | title, model, role of the person, `task` (the uid of the task by schedule whose result this is) |
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat), `compare` (empty switches the comparison off) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
 | `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `beside` with the other answers of its comparisons, `has_more`, `cursor`. With `until` it gives everything back to that message at once |

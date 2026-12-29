@@ -1,5 +1,5 @@
-import { Head, router } from '@inertiajs/react';
-import { FlaskConicalIcon, WandSparklesIcon } from 'lucide-react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
+import { ChevronRightIcon, EllipsisIcon, FlaskConicalIcon, PlayIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
@@ -7,19 +7,39 @@ import { Bar } from '@/components/app-layout';
 import { Back } from '@/components/back';
 import { ModelPicker } from '@/components/chat/model-picker';
 import { Choice } from '@/components/choice';
+import { Confirm } from '@/components/confirm';
+import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { EVERY_MORNING, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
+import { dayTime, EVERY_MORNING, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import type { Loop, Model } from '@/types';
+import type { Loop, Model, RunStatus } from '@/types';
 import { cn } from 'cn';
+
+interface Ran {
+    id: number;
+    status: RunStatus;
+    reason: string | null;
+    created_at: number;
+    gist: string;
+    chat: string | null;
+}
 
 interface EditProps {
     item: Loop | null;
+    /** The newest is first. */
+    runs: Ran[];
     models: Model[];
     text: string | null;
     skill: { uid: string; title: string; instructions: string } | null;
@@ -53,7 +73,9 @@ const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item,
 const byOpenModel = (item: Loop, models: Model[]): Loop =>
     models.some((model) => model.id === item.model_id) ? item : { ...item, model_id: null };
 
-export default function EditLoop({ item, models, text, skill }: EditProps) {
+export default function EditLoop({ item, runs, models, text, skill }: EditProps) {
+    const looksBack = usePage().url.endsWith('?tab=history');
+    const [removing, setRemoving] = useState(false);
     const [begun] = useState<Draft | undefined>(() =>
         item ? byOpenModel(byLocalClock(item), models) : skill ? emptyDraft(skill) : undefined,
     );
@@ -101,17 +123,63 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         return uid;
     }
 
-    // A task that is off stays off, its page has the button to turn it on.
+    // A task that is off stays off until its own button turns it on.
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        void attempt('save', async () => router.visit(`/loops/${await save(!item || item.state === 'on')}`));
-    };
-    const rehearse = () =>
-        attempt('rehearse', async () => {
-            const uid = await save(false);
-            await send('POST', `/loops/${uid}/runs`, { rehearsal: true });
-            router.visit(`/loops/${uid}`);
+        const on = !item || item.state === 'on' || (event.nativeEvent as SubmitEvent).submitter?.id === 'turn-on';
+        void attempt('save', async () => {
+            await save(on);
+            router.visit('/loops');
         });
+    };
+    const run = async (uid: string, rehearsal: boolean) => {
+        const { chat } = await send<{ chat: string }>('POST', `/loops/${uid}/runs`, { rehearsal });
+        router.visit(`/c/${chat}`);
+    };
+    const rehearse = () => attempt('rehearse', async () => run(await save(false), true));
+    const remove = (uid: string) =>
+        attempt('remove', async () => {
+            await send('DELETE', `/loops/${uid}`);
+            router.visit('/loops');
+        });
+
+    const form = draft && (
+        <form className="flex flex-col" onSubmit={submit}>
+            {item?.state === 'stopped' && (
+                <p className="text-destructive">{t('Turned off after two failures in a row')}</p>
+            )}
+            <Fields draft={draft} models={models} onChange={setDraft} />
+            <div className="mt-6 flex flex-wrap items-center gap-2">
+                {item && (
+                    <Button
+                        type="submit"
+                        variant={item.state === 'on' ? 'default' : 'outline'}
+                        disabled={busy !== undefined}
+                    >
+                        {busy === 'save' && <Spinner />}
+                        {t('Save')}
+                    </Button>
+                )}
+                {item?.state !== 'on' && (
+                    <Button id="turn-on" type="submit" disabled={busy !== undefined}>
+                        {busy === 'save' && !item && <Spinner />}
+                        {t('Turn on')}
+                    </Button>
+                )}
+                {item?.state !== 'on' && (
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy !== undefined || !draft.title || !draft.prompt}
+                        onClick={rehearse}
+                    >
+                        {busy === 'rehearse' ? <Spinner /> : <FlaskConicalIcon />}
+                        {t('Try it once')}
+                    </Button>
+                )}
+            </div>
+        </form>
+    );
 
     return (
         <>
@@ -121,6 +189,34 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
                     <span className="truncate font-semibold">{title}</span>
                 </h1>
+                {item && (
+                    <>
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={busy !== undefined}
+                            onClick={() => attempt('run', () => run(item.uid, false))}
+                        >
+                            {busy === 'run' ? <Spinner /> : <PlayIcon className="md:hidden" />}
+                            <span className="max-md:sr-only">{t('Run now')}</span>
+                        </Button>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger
+                                render={
+                                    <IconButton label={t('More')}>
+                                        <EllipsisIcon />
+                                    </IconButton>
+                                }
+                            />
+                            <DropdownMenuContent align="end" className="w-48">
+                                <DropdownMenuItem variant="destructive" onClick={() => setRemoving(true)}>
+                                    <Trash2Icon />
+                                    {t('Delete')}
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </>
+                )}
             </Bar>
             <div className="min-h-0 flex-1 overflow-y-auto bg-canvas md:p-6">
                 <div className="mx-auto flex max-w-3xl flex-col gap-7 bg-card p-5 max-md:min-h-full md:rounded-2xl md:p-8 md:shadow-hairline">
@@ -159,33 +255,91 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
                             </div>
                         </form>
                     )}
-                    {draft && (
-                        <form className="flex flex-col" onSubmit={submit}>
-                            <Fields draft={draft} models={models} onChange={setDraft} />
-                            <div className="mt-6 flex flex-wrap items-center gap-2">
-                                <Button type="submit" disabled={busy !== undefined}>
-                                    {busy === 'save' && <Spinner />}
-                                    {item ? t('Save') : t('Turn on')}
-                                </Button>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    disabled={busy !== undefined || !draft.title || !draft.prompt}
-                                    onClick={rehearse}
-                                >
-                                    {busy === 'rehearse' ? <Spinner /> : <FlaskConicalIcon />}
-                                    {t('Try it once')}
-                                </Button>
-                                <span className="text-[13px] text-muted-foreground">
-                                    {t('A trial changes nothing outside and leaves the task off.')}
-                                </span>
-                            </div>
-                        </form>
+                    {item ? (
+                        <Tabs defaultValue={looksBack ? 'history' : 'task'}>
+                            <TabsList className="w-full max-w-60">
+                                <TabsTrigger value="task">{t('Task')}</TabsTrigger>
+                                <TabsTrigger value="history">{t('History')}</TabsTrigger>
+                            </TabsList>
+                            <TabsContent value="task">{form}</TabsContent>
+                            <TabsContent value="history">
+                                <History runs={runs} />
+                            </TabsContent>
+                        </Tabs>
+                    ) : (
+                        form
                     )}
                 </div>
             </div>
+            {item && (
+                <Confirm
+                    open={removing}
+                    title={t('Delete “:name”?', { name: item.title })}
+                    action={t('Delete')}
+                    onConfirm={() => remove(item.uid)}
+                    onClose={() => setRemoving(false)}
+                >
+                    {t('Its results stay in your chats.')}
+                </Confirm>
+            )}
         </>
     );
+}
+
+function History({ runs }: { runs: Ran[] }) {
+    if (runs.length === 0) {
+        return <p className="py-3 text-muted-foreground">{t('No results yet')}</p>;
+    }
+
+    return (
+        <ol className="divide-y">
+            {runs.map((run) => {
+                const row = (
+                    <>
+                        <span className="text-[13px] text-muted-foreground first-letter:uppercase max-sm:col-span-2 sm:w-36">
+                            {dayTime(run.created_at)}
+                        </span>
+                        <Ended run={run} />
+                        {run.chat && <ChevronRightIcon className="size-4 text-muted-foreground" />}
+                    </>
+                );
+                const shape =
+                    'grid min-h-11 grid-cols-[1fr_auto] items-center gap-x-4 py-2.5 sm:grid-cols-[auto_1fr_auto]';
+
+                return (
+                    <li key={run.id}>
+                        {run.chat ? (
+                            <Link
+                                href={`/c/${run.chat}`}
+                                className={cn(shape, '-mx-2 rounded-[10px] px-2 hover:bg-muted')}
+                            >
+                                {row}
+                            </Link>
+                        ) : (
+                            <div className={shape}>{row}</div>
+                        )}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+function Ended({ run }: { run: Ran }) {
+    switch (run.status) {
+        case 'running':
+            return <span className="text-muted-foreground">{t('Preparing a new result')}</span>;
+        case 'failed':
+            return <span className="text-destructive">{run.reason ?? t('It did not work')}</span>;
+        case 'same':
+            return <span className="text-muted-foreground">{t('No changes')}</span>;
+        case 'done':
+            return (
+                <span dir="auto" className="truncate">
+                    {run.gist || t('Result')}
+                </span>
+            );
+    }
 }
 
 interface FieldsProps {

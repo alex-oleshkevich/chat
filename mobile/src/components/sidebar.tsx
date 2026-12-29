@@ -1,19 +1,18 @@
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
-import { LibraryIcon, PlusIcon, RepeatIcon, StarIcon } from 'lucide-react-native';
+import { LibraryIcon, PlusIcon, StarIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Bell, NewsDot } from '@/components/bell';
+import { Bell } from '@/components/bell';
 import { ChatList } from '@/components/chat-list';
 import { IconButton, Txt } from '@/components/ui';
 import { t } from '@/lib/i18n';
-import { useNews, type Me } from '@/lib/session';
+import { type Me } from '@/lib/session';
 import { useColors } from '@/lib/theme';
 
 const SECTIONS = [
-    { path: '/loops', icon: RepeatIcon, name: () => t('Tasks') },
-    { path: '/library', icon: LibraryIcon, name: () => t('Library') },
-    { path: '/library', starred: true, icon: StarIcon, name: () => t('Favorites') },
+    { starred: false, icon: LibraryIcon, name: () => t('Library') },
+    { starred: true, icon: StarIcon, name: () => t('Favorites') },
 ] as const;
 
 export function Sidebar({ me }: { me: Me }) {
@@ -22,7 +21,6 @@ export function Sidebar({ me }: { me: Me }) {
     const path = usePathname();
     const { uid, starred } = useGlobalSearchParams<{ uid?: string; starred?: string }>();
     const { top, bottom } = useSafeAreaInsets();
-    const { about } = useNews();
 
     return (
         <View style={[styles.side, { paddingTop: top + 12, borderRightColor: colors.line }]}>
@@ -40,10 +38,8 @@ export function Sidebar({ me }: { me: Me }) {
                 />
             </View>
             <View style={{ paddingHorizontal: 8, paddingBottom: 12 }}>
-                {SECTIONS.map((section) => {
-                    const { path: place, icon: Icon, name } = section;
-                    const favorites = 'starred' in section;
-                    const on = path === place && (place !== '/library' || (starred === 'true') === favorites);
+                {SECTIONS.map(({ starred: favorites, icon: Icon, name }) => {
+                    const on = path === '/library' && (starred === 'true') === favorites;
 
                     return (
                         <Pressable
@@ -52,19 +48,16 @@ export function Sidebar({ me }: { me: Me }) {
                             accessibilityState={{ selected: on }}
                             style={({ pressed }) => [styles.place, (pressed || on) && { backgroundColor: colors.fill }]}
                             onPress={() =>
-                                place === '/library'
-                                    ? router.navigate({
-                                          pathname: place,
-                                          params: { starred: favorites ? 'true' : 'false' },
-                                      })
-                                    : router.navigate(place)
+                                router.navigate({
+                                    pathname: '/library',
+                                    params: { starred: favorites ? 'true' : 'false' },
+                                })
                             }
                         >
                             <Icon size={18} color={colors.muted} />
                             <Txt weight={on ? 'medium' : 'normal'} style={{ flex: 1 }}>
                                 {name()}
                             </Txt>
-                            {place === '/loops' && about('/loops/') && <NewsDot />}
                         </Pressable>
                     );
                 })}

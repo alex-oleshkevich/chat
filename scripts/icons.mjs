@@ -21,7 +21,6 @@ const icons = {
     apple: [180, logo(0)],
     badge: [96, svg(`<path transform="translate(16 16) scale(1.8) translate(-16 -16.2)" d="${bubble}" fill="#fff"/>`)],
     new: [96, sign('<path d="M5 12h14M12 5v14"/>')],
-    loops: [96, sign('<path d="m17 2 4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/>')],
     library: [96, sign('<path d="m16 6 4 14M12 6v14M8 8v12M4 4v16"/>')],
 };
 

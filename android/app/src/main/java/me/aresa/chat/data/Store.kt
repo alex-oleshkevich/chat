@@ -61,7 +61,6 @@ object Store {
         }
     val side = Query(scope) { Api.get<Side>("/chats") }
     val inbox = Query(scope) { Api.get<Items<Notice>>("/inbox").items }
-    val tasks = Query(scope) { Api.get<Items<Task>>("/loops").items }
 
     /** The pages somebody has not seen since they changed. */
     val news get() = side.data?.news.orEmpty().map(::pageOf)
@@ -85,8 +84,8 @@ object Store {
         rounds?.cancel()
     }
 
-    /** What is new, and so are the chats and tasks it is about. */
-    suspend fun refreshNews() = listOf(inbox.refresh(), side.refresh(), tasks.refresh()).joinAll()
+    /** What is new, and so are the chats it is about. */
+    suspend fun refreshNews() = listOf(inbox.refresh(), side.refresh()).joinAll()
 
     /** Marks as read what the person is looking at. */
     fun seen(link: String) {
@@ -103,7 +102,7 @@ object Store {
 
     fun forget() {
         scope.coroutineContext.cancelChildren()
-        listOf(me, side, inbox, tasks).forEach { it.forget() }
+        listOf(me, side, inbox).forEach { it.forget() }
     }
 
     /** Puts a model into the short list of this person or takes it out. */

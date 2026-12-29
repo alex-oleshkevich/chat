@@ -111,6 +111,16 @@ A question asked there carries `pointed`: the open artifact and the selected ele
 
 A person hears that an answer is ready when they waited for half a minute or longer, nothing more of theirs is on its way in this chat, and the chat is on none of their screens. `Live` knows the open pages by their event streams, and a page says when it is hidden (`PUT /c/{uid}/attention`).
 
+## Tasks by schedule
+
+`loops` are the tasks in the settings, `loop_runs` what they did. `loops.chat_id` is a hidden chat without messages: the pattern that gives every run its folder, its border and `strange`.
+
+- Every run writes in a chat of its own (`loop_runs.chat_id`), which is hidden (`kind = 'loop'`) until there is something to read. A result, or a question the run cannot go on without, turns it into an ordinary chat (`loops::reveal`), and the notice leads there. A run that brought nothing new or failed takes its chat to the trash.
+- Of the results of one task only the newest stays in the list of chats. The older ones go to the archive, unread ones too, unless the person wrote in them, pinned or shared them. The history of the task leads to all of them.
+- A run started by hand is shown at once and always brings the whole result: only a hidden one is told the previous result and may answer `NOTHING_NEW`. Starting a task that already works by schedule leads to that run.
+- The first question of such a chat holds only the title of the task, and pages show the time and the way to the task there. Its words are in `messages.prompt`, which only models read, so search, exports, guests and links never show them.
+- What a task may cost in a month counts only the answers of its runs, not what the person asked under them.
+
 ## Installed app
 
 The site can be installed: `/manifest.webmanifest` describes it and `public/sw.js` is its worker. The worker takes pages from the server first and saves the last look of chats, loops, the library and the archive. Without the internet, or while the server restarts, it shows the saved copy, and `props.saved_at` tells the page to say so. Signing out deletes the copies. Built files are saved by name and never asked for twice. `POST /share` never reaches the server: the worker keeps what another app shared, and the new chat takes it. `node scripts/icons.mjs` draws the icons.

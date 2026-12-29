@@ -47,6 +47,7 @@ import me.aresa.chat.data.Labelled
 import me.aresa.chat.data.Message
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.Words.tn
+import me.aresa.chat.data.dayTime
 import me.aresa.chat.data.problemWords
 import me.aresa.chat.data.shortDate
 import me.aresa.chat.sound.Speaker
@@ -98,12 +99,29 @@ fun MessageView(
     /** No other model can answer. */
     isAlone: Boolean,
     isLast: Boolean,
+    /** The task that made this chat. */
+    task: String?,
     actions: MessageActions,
 ) {
     val lit = if (isFound) Modifier.background(colors.brandSoft, RoundedCornerShape(20.dp)).padding(10.dp) else Modifier
     Box(lit.fillMaxWidth()) {
-        if (message.isQuestion) Question(message, isMine, isBusy, actions)
-        else Answer(chat, message, isThinking, isBusy, isReader, speaks, isAlone, isLast, actions)
+        when {
+            message.byTask -> TaskLine(message.createdAt, task)
+            message.isQuestion -> Question(message, isMine, isBusy, actions)
+            else -> Answer(chat, message, isThinking, isBusy, isReader, speaks, isAlone, isLast, actions)
+        }
+    }
+}
+
+/** Stands instead of the words of the task, which are the same in every run. */
+@Composable
+private fun TaskLine(at: Long, task: String?) {
+    val nav = LocalNav.current
+    val way = if (task == null) Modifier else Modifier.clickable(role = Role.Button) { nav.go("/loops/$task", t("Task")) }
+    Row(way.heightIn(min = 44.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Sign(R.drawable.repeat, 16.dp, colors.muted)
+        Txt(dayTime(at), size = Size.SMALL, color = colors.muted)
+        if (task != null) Sign(R.drawable.chevron_right, 16.dp, colors.muted)
     }
 }
 

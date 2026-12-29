@@ -61,7 +61,6 @@ const row =
 
 function sections() {
     return [
-        { href: '/loops', icon: RepeatIcon, name: t('Tasks') },
         { href: '/library', icon: LibraryIcon, name: t('Library') },
         { href: '/library?starred=true', icon: StarIcon, name: t('Favorites') },
     ];
@@ -76,7 +75,6 @@ function isOpen(href: string, url: string) {
 export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     const { url, props } = usePage();
     const { chats, folders } = props.sidebar ?? { chats: [], folders: [] };
-    const { about } = useNews();
     const openUid = /^\/c\/([^/?]+)/.exec(url)?.[1];
     const [dragged, setDragged] = useState<ChatItem>();
 
@@ -127,7 +125,6 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                     >
                         <Icon />
                         <span className="flex-1 truncate">{name}</span>
-                        {href === '/loops' && about('/loops/') && <NewsDot />}
                     </Link>
                 ))}
             </nav>
@@ -344,6 +341,12 @@ function byAge(chats: ChatItem[]) {
     return ages.flatMap(([age]) => (groups.has(age) ? [[age, groups.get(age)!] as const] : []));
 }
 
+function ChatIcon({ chat }: { chat: ChatItem }) {
+    const Icon = chat.pinned ? PinIcon : chat.by_task ? RepeatIcon : chat.forked ? SplitIcon : MessageSquareIcon;
+
+    return <Icon />;
+}
+
 interface ChatRowProps {
     chat: ChatItem;
     open: boolean;
@@ -365,7 +368,7 @@ const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: Ch
             }}
             onDragEnd={() => onDrag(undefined)}
         >
-            {!nested && (chat.pinned ? <PinIcon /> : chat.forked ? <SplitIcon /> : <MessageSquareIcon />)}
+            {!nested && <ChatIcon chat={chat} />}
             <Link
                 href={`/c/${chat.uid}`}
                 prefetch

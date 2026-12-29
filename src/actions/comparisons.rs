@@ -301,7 +301,7 @@ pub async fn differences(user: &User, seat: &Seat, chat_id: i64, id: i64) -> lar
     let ids: Vec<i64> = answers.iter().map(|answer| answer.id).collect();
 
     let (question, known) = db::query!(
-        "SELECT q.content, k.differences FROM comparisons k JOIN messages q ON q.id = k.question_id WHERE k.id = {id}"
+        "SELECT coalesce(q.prompt, q.content), k.differences FROM comparisons k JOIN messages q ON q.id = k.question_id WHERE k.id = {id}"
     )
     .select_one_as::<(String, Option<String>)>()
     .await?

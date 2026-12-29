@@ -417,6 +417,7 @@ private fun Messages(
                     isFound = target == message.id,
                     isAlone = chat.free?.isReady == true,
                     isLast = message.id == rows.first().id,
+                    card.task,
                     actions,
                 )
             }

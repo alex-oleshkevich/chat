@@ -16,6 +16,7 @@ data class ChatItem(
     @SerialName("updated_at") val updatedAt: Long = 0,
     val mine: Boolean = true,
     val guests: Int = 0,
+    @SerialName("by_task") val byTask: Boolean = false,
 )
 
 @Immutable
@@ -182,6 +183,8 @@ data class Message(
     @SerialName("client_id") val clientId: String? = null,
     val role: String,
     val content: String = "",
+    /** A task by schedule asked this, and the content is only its title. */
+    @SerialName("by_task") val byTask: Boolean = false,
     val status: String = "done",
     @SerialName("error_code") val errorCode: String? = null,
     @SerialName("model_id") val modelId: Long? = null,
@@ -289,6 +292,8 @@ data class ChatCard(
     val me: Long = 0,
     /** The models that answer together here. */
     val compare: List<Long> = emptyList(),
+    /** The task by schedule whose result this is. */
+    val task: String? = null,
 )
 
 /** What a person sends: a question with everything that goes with it. */
@@ -371,28 +376,6 @@ data class ShelfItem(
     val starred: Boolean = false,
     val start: String? = null,
     @SerialName("updated_at") val updatedAt: Long = 0,
-)
-
-@Immutable
-@Serializable
-data class Cadence(
-    val every: String = "day",
-    val time: String = "09:00",
-    val weekdays: List<Int> = emptyList(),
-    @SerialName("month_day") val monthDay: Int = 1,
-)
-
-@Immutable
-@Serializable
-data class Task(
-    val uid: String,
-    val title: String = "",
-    val cadence: Cadence = Cadence(),
-    val state: String = "on",
-    /** How the last run ended. */
-    val last: String? = null,
-    /** The first words of the last result. */
-    val gist: String? = null,
 )
 
 @Serializable

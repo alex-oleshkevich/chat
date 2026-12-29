@@ -6,6 +6,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::chats;
+use crate::actions::loops;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::tools::Desk;
 use crate::support::live::Live;
@@ -118,13 +119,13 @@ fn reference(answer_id: i64, call_id: &str) -> String {
 
 async fn tell(desk: &Desk, call_id: &str, ask: &Ask) -> laravel::Result<()> {
     let (chat_id, answer_id) = (desk.chat_id, desk.answer_id);
-    let link = db::query!(
-        "SELECT coalesce((SELECT '/loops/' || uid FROM loops WHERE chat_id = c.id), '/c/' || c.uid || '?at=' || {answer_id})
-         FROM chats c WHERE c.id = {chat_id}"
-    )
-    .scalar::<String>()
-    .await?
-    .or_abort(404)?;
+    if desk.unattended {
+        loops::reveal(chat_id).await?;
+    }
+    let link = db::query!("SELECT '/c/' || uid || '?at=' || {answer_id} FROM chats WHERE id = {chat_id}")
+        .scalar::<String>()
+        .await?
+        .or_abort(404)?;
     let mut words: Vec<String> = ask
         .rows
         .iter()
