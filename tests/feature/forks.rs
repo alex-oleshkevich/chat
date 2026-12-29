@@ -1,5 +1,3 @@
-use std::io::{Cursor, Read};
-
 use crate::support::{PICTURE, add_model, bill, connect_model, person, settled, start_chat};
 use app::actions::{chats, folders, meanings, upkeep, videos};
 use app::models::{Seat, User};
@@ -19,8 +17,8 @@ async fn a_fork_copies_the_chat_up_to_an_answer_and_goes_its_own_way(app: Applic
     settled(&app, &user, &uid).await;
     let old = ask(&app, &user, &uid, "Second").await;
 
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
-    assert_eq!(start(&app, &user, &uid, &old[1], "forks").await, fork);
+    let fork = start(&app, &user, &uid, &old[1]).await;
+    assert_eq!(start(&app, &user, &uid, &old[1]).await, fork);
     let copied = settled(&app, &user, &fork).await;
     assert_eq!(copied.len(), 2);
     assert_eq!(copied[1]["content"], old[1]["content"]);
@@ -51,7 +49,7 @@ async fn work_in_a_fork_leaves_the_old_artifact_alone(app: Application) {
     let uid = start_chat(&app, &user, "make a page").await;
     let old = settled(&app, &user, &uid).await;
 
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
     let copied = settled(&app, &user, &fork).await;
     let (before, after) = (&old[1]["artifacts"][0], &copied[1]["artifacts"][0]);
     assert_eq!(after["title"], "Cups");
@@ -69,36 +67,12 @@ async fn work_in_a_fork_leaves_the_old_artifact_alone(app: Application) {
 }
 
 #[laravel::test]
-async fn a_handoff_brings_a_brief_instead_of_messages(app: Application) {
-    let user = person("ann@example.com").await;
-    connect_model().await;
-    let uid = start_chat(&app, &user, "First").await;
-    let old = settled(&app, &user, &uid).await;
-
-    let fork = start(&app, &user, &uid, &old[1], "handoffs").await;
-    assert_eq!(start(&app, &user, &uid, &old[1], "handoffs").await, fork);
-    assert!(settled(&app, &user, &fork).await.is_empty());
-    show(&app, &user, &fork)
-        .await
-        .equals("origin.brief", "They compare cups")
-        .equals("origin.uid", &uid);
-    let paid = db::query!("SELECT count(*) FROM usage_calls WHERE origin = 'handoff' AND status = 'settled'")
-        .scalar::<i64>()
-        .await
-        .unwrap();
-    assert_eq!(paid, Some(1));
-
-    let messages = ask(&app, &user, &fork, "Repeat the brief").await;
-    assert_eq!(messages[1]["content"], "Hello knows the brief world after 1 turns");
-}
-
-#[laravel::test]
 async fn a_fork_remembers_that_strangers_wrote_in_the_old_chat(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
     let uid = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &uid).await;
-    let calm = start(&app, &user, &uid, &old[1], "forks").await;
+    let calm = start(&app, &user, &uid, &old[1]).await;
     let answer = old[1]["id"].as_i64().unwrap();
     db::query!(
         "INSERT INTO sources (message_id, number, url, title, text, read_at) VALUES ({answer}, 1, 'https://a.b', 'A', 'B', 1)"
@@ -106,8 +80,9 @@ async fn a_fork_remembers_that_strangers_wrote_in_the_old_chat(app: Application)
     .insert()
     .await
     .unwrap();
-    let told = start(&app, &user, &uid, &old[1], "handoffs").await;
-    let again = start(&app, &user, &told, &ask(&app, &user, &told, "Go on").await[1], "forks").await;
+    db::query!("UPDATE chats SET client_id = uid").update().await.unwrap();
+    let told = start(&app, &user, &uid, &old[1]).await;
+    let again = start(&app, &user, &told, &ask(&app, &user, &told, "Go on").await[3]).await;
 
     assert!(!chats::has_strange_words(id_of(&calm).await).await.unwrap());
     assert!(chats::has_strange_words(id_of(&told).await).await.unwrap());
@@ -120,7 +95,7 @@ async fn a_fork_outlives_the_old_chat(app: Application) {
     connect_model().await;
     let uid = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &uid).await;
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
 
     app.delete(format!("/c/{uid}"))
         .acting_as(&user)
@@ -156,21 +131,19 @@ async fn only_the_owner_forks_and_only_a_finished_answer(app: Application) {
     .await
     .unwrap();
 
-    for kind in ["forks", "handoffs"] {
-        let path = format!("/c/{uid}/messages/{answer}/{kind}");
-        let body = json!({ "client_id": "client-fork" });
-        app.post(&path)
-            .acting_as(&member)
-            .json(body.clone())
-            .await
-            .assert_forbidden();
-        app.post(&path)
-            .acting_as(&eve)
-            .json(body.clone())
-            .await
-            .assert_not_found();
-        app.post(&path).acting_as(&user).json(body).await.assert_status(409);
-    }
+    let path = format!("/c/{uid}/messages/{answer}/forks");
+    let body = json!({ "client_id": "client-fork" });
+    app.post(&path)
+        .acting_as(&member)
+        .json(body.clone())
+        .await
+        .assert_forbidden();
+    app.post(&path)
+        .acting_as(&eve)
+        .json(body.clone())
+        .await
+        .assert_not_found();
+    app.post(&path).acting_as(&user).json(body).await.assert_status(409);
     app.delete(format!("/c/{uid}/answer")).acting_as(&user).await;
 }
 
@@ -188,103 +161,11 @@ async fn a_temporary_chat_leaves_no_forks_behind(app: Application) {
     let uid = created["uid"].as_str().unwrap();
     let answer = settled(&app, &user, uid).await[1]["id"].clone();
 
-    for kind in ["forks", "handoffs"] {
-        app.post(format!("/c/{uid}/messages/{answer}/{kind}"))
-            .acting_as(&user)
-            .json(json!({ "client_id": "client-fork" }))
-            .await
-            .assert_unprocessable();
-    }
-}
-
-#[laravel::test]
-async fn a_brief_goes_on_into_a_fork_of_its_chat(app: Application) {
-    let user = person("ann@example.com").await;
-    connect_model().await;
-    let uid = start_chat(&app, &user, "First").await;
-    let old = settled(&app, &user, &uid).await;
-    let told = start(&app, &user, &uid, &old[1], "handoffs").await;
-    let answered = ask(&app, &user, &told, "Go on").await;
-
-    let fork = start(&app, &user, &told, &answered[1], "forks").await;
-
-    show(&app, &user, &fork)
-        .await
-        .equals("origin.brief", "They compare cups");
-    let messages = ask(&app, &user, &fork, "And then").await;
-    assert_eq!(messages.len(), 4);
-    let known = db::query!("SELECT brief FROM chats WHERE uid = {fork}")
-        .scalar::<String>()
-        .await
-        .unwrap();
-    assert_eq!(known.as_deref(), Some("They compare cups"));
-}
-
-#[laravel::test]
-async fn the_answer_that_was_pressed_is_the_topic_even_under_a_summary(app: Application) {
-    let user = person("ann@example.com").await;
-    connect_model().await;
-    let uid = start_chat(&app, &user, "Which kettle").await;
-    let old = settled(&app, &user, &uid).await;
-    let answer = old[1]["id"].as_i64().unwrap();
-    db::query!("INSERT INTO summaries (message_id, text, created_at) VALUES ({answer}, 'They met', 1)")
-        .insert()
-        .await
-        .unwrap();
-
-    let fork = start(&app, &user, &uid, &old[1], "handoffs").await;
-
-    show(&app, &user, &fork)
-        .await
-        .equals("origin.brief", "They compare kettles");
-}
-
-#[laravel::test]
-async fn a_brief_is_paid_for_once_and_an_empty_one_makes_no_chat(app: Application) -> laravel::Result<()> {
-    let user = person("ann@example.com").await;
-    connect_model().await;
-    let uid = start_chat(&app, &user, "First").await;
-    let old = settled(&app, &user, &uid).await;
-
-    let (one, other) = tokio::join!(
-        start(&app, &user, &uid, &old[1], "handoffs"),
-        start(&app, &user, &uid, &old[1], "handoffs")
-    );
-    assert_eq!(one, other);
-    let paid = db::query!("SELECT count(*) FROM usage_calls WHERE origin = 'handoff'")
-        .scalar::<i64>()
-        .await?;
-    assert_eq!(paid, Some(1));
-
-    app.delete(format!("/c/{one}"))
+    app.post(format!("/c/{uid}/messages/{answer}/forks"))
         .acting_as(&user)
+        .json(json!({ "client_id": "client-fork" }))
         .await
-        .assert_no_content();
-    assert_ne!(start(&app, &user, &uid, &old[1], "handoffs").await, one);
-
-    let empty = ask(&app, &user, &uid, "no brief").await;
-    let before = db::query!("SELECT count(*) FROM chats").scalar::<i64>().await?;
-    app.post(format!("/c/{uid}/messages/{}/handoffs", empty[3]["id"]))
-        .acting_as(&user)
-        .json(json!({ "client_id": "client-empty" }))
-        .await
-        .assert_status(502);
-    assert_eq!(db::query!("SELECT count(*) FROM chats").scalar::<i64>().await?, before);
-
-    // The provider refuses such words.
-    let answer = old[1]["id"].as_i64().unwrap();
-    db::query!("UPDATE messages SET content = 'broken' WHERE id = {answer}")
-        .update()
-        .await?;
-    let refusal: Value = app
-        .post(format!("/c/{uid}/messages/{answer}/handoffs"))
-        .acting_as(&user)
-        .json(json!({ "client_id": "client-refused" }))
-        .await
-        .assert_status(502)
-        .json();
-    assert_eq!(refusal["message"], "The brief did not work out. Try again.");
-    Ok(())
+        .assert_unprocessable();
 }
 
 #[laravel::test]
@@ -332,7 +213,7 @@ async fn a_fork_takes_what_belongs_to_the_messages(app: Application) -> laravel:
         .insert()
         .await?;
 
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
 
     let old = &settled(&app, &user, &uid).await[1];
     let copied = &settled(&app, &user, &fork).await[1];
@@ -349,28 +230,6 @@ async fn a_fork_takes_what_belongs_to_the_messages(app: Application) -> laravel:
     .await?;
     assert_eq!(skills, Some(1));
     Ok(())
-}
-
-#[laravel::test]
-async fn a_brief_leaves_with_the_chat(app: Application) {
-    let user = person("ann@example.com").await;
-    connect_model().await;
-    let uid = start_chat(&app, &user, "First").await;
-    let old = settled(&app, &user, &uid).await;
-    let fork = start(&app, &user, &uid, &old[1], "handoffs").await;
-
-    let file = app.get(format!("/c/{fork}/download?format=md")).acting_as(&user).await;
-    file.assert_ok();
-    assert!(String::from_utf8_lossy(file.bytes()).contains("They compare cups"));
-
-    let archive = app.get("/export").acting_as(&user).await;
-    let mut archive = zip::ZipArchive::new(Cursor::new(archive.bytes().to_vec())).unwrap();
-    let briefs = (0..archive.len()).filter(|at| {
-        let mut words = String::new();
-        let _ = archive.by_index(*at).unwrap().read_to_string(&mut words);
-        words.contains("They compare cups")
-    });
-    assert_eq!(briefs.count(), 2);
 }
 
 #[laravel::test]
@@ -395,7 +254,7 @@ async fn an_address_from_the_old_chats_may_be_opened_in_a_fork(app: Application)
     db::query!("INSERT INTO message_files (message_id, file_id) VALUES ({question}, {file})")
         .insert()
         .await?;
-    let told = start(&app, &user, &uid, &old[1], "handoffs").await;
+    let told = start(&app, &user, &uid, &old[1]).await;
     ask(&app, &user, &told, "Go on").await;
 
     for (page, refused) in [("cups", false), ("plan", false), ("secrets", true)] {
@@ -436,11 +295,11 @@ async fn an_artifact_comes_as_it_stood_before_the_next_message(app: Application)
         .update()
         .await?;
 
-    let first = start(&app, &user, &uid, &next[1], "forks").await;
+    let first = start(&app, &user, &uid, &next[1]).await;
     assert_eq!(contents_in(&first).await, ["<h1>Cups</h1>", "<h1>Mugs</h1>"]);
 
     db::query!("UPDATE chats SET client_id = uid").update().await?;
-    let second = start(&app, &user, &uid, &next[3], "forks").await;
+    let second = start(&app, &user, &uid, &next[3]).await;
     assert_eq!(contents_in(&second).await.last().unwrap(), "<h1>Bowls</h1>");
     let copied = settled(&app, &user, &second).await;
     assert_eq!(copied[2]["pointed"]["artifact"], copied[1]["artifacts"][0]["uid"]);
@@ -471,10 +330,10 @@ async fn an_artifact_leaves_the_versions_of_other_branches_behind(app: Applicati
         .await?;
     }
 
-    let fork = start(&app, &user, &uid, &old[3], "forks").await;
+    let fork = start(&app, &user, &uid, &old[3]).await;
     assert_eq!(contents_in(&fork).await, ["<h1>Cups</h1>", "Kept"]);
     let copied = settled(&app, &user, &fork).await;
-    let again = start(&app, &user, &fork, &copied[1], "forks").await;
+    let again = start(&app, &user, &fork, &copied[1]).await;
     assert_eq!(contents_in(&again).await, ["<h1>Cups</h1>"]);
     Ok(())
 }
@@ -503,7 +362,7 @@ async fn what_a_guest_keeps_private_stays_with_the_guest(app: Application) -> la
     .insert()
     .await?;
 
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
     assert!(contents_in(&fork).await.is_empty());
 
     // A page of the guest shows a picture of this chat only while the guest is in it.
@@ -552,7 +411,7 @@ async fn finds_of_the_owner_stay_hidden_when_the_fork_is_shared(app: Application
     .insert()
     .await?;
 
-    let fork = start(&app, &user, &uid, &answer, "forks").await;
+    let fork = start(&app, &user, &uid, &answer).await;
     let (fork_id, guest_id) = (id_of(&fork).await, guest.id);
     db::query!(
         "INSERT INTO chat_members (chat_id, user_id, role, created_at) VALUES ({fork_id}, {guest_id}, 'writer', 1)"
@@ -600,7 +459,7 @@ async fn a_report_stays_a_report_in_a_fork(app: Application) -> laravel::Result<
     .insert()
     .await?;
 
-    let fork = start(&app, &user, &uid, &answer, "forks").await;
+    let fork = start(&app, &user, &uid, &answer).await;
 
     // Links of a report lead only to its sources, and an incomplete one goes on from what was found.
     let copied = settled(&app, &user, &fork).await.remove(1);
@@ -626,17 +485,12 @@ async fn words_of_other_people_stay_theirs_in_a_fork(app: Application) -> larave
     .await?;
     let messages = ask(&app, &guest, &uid, "From Bob").await;
 
-    let fork = start(&app, &user, &uid, &messages[3], "forks").await;
+    let fork = start(&app, &user, &uid, &messages[3]).await;
 
     let copied = settled(&app, &user, &fork).await;
     assert_eq!(copied[2]["user_id"], guest_id);
     assert!(chats::has_several_authors(id_of(&fork).await).await?);
     assert!(chats::has_strange_words(id_of(&fork).await).await?);
-    // A free model learns from what it gets, and Bob did not agree to that.
-    let handed = start(&app, &user, &uid, &messages[3], "handoffs").await;
-    for uid in [&fork, &handed] {
-        assert!(chats::has_words_of_others(id_of(uid).await).await?);
-    }
     app.get(format!("/c/{fork}")).acting_as(&guest).await.assert_not_found();
     Ok(())
 }
@@ -648,9 +502,9 @@ async fn the_same_words_are_found_once_and_outlive_the_original(app: Application
     add_model("meaner", "embedding").await;
     let uid = start_chat(&app, &user, "No discount on mugs").await;
     let old = settled(&app, &user, &uid).await;
-    let first = start(&app, &user, &uid, &old[1], "forks").await;
+    let first = start(&app, &user, &uid, &old[1]).await;
     db::query!("UPDATE chats SET client_id = uid").update().await?;
-    start(&app, &user, &uid, &old[1], "forks").await;
+    start(&app, &user, &uid, &old[1]).await;
     // The titles have the same words as the messages.
     db::query!("UPDATE chats SET title = 'Chat', named = 1")
         .update()
@@ -684,7 +538,7 @@ async fn a_fork_is_found_when_the_original_went_to_the_trash_first(app: Applicat
     add_model("meaner", "embedding").await;
     let uid = start_chat(&app, &user, "No discount on mugs").await;
     let old = settled(&app, &user, &uid).await;
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
     app.delete(format!("/c/{uid}"))
         .acting_as(&user)
         .await
@@ -725,7 +579,7 @@ async fn a_folder_opens_what_its_fork_took_and_nothing_from_behind_a_border(app:
         .await?;
     let other = start_chat(&app, &user, "Second").await;
     db::query!("UPDATE chats SET folder_id = {shop}").update().await?;
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
     db::query!("UPDATE chats SET folder_id = {home} WHERE id = {chat_id}")
         .update()
         .await?;
@@ -760,7 +614,7 @@ async fn a_fork_stays_behind_the_border_of_its_folder(app: Application) -> larav
     let uid = start_chat(&app, &user, "No discount on mugs").await;
     let old = settled(&app, &user, &uid).await;
     db::query!("UPDATE chats SET folder_id = {folder}").update().await?;
-    let inside = start(&app, &user, &uid, &old[1], "forks").await;
+    let inside = start(&app, &user, &uid, &old[1]).await;
     // The old chat has left the folder, and its fork is still there.
     db::query!("UPDATE chats SET folder_id = NULL WHERE uid = {uid}")
         .update()
@@ -780,7 +634,7 @@ async fn a_fork_stays_behind_the_border_of_its_folder(app: Application) -> larav
 
     folders::delete(folder).await?;
     let copied = settled(&app, &user, &inside).await;
-    let later = start(&app, &user, &inside, &copied[1], "forks").await;
+    let later = start(&app, &user, &inside, &copied[1]).await;
     db::query!("UPDATE chats SET deleted_at = 1 WHERE uid = {uid}")
         .update()
         .await?;
@@ -799,7 +653,7 @@ async fn a_video_comes_into_the_fork_too(app: Application) -> laravel::Result<()
     add_model("film-model", "video").await;
     let uid = start_chat(&app, &user, "make a video").await;
     let old = settled(&app, &user, &uid).await;
-    let fork = start(&app, &user, &uid, &old[1], "forks").await;
+    let fork = start(&app, &user, &uid, &old[1]).await;
 
     videos::collect().await?;
 
@@ -814,10 +668,11 @@ async fn forks_stand_under_the_first_chat_of_their_line(app: Application) -> lar
     connect_model().await;
     let main = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &main).await;
-    let fork = start(&app, &user, &main, &old[1], "forks").await;
+    let fork = start(&app, &user, &main, &old[1]).await;
     let copied = settled(&app, &user, &fork).await;
-    let second = start(&app, &user, &fork, &copied[1], "forks").await;
-    let brief = start(&app, &user, &main, &old[1], "handoffs").await;
+    let second = start(&app, &user, &fork, &copied[1]).await;
+    db::query!("UPDATE chats SET client_id = uid").update().await?;
+    let third = start(&app, &user, &main, &old[1]).await;
     let patch = async |uid: &str, change: Value| {
         app.patch(format!("/c/{uid}"))
             .acting_as(&user)
@@ -835,7 +690,7 @@ async fn forks_stand_under_the_first_chat_of_their_line(app: Application) -> lar
     };
 
     assert_eq!(above(&main).await, None);
-    for uid in [&fork, &second, &brief] {
+    for uid in [&fork, &second, &third] {
         assert_eq!(above(uid).await.as_ref(), Some(&main));
     }
 
@@ -847,7 +702,7 @@ async fn forks_stand_under_the_first_chat_of_their_line(app: Application) -> lar
     patch(&main, json!({ "archived": true })).await;
     assert_eq!(above(&fork).await, None);
     assert_eq!(above(&second).await.as_ref(), Some(&fork));
-    assert_eq!(above(&brief).await, None);
+    assert_eq!(above(&third).await, None);
     patch(&main, json!({ "archived": false })).await;
 
     // A fork leaves alone, and the first chat takes along those that are still under it.
@@ -858,11 +713,11 @@ async fn forks_stand_under_the_first_chat_of_their_line(app: Application) -> lar
     .insert_returning_id()
     .await?
     .unwrap();
-    patch(&brief, json!({ "folder_id": folder })).await;
-    assert_eq!(above(&brief).await, None);
+    patch(&third, json!({ "folder_id": folder })).await;
+    assert_eq!(above(&third).await, None);
     assert_eq!(above(&fork).await.as_ref(), Some(&main));
     patch(&main, json!({ "folder_id": folder })).await;
-    for uid in [&fork, &second, &brief] {
+    for uid in [&fork, &second, &third] {
         assert_eq!(above(uid).await.as_ref(), Some(&main));
     }
     let outside = db::query!("SELECT count(*) FROM chats WHERE folder_id IS NULL")
@@ -878,7 +733,7 @@ async fn an_old_chat_comes_with_its_new_fork(app: Application) -> laravel::Resul
     connect_model().await;
     let main = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &main).await;
-    let fork = start(&app, &user, &main, &old[1], "forks").await;
+    let fork = start(&app, &user, &main, &old[1]).await;
     db::query!("UPDATE chats SET updated_at = CASE uid WHEN {main} THEN 1 ELSE 121 END")
         .update()
         .await?;
@@ -939,11 +794,11 @@ async fn contents_in(uid: &str) -> Vec<String> {
     .unwrap()
 }
 
-async fn start(app: &Application, user: &User, uid: &str, message: &Value, kind: &str) -> String {
+async fn start(app: &Application, user: &User, uid: &str, message: &Value) -> String {
     let created: Value = app
-        .post(format!("/c/{uid}/messages/{}/{kind}", message["id"]))
+        .post(format!("/c/{uid}/messages/{}/forks", message["id"]))
         .acting_as(user)
-        .json(json!({ "client_id": format!("client-{kind}-{}", message["id"]) }))
+        .json(json!({ "client_id": format!("client-fork-{}", message["id"]) }))
         .await
         .assert_ok()
         .json();
