@@ -333,7 +333,7 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
     }
 }
 
-/** Puts a message in the middle. The rows on the way have no height yet, so it comes near first and then goes on. */
+/** Puts a message in the middle, and a long one with its beginning on top. The rows on the way have no height yet, so it comes near first and then goes on. */
 private suspend fun LazyListState.center(chat: ChatModel, id: Long) {
     val index = chat.state.path.asReversed().indexOfFirst { it.id == id }
     if (index < 0) {
@@ -343,10 +343,10 @@ private suspend fun LazyListState.center(chat: ChatModel, id: Long) {
     snapshotFlow { layoutInfo.totalItemsCount }.first { it > index + 1 }
     scrollToItem(index + 1)
     val row = layoutInfo.visibleItemsInfo.find { it.index == index + 1 } ?: return
-    val room = layoutInfo.viewportSize.height
-    if (row.size < room) {
-        scrollBy(-(room - row.size) / 2f)
-    }
+    val room = layoutInfo.viewportEndOffset - layoutInfo.afterContentPadding
+    val wanted = if (row.size < room) (room - row.size) / 2f else (room - row.size).toFloat()
+    // The first message has nothing above it, so it stands higher than the others from the start.
+    scrollBy(row.offset - wanted)
 }
 
 @Composable
@@ -360,8 +360,9 @@ private fun Messages(
 ) {
     val state = chat.state
     val rows = remember(state.path) { state.path.asReversed() }
+    val held = rememberHeld(list)
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize().then(held.place),
         list,
         PaddingValues(horizontal = 18.dp, vertical = 14.dp),
         reverseLayout = true,
@@ -386,7 +387,7 @@ private fun Messages(
             { if (isCompared(it)) "comparison" else it.role },
         ) { message ->
             if (isCompared(message)) {
-                Box(Modifier.widthIn(max = 1120.dp)) {
+                Box(Modifier.heldBy(held, comparisonKey(message)).widthIn(max = 1120.dp)) {
                     Comparison(
                         chat.uid,
                         state.together.getValue(message.id),
@@ -404,7 +405,7 @@ private fun Messages(
                 }
                 return@items
             }
-            Box(Modifier.widthIn(max = 760.dp)) {
+            Box(Modifier.heldBy(held, message.id).widthIn(max = 760.dp)) {
                 MessageView(
                     chat.uid,
                     message,
