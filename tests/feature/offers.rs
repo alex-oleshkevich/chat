@@ -304,9 +304,8 @@ async fn a_forgotten_service_does_not_get_its_key_back(app: Application) {
         .await
         .assert_status(204);
 
-    app::actions::connections::replace_key(&connection, "second")
-        .await
-        .unwrap_err();
+    let replaced = app::actions::connections::replace_key(&connection, "second").await;
+    assert!(replaced.is_err());
     let kept = db::query!("SELECT secret_cipher FROM connections")
         .scalar::<Option<String>>()
         .await
