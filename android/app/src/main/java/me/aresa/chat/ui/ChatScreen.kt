@@ -55,7 +55,6 @@ import me.aresa.chat.data.ChatCard
 import me.aresa.chat.data.ChatModel
 import me.aresa.chat.data.Depth
 import me.aresa.chat.data.FileCard
-import me.aresa.chat.data.ForkKind
 import me.aresa.chat.data.Line
 import me.aresa.chat.data.Me
 import me.aresa.chat.data.Message
@@ -217,8 +216,8 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
 
                 override fun forksOf(message: Message) = chat.card?.forks.orEmpty().filter { it.messageId == message.id }
 
-                override fun fork(message: Message, kind: ForkKind) {
-                    scope.launch { chat.fork(message, kind)?.let { nav.chat(it) } }
+                override fun fork(message: Message) {
+                    scope.launch { chat.fork(message)?.let { nav.chat(it) } }
                 }
 
                 override fun goOn() {
@@ -439,12 +438,9 @@ private fun Messages(
                 if (origin != null && message.id == copied) OriginLink(origin)
             }
         }
-        if (origin != null && (copied == null || origin.brief != null) && rows.lastOrNull()?.parentId == null) {
+        if (origin != null && copied == null && rows.lastOrNull()?.parentId == null) {
             item(key = "origin") {
-                Column(Modifier.widthIn(max = 760.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                    if (copied == null) OriginLink(origin)
-                    origin.brief?.let { Brief(it) }
-                }
+                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { OriginLink(origin) }
             }
         }
     }

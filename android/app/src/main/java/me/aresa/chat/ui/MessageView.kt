@@ -44,7 +44,6 @@ import me.aresa.chat.data.Depth
 import me.aresa.chat.data.Differences
 import me.aresa.chat.data.FileCard
 import me.aresa.chat.data.Fork
-import me.aresa.chat.data.ForkKind
 import me.aresa.chat.data.Labelled
 import me.aresa.chat.data.Message
 import me.aresa.chat.data.Words.t
@@ -93,7 +92,7 @@ interface MessageActions {
 
     fun forksOf(message: Message): List<Fork>
 
-    fun fork(message: Message, kind: ForkKind)
+    fun fork(message: Message)
 }
 
 @Composable
@@ -423,7 +422,7 @@ private fun Takeaway(chat: String, message: Message, actions: MessageActions) {
     if (mayFork) {
         IconButton(
             R.drawable.ellipsis,
-            if (isForking) t("Preparing the new chat") else t("More"),
+            t("More"),
             small = true,
             busy = isForking || isSaving,
         ) { choice = Leaving.ALL }
@@ -435,19 +434,12 @@ private fun Takeaway(chat: String, message: Message, actions: MessageActions) {
         null -> {}
         Leaving.ALL ->
             Sheet(t("More"), { choice = null }) {
-                val fork = { kind: ForkKind ->
-                    choice = null
-                    actions.fork(message, kind)
-                }
                 Card {
                     val isFree = actions.forking == null
                     val color = if (isFree) colors.text else colors.muted
                     ListRow(t("Continue in a new chat"), icon = R.drawable.messages_square, color = color, enabled = isFree) {
-                        fork(ForkKind.MESSAGES)
-                    }
-                    Rule(48.dp)
-                    ListRow(t("New chat with a brief"), icon = R.drawable.scissors_line_dashed, color = color, enabled = isFree) {
-                        fork(ForkKind.BRIEF)
+                        choice = null
+                        actions.fork(message)
                     }
                     if (hasWords) {
                         Rule(48.dp)

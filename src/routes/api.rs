@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
     answers, api, artifacts, chats, choices, comparisons, connections, consents, differences, exports, files, folders,
-    forks, handoffs, loops, messages, notices, picks, researches, screens, search, skills, timezones, voice,
+    forks, loops, messages, notices, picks, researches, screens, search, skills, timezones, voice,
 };
 use crate::http::handlers::{attention, drafts, queue};
 
@@ -61,10 +61,8 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(10).bucket("forks"))
-                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route.post("/chats/{uid}/messages/{id}/forks", forks::store);
-                    route.post("/chats/{uid}/messages/{id}/handoffs", handoffs::store);
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))

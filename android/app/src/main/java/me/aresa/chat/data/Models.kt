@@ -323,8 +323,6 @@ data class Origin(
     val uid: String? = null,
     val title: String? = null,
     @SerialName("message_id") val messageId: Long? = null,
-    /** What the model knows of the old chat instead of its messages. */
-    val brief: String? = null,
     /** The last message that came from the old chat. */
     @SerialName("copied_until") val copiedUntil: Long? = null,
 )
@@ -332,9 +330,6 @@ data class Origin(
 @Immutable
 @Serializable
 data class Fork(@SerialName("message_id") val messageId: Long, val uid: String, val title: String = "")
-
-/** What a new chat takes from the old one: its messages or a brief of them. */
-enum class ForkKind(val path: String) { MESSAGES("forks"), BRIEF("handoffs") }
 
 @Serializable
 data class Begun(val uid: String)

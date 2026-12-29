@@ -67,11 +67,7 @@ object Api {
             .writeTimeout(120, TimeUnit.SECONDS)
             // A new person gets the language of the phone.
             .addInterceptor { it.proceed(it.request().newBuilder().header("Accept-Language", LocaleList.getDefault().toLanguageTags()).build()) }
-            // The server may write a brief for three minutes, and an earlier end would look like a lost connection.
-            .addInterceptor {
-                val isBrief = it.request().url.encodedPath.endsWith("/${ForkKind.BRIEF.path}")
-                (if (isBrief) it.withReadTimeout(200, TimeUnit.SECONDS) else it).proceed(it.request())
-            }.build()
+            .build()
 
     /** The stream of a chat is quiet for as long as nobody writes. */
     val listening: OkHttpClient = client.newBuilder().readTimeout(90, TimeUnit.SECONDS).build()

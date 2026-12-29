@@ -15,11 +15,10 @@ class ForkTest {
     fun `a chat knows where it came from even when the old one is gone`() {
         val card =
             Api.json.decodeFromString<ChatCard>(
-                """{"uid":"b","origin":{"uid":null,"title":null,"message_id":null,"brief":"Cups","copied_until":null},"forks":[{"message_id":4,"uid":"c","title":"Mugs"}]}""",
+                """{"uid":"b","origin":{"uid":null,"title":null,"message_id":null,"copied_until":null},"forks":[{"message_id":4,"uid":"c","title":"Mugs"}]}""",
             )
 
         assertNull(card.origin?.uid)
-        assertEquals("Cups", card.origin?.brief)
         assertEquals(4L, card.forks.single().messageId)
         assertNull(Api.json.decodeFromString<ChatCard>("""{"uid":"a","origin":null,"forks":[]}""").origin)
     }

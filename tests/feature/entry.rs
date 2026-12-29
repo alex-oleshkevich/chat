@@ -378,43 +378,33 @@ async fn an_app_starts_a_new_chat_from_an_answer(app: Application) -> laravel::R
     let uid = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &uid).await;
     let answer = &old[1]["id"];
-    let start = async |kind: &str| {
-        app.post(format!("/api/v1/chats/{uid}/messages/{answer}/{kind}"))
-            .header("authorization", &of_app)
-            .json(json!({ "client_id": format!("client-{kind}") }))
-            .await
-    };
-
     let mut started = Vec::new();
-    for kind in ["forks", "handoffs"] {
-        let made: Value = start(kind).await.assert_ok().json();
-        // The reply was lost, so the app asks again.
-        let again: Value = start(kind).await.assert_ok().json();
-        assert_eq!(made["uid"], again["uid"]);
+    // The first reply was lost, so the app asks again.
+    for _ in 0..2 {
+        let made: Value = app
+            .post(format!("/api/v1/chats/{uid}/messages/{answer}/forks"))
+            .header("authorization", &of_app)
+            .json(json!({ "client_id": "client-fork" }))
+            .await
+            .assert_ok()
+            .json();
         started.push(made["uid"].as_str().unwrap().to_owned());
     }
+    assert_eq!(started[0], started[1]);
     let chats = db::query!("SELECT count(*) FROM chats").scalar::<i64>().await?;
-    assert_eq!(chats, Some(3));
+    assert_eq!(chats, Some(2));
 
     let fork = read(format!("chats/{}", started[0])).await;
     let copied = settled(&app, &user, &started[0]).await;
     assert_eq!(
         fork["origin"],
-        json!({ "uid": uid, "title": "First", "message_id": answer, "brief": null, "copied_until": copied[1]["id"] })
-    );
-    let told = read(format!("chats/{}", started[1])).await;
-    assert_eq!(
-        told["origin"],
-        json!({ "uid": uid, "title": "First", "message_id": answer, "brief": "They compare cups", "copied_until": null })
+        json!({ "uid": uid, "title": "First", "message_id": answer, "copied_until": copied[1]["id"] })
     );
     let chat = read(format!("chats/{uid}")).await;
     assert_eq!(chat["origin"], Value::Null);
     assert_eq!(
         chat["forks"],
-        json!([
-            { "message_id": answer, "uid": started[0], "title": "First" },
-            { "message_id": answer, "uid": started[1], "title": "First" },
-        ])
+        json!([{ "message_id": answer, "uid": started[0], "title": "First" }])
     );
     Ok(())
 }

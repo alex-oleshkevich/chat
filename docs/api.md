@@ -58,11 +58,10 @@ The owner of a chat can go on from any answer that is not being written in a new
 | Request | What it does |
 |---|---|
 | `POST /chats/{uid}/messages/{id}/forks` | copies the messages up to this one into a new chat |
-| `POST /chats/{uid}/messages/{id}/handoffs` | begins a new chat with a brief of them. A model writes it, so it takes from the plan and may take a minute |
 
-Both need a `client_id` and give `{ "uid" }`. The same `client_id` gives the same chat, so keep it until the reply has come and send it again after a lost connection: nothing is copied or paid for twice.
+It needs a `client_id` and gives `{ "uid" }`. The same `client_id` gives the same chat, so keep it until the reply has come and send it again after a lost connection: no second chat is made.
 
-The new chat has `origin`: `{ "uid", "title", "message_id", "brief", "copied_until" }`, `null` in other chats. `uid`, `title` and `message_id` lead to the answer it came from and are `null` when the old chat is gone. `brief` is what the model knows instead of the messages, and `copied_until` is the last copied message. The old chat has `forks`: a list of `{ "message_id", "uid", "title" }` with the chats this person started from its answers. In `GET /chats` such a chat is `forked`.
+The new chat has `origin`: `{ "uid", "title", "message_id", "copied_until" }`, `null` in other chats. `uid`, `title` and `message_id` lead to the answer it came from and are `null` when the old chat is gone. `copied_until` is the last copied message. It is `null` in an old chat that began without them. The old chat has `forks`: a list of `{ "message_id", "uid", "title" }` with the chats this person started from its answers. In `GET /chats` such a chat is `forked`.
 
 ### Deep research
 

@@ -398,21 +398,21 @@ class ChatModel(val uid: String) : ViewModel() {
     }
 
     /** Gives the new chat. The one who asked may be gone when it is ready, and then it is only in the lists. */
-    suspend fun fork(answer: Message, kind: ForkKind): String? {
+    suspend fun fork(answer: Message): String? {
         if (forking != null) {
             return null
         }
         forking = answer.id
 
-        return making.async { make(answer, kind).also { forking = null } }.await()
+        return making.async { make(answer).also { forking = null } }.await()
     }
 
-    private suspend fun make(answer: Message, kind: ForkKind): String? {
-        // The same number goes again after a lost connection, so nothing is made or paid for twice.
-        val key = "${kind.path}:${answer.id}"
+    private suspend fun make(answer: Message): String? {
+        // The same number goes again after a lost connection, so no second chat is made.
+        val key = "fork:${answer.id}"
         val clientId = Kept.read(key) ?: UUID.randomUUID().toString().also { Kept.keep(key, it) }
         var made: Begun? = null
-        attempt { made = Api.ask("POST", "$base/messages/${answer.id}/${kind.path}", "client_id" to clientId) }
+        attempt { made = Api.ask("POST", "$base/messages/${answer.id}/forks", "client_id" to clientId) }
         val uid = made?.uid ?: return null
         Kept.forget(key)
         card = card?.let { it.copy(forks = it.forks + Fork(answer.id, uid, it.title)) }
