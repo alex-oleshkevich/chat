@@ -2,8 +2,13 @@ package me.aresa.chat
 
 import android.Manifest
 import android.content.Intent
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -12,12 +17,16 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import me.aresa.chat.data.Words.t
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 private const val SOON = 20_000L
@@ -50,35 +59,89 @@ class PhoneWalk {
         open()
         signIn()
 
-        press(By.desc("New chat"))
+        press(By.desc(t("New chat")))
         ask("Say only the word ready")
-        wait(By.desc("Copy"), ANSWER)
+        wait(By.desc(t("Read aloud")), ANSWER)
         shot("answer")
 
-        press(By.desc("Say it by voice"))
-        find(By.desc("Finish and write it down"))
+        press(By.desc(t("Say it by voice")))
+        find(By.desc(t("Finish and write it down")))
         SystemClock.sleep(2_000)
         shot("dictation")
-        press(By.desc("Finish and write it down"))
-        wait(By.desc("Say it by voice"), ANSWER)
+        press(By.desc(t("Finish and write it down")))
+        wait(By.desc(t("Say it by voice")), ANSWER)
 
-        press(By.desc("Read aloud"))
+        press(By.desc(t("Read aloud")))
         SystemClock.sleep(6_000)
         shot("aloud")
 
-        press(By.desc("Conversation by voice"))
+        press(By.desc(t("Conversation by voice")))
         SystemClock.sleep(5_000)
         shot("talk")
         phone.pressBack()
 
-        press(By.desc("Add"))
-        press(By.text("Camera"))
-        SystemClock.sleep(6_000)
+        signOut()
+        assertFalse(phone.hasObject(By.desc(t("New chat"))))
+    }
+
+    @Test
+    fun photo() {
+        open()
+        signIn()
+
+        press(By.desc(t("New chat")))
+        press(By.desc(t("Add")))
+        press(By.text(t("Camera")))
+        // The first start of a camera asks about places and shows its news.
+        val shutter = By.res(Pattern.compile(".*shutter_button.*"))
+        repeat(6) {
+            if (!phone.wait(Until.hasObject(shutter), 3_000)) {
+                phone.findObject(By.text(Pattern.compile("(?i)(don.t allow|deny|skip|no thanks|got it|next|ok|while using the app)")))?.click()
+            }
+        }
         shot("camera")
-        app.startActivity(launch())
+        press(shutter)
+        press(By.desc(Pattern.compile("(?i)(done|ok).*")))
+        find(By.desc(t("Remove")))
+        shot("taken")
+
+        ask("Describe this photo in one sentence")
+        wait(By.desc(t("Read aloud")), ANSWER)
+        shot("described")
 
         signOut()
-        assertFalse(phone.hasObject(By.desc("New chat")))
+    }
+
+    /** The microphone of the phone hears its loudspeaker. */
+    @Test
+    fun voice() {
+        open()
+        signIn()
+
+        val (first, second) = record("What is the capital of France?") to record("And what is the capital of Poland?")
+        press(By.desc(t("New chat")))
+        press(By.desc(t("Say it by voice")))
+        find(By.desc(t("Finish and write it down")))
+        first.say()
+        press(By.desc(t("Finish and write it down")))
+        wait(By.clazz(FIELD).text(Pattern.compile("(?s).*France.*")), ANSWER)
+        shot("dictated")
+        press(By.desc(t("Send")))
+        wait(By.desc(t("Read aloud")), ANSWER)
+
+        press(By.desc(t("Conversation by voice")))
+        find(By.text(t("Listening")))
+        SystemClock.sleep(1_500)
+        second.say()
+        // It listens again only after it has answered aloud.
+        check(phone.wait(Until.gone(By.text(t("Listening"))), SOON)) { "Nothing was heard" }
+        shot("heard")
+        wait(By.text(t("Listening")), ANSWER)
+        press(By.text(t("End the conversation")))
+        wait(By.text(Pattern.compile("(?s).*Warsaw.*")), SOON)
+        shot("talked")
+
+        signOut()
     }
 
     /** Needs a server that may send notices through Firebase. */
@@ -87,15 +150,15 @@ class PhoneWalk {
         open()
         signIn()
 
-        press(By.desc("New chat"))
+        press(By.desc(t("New chat")))
         // Only an answer somebody had to wait for comes as a notice.
         ask("Write a story of about 1500 words about a lighthouse")
         phone.pressHome()
         phone.openNotification()
-        val notice = wait(By.text("There is news for you."), 2 * ANSWER)
+        val notice = wait(By.text(t("There is news for you.")), 2 * ANSWER)
         shot("notice")
         notice.click()
-        find(By.desc("Message"))
+        find(By.desc(t("Message")))
         shot("opened")
 
         signOut()
@@ -112,13 +175,13 @@ class PhoneWalk {
     private fun signIn() {
         val until = SystemClock.uptimeMillis() + ANSWER
         var stage = ""
-        while (!phone.wait(Until.hasObject(By.desc("New chat")), 3_000)) {
+        while (!phone.wait(Until.hasObject(By.desc(t("New chat"))), 3_000)) {
             check(SystemClock.uptimeMillis() < until) { "Still not signed in after: $stage" }
             val field = phone.findObject(By.clazz(FIELD)) ?: continue
             val next =
                 when {
-                    phone.hasObject(By.text(Pattern.compile("(?i).*(verification code|check your email).*"))) -> CODE
-                    phone.hasObject(By.text(Pattern.compile("(?i).*password.*"))) -> "Walk-$CODE-${email.hashCode()}"
+                    phone.hasObject(By.text(Pattern.compile("(?i).*(verification code|check your email|проверьте|код).*"))) -> CODE
+                    phone.hasObject(By.text(Pattern.compile("(?i).*(password|парол).*"))) -> "Walk-$CODE-${email.hashCode()}"
                     else -> email
                 }
             if (next != stage) {
@@ -126,24 +189,57 @@ class PhoneWalk {
                 field.text = next
                 shot("sign-in")
             }
-            phone.findObject(By.text(Pattern.compile("(?i)continue")))?.click()
+            phone.findObject(By.text(Pattern.compile("(?i)(continue|продолжить)")))?.click()
         }
         shot("signed-in")
     }
 
+    /** Android silences other programs in the background, so the app itself plays the words. */
+    private fun record(words: String): MediaPlayer {
+        val file = File(app.cacheDir, "${words.hashCode()}.wav")
+        val (ready, done) = CountDownLatch(1) to CountDownLatch(1)
+        val speech = TextToSpeech(app) { ready.countDown() }
+        ready.await(20, TimeUnit.SECONDS)
+        speech.language = Locale.US
+        speech.setOnUtteranceProgressListener(
+            object : UtteranceProgressListener() {
+                override fun onStart(id: String) = Unit
+
+                override fun onDone(id: String) = done.countDown()
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(id: String) = done.countDown()
+            },
+        )
+        speech.synthesizeToFile(words, Bundle(), file, "words")
+        check(done.await(30, TimeUnit.SECONDS)) { "The words were not recorded" }
+        speech.shutdown()
+        app.getSystemService(AudioManager::class.java).run {
+            setStreamVolume(AudioManager.STREAM_MUSIC, getStreamMaxVolume(AudioManager.STREAM_MUSIC), 0)
+        }
+
+        return MediaPlayer().apply {
+            setDataSource(file.path)
+            prepare()
+        }
+    }
+
+    private fun MediaPlayer.say() {
+        start()
+        SystemClock.sleep(duration + 700L)
+        release()
+    }
+
     private fun signOut() {
         repeat(4) {
-            if (!phone.hasObject(By.desc("Settings"))) {
-                phone.pressBack()
-                phone.waitForIdle()
-            }
+            if (!phone.wait(Until.hasObject(By.desc(t("Settings"))), 3_000)) phone.pressBack()
         }
-        press(By.desc("Settings"))
+        press(By.desc(t("Settings")))
         repeat(6) {
-            if (!phone.hasObject(By.text("Sign out"))) phone.swipe(phone.displayWidth / 2, phone.displayHeight * 3 / 4, phone.displayWidth / 2, phone.displayHeight / 4, 20)
+            if (!phone.hasObject(By.text(t("Sign out")))) phone.swipe(phone.displayWidth / 2, phone.displayHeight * 3 / 4, phone.displayWidth / 2, phone.displayHeight / 4, 20)
         }
         shot("settings")
-        press(By.text("Sign out"))
+        press(By.text(t("Sign out")))
         assertNotNull(phone.wait(Until.findObject(By.clazz(FIELD)), SOON))
         shot("signed-out")
     }
@@ -154,7 +250,7 @@ class PhoneWalk {
         press(By.clazz(FIELD))
         find(By.clazz(FIELD).focused(true)).text = words
         shot("typed")
-        press(By.desc("Send"))
+        press(By.desc(t("Send")))
     }
 
     /** What is found on a page that slides in may be drawn anew before it is pressed. */
@@ -178,7 +274,8 @@ class PhoneWalk {
         }
 
     private fun shot(name: String) {
-        phone.waitForIdle(2_000)
+        // The tree of the screen is ahead of its picture.
+        SystemClock.sleep(500)
         val folder = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
         val file = File(folder, "%02d-%s.png".format(++shots, name))
         phone.takeScreenshot(file)
