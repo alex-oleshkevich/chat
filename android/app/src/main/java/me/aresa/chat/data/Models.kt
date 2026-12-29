@@ -231,6 +231,9 @@ data class Message(
     /** There is no answer to keep, so it can be asked for again. */
     val isBroken get() = isFailed || status == "interrupted"
 
+    /** There is a beginning that the model can go on from. */
+    val isCut get() = (status == "truncated" || status == "stopped") && content.isNotEmpty()
+
     /** The only addresses a report may link to. Other answers link anywhere. */
     val links get() = if (research == null) null else sources.map { it.url }.toSet()
 }

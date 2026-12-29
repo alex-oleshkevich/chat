@@ -50,7 +50,7 @@ private val OWN_REASONS = setOf("refused", "empty", "request_rejected", "used_up
 fun problemWords(message: Message, isAlone: Boolean = false): String? =
     when (message.status) {
         "stopped" -> t("Stopped.")
-        "truncated" -> t("The answer reached the length limit of this model. Ask it to continue.")
+        "truncated" -> t("The answer reached the length limit of this model.")
         "interrupted" -> t("The answer was interrupted on our side.")
         "failed" ->
             when (message.errorCode.takeUnless { isAlone && it !in OWN_REASONS } ?: "alone".takeIf { isAlone }) {

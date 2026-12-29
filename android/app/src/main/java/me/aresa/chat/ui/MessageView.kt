@@ -62,6 +62,8 @@ interface MessageActions {
     fun retry(message: Message)
 
     fun retryWith(message: Message)
+
+    fun goOn()
 }
 
 @Composable
@@ -76,12 +78,13 @@ fun MessageView(
     isFound: Boolean,
     /** No other model can answer. */
     isAlone: Boolean,
+    isLast: Boolean,
     actions: MessageActions,
 ) {
     val lit = if (isFound) Modifier.background(colors.brandSoft, RoundedCornerShape(20.dp)).padding(10.dp) else Modifier
     Box(lit.fillMaxWidth()) {
         if (message.isQuestion) Question(message, isMine, isBusy, actions)
-        else Answer(chat, message, isThinking, isBusy, speaks, isAlone, actions)
+        else Answer(chat, message, isThinking, isBusy, speaks, isAlone, isLast, actions)
     }
 }
 
@@ -168,6 +171,7 @@ private fun Answer(
     isBusy: Boolean,
     speaks: Boolean,
     isAlone: Boolean,
+    isLast: Boolean,
     actions: MessageActions,
 ) {
     val nav = LocalNav.current
@@ -199,7 +203,7 @@ private fun Answer(
             val isWorking = message.steps.any { it.isRunning || it.isAsking }
             if (!isWorking && (message.content.isEmpty() || isThinking)) Thinking(isThinking)
         } else {
-            problemWords(message, isAlone)?.let { ProblemCard(it, message, isBusy, isAlone, actions) }
+            problemWords(message, isAlone)?.let { ProblemCard(it, message, isBusy, isAlone, isLast, actions) }
             Foot(chat, message, isBusy, speaks, actions)
         }
         message.summary?.let { Summary(it) }
@@ -233,7 +237,14 @@ private fun MadeFile(file: FileCard, onPicture: (FileCard) -> Unit) {
 }
 
 @Composable
-private fun ProblemCard(words: String, message: Message, isBusy: Boolean, isAlone: Boolean, actions: MessageActions) {
+private fun ProblemCard(
+    words: String,
+    message: Message,
+    isBusy: Boolean,
+    isAlone: Boolean,
+    isLast: Boolean,
+    actions: MessageActions,
+) {
     Column(
         Modifier
             .background(if (message.isFailed) colors.badSoft else colors.fill, RoundedCornerShape(16.dp))
@@ -241,6 +252,9 @@ private fun ProblemCard(words: String, message: Message, isBusy: Boolean, isAlon
         Arrangement.spacedBy(10.dp),
     ) {
         Txt(words, size = Size.SMALL, color = if (message.isFailed) colors.bad else colors.muted)
+        if (message.isCut && isLast) {
+            Button(t("Continue"), kind = Kind.PLAIN, small = true, enabled = !isBusy, onClick = actions::goOn)
+        }
         if (message.isBroken) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(t("Try again"), kind = Kind.PLAIN, small = true, enabled = !isBusy) { actions.retry(message) }

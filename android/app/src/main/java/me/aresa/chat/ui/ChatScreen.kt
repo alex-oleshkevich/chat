@@ -174,6 +174,10 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
                 override fun retryWith(message: Message) {
                     if (chat.free?.isReady == true) chat.retry(message, null) else again = message
                 }
+
+                override fun goOn() {
+                    scope.launch { chat.submit(Outgoing(t("Continue from where you stopped."))) }
+                }
             }
         }
     val submit: suspend (Outgoing, Long?) -> Boolean = { question, replaces ->
@@ -339,6 +343,7 @@ private fun Messages(
                     speaks = me.voice.speaks,
                     isFound = target == message.id,
                     isAlone = chat.free?.isReady == true,
+                    isLast = message.id == rows.first().id,
                     actions,
                 )
             }

@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -21,6 +22,7 @@ import java.util.regex.Pattern
 
 private const val SOON = 20_000L
 private const val ANSWER = 90_000L
+private const val FIELD = "android.widget.EditText"
 
 /** Clerk sends no letters to such addresses, their code is always this one. */
 private const val CODE = "424242"
@@ -112,7 +114,7 @@ class PhoneWalk {
         var stage = ""
         while (!phone.wait(Until.hasObject(By.desc("New chat")), 3_000)) {
             check(SystemClock.uptimeMillis() < until) { "Still not signed in after: $stage" }
-            val field = phone.findObject(By.clazz("android.widget.EditText")) ?: continue
+            val field = phone.findObject(By.clazz(FIELD)) ?: continue
             val next =
                 when {
                     phone.hasObject(By.text(Pattern.compile("(?i).*(verification code|check your email).*"))) -> CODE
@@ -142,18 +144,30 @@ class PhoneWalk {
         }
         shot("settings")
         press(By.text("Sign out"))
-        assertNotNull(phone.wait(Until.findObject(By.clazz("android.widget.EditText")), SOON))
+        assertNotNull(phone.wait(Until.findObject(By.clazz(FIELD)), SOON))
         shot("signed-out")
     }
 
     private fun ask(words: String) {
         // A page that is still sliding in takes no words.
-        press(By.desc("Message"))
-        find(By.desc("Message").focused(true)).text = words
+        phone.waitForIdle()
+        press(By.clazz(FIELD))
+        find(By.clazz(FIELD).focused(true)).text = words
+        shot("typed")
         press(By.desc("Send"))
     }
 
-    private fun press(what: BySelector) = find(what).click()
+    /** What is found on a page that slides in may be drawn anew before it is pressed. */
+    private fun press(what: BySelector) {
+        repeat(5) {
+            try {
+                return find(what).click()
+            } catch (_: StaleObjectException) {
+                phone.waitForIdle()
+            }
+        }
+        error("Never stands still: $what")
+    }
 
     private fun find(what: BySelector) = wait(what, SOON)
 
@@ -166,6 +180,8 @@ class PhoneWalk {
     private fun shot(name: String) {
         phone.waitForIdle(2_000)
         val folder = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
-        phone.takeScreenshot(File(folder, "%02d-%s.png".format(++shots, name)))
+        val file = File(folder, "%02d-%s.png".format(++shots, name))
+        phone.takeScreenshot(file)
+        phone.dumpWindowHierarchy(File(folder, "${file.nameWithoutExtension}.xml"))
     }
 }
