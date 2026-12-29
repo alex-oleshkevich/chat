@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlin.math.roundToInt
 
 @Immutable
 @Serializable
@@ -16,6 +17,9 @@ data class ChatItem(
     @SerialName("updated_at") val updatedAt: Long = 0,
     val mine: Boolean = true,
     val guests: Int = 0,
+    @SerialName("by_task") val byTask: Boolean = false,
+    /** Started from an answer of another chat. */
+    val forked: Boolean = false,
 )
 
 @Immutable
@@ -57,7 +61,16 @@ data class Model(
     val main: Boolean = false,
     /** How many times more an answer takes from the plan than one of the first model. */
     val weight: Double = 1.0,
+    /** The part of the plan an ordinary answer takes. Null when their own key pays. */
+    @SerialName("answer_percent") val answerPercent: Double? = null,
 )
+
+/** The part of the plan a question to all these models takes, in words. Null when it takes nothing. */
+fun percentTogether(models: List<Model>): String? {
+    val percent = models.sumOf { it.answerPercent ?: 0.0 }
+
+    return if (percent <= 0) null else if (percent < 1) "< 1" else "${percent.roundToInt()}"
+}
 
 @Immutable
 @Serializable
@@ -182,6 +195,8 @@ data class Message(
     @SerialName("client_id") val clientId: String? = null,
     val role: String,
     val content: String = "",
+    /** A task by schedule asked this, and the content is only its title. */
+    @SerialName("by_task") val byTask: Boolean = false,
     val status: String = "done",
     @SerialName("error_code") val errorCode: String? = null,
     @SerialName("model_id") val modelId: Long? = null,
@@ -289,7 +304,39 @@ data class ChatCard(
     val me: Long = 0,
     /** The models that answer together here. */
     val compare: List<Long> = emptyList(),
+    /** The task by schedule whose result this is. */
+    val task: String? = null,
+    val origin: Origin? = null,
+    /** The chats this person started from the answers of this one. */
+    val forks: List<Fork> = emptyList(),
+) {
+    /** A new chat may begin with any ready answer. A temporary chat must leave nothing behind. */
+    val mayFork get() = role == "owner" && !temporary
+}
+
+/** The answer of another chat this one began with. */
+@Immutable
+@Serializable
+data class Origin(
+    /** Null when the old chat is gone. */
+    val uid: String? = null,
+    val title: String? = null,
+    @SerialName("message_id") val messageId: Long? = null,
+    /** What the model knows of the old chat instead of its messages. */
+    val brief: String? = null,
+    /** The last message that came from the old chat. */
+    @SerialName("copied_until") val copiedUntil: Long? = null,
 )
+
+@Immutable
+@Serializable
+data class Fork(@SerialName("message_id") val messageId: Long, val uid: String, val title: String = "")
+
+/** What a new chat takes from the old one: its messages or a brief of them. */
+enum class ForkKind(val path: String) { MESSAGES("forks"), BRIEF("handoffs") }
+
+@Serializable
+data class Begun(val uid: String)
 
 /** What a person sends: a question with everything that goes with it. */
 @Immutable
@@ -371,28 +418,6 @@ data class ShelfItem(
     val starred: Boolean = false,
     val start: String? = null,
     @SerialName("updated_at") val updatedAt: Long = 0,
-)
-
-@Immutable
-@Serializable
-data class Cadence(
-    val every: String = "day",
-    val time: String = "09:00",
-    val weekdays: List<Int> = emptyList(),
-    @SerialName("month_day") val monthDay: Int = 1,
-)
-
-@Immutable
-@Serializable
-data class Task(
-    val uid: String,
-    val title: String = "",
-    val cadence: Cadence = Cadence(),
-    val state: String = "on",
-    /** How the last run ended. */
-    val last: String? = null,
-    /** The first words of the last result. */
-    val gist: String? = null,
 )
 
 @Serializable

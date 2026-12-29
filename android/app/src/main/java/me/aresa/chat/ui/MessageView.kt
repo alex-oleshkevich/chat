@@ -43,10 +43,13 @@ import me.aresa.chat.cards.StepCards
 import me.aresa.chat.data.Depth
 import me.aresa.chat.data.Differences
 import me.aresa.chat.data.FileCard
+import me.aresa.chat.data.Fork
+import me.aresa.chat.data.ForkKind
 import me.aresa.chat.data.Labelled
 import me.aresa.chat.data.Message
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.Words.tn
+import me.aresa.chat.data.dayTime
 import me.aresa.chat.data.problemWords
 import me.aresa.chat.data.shortDate
 import me.aresa.chat.sound.Speaker
@@ -82,6 +85,15 @@ interface MessageActions {
     fun again(message: Message)
 
     suspend fun differences(comparison: Long): Differences?
+
+    val mayFork: Boolean
+
+    /** The answer a new chat is being made from. */
+    val forking: Long?
+
+    fun forksOf(message: Message): List<Fork>
+
+    fun fork(message: Message, kind: ForkKind)
 }
 
 @Composable
@@ -98,12 +110,29 @@ fun MessageView(
     /** No other model can answer. */
     isAlone: Boolean,
     isLast: Boolean,
+    /** The task that made this chat. */
+    task: String?,
     actions: MessageActions,
 ) {
     val lit = if (isFound) Modifier.background(colors.brandSoft, RoundedCornerShape(20.dp)).padding(10.dp) else Modifier
     Box(lit.fillMaxWidth()) {
-        if (message.isQuestion) Question(message, isMine, isBusy, actions)
-        else Answer(chat, message, isThinking, isBusy, isReader, speaks, isAlone, isLast, actions)
+        when {
+            message.byTask -> TaskLine(message.createdAt, task)
+            message.isQuestion -> Question(message, isMine, isBusy, actions)
+            else -> Answer(chat, message, isThinking, isBusy, isReader, speaks, isAlone, isLast, actions)
+        }
+    }
+}
+
+/** Stands instead of the words of the task, which are the same in every run. */
+@Composable
+private fun TaskLine(at: Long, task: String?) {
+    val nav = LocalNav.current
+    val way = if (task == null) Modifier else Modifier.clickable(role = Role.Button) { nav.go("/loops/$task", t("Task")) }
+    Row(way.heightIn(min = 44.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        Sign(R.drawable.repeat, 16.dp, colors.muted)
+        Txt(dayTime(at), size = Size.SMALL, color = colors.muted)
+        if (task != null) Sign(R.drawable.chevron_right, 16.dp, colors.muted)
     }
 }
 
@@ -233,6 +262,7 @@ fun Answer(
                 Foot(chat, message, isBusy, speaks, isBeside, actions)
             }
         }
+        if (!isBeside) Forks(actions.forksOf(message))
         message.summary?.let { Summary(it) }
     }
 }
@@ -357,13 +387,11 @@ private fun Foot(chat: String, message: Message, isBusy: Boolean, speaks: Boolea
         if (!isBeside) Spacer(Modifier.weight(0.01f))
         if (!isBeside) Versions(message, isBusy, actions::openVersion)
         if (hasWords) CopyButton(message.content)
-        if (hasWords && !isBeside) {
-            if (speaks) Aloud("/chats/$chat/messages/${message.id}/voice")
-            Save(chat, message.id)
-        }
+        if (hasWords && !isBeside && speaks) Aloud("/chats/$chat/messages/${message.id}/voice")
         if (!message.isBroken && !isBeside) {
             IconButton(R.drawable.refresh_cw, t("Another answer"), small = true, enabled = !isBusy) { actions.retryWith(message) }
         }
+        if (!isBeside) Takeaway(chat, message, actions)
     }
 }
 
@@ -381,28 +409,63 @@ private fun Aloud(path: String) {
 
 private val FORMATS = listOf("pdf" to "PDF", "docx" to "Word", "md" to "Markdown")
 
+private enum class Leaving { ALL, FORMAT }
+
+/** What leaves the chat: a new one that begins here, or a file. */
 @Composable
-private fun Save(chat: String, id: Long) {
+private fun Takeaway(chat: String, message: Message, actions: MessageActions) {
     val scope = rememberCoroutineScope()
-    var isOpen by remember { mutableStateOf(false) }
-    var isBusy by remember { mutableStateOf(false) }
-    IconButton(R.drawable.file_down, t("Save as a file"), small = true, busy = isBusy) { isOpen = true }
-    if (isOpen) {
-        Sheet(t("Save as a file"), { isOpen = false }) {
-            Card {
-                for ((format, name) in FORMATS) {
-                    if (format != FORMATS.first().first) Rule(48.dp)
-                    ListRow(name, icon = R.drawable.file_text) {
-                        isOpen = false
-                        scope.launch {
-                            isBusy = true
-                            attempt { ChatApp.copies.shareAnswer(chat, id, format) }
-                            isBusy = false
+    var choice by remember { mutableStateOf<Leaving?>(null) }
+    var isSaving by remember { mutableStateOf(false) }
+    val hasWords = message.content.isNotEmpty()
+    val mayFork = actions.mayFork && (hasWords || !message.isBroken)
+    val isForking = actions.forking == message.id
+    if (mayFork) {
+        IconButton(
+            R.drawable.ellipsis,
+            if (isForking) t("Preparing the new chat") else t("More"),
+            small = true,
+            busy = isForking || isSaving,
+        ) { choice = Leaving.ALL }
+    } else if (hasWords) {
+        IconButton(R.drawable.file_down, t("Save as a file"), small = true, busy = isSaving) { choice = Leaving.FORMAT }
+    }
+
+    when (choice) {
+        null -> {}
+        Leaving.ALL ->
+            Sheet(t("More"), { choice = null }) {
+                val fork = { kind: ForkKind ->
+                    choice = null
+                    actions.fork(message, kind)
+                }
+                Card {
+                    ListRow(t("Continue in a new chat"), icon = R.drawable.messages_square) { fork(ForkKind.MESSAGES) }
+                    Rule(48.dp)
+                    ListRow(t("New chat with a brief"), icon = R.drawable.scissors_line_dashed) { fork(ForkKind.BRIEF) }
+                    if (hasWords) {
+                        Rule(48.dp)
+                        ListRow(t("Save as a file"), icon = R.drawable.file_down, end = { Onward() }) { choice = Leaving.FORMAT }
+                    }
+                }
+            }
+
+        Leaving.FORMAT ->
+            Sheet(t("Save as a file"), { choice = null }) {
+                Card {
+                    for ((format, name) in FORMATS) {
+                        if (format != FORMATS.first().first) Rule(48.dp)
+                        ListRow(name, icon = R.drawable.file_text) {
+                            choice = null
+                            scope.launch {
+                                isSaving = true
+                                attempt { ChatApp.copies.shareAnswer(chat, message.id, format) }
+                                isSaving = false
+                            }
                         }
                     }
                 }
             }
-        }
     }
 }
 

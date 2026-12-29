@@ -1,4 +1,5 @@
 import { Menu } from '@base-ui/react/menu';
+import { Link } from '@inertiajs/react';
 import {
     CheckIcon,
     ChevronLeftIcon,
@@ -9,6 +10,7 @@ import {
     MousePointerClickIcon,
     PencilIcon,
     RefreshCwIcon,
+    RepeatIcon,
     SparklesIcon,
     SquareSlashIcon,
     TelescopeIcon,
@@ -37,6 +39,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
+import { dayTime } from '@/lib/cadence';
 import { copyAnswer } from '@/lib/copy';
 import { shortDate, t, tn } from '@/lib/i18n';
 import { reason, send } from '@/lib/http';
@@ -73,15 +76,43 @@ export interface MessageViewProps {
     sent?: FormAnswer[];
     mine?: boolean;
     reader?: boolean;
-    /** Only the result: without the way to it and the name of the model. */
-    plain?: boolean;
     /** One of several answers that stand side by side, with its name above it. */
     beside?: boolean;
+    /** The task that made this chat. */
+    task?: string | null;
 }
 
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
-    return props.message.role === 'user' ? <UserMessage {...props} /> : <Answer {...props} />;
+    if (props.message.role === 'assistant') {
+        return <Answer {...props} />;
+    }
+
+    return props.message.by_task ? (
+        <TaskLine at={props.message.created_at} task={props.task} />
+    ) : (
+        <UserMessage {...props} />
+    );
 });
+
+/** Stands instead of the words of the task, which are the same in every run. */
+function TaskLine({ at, task }: { at: number; task?: string | null }) {
+    const look = 'flex items-center gap-2 self-start text-[13px] text-muted-foreground [&>svg]:size-4';
+    const when = (
+        <>
+            <RepeatIcon />
+            <span className="inline-block first-letter:uppercase">{dayTime(at)}</span>
+        </>
+    );
+
+    return task ? (
+        <Link href={`/loops/${task}`} className={`${look} w-fit hover:text-foreground pointer-coarse:min-h-11`}>
+            {when}
+            <ChevronRightIcon />
+        </Link>
+    ) : (
+        <p className={look}>{when}</p>
+    );
+}
 
 export function PointedPart({ pointed }: { pointed?: Message['pointed'] }) {
     if (!pointed?.name) {
@@ -210,7 +241,6 @@ export function Answer(props: MessageViewProps) {
         forks,
         sent,
         reader,
-        plain,
         beside,
     } = props;
     const base = `/c/${chatUid}/messages/${message.id}`;
@@ -225,8 +255,8 @@ export function Answer(props: MessageViewProps) {
 
     return (
         <div className="flex flex-col gap-2.5">
-            {!plain && <Steps steps={message.steps} growing={growing} />}
-            {growing && message.research?.state === 'searching' && !plain && (
+            <Steps steps={message.steps} growing={growing} />
+            {growing && message.research?.state === 'searching' && (
                 <Search research={message.research} url={reader ? undefined : `${base}/report`} />
             )}
             {message.content !== '' && (
@@ -288,7 +318,7 @@ export function Answer(props: MessageViewProps) {
             )}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
-                    {!plain && !beside && (
+                    {!beside && (
                         <span className="flex h-8 min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
                             <SparklesIcon className="size-3.5 shrink-0" />
                             <span className="truncate">

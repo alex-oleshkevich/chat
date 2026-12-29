@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import { useRouter } from 'expo-router';
-import { LibraryIcon, MessageSquareIcon, PlusIcon, RepeatIcon } from 'lucide-react-native';
+import { LibraryIcon, MessageSquareIcon, PlusIcon } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -12,7 +12,6 @@ import { float, useColors } from '@/lib/theme';
 
 const TABS = [
     { icon: MessageSquareIcon, title: () => t('Chats'), news: '/c/' },
-    { icon: RepeatIcon, title: () => t('Tasks'), news: '/loops/' },
     { icon: LibraryIcon, title: () => t('Library'), news: undefined },
 ] as const;
 

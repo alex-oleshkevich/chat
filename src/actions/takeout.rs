@@ -96,7 +96,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
 
     let chats: Vec<(i64, String, Option<i64>, i64)> = db::query!(
         "SELECT id, title, head_id, created_at FROM chats
-         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL AND NOT temporary ORDER BY created_at"
+         WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL AND kind = 'chat' AND NOT temporary ORDER BY created_at"
     )
     .select_as()
     .await?;

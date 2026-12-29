@@ -26,6 +26,11 @@ object Kept {
         place?.edit { putString(key, value) }
     }
 
+    fun forget(key: String) {
+        values.remove(key)
+        place?.edit { remove(key) }
+    }
+
     inline fun <reified T> get(key: String, initial: T): T =
         read(key)?.let { runCatching { Api.json.decodeFromString<T>(it) }.getOrNull() } ?: initial
 

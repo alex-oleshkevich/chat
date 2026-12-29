@@ -53,6 +53,7 @@ private fun placesOf(me: Me) =
             Place(R.drawable.plug, t("Connections"), "/connections"),
             Place(R.drawable.palette, t("Brand"), "/settings/brand"),
             Place(R.drawable.brain, t("Memory"), "/settings/memory"),
+            Place(R.drawable.repeat, t("Tasks"), "/loops"),
         ),
         listOfNotNull(
             Place(R.drawable.users, t("People"), "/team").takeIf { me.workspace.role != "member" },
