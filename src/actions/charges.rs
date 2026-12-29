@@ -26,6 +26,10 @@ pub async fn markup(kind: &str, model: &AiModel) -> laravel::Result<i64> {
         return Ok(1000);
     }
 
+    markup_of(kind).await
+}
+
+pub async fn markup_of(kind: &str) -> laravel::Result<i64> {
     db::query!("SELECT permille FROM markups WHERE kind = CASE {kind} WHEN 'loop' THEN 'text' ELSE {kind} END")
         .scalar::<i64>()
         .await?
@@ -94,6 +98,31 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     Ok(Hold { call_id, nano })
 }
 
+/// Computers take their money from the same volume as everything else.
+pub async fn hold_computer(user_id: i64, nano: i64) -> laravel::Result<Hold> {
+    let (markup, now) = (markup_of("computer").await?, now_ms());
+
+    let call_id = db::transaction(async |_| {
+        let room = budgets::room_in_plan(user_id, markup).await?;
+        if room.nano < nano {
+            laravel::abort!(room.status, "{}", room.refusal_of(nano));
+        }
+
+        db::query!(
+            "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
+               model_name, status, hold_nano, markup_permille, created_at)
+             SELECT workspace_id, id, 'tool', 'platform_key', 'computer', 'fly', 'Fly', 'sprite', 'Fly Sprites', 'sent', {nano},
+               {markup}, {now} FROM users WHERE id = {user_id} RETURNING id"
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)
+    })
+    .await?;
+
+    Ok(Hold { call_id, nano })
+}
+
 impl Hold {
     pub fn id(&self) -> i64 {
         self.call_id
@@ -147,11 +176,16 @@ impl Hold {
 
 const ABANDONED_MS: i64 = 30 * 60 * 1000;
 
-/// Gives back the money of calls that a restart cut off. Videos in the making are watched by their own clock.
+/// Closes calls that a restart cut off. The provider was already asked, so the service pays and the person does not.
+/// Videos in the making are watched by their own clock.
 pub async fn release_abandoned() -> laravel::Result<()> {
     let (now, before) = (now_ms(), now_ms() - ABANDONED_MS);
     db::query!(
-        "UPDATE usage_calls SET status = 'void', outcome = 'interrupted', finished_at = {now}
+        "UPDATE usage_calls SET outcome = 'interrupted', finished_at = {now},
+           status = CASE funding WHEN 'own_key' THEN 'void' ELSE 'settled' END,
+           cost_nano = CASE funding WHEN 'own_key' THEN NULL ELSE hold_nano END,
+           cost_source = CASE funding WHEN 'own_key' THEN NULL ELSE 'estimated' END,
+           funding = CASE funding WHEN 'platform_key' THEN 'house' ELSE funding END
          WHERE status = 'sent' AND origin <> 'chat' AND created_at < {before}
            AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.call_id = usage_calls.id AND v.status = 'making')"
     )

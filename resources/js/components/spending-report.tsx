@@ -76,6 +76,8 @@ export function kindName(kind: string) {
             return t('Music');
         case 'loop':
             return t('Tasks');
+        case 'computer':
+            return t('Computers');
         default:
             return t('Other');
     }

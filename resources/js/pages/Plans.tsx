@@ -143,11 +143,9 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                 >
                     {next.price_cents > (current?.price_cents ?? 0)
                         ? t(
-                              'It works at once. Today only the difference for the rest of the month is taken from your card.',
+                              'It works at once. Today you pay only the difference for the rest of the month, and your volume grows by the same part.',
                           )
-                        : t(
-                              'It works at once. What you have already paid stays on your account and goes to the next payments.',
-                          )}
+                        : t('It works at once. The volume you have already paid for stays until the next payment.')}
                 </Confirm>
             )}
         </>

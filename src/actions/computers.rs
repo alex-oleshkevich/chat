@@ -1,4 +1,5 @@
-use crate::actions::{budgets::month_start_ms, code, plans};
+use crate::actions::charges::{self, Hold};
+use crate::actions::{code, plans};
 use crate::support::clock::now_ms;
 use base64::prelude::{BASE64_STANDARD, Engine};
 use laravel::http::client;
@@ -293,9 +294,19 @@ pub async fn run_code(user_id: i64, parcel: Vec<u8>) -> laravel::Result<Vec<u8>>
     .await?
 }
 
-async fn provider(user_id: i64) -> laravel::Result<(Sprites, i64)> {
-    let budget = hours(&plans::standing(user_id).await?) * 3600;
-    if budget == 0 {
+/// The seconds a plan gives, counted from the start of its paid period.
+struct Budget {
+    seconds: i64,
+    since: i64,
+}
+
+async fn provider(user_id: i64) -> laravel::Result<(Sprites, Budget)> {
+    let standing = plans::standing(user_id).await?;
+    let budget = Budget {
+        seconds: hours(&standing) * 3600,
+        since: standing.since,
+    };
+    if budget.seconds == 0 {
         laravel::abort!(403, "Computer access is disabled");
     }
     let sealed = db::query!("SELECT sprites_token FROM platform WHERE computers_enabled AND sprites_token IS NOT NULL")
@@ -310,7 +321,7 @@ async fn provider(user_id: i64) -> laravel::Result<(Sprites, i64)> {
 async fn on_computer<T>(
     provider: &impl Computer,
     user_id: i64,
-    budget: i64,
+    Budget { seconds: budget, since }: Budget,
     reserve: i64,
     work: impl AsyncFnOnce(&str) -> laravel::Result<T>,
 ) -> laravel::Result<T> {
@@ -319,15 +330,28 @@ async fn on_computer<T>(
         "UPDATE users SET computer_name=coalesce(computer_name,{generated}) WHERE id={user_id} AND blocked_at IS NULL AND computer_closed=0 RETURNING computer_name"
     )
         .scalar::<String>().await?.ok_or_else(||laravel::abort_with(403,"Access denied"))?;
-    let (now, start) = (now_ms(), month_start_ms());
+    let now = now_ms();
     let id = db::query!(
         "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending)
         SELECT {user_id},{now},0,{name},1 WHERE
-        (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={start})+{reserve}<={budget}
+        (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={since})+{reserve}<={budget}
         AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending=1)
         RETURNING id"
     ).insert_returning_id().await?.ok_or_else(||laravel::abort_with(409,"Computer busy or monthly limit reached"))?;
+    let hour = db::query!("SELECT computer_hour_nano FROM platform")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
+    let price = |seconds: i64| hour * seconds / 3600;
+    let hold = match charges::hold_computer(user_id, price(reserve)).await {
+        Ok(hold) => hold,
+        Err(error) => {
+            db::query!("DELETE FROM computer_runs WHERE id={id}").delete().await?;
+            return Err(error);
+        }
+    };
     if let Err(error) = provider.prepare(&name).await {
+        hold.free("error").await?;
         db::query!("UPDATE computer_runs SET pending=0 WHERE id={id}")
             .update()
             .await?;
@@ -344,6 +368,10 @@ async fn on_computer<T>(
     let pending = shutdown.is_err();
     db::query!("UPDATE computer_runs SET seconds={seconds},pending={pending} WHERE id={id}")
         .update()
+        .await?;
+    // Fly tells the real price only for a whole hour, so the dearest one is written down.
+    Hold::resume(hold.id(), price(seconds))
+        .paid("seconds", seconds, None)
         .await?;
     let output = result?;
     shutdown?;

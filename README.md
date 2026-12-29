@@ -61,6 +61,6 @@ just admin you@example.com You
 - **Exactly one proxy in front.** The app trusts the address the proxy reports, and the limits on requests count by that address.
 - **`APP_DEBUG=false`.** It also turns on the content security policy.
 - **Clerk.** Production needs its own instance with the DNS records it asks for, the two keys, and a webhook to `/webhooks/clerk` (`session.revoked`, `session.removed`, `user.updated`, `user.deleted`) with its secret in `CLERK_WEBHOOK_SECRET`. Without the webhook a session ended in Clerk stays open here.
-- **Paddle.** Until the three `PADDLE_*` settings are filled in, people see the plans but cannot buy one. Create four monthly prices, put their ids into Plans in the admin area, and send `transaction.completed` and every `subscription.*` event to `/webhooks/paddle`. A client token that starts with `live_` switches from the sandbox to real money.
+- **Paddle.** Until the three `PADDLE_*` settings are filled in, people see the plans but cannot buy one. Create four monthly prices, put their ids into Plans in the admin area, and send `transaction.completed`, `adjustment.created`, `adjustment.updated` and every `subscription.*` event to `/webhooks/paddle`. A client token that starts with `live_` switches from the sandbox to real money.
 - **A worker** (`chat queue:work`) sends email: invitations and finished tasks. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there.
 - **Back up** the `chat-data` volume; the database is one SQLite file in it.

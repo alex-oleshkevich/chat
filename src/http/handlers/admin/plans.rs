@@ -3,7 +3,8 @@ use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 use serde::Serialize;
 
-use crate::actions::{admins, plans, profit};
+use crate::actions::profit::{self, Bill};
+use crate::actions::{admins, plans};
 use crate::config::paddle::Paddle;
 use crate::http::handlers::admin::overview::Month;
 use crate::models::User;
@@ -18,6 +19,9 @@ struct Rules {
     own_files_bytes: i64,
     own_loops: i64,
     model_fee_permille: i64,
+    vat_permille: i64,
+    disk_gb_nano: i64,
+    computer_hour_nano: i64,
 }
 
 #[laravel::input]
@@ -78,6 +82,30 @@ pub struct PlansForm {
     own_loops: i64,
     #[validate(min_value(0), max_value(500))]
     model_fee_permille: i64,
+    #[validate(min_value(0), max_value(500))]
+    vat_permille: i64,
+    #[validate(min_value(0))]
+    disk_gb_nano: i64,
+    #[validate(min_value(0))]
+    computer_hour_nano: i64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct BillForm {
+    #[validate(min_length(1), max_length(60))]
+    name: String,
+    #[validate(min_value(0), max_value(100_000_000))]
+    cents: i64,
+}
+
+#[laravel::input]
+#[validate(anyone)]
+pub struct BillsForm {
+    #[validate(max_length(7))]
+    month: String,
+    #[validate(max_items(50), nested)]
+    bills: Vec<BillForm>,
 }
 
 #[laravel::input]
@@ -98,7 +126,8 @@ pub struct ExtraForm {
 
 pub async fn index() -> laravel::Result<Page> {
     let rules: Option<Rules> = db::query!(
-        "SELECT trial_nano, trial_files_bytes, trial_loops, free_answers, own_keys_open, own_files_bytes, own_loops, model_fee_permille FROM platform"
+        "SELECT trial_nano, trial_files_bytes, trial_loops, free_answers, own_keys_open, own_files_bytes, own_loops, model_fee_permille,
+           vat_permille, disk_gb_nano, computer_hour_nano FROM platform"
     )
     .select_one_as()
     .await?;
@@ -154,12 +183,13 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
         db::query!(
             "UPDATE platform SET trial_nano = {form.trial_nano}, trial_files_bytes = {form.trial_files_bytes},
                trial_loops = {form.trial_loops}, free_answers = {form.free_answers}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
-               own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille}"
+               own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille},
+               vat_permille = {form.vat_permille}, disk_gb_nano = {form.disk_gb_nano}, computer_hour_nano = {form.computer_hour_nano}"
         )
         .update()
         .await?;
 
-        Ok(())
+        plans::check_prices().await
     })
     .await?;
 
@@ -199,4 +229,15 @@ pub async fn profit(Query(query): Query<Month>) -> laravel::Result<Page> {
         "Admin/Profit",
         props! { profit => profit::month(&query.month).await? },
     ))
+}
+
+pub async fn save_bills(Valid(form): Valid<BillsForm>) -> laravel::Result<Redirect> {
+    let bills: Vec<Bill> = form
+        .bills
+        .into_iter()
+        .map(|BillForm { name, cents }| Bill { name, cents })
+        .collect();
+    profit::save_bills(&form.month, &bills).await?;
+
+    Ok(Redirect::back())
 }

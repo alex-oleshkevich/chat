@@ -4,6 +4,7 @@ use app::models::AiModel;
 use laravel::db;
 use laravel::http::client;
 use laravel::testing::prelude::*;
+use serde_json::Value;
 
 const PASSWORD: &str = "a very long password";
 
@@ -235,8 +236,8 @@ async fn an_admin_changes_the_trial(app: Application) {
     app.put("/admin/plans")
         .with_session(json!({ "admin": [1, 2, i64::MAX] }))
         .json(json!({
-            "plans": plans, "markups": [{ "kind": "video", "permille": 1500 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
-            "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55,
+            "plans": plans, "markups": [{ "kind": "video", "permille": 1800 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
+            "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200, "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000,
         }))
         .await
         .assert_valid(&["plans", "trial_nano"]);
@@ -249,7 +250,56 @@ async fn an_admin_changes_the_trial(app: Application) {
         .scalar::<i64>()
         .await
         .unwrap();
-    assert_eq!(video, Some(1500));
+    assert_eq!(video, Some(1800));
+}
+
+#[laravel::test]
+async fn a_plan_that_loses_money_is_only_for_gifts(app: Application) -> laravel::Result<()> {
+    hired(&app, "rita@example.com").await;
+    let mut plan = serde_json::to_value(app::actions::plans::find(1).await?)?;
+    plan["inside_nano"] = json!(20_000_000_000_i64);
+    let save = async |plan: &Value| {
+        app.put("/admin/plans")
+            .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+            .json(json!({
+                "plans": [plan], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": false,
+                "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
+                "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000,
+            }))
+            .await
+    };
+
+    save(&plan).await.assert_status(422);
+    assert_eq!(app::actions::plans::find(1).await?.inside_nano, 10_000_000_000);
+    plan["hidden"] = json!(true);
+    save(&plan).await.assert_redirect();
+    assert_eq!(app::actions::plans::find(1).await?.inside_nano, 20_000_000_000);
+    Ok(())
+}
+
+#[laravel::test]
+async fn monthly_bills_hold_until_they_change(app: Application) -> laravel::Result<()> {
+    hired(&app, "rita@example.com").await;
+    let save = async |month: &str, cents: i64| {
+        app.put("/admin/profit/bills")
+            .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+            .json(json!({ "month": month, "bills": [{ "name": "Server", "cents": cents }] }))
+            .await
+            .assert_redirect();
+    };
+    save("2026-01", 1500).await;
+    save("2026-03", 2500).await;
+
+    for (month, bills) in [("2025-12", vec![]), ("2026-02", vec![1500]), ("2026-04", vec![2500])] {
+        let saved: Vec<i64> = app::actions::profit::month(month)
+            .await?
+            .bills
+            .iter()
+            .map(|bill| bill.cents)
+            .collect();
+        assert_eq!(saved, bills, "{month}");
+    }
+    Ok(())
 }
 
 #[laravel::test]
@@ -339,7 +389,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
         .with_session(session.clone())
         .json(json!({
             "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"free_answers":5,"own_keys_open":true,
-            "own_files_bytes":1,"own_loops":1,"model_fee_permille":55
+            "own_files_bytes":1,"own_loops":1,"model_fee_permille":55,"vat_permille":200,"disk_gb_nano":80_000_000,"computer_hour_nano":550_000_000
         }))
         .await
         .assert_redirect();

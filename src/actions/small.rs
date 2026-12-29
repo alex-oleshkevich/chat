@@ -62,7 +62,9 @@ where
         .await;
     match answer {
         Ok(answer) => {
-            hold.paid("tokens", 1, Some(price.cost_nano(&answer.usage))).await?;
+            let tokens = i64::try_from(answer.usage.input_tokens + answer.usage.output_tokens)?;
+            hold.paid("tokens", tokens, Some(price.cost_nano(&answer.usage)))
+                .await?;
 
             Ok(answer.output)
         }

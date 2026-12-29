@@ -330,6 +330,7 @@ pub fn routes(route: &mut Router) {
         route.put("/computers", computers::update);
         route.put("/plans", admin::plans::update);
         route.get("/profit", admin::plans::profit);
+        route.put("/profit/bills", admin::plans::save_bills);
 
         route.get("/models", admin::models::index);
         route.post("/models", admin::models::store_model);

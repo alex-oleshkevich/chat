@@ -1,5 +1,5 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
-use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, reports, stats};
+use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, profit, reports, stats};
 use app::models::{AiModel, Seat, User};
 use laravel::db;
 use laravel::http::client;
@@ -167,6 +167,150 @@ async fn a_payment_is_counted_once(app: Application) -> laravel::Result<()> {
         (row.try_get::<i64>("payments")?, row.try_get::<i64>("kept")?),
         (1, 1550)
     );
+    Ok(())
+}
+
+#[laravel::test]
+async fn money_that_goes_back_is_taken_from_the_profit(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    let totals = json!({ "total": "2000", "tax": "300", "fee": "150" });
+    let payment = json!({
+        "event_type": "transaction.completed",
+        "data": {
+            "id": "txn_1", "subscription_id": "sub_1", "billed_at": "2026-12-26T10:00:00Z",
+            "custom_data": { "buyer": paddle::buyer(user.id)? }, "items": [{ "price": { "id": "pri_plus" } }],
+            "details": { "payout_totals": totals },
+        },
+    });
+    let refund = |id: &str, action: &str, status: &str, totals: Value| {
+        json!({
+            "event_type": "adjustment.updated",
+            "data": { "id": id, "action": action, "status": status, "transaction_id": "txn_1", "payout_totals": totals,
+                "created_at": "2026-12-27T10:00:00Z" },
+        })
+    };
+    let kept = async || {
+        profit::month("2026-12").await.map(|profit| {
+            profit
+                .lines
+                .iter()
+                .map(|line| line.received_nano - line.fee_nano)
+                .sum::<i64>()
+                / 10_000_000
+        })
+    };
+
+    paddle_says(&app, &payment).await;
+    assert_eq!(kept().await?, 1550);
+    paddle_says(&app, &refund("adj_1", "refund", "pending_approval", totals.clone())).await;
+    paddle_says(&app, &refund("adj_2", "credit", "approved", totals.clone())).await;
+    assert_eq!(kept().await?, 1550);
+    for _ in 0..2 {
+        paddle_says(&app, &refund("adj_1", "refund", "approved", totals.clone())).await;
+    }
+    assert_eq!(kept().await?, 0);
+
+    let mut disputed = totals.clone();
+    disputed["chargeback_fee"] = json!({ "amount": "1500" });
+    paddle_says(&app, &refund("adj_3", "chargeback", "approved", disputed)).await;
+    assert_eq!(kept().await?, -1550 - 1500);
+    Ok(())
+}
+
+/// A letter with a period in days from now.
+fn renewed(user: &User, price: &str, status: &str, minute: i64, period: (i64, i64)) -> Value {
+    let mut letter = subscription(user, "sub_1", price, status, 0);
+    let at = |days: i64, minutes: i64| text_of(days * 24 * 60 + minutes);
+    letter["occurred_at"] = json!(at(0, minute));
+    letter["data"]["current_billing_period"] = json!({ "starts_at": at(period.0, 0), "ends_at": at(period.1, 0) });
+
+    letter
+}
+
+/// This day at midnight and so many minutes, so that one period has the same start in every letter.
+fn text_of(minutes: i64) -> String {
+    let day = laravel::now().timestamp().as_second() / 86_400 * 86_400;
+
+    laravel::time::Timestamp::from_second(day + minutes * 60)
+        .unwrap()
+        .to_string()
+}
+
+fn ms_of(days: i64) -> i64 {
+    text_of(days * 24 * 60)
+        .parse::<laravel::time::Timestamp>()
+        .unwrap()
+        .as_millisecond()
+}
+
+#[laravel::test]
+async fn a_change_of_plan_gives_only_the_volume_that_is_paid_for(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    let inside = async || {
+        plans::standing(user.id)
+            .await
+            .map(|standing| standing.inside_nano / 100_000_000)
+    };
+
+    paddle_says(&app, &renewed(&user, "pri_start", "active", 0, (-30, 10))).await;
+    assert_eq!(inside().await?, 100);
+    for _ in 0..2 {
+        paddle_says(&app, &renewed(&user, "pri_max", "active", 0, (-30, 10))).await;
+        assert_eq!(inside().await?, 100 + 900 / 4);
+    }
+    paddle_says(&app, &renewed(&user, "pri_start", "active", 0, (-30, 10))).await;
+    assert_eq!(inside().await?, 100 + 900 / 4);
+
+    paddle_says(&app, &renewed(&user, "pri_start", "active", 1, (10, 40))).await;
+    assert_eq!(inside().await?, 100);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_unpaid_renewal_gives_no_new_volume(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 1, (-32, -1))).await;
+    paddle_says(&app, &renewed(&user, "pri_plus", "past_due", 2, (-1, 30))).await;
+    let standing = plans::standing(user.id).await?;
+    assert_eq!((standing.since, standing.until), (ms_of(-32), Some(ms_of(-1))));
+
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 3, (-1, 30))).await;
+    assert_eq!(plans::standing(user.id).await?.since, ms_of(-1));
+    // Paddle may name the new period before it says that nobody paid for it.
+    paddle_says(&app, &renewed(&user, "pri_plus", "past_due", 4, (-1, 30))).await;
+    let standing = plans::standing(user.id).await?;
+    assert_eq!(standing.until, Some(ms_of(-1)));
+    assert!(standing.since < ms_of(-1));
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_smaller_plan_returns_no_money(_app: Application) -> laravel::Result<()> {
+    price_plans().await;
+    let api = client::fake().with(
+        "https://sandbox-api.paddle.com/*",
+        json!({ "data": { "id": "sub_unknown", "items": [] } }),
+    );
+    let now = plans::Subscription {
+        plan_id: plans::find(2).await?.id,
+        source: "paddle".to_owned(),
+        state: "active".to_owned(),
+        period_start: 0,
+        period_end: 1,
+        ends: false,
+        paddle_id: Some("sub_1".to_owned()),
+        paddle_customer: None,
+        shift_nano: 0,
+    };
+
+    for (id, mode) in [(1, "do_not_bill"), (3, "prorated_immediately")] {
+        paddle::change(&now, &plans::find(id).await?).await?;
+        api.assert_sent(|request| request.data()["proration_billing_mode"] == mode);
+    }
     Ok(())
 }
 
@@ -354,6 +498,7 @@ async fn money_set_aside_limits_but_does_not_show(_app: Application) -> laravel:
         .await?;
     charges::release_abandoned().await?;
     assert_eq!(plans::standing(id).await?.spent_nano, 0);
+    assert_eq!(reports::costs(Some(id), "1970-01").await?.ai_nano, 200_000_000);
     Ok(())
 }
 
@@ -634,6 +779,25 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
             .await?,
         Some(2)
     );
+    let (calls, dearest) = db::query!(
+        "SELECT count(*), max(cost_nano) FROM usage_calls WHERE user_id={id} AND kind='computer' AND status='settled'"
+    )
+    .select_one_as::<(i64, i64)>()
+    .await?
+    .unwrap();
+    assert!(calls == 3 && dearest > 0);
+    let standing = plans::standing(id).await?;
+    let work = &profit::month("").await?.works[0];
+    assert_eq!(standing.settled_nano, work.nano * 2);
+    assert_eq!((work.kind.as_str(), work.quantity), ("computer", 3));
+    assert!(reports::month(None, None, "").await?.lines.is_empty());
+    db::query!("UPDATE plans SET inside_nano=1 WHERE id=1").update().await?;
+    app.post("/computer")
+        .acting_as(&user)
+        .json(json!({"command":"pwd"}))
+        .await
+        .assert_status(402);
+    api.assert_sent_count(12);
     api.assert_sent(|r| r.url().contains("/exec?") && r.url().contains("stdin=true") && !r.url().contains("pwd"));
     Ok(())
 }

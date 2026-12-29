@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
+use laravel::validation::invalid;
 use laravel::{db, lang};
 use serde::Serialize;
 
@@ -50,6 +51,8 @@ pub struct Subscription {
     pub ends: bool,
     pub paddle_id: Option<String>,
     pub paddle_customer: Option<String>,
+    /// What a change of the plan in the middle of a paid period adds to the volume of the new plan or takes from it.
+    pub shift_nano: i64,
 }
 
 #[derive(db::FromRow)]
@@ -176,7 +179,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
             .unwrap_or(0);
 
     let (inside, files_bytes, loops) = match &current {
-        Some((plan, _)) => (plan.inside_nano, plan.files_bytes, plan.loops),
+        Some((plan, subscription)) => (plan.inside_nano + subscription.shift_nano, plan.files_bytes, plan.loops),
         None if own_keys => (
             rules.trial_nano,
             rules.own_files_bytes.max(rules.trial_files_bytes),
@@ -198,6 +201,56 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         files_bytes,
         loops,
     })
+}
+
+const CENT: i64 = 10_000_000;
+
+/// What a month of a plan costs besides the models.
+#[derive(Clone, Copy, Debug, db::FromRow)]
+pub struct Rates {
+    pub model_fee_permille: i64,
+    pub vat_permille: i64,
+    pub disk_gb_nano: i64,
+    /// The smallest of all markups.
+    pub markup_permille: i64,
+}
+
+impl Plan {
+    /// What is left of the price when everything the plan gives is used in the dearest way for us.
+    /// Paddle takes 5 % and 50 cents.
+    pub fn left_at_worst(&self, rates: &Rates) -> i64 {
+        let price = i128::from(self.price_cents * CENT);
+        let received = price * 1000 / i128::from(1000 + rates.vat_permille);
+        let paddle = price / 20 + i128::from(50 * CENT);
+        let work = i128::from(self.inside_nano) * i128::from(1000 + rates.model_fee_permille)
+            / i128::from(rates.markup_permille);
+        let disk = i128::from(self.files_bytes) * i128::from(rates.disk_gb_nano) / i128::from(GIGABYTE);
+
+        i64::try_from(received - paddle - work - disk).unwrap_or(i64::MIN)
+    }
+}
+
+/// Refuses to sell a plan that would cost more than it brings. A hidden plan is a gift and may.
+pub async fn check_prices() -> laravel::Result<()> {
+    let rates: Rates = db::query!(
+        "SELECT model_fee_permille, vat_permille, disk_gb_nano, (SELECT min(permille) FROM markups) AS markup_permille FROM platform"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(500)?;
+
+    for plan in all().await?.into_iter().filter(|plan| !plan.hidden) {
+        let left = plan.left_at_worst(&rates);
+        if left < 0 {
+            invalid!(plans => lang::get!(
+                "The plan :plan would lose $:sum a month. Raise its price or make its quota smaller.",
+                plan = plan.name,
+                sum = format!("{:.2}", -left as f64 / 1e9)
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 /// About how many ordinary answers or pictures fit into this money.
@@ -257,7 +310,7 @@ pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
          VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
            period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
-           paddle_id = NULL, occurred_at = excluded.occurred_at
+           paddle_id = NULL, shift_nano = 0, occurred_at = excluded.occurred_at
          WHERE subscriptions.source <> 'paddle' OR subscriptions.state = 'ended' RETURNING user_id"
     )
     .scalar::<i64>()
@@ -332,7 +385,7 @@ pub async fn history(user_id: i64) -> laravel::Result<Vec<Event>> {
     db::query!(
         "SELECT created_at AS at, what, plan_name, CAST(NULL AS INTEGER) AS nano, CAST(NULL AS TEXT) AS who
            FROM plan_notes WHERE user_id = {user_id}
-         UNION ALL SELECT p.created_at, 'payment', plans.name, p.total_cents * 10000000, NULL
+         UNION ALL SELECT p.created_at, CASE WHEN p.total_cents < 0 THEN 'refund' ELSE 'payment' END, plans.name, p.total_cents * 10000000, NULL
            FROM payments p LEFT JOIN plans ON plans.id = p.plan_id WHERE p.user_id = {user_id}
          UNION ALL SELECT created_at, 'extra', reason, nano, admin_name FROM extras WHERE user_id = {user_id}
          ORDER BY at DESC LIMIT 100"
@@ -456,6 +509,36 @@ mod tests {
         assert_eq!(
             gift_period(start, day("2026-03-01T00:00:00Z")),
             (day("2026-02-28T10:00:00Z"), day("2026-03-31T10:00:00Z"))
+        );
+    }
+
+    #[test]
+    fn everything_we_pay_for_is_taken_from_the_price() {
+        let plan = Plan {
+            id: 1,
+            name: "Start".to_owned(),
+            price_cents: 1200,
+            inside_nano: 10_000_000_000,
+            files_bytes: 5_000_000_000,
+            loops: 3,
+            hidden: false,
+            computer_hours: 0,
+            paddle_price: None,
+        };
+        let rates = Rates {
+            model_fee_permille: 50,
+            vat_permille: 200,
+            disk_gb_nano: 100_000_000,
+            markup_permille: 2000,
+        };
+
+        // $12 - $2 of VAT - $1.10 of Paddle - $5.25 of models - $0.50 of disk
+        assert_eq!(plan.left_at_worst(&rates), 3_150_000_000);
+        assert!(
+            plan.left_at_worst(&Rates {
+                markup_permille: 1000,
+                ..rates
+            }) < 0
         );
     }
 

@@ -71,11 +71,52 @@ pub async fn take(event: &Value) -> laravel::Result<()> {
     let data = &event["data"];
     match event["event_type"].as_str().unwrap_or_default() {
         "transaction.completed" => paid(data).await,
+        "adjustment.created" | "adjustment.updated" => returned(data).await,
         kind if kind.starts_with("subscription.") => {
             subscribed(data, moment(&event["occurred_at"]).unwrap_or_default()).await
         }
         _ => Ok(()),
     }
+}
+
+#[derive(db::FromRow)]
+struct Before {
+    paddle_id: Option<String>,
+    period_start: i64,
+    shift_nano: i64,
+    name: String,
+    inside_nano: i64,
+}
+
+/// The period that is paid for. A failed renewal already names the next one.
+fn paid_period(state: &str, start: i64, end: i64, now: i64, known: Option<i64>) -> (i64, i64) {
+    if state != "past_due" || end <= now {
+        return (start, end);
+    }
+    let month_before = || {
+        let start = Timestamp::from_millisecond(start).ok()?.in_tz("UTC").ok()?;
+
+        Some(start.checked_sub(1.months()).ok()?.timestamp().as_millisecond())
+    };
+
+    (
+        known
+            .filter(|known| *known < start)
+            .or_else(month_before)
+            .unwrap_or(start),
+        start,
+    )
+}
+
+/// How the volume of the new plan differs until the next payment. A larger plan is paid for the rest of the period and gives
+/// only that part, a smaller one returns no money and leaves the volume that was paid for.
+fn shift(from: i64, to: i64, (start, end): (i64, i64), at: i64) -> i64 {
+    if to <= from {
+        return from - to;
+    }
+    let (passed, whole) = ((at - start).clamp(0, end - start), (end - start).max(1));
+
+    -i64::try_from(i128::from(to - from) * i128::from(passed) / i128::from(whole)).unwrap_or(0)
 }
 
 async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
@@ -110,19 +151,29 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
     );
     let ends = data["scheduled_change"]["action"] == "cancel";
     let customer = data["customer_id"].as_str();
-    let before = db::query!("SELECT p.name FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = {user_id} AND s.state <> 'ended'")
-        .scalar::<String>()
-        .await?;
+    let before: Option<Before> = db::query!(
+        "SELECT s.paddle_id, s.period_start, s.shift_nano, p.name, p.inside_nano FROM subscriptions s
+         JOIN plans p ON p.id = s.plan_id WHERE s.user_id = {user_id} AND s.state <> 'ended'"
+    )
+    .select_one_as()
+    .await?;
+    let same = before
+        .as_ref()
+        .filter(|before| before.paddle_id.as_deref() == Some(paddle_id));
+    let (start, end) = paid_period(state, start, end, now, same.map(|before| before.period_start));
+    let shift = same.filter(|before| before.period_start == start).map_or(0, |before| {
+        before.shift_nano + shift(before.inside_nano, plan.inside_nano, (start, end), occurred_at)
+    });
 
     // Paddle does not promise the order of its letters, and an old one must not undo a new one.
     // The end of another, older subscription must not close the one that replaced it.
     let changed = db::query!(
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, ends, paddle_id,
-           paddle_customer, occurred_at, created_at)
-         VALUES ({user_id}, {plan.id}, 'paddle', {state}, {start}, {end}, {ends}, {paddle_id}, {customer}, {occurred_at}, {now})
+           paddle_customer, shift_nano, occurred_at, created_at)
+         VALUES ({user_id}, {plan.id}, 'paddle', {state}, {start}, {end}, {ends}, {paddle_id}, {customer}, {shift}, {occurred_at}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'paddle', state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
-           cancel_asked = cancel_asked AND paddle_id IS excluded.paddle_id,
+           shift_nano = excluded.shift_nano, cancel_asked = cancel_asked AND paddle_id IS excluded.paddle_id,
            paddle_id = excluded.paddle_id, paddle_customer = excluded.paddle_customer, occurred_at = excluded.occurred_at
          WHERE occurred_at <= excluded.occurred_at AND (paddle_id IS excluded.paddle_id OR excluded.state <> 'ended')"
     )
@@ -135,7 +186,7 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
     let what = match (&before, state) {
         (Some(_), "ended") => "ended",
         (None, "active") => "chosen",
-        (Some(name), _) if *name != plan.name => "changed",
+        (Some(before), _) if before.name != plan.name => "changed",
         (_, "past_due") => "unpaid",
         _ => return Ok(()),
     };
@@ -182,6 +233,35 @@ async fn paid(data: &Value) -> laravel::Result<()> {
     Ok(())
 }
 
+/// Money that went back to a person, or came back to us when Paddle won a dispute.
+async fn returned(data: &Value) -> laravel::Result<()> {
+    let sign = match data["action"].as_str().unwrap_or_default() {
+        "refund" | "chargeback" => -1,
+        "chargeback_reverse" => 1,
+        _ => return Ok(()),
+    };
+    // A chargeback that was won becomes "reversed" and gets a letter of its own.
+    if !matches!(data["status"].as_str(), Some("approved" | "reversed")) {
+        return Ok(());
+    }
+    let (paddle_id, payment) = (data["id"].as_str().unwrap_or_default(), data["transaction_id"].as_str());
+    let totals = &data["payout_totals"];
+    let cents = |amount: &Value| amount.as_str().and_then(|cents| cents.parse::<i64>().ok()).unwrap_or(0);
+    let (total, tax) = (sign * cents(&totals["total"]), sign * cents(&totals["tax"]));
+    let fee = sign * cents(&totals["fee"]) + cents(&totals["chargeback_fee"]["amount"]);
+    let at = moment(&data["created_at"]).unwrap_or_else(now_ms);
+
+    db::query!(
+        "INSERT INTO payments (user_id, plan_id, paddle_id, total_cents, tax_cents, fee_cents, created_at)
+         SELECT user_id, plan_id, {paddle_id}, {total}, {tax}, {fee}, {at} FROM payments WHERE paddle_id = {payment}
+         ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
+}
+
 async fn ask(method: Method, path: &str, body: &Value) -> laravel::Result<Value> {
     let paddle = Paddle::current();
     let url = format!("{}{path}", paddle.api());
@@ -219,8 +299,14 @@ pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result
         laravel::abort!(404);
     }
     let price = plan.paddle_price.as_deref().or_abort(409)?;
-    let body =
-        json!({ "items": [{ "price_id": price, "quantity": 1 }], "proration_billing_mode": "prorated_immediately" });
+    let now = plans::find(subscription.plan_id).await?;
+    // Money back for a smaller plan would also return what is already spent.
+    let mode = if plan.price_cents > now.price_cents {
+        "prorated_immediately"
+    } else {
+        "do_not_bill"
+    };
+    let body = json!({ "items": [{ "price_id": price, "quantity": 1 }], "proration_billing_mode": mode });
     let answer = ask(
         Method::PATCH,
         &format!("/subscriptions/{}", address(subscription)?),

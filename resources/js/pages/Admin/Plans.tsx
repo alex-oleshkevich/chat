@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { t } from '@/lib/i18n';
+import { money, t } from '@/lib/i18n';
+import { cn } from 'cn';
 
 export interface Plan {
     id: number;
@@ -30,10 +31,13 @@ interface Rules {
     own_files_bytes: number;
     own_loops: number;
     model_fee_permille: number;
+    vat_permille: number;
+    disk_gb_nano: number;
+    computer_hour_nano: number;
 }
 
 interface Markup {
-    kind: 'text' | 'image' | 'video' | 'transcription' | 'speech' | 'music' | 'search';
+    kind: 'text' | 'image' | 'video' | 'transcription' | 'speech' | 'music' | 'search' | 'computer';
     permille: number;
 }
 
@@ -58,15 +62,17 @@ const works = (): Record<Markup['kind'], string> => ({
     speech: t('Reading aloud'),
     music: t('Music'),
     search: t('Internet search'),
+    computer: t('Computers'),
 });
 
-/** Paddle takes 5 % and 50 cents of every payment. */
-function left(plan: Plan, share: number, fee: number, markup: number) {
+/** Paddle takes 5 % and 50 cents of every payment. The server counts the same way before it saves a plan. */
+function left(plan: Plan, share: number, rules: Rules, markup: number) {
     const price = plan.price_cents / 100;
-    const cost = (plan.inside_nano / NANO / markup) * share;
-    const kept = price * 0.95 - 0.5 - cost * (1 + fee / 1000);
+    const received = price / (1 + rules.vat_permille / 1000) - price * 0.05 - 0.5;
+    const work = (plan.inside_nano / NANO / markup) * (1 + rules.model_fee_permille / 1000);
+    const disk = (plan.files_bytes / GIGABYTE) * (rules.disk_gb_nano / NANO);
 
-    return `${Math.round((kept / price) * 100)} %`;
+    return received - (work + disk) * share;
 }
 
 export default function Plans({ plans, people, rules, paddle, markups, enabled, configured }: PlansProps) {
@@ -74,6 +80,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
     const form = useForm({ plans, markups, ...rules });
     const { data, setData } = form;
     const chats = (data.markups.find((markup) => markup.kind === 'text')?.permille ?? 1000) / 1000;
+    const least = Math.min(...data.markups.map((markup) => markup.permille)) / 1000;
 
     function change(id: number, patch: Partial<Plan>) {
         setData(
@@ -151,16 +158,19 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                             <TableHead>{t('Quota, $')}</TableHead>
                             <TableHead>{t('Files, GB')}</TableHead>
                             <TableHead>{t('Tasks')}</TableHead>
-                            <TableHead>{t('Hidden')}</TableHead>
                             <TableHead>{t('Computer hours')}</TableHead>
-                            <TableHead>{t('Price in Paddle')}</TableHead>
-                            <TableHead className="text-end">{t('People')}</TableHead>
                             <TableHead className="text-end">{t('We keep if half is spent')}</TableHead>
-                            <TableHead className="pe-0 text-end">{t('If all is spent')}</TableHead>
+                            <TableHead className="text-end">{t('At worst')}</TableHead>
+                            <TableHead>{t('Hidden')}</TableHead>
+                            <TableHead>{t('Price in Paddle')}</TableHead>
+                            <TableHead className="pe-0 text-end">{t('People')}</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody className="tabular-nums">
                         {data.plans.map((plan) => {
+                            const half = left(plan, 0.5, data, chats);
+                            const worst = left(plan, 1, data, least);
+
                             return (
                                 <TableRow key={plan.id}>
                                     <TableCell className="sticky start-0 z-10 bg-background ps-px">
@@ -208,18 +218,24 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                         />
                                     </TableCell>
                                     <TableCell>
+                                        <Amount
+                                            label={t('Computer hours')}
+                                            value={plan.computer_hours}
+                                            onChange={(value) => change(plan.id, { computer_hours: Math.round(value) })}
+                                        />
+                                    </TableCell>
+                                    <TableCell className={cn('text-end', half < 0 && 'text-destructive')}>
+                                        {money(half * NANO)}
+                                    </TableCell>
+                                    <TableCell className={cn('text-end', worst < 0 && 'text-destructive')}>
+                                        {money(worst * NANO)}
+                                    </TableCell>
+                                    <TableCell>
                                         <Switch
                                             aria-label={t('Hidden')}
                                             checked={plan.hidden}
                                             disabled={Boolean(plan.paddle_price)}
                                             onCheckedChange={(hidden) => change(plan.id, { hidden })}
-                                        />
-                                    </TableCell>
-                                    <TableCell>
-                                        <Amount
-                                            label={t('Computer hours')}
-                                            value={plan.computer_hours}
-                                            onChange={(value) => change(plan.id, { computer_hours: Math.round(value) })}
                                         />
                                     </TableCell>
                                     <TableCell>
@@ -234,13 +250,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                             className="w-36"
                                         />
                                     </TableCell>
-                                    <TableCell className="text-end">{people[plan.id] ?? 0}</TableCell>
-                                    <TableCell className="text-end">
-                                        {left(plan, 0.5, data.model_fee_permille, chats)}
-                                    </TableCell>
-                                    <TableCell className="pe-0 text-end">
-                                        {left(plan, 1, data.model_fee_permille, chats)}
-                                    </TableCell>
+                                    <TableCell className="pe-0 text-end">{people[plan.id] ?? 0}</TableCell>
                                 </TableRow>
                             );
                         })}
@@ -248,7 +258,7 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                 </Table>
                 <p className="mt-4 max-w-3xl text-pretty text-muted-foreground">
                     {t(
-                        'What we keep is counted as if all went to chats, after the fees of Paddle (5 % and $0.50) and of the model provider. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and tasks work for everyone at once.',
+                        'At worst the whole quota goes to the work with the smallest markup and the disk is full. A plan that loses money then is not saved unless it is hidden. Change the price in Paddle first, then here: a new price works for new subscriptions. New volume, files and tasks work for everyone at once.',
                     )}
                 </p>
                 <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-2">
@@ -309,11 +319,34 @@ export default function Plans({ plans, people, rules, paddle, markups, enabled, 
                                 onChange={(value) => setData('free_answers', Math.round(value))}
                             />
                         </Row>
+                    </Group>
+                    <Group title={t('Our costs')}>
                         <Row label={t('Fee of the model provider, %')}>
                             <Amount
                                 label={t('Fee of the model provider, %')}
                                 value={data.model_fee_permille / 10}
                                 onChange={(value) => setData('model_fee_permille', Math.round(value * 10))}
+                            />
+                        </Row>
+                        <Row label={t('VAT inside the price, %')}>
+                            <Amount
+                                label={t('VAT inside the price, %')}
+                                value={data.vat_permille / 10}
+                                onChange={(value) => setData('vat_permille', Math.round(value * 10))}
+                            />
+                        </Row>
+                        <Row label={t('A gigabyte of disk a month, $')}>
+                            <Amount
+                                label={t('A gigabyte of disk a month, $')}
+                                value={data.disk_gb_nano / NANO}
+                                onChange={(value) => setData('disk_gb_nano', Math.round(value * NANO))}
+                            />
+                        </Row>
+                        <Row label={t('An hour of a computer, $')}>
+                            <Amount
+                                label={t('An hour of a computer, $')}
+                                value={data.computer_hour_nano / NANO}
+                                onChange={(value) => setData('computer_hour_nano', Math.round(value * NANO))}
                             />
                         </Row>
                     </Group>

@@ -177,6 +177,8 @@ export function PlanHistory({ history }: Pick<PersonPlanProps, 'history'>) {
         switch (what) {
             case 'payment':
                 return t('Paid :sum for :plan', { sum, plan });
+            case 'refund':
+                return t('Refunded :sum for :plan', { sum: money(-(nano ?? 0)), plan });
             case 'extra':
                 return t(':who added :sum: :reason', { who: who ?? '', sum, reason: plan });
             case 'chosen':

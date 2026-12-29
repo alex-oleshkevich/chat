@@ -55,7 +55,7 @@ pub async fn left_for_house() -> laravel::Result<i64> {
     let since = now_ms() - DAY_MS;
     let left = db::query!(
         "SELECT day_limit_nano / 10 - (SELECT coalesce(sum(nano), 0) FROM spending
-           WHERE funding = 'house' AND created_at >= {since}) FROM platform"
+           WHERE funding = 'house' AND kind = 'embedding' AND created_at >= {since}) FROM platform"
     )
     .scalar::<i64>()
     .await?
@@ -106,8 +106,12 @@ pub async fn room(user: &User, model: &AiModel, markup: i64) -> laravel::Result<
         });
     }
 
+    room_in_plan(user.id, markup).await
+}
+
+pub async fn room_in_plan(user_id: i64, markup: i64) -> laravel::Result<Room> {
     let mut day = left_today().await?;
-    let standing = plans::standing(user.id).await?;
+    let standing = plans::standing(user_id).await?;
     if standing.plan.is_none() {
         day = day.min(left_for_trials().await?);
     }
