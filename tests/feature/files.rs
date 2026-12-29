@@ -55,6 +55,7 @@ async fn office_files_are_read(app: Application) {
 }
 
 #[laravel::test]
+#[cfg_attr(not(target_os = "linux"), ignore = "Only Linux limits the memory of a job")]
 async fn a_file_that_takes_all_the_memory_harms_nobody(app: Application) {
     let user = person("ann@example.com").await;
 

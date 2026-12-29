@@ -47,6 +47,22 @@ node tests/browser/frames.mjs <email>   # the main thread stays within 8.3 ms pe
 
 The server reads the Vite manifest and the language files once, at start. Restart it after `npm run build` or a change in `lang/`.
 
+## Release it
+
+A pushed tag builds the server for Linux x86_64 and macOS arm64, starts each build once, and publishes both as a GitHub release:
+
+```shell
+git tag v20261230.1 && git push origin v20261230.1
+```
+
+On macOS the work with files has no limit of memory, so run a server for strangers on Linux.
+
+Each archive carries an attestation of the commit and workflow that built it:
+
+```shell
+gh attestation verify chat-v20261230.1-linux-x86_64.tar.gz --repo alex-oleshkevich/chat
+```
+
 ## Deploy it
 
 ```shell
