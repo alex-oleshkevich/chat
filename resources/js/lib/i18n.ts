@@ -16,6 +16,13 @@ export async function loadLanguage(next: string) {
 
 export const locale = () => current;
 
+/** The words are loaded once with the page, and another person may speak another language. */
+export function followLanguage(next: string) {
+    if (next !== current) {
+        location.reload();
+    }
+}
+
 type Values = Record<string, string | number>;
 
 function fill(text: string, values: Values) {

@@ -1505,6 +1505,14 @@ await step('sign-out', async () => {
     await page.waitForURL(/\/login/);
     await page.waitForTimeout(1000);
     assert.equal(await saved(), false, 'the chats of the person must leave the device');
+
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.getByLabel('Email address').fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.waitForFunction(() => document.documentElement.lang === 'ru');
+    await page.getByRole('link', { name: 'Библиотека' }).first().waitFor();
 });
 
 if (process.env.CLERK_SECRET_KEY) {

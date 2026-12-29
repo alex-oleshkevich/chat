@@ -41,7 +41,7 @@ import {
 import { Spinner } from '@/components/ui/spinner';
 import { moveChat } from '@/lib/chat-actions';
 import { reason, send } from '@/lib/http';
-import { t } from '@/lib/i18n';
+import { followLanguage, t } from '@/lib/i18n';
 import { forgetPages, install, useInstall } from '@/lib/installed';
 import { closeDrafts, saveDrafts } from '@/lib/drafts';
 import { usePreference } from '@/lib/storage';
@@ -474,7 +474,16 @@ function AccountMenu() {
         // Words typed a moment ago must reach the server first, as nothing of them stays here.
         await Promise.race([saveDrafts(), new Promise((resolve) => setTimeout(resolve, SAVING_MS))]);
         void forgetPages();
-        router.post('/logout', {}, { onSuccess: closeDrafts });
+        router.post(
+            '/logout',
+            {},
+            {
+                onSuccess: ({ props }) => {
+                    closeDrafts();
+                    followLanguage(props.locale);
+                },
+            },
+        );
     }
 
     return (
