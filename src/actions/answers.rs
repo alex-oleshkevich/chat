@@ -276,7 +276,7 @@ impl Run {
     }
 
     fn leave_room_for_words(&self, step: PendingStep, most: u32) -> PendingStep {
-        if !self.thinks_long() || self.counts_itself() || u64::from(most) >= THINKING_ANSWER_TOKENS {
+        if !self.model.thinks || self.counts_itself() || u64::from(most) >= THINKING_ANSWER_TOKENS {
             return step;
         }
 

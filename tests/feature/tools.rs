@@ -223,6 +223,29 @@ async fn only_a_model_that_can_think_is_asked_to(app: Application) -> laravel::R
     Ok(())
 }
 
+#[laravel::test]
+async fn thoughts_leave_room_for_words_at_the_usual_depth(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE platform SET trial_nano = 3000000000")
+        .update()
+        .await?;
+    for (most, client, answer) in [
+        (4_000, "short", "Hello with few thoughts world after 1 turns"),
+        (32_000, "long", "Hello world after 1 turns"),
+    ] {
+        db::query!("UPDATE ai_models SET thinks = 1, max_output_tokens = {most}")
+            .update()
+            .await?;
+        let text = format!("Nine thousand words, {client}");
+        let chat: Value = ask(&app, &user, &text, "usual").await.assert_ok().json();
+        let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+
+        assert_eq!(messages[1]["content"], answer);
+    }
+    Ok(())
+}
+
 /// What the computer sends back: an archive in base64 between the marks of the stream.
 fn parcel(parts: &[(&str, &[u8])]) -> String {
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
