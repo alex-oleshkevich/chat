@@ -164,10 +164,7 @@ await step('admin', async () => {
     await office.getByLabel('Address').fill(provider);
     await shot('admin-connect', office);
     await office.getByRole('button', { name: 'Check and connect' }).click();
-    for (const [name, input, output] of [
-        ['Fake Large', '0.4', '2'],
-        ['Fake Small', '0.1', '0.5'],
-    ]) {
+    const add = async (name, input, output) => {
         await office.getByRole('button', { name: 'Add a model' }).click();
         await office.getByRole('option', { name }).click();
         await office.getByLabel('Input, $ per million').fill(input);
@@ -177,7 +174,21 @@ await step('admin', async () => {
         await shot('admin-price', office);
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
-    }
+    };
+    await add('Fake Large', '0.4', '2');
+    await add('Fake Small', '0.1', '0.5');
+
+    const colleague = await office.context().newPage();
+    await colleague.goto(`${base}/admin/models`);
+    await colleague.getByRole('button', { name: 'Actions: Fake Small' }).click();
+    await colleague.getByRole('menuitem', { name: 'Remove' }).click();
+    await colleague.getByRole('switch', { name: 'Fake Small' }).waitFor({ state: 'detached' });
+    await colleague.close();
+    await office.getByRole('switch', { name: 'Fake Small' }).click();
+    await office.getByText('The model is in use or already removed.').waitFor();
+    await office.getByRole('switch', { name: 'Fake Small' }).waitFor({ state: 'detached' });
+    await add('Fake Small', '0.1', '0.5');
+
     for (const [purpose, name, price] of [
         ['Voice', 'Fake Voice', '1000 letters, $'],
         ['Hearing', 'Fake Ear', 'One minute, $'],
