@@ -5,7 +5,7 @@ use docx_rs::{
     AbstractNumbering, Docx, IndentLevel, Level, LevelJc, LevelText, NumberFormat, Numbering, NumberingId, Paragraph,
     Run, RunFonts, SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
 };
-use laravel::lang;
+use laravel::{db, lang};
 use laravel::prelude::*;
 use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use rust_xlsxwriter::Formula;
