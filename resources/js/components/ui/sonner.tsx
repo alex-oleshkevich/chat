@@ -24,6 +24,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
                     '--normal-text': 'var(--foreground)',
                     '--normal-border': 'var(--border)',
                     '--border-radius': 'var(--radius)',
+                    fontFamily: 'inherit',
                 } as React.CSSProperties
             }
             toastOptions={{

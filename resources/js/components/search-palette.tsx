@@ -5,7 +5,6 @@ import { useEffect, useState } from 'react';
 import {
     Command,
     CommandDialog,
-    CommandEmpty,
     CommandGroup,
     CommandInput,
     CommandItem,
@@ -71,6 +70,7 @@ function Search({ onClose }: { onClose: () => void }) {
     const [found, setFound] = useState<{ text: string; hits: Hit[] }>({ text: '', hits: [] });
     const [places, setPlaces] = useState<{ text: string; places: Place[] }>({ text: '', places: [] });
     const query = text.trim();
+    const thought = query.length < LEAST_MEANING || places.text === query;
     const near =
         places.text === query
             ? places.places.filter((place) => place.file_uid || !found.hits.some((hit) => hit.uid === place.chat_uid))
@@ -116,8 +116,10 @@ function Search({ onClose }: { onClose: () => void }) {
             <CommandList className="max-h-[56dvh]">
                 {query ? (
                     <>
-                        {found.text === query && found.hits.length === 0 && near.length === 0 && (
-                            <CommandEmpty>{t('Nothing found')}</CommandEmpty>
+                        {found.text === query && found.hits.length === 0 && thought && near.length === 0 && (
+                            <p role="status" className="py-6 text-center text-sm">
+                                {t('Nothing found')}
+                            </p>
                         )}
                         <CommandGroup>
                             {found.hits.map((hit) => (

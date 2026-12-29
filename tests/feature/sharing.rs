@@ -40,6 +40,28 @@ async fn a_guest_link_shows_the_chat_until_it_is_closed(app: Application) {
     app.get(&address).await.assert_not_found();
 }
 
+#[laravel::test]
+async fn a_restored_chat_does_not_open_its_old_link(app: Application) {
+    let owner = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "What is new?").await;
+    settled(&app, &owner, &uid).await;
+    let shared = share(&app, &owner, &uid, "live").await;
+    let address = format!("/t/{}", shared["link"]["token"].as_str().unwrap());
+    app.get(&address).await.assert_ok();
+
+    app.delete(format!("/c/{uid}"))
+        .acting_as(&owner)
+        .await
+        .assert_status(204);
+    app.post(format!("/c/{uid}/restore"))
+        .acting_as(&owner)
+        .await
+        .assert_status(204);
+
+    app.get(&address).await.assert_not_found();
+}
+
 async fn invite(app: &Application, owner: &User, base: &str) -> String {
     let shared = app
         .post(format!("{base}/people"))

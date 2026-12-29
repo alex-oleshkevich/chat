@@ -77,9 +77,9 @@ function Again({ onClick, children }: { onClick: () => void; children: ReactNode
 function kitchen(): Form {
     return {
         action: t('Make the quote'),
-        data: { work: ['plan', 'tiles'], pace: 'usual', size: 12 },
+        data: { work: ['plan', 'tiles'], pace: 'usual' },
         components: [
-            { id: 'root', component: 'Column', children: ['work', 'row', 'total'] },
+            { id: 'root', component: 'Column', children: ['work', 'pace', 'total'] },
             {
                 id: 'work',
                 component: 'ChoicePicker',
@@ -92,16 +92,6 @@ function kitchen(): Form {
                     { value: 'pipes', label: t('Plumbing'), hint: t('Sink and dishwasher'), amount: 650 },
                     { value: 'power', label: t('Electrics'), hint: t('Sockets and lights'), amount: 780 },
                 ],
-            },
-            { id: 'row', component: 'Row', children: ['size', 'pace'] },
-            {
-                id: 'size',
-                component: 'Slider',
-                label: t('Kitchen size'),
-                unit: 'm²',
-                min: 5,
-                max: 40,
-                value: { path: '/size' },
             },
             {
                 id: 'pace',
@@ -143,6 +133,7 @@ function Quote() {
             <DrawnForm
                 callId="quote"
                 form={kitchen()}
+                alone
                 sent={undefined}
                 onSend={(question) => setAnswers(question.form?.answers)}
             />

@@ -75,9 +75,11 @@ interface DrawnFormProps {
     form: Form;
     sent: FormAnswer[] | undefined;
     onSend: ((question: Outgoing) => void) | undefined;
+    /** There is no field for a message under the form. */
+    alone?: boolean;
 }
 
-export function DrawnForm({ callId, form, sent, onSend }: DrawnFormProps) {
+export function DrawnForm({ callId, form, sent, onSend, alone = false }: DrawnFormProps) {
     const [values, setValues] = useState(() => start(form));
     const parts = new Map(form.components.map((part) => [part.id, part]));
     const fields = form.components.filter((part) => pathOf(part));
@@ -129,7 +131,7 @@ export function DrawnForm({ callId, form, sent, onSend }: DrawnFormProps) {
                 <span className="text-[13px] text-muted-foreground">
                     {lacks
                         ? t('Fill in: :name', { name: text(lacks, 'label') })
-                        : t('or answer in your own words below')}
+                        : !alone && t('or answer in your own words below')}
                 </span>
             </footer>
         </form>
@@ -186,7 +188,7 @@ function Part({ part, parts, values, draw, onSet }: PartProps) {
                 <label className="flex min-h-9 items-center gap-3">
                     <input
                         type="checkbox"
-                        className="size-4.5 accent-brand"
+                        className="size-4.5 shrink-0 accent-brand"
                         checked={value === true}
                         onChange={(event) => write(event.target.checked)}
                     />
@@ -303,7 +305,7 @@ function Choices({ part, value, onChange }: { part: FormPart; value: Value; onCh
                         <input
                             type={many ? 'checkbox' : 'radio'}
                             name={part.id}
-                            className={many ? 'mt-0.5 size-4 accent-brand' : 'sr-only'}
+                            className={many ? 'mt-0.5 size-4 shrink-0 accent-brand' : 'sr-only'}
                             checked={picked.includes(option.value)}
                             onChange={() => toggle(option)}
                         />

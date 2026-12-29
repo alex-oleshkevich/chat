@@ -673,6 +673,18 @@ async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Applicatio
 }
 
 #[laravel::test]
+async fn an_empty_file_is_refused_in_plain_words(app: Application) {
+    let user = person("ann@example.com").await;
+    app.post("/files")
+        .acting_as(&user)
+        .header("accept", "application/json")
+        .attach("file", Attachment::from_data(Vec::new(), "empty.txt"))
+        .await
+        .assert_unprocessable()
+        .assert_json(json!({ "message": "The file is empty." }));
+}
+
+#[laravel::test]
 async fn a_temporary_chat_takes_only_its_own_files_with_it(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;

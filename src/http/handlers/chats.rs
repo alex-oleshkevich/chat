@@ -349,6 +349,9 @@ pub async fn destroy(
     db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id}")
         .update()
         .await?;
+    db::query!("DELETE FROM chat_links WHERE chat_id = {chat_id}")
+        .delete()
+        .await?;
     notices::forget(&format!("/c/{uid}")).await?;
 
     Ok(StatusCode::NO_CONTENT)

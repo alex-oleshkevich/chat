@@ -1,7 +1,7 @@
 use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::prelude::*;
-use laravel::storage;
+use laravel::{lang, storage};
 
 use crate::actions::files::{self, FileCard, FileKind, Origin};
 use crate::models::{Seat, User};
@@ -49,7 +49,9 @@ pub async fn store(
         form.file.content_type().map(ToString::to_string),
     );
     let bytes = form.file.bytes().await?.to_vec();
-    laravel::abort_if(bytes.is_empty(), 422)?;
+    if bytes.is_empty() {
+        laravel::abort!(422, "{}", lang::get!("The file is empty."));
+    }
     let origin = Origin {
         parent_id: parent,
         edited: parent.is_some(),

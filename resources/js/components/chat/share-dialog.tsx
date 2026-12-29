@@ -256,7 +256,7 @@ function LinkModes({ shared, base, onDone }: PartProps) {
                     <input
                         type="radio"
                         name="link"
-                        className="mt-1 size-4 accent-brand"
+                        className="mt-1 size-4 shrink-0 accent-brand"
                         checked={mode === key}
                         onChange={() => onDone(setLink(base, key, shared.link?.with_files ?? false))}
                     />

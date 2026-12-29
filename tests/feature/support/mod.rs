@@ -258,7 +258,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         let data: Vec<Value> = texts
             .iter()
             .map(|text| text.as_str().unwrap())
-            .map(|text| json!({ "embedding": [near(text, &["price", "discount", "cheap"]), near(text, &["cat", "pet"]), 0.01] }))
+            .map(|text| json!({ "embedding": [near(text, &["price", "discount", "cheap", "qz"]), near(text, &["cat", "pet"]), 0.01 + near(text, &["qz"])] }))
             .collect();
         answer_json(&mut socket, &json!({ "data": data, "usage": { "total_tokens": 1000 } })).await;
         return;

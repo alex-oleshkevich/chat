@@ -35,6 +35,7 @@ async fn other_words_find_the_place_only_for_its_owner(app: Application) -> lara
     assert_eq!(found[0]["chat_uid"], uid.as_str());
     assert_eq!(found[0]["text"], "No discount on mugs");
     assert!(look(&app, &stranger, "cheaper").await.is_empty());
+    assert!(look(&app, &user, "qzzvv").await.is_empty());
     let paid =
         db::query!("SELECT count(*) FROM usage_calls WHERE kind = 'embedding' AND funding = 'house' AND cost_nano > 0")
             .scalar::<i64>()

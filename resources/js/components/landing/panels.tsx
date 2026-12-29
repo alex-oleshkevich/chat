@@ -25,7 +25,7 @@ export function TwoAnswers({ models }: { models: string[] }) {
                           'Repair it once, if the fault is the pump or a sensor: those are cheap and last for years. Ask for the efficiency reading first. Below 80 percent, a new boiler pays for itself.',
                       )}
             </p>
-            <div className="mt-4">
+            <div className="mt-4 *:flex-wrap">
                 <Segments
                     label={t('Whose answer to show')}
                     value={shown}

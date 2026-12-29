@@ -18,6 +18,9 @@ const ROUNDS: usize = 20;
 const LEAST_ALIKE: f32 = 0.45;
 /// How much worse than the best one a find may be.
 const SPREAD: f32 = 0.15;
+/// Models put random letters near each other, so a question nearer to these than to a text has no meaning.
+const NONSENSE: &str = "qzx vbnk wjrp";
+const DOUBT: f32 = 0.02;
 
 pub async fn model() -> laravel::Result<Option<AiModel>> {
     let (purpose, job) = (Purpose::Embedding, Job::Embedding);
@@ -323,8 +326,9 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
         return Ok(Vec::new());
     }
     // shortcut: a question costs about a ten-millionth of a dollar and is not written down; count it when models get dear.
-    let (vectors, _) = embed(&model, &[question]).await?;
-    let wanted = pack(&vectors[0]);
+    let (vectors, _) = embed(&model, &[question, NONSENSE]).await?;
+    let (wanted, nonsense) = (pack(&vectors[0]), pack(&vectors[1]));
+    let floor = LEAST_ALIKE.max(alike(&wanted, &nonsense) - DOUBT);
 
     // shortcut: every vector of the person is compared, a few milliseconds for ten thousand texts; take sqlite-vec when it is felt.
     let known: Vec<Known> = match shelf {
@@ -390,9 +394,7 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
         .map(|text| (alike(&wanted, &text.vector), text))
         .collect();
     ranked.sort_by(|one, other| other.0.total_cmp(&one.0));
-    let least = ranked
-        .first()
-        .map_or(LEAST_ALIKE, |best| (best.0 - SPREAD).max(LEAST_ALIKE));
+    let least = ranked.first().map_or(floor, |best| (best.0 - SPREAD).max(floor));
 
     let mut seen = HashSet::new();
     let mut finds = Vec::new();
