@@ -19,6 +19,7 @@ import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words
 import me.aresa.chat.push.Push
 import me.aresa.chat.sound.Speaker
+import me.aresa.chat.ui.forgetBrowser
 
 class ChatApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
@@ -49,6 +50,7 @@ class ChatApp : Application(), SingletonImageLoader.Factory {
         Push.forget(this)
         Kept.clear()
         copies.drop()
+        forgetBrowser(this)
         SingletonImageLoader.get(this).run {
             memoryCache?.clear()
             diskCache?.clear()
