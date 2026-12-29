@@ -1,4 +1,5 @@
 use crate::support::person;
+use app::actions::connectors::Secret;
 use app::models::{Seat, User};
 use laravel::db;
 use laravel::testing::prelude::*;
@@ -115,7 +116,8 @@ async fn customers_do_not_choose_what_is_offered(app: Application) {
     app.assert_database_count("offers", 0).await;
 }
 
-/// A service that knows two keys, and lets anybody in at `/open`.
+/// A service that knows two keys, and lets anybody in at `/open`. It hides its actions from the key `half`, and repeats
+/// the key `echo` in its answer.
 async fn service() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let site = format!("http://{}", listener.local_addr().unwrap());
@@ -155,7 +157,10 @@ async fn service() -> String {
                     ] }),
                     _ => Value::Null,
                 };
-                let (status, body) = if !let_in {
+                let half = head.contains("x-key: half") && question["method"] != "tools/list";
+                let (status, body) = if head.contains("x-key: echo") {
+                    ("500 Internal Server Error", head.clone())
+                } else if !let_in && !half {
                     ("401 Unauthorized", String::new())
                 } else if result.is_null() {
                     ("202 Accepted", String::new())
@@ -193,6 +198,7 @@ async fn an_own_service_is_entered_the_way_the_person_says(app: Application) {
     for (path, refused) in [
         ("/mcp", json!({ "auth": "none" })),
         ("/mcp", json!({ "auth": "header", "header": "X-Key", "key": "wrong" })),
+        ("/mcp", json!({ "auth": "header", "header": "X-Key", "key": "half" })),
         ("/mcp", json!({ "auth": "header", "header": "X-Key" })),
         // It opens without a sign-in, but the person asked for one, and there is none.
         ("/open", json!({ "auth": "oauth" })),
@@ -238,8 +244,10 @@ async fn a_new_key_replaces_the_old_one_only_when_it_works(app: Application) {
             .await
     };
     replace(&bob, "second").await.assert_not_found();
-    replace(&ann, "wrong").await.assert_status(422);
-    assert_eq!(sealed().await, first);
+    for key in ["wrong", "half"] {
+        replace(&ann, key).await.assert_status(422);
+        assert_eq!(sealed().await, first);
+    }
 
     db::query!("UPDATE connections SET status = 'login'")
         .update()
@@ -254,4 +262,55 @@ async fn a_new_key_replaces_the_old_one_only_when_it_works(app: Application) {
     let seat = Seat::of(&ann).await.unwrap();
     let found = app::actions::connections::all(&ann, &seat).await.unwrap();
     assert_eq!(found[0].status, "ok");
+}
+
+#[laravel::test]
+async fn others_see_neither_the_key_nor_the_address_of_a_shared_service(app: Application) {
+    let site = service().await;
+    let ann = person("ann@example.com").await;
+    app.post("/connections")
+        .acting_as(&ann)
+        .json(json!({ "url": format!("{site}/mcp?token=secret"), "auth": "header", "header": "X-Key", "key": "first" }))
+        .await
+        .assert_ok();
+    let seat = Seat::of(&ann).await.unwrap();
+    let connection = app::actions::connections::all(&ann, &seat).await.unwrap().remove(0);
+    Secret::with_key(Some("echo"), Some("X-Key"))
+        .save(connection.id)
+        .await
+        .unwrap();
+    app::actions::connections::check(&connection).await.unwrap();
+
+    let list = app.get("/connections/list").acting_as(&ann).await.assert_ok().json();
+    assert_eq!(list[0]["url"], json!(site));
+    assert_eq!(list[0]["problem"], json!("HTTP 500"));
+}
+
+#[laravel::test]
+async fn a_forgotten_service_does_not_get_its_key_back(app: Application) {
+    let site = service().await;
+    let ann = person("ann@example.com").await;
+    let added = app
+        .post("/connections")
+        .acting_as(&ann)
+        .json(json!({ "url": format!("{site}/mcp"), "auth": "header", "header": "X-Key", "key": "first" }))
+        .await
+        .assert_ok()
+        .json();
+    let seat = Seat::of(&ann).await.unwrap();
+    let connection = app::actions::connections::all(&ann, &seat).await.unwrap().remove(0);
+    app.delete(format!("/connections/{}", added["uid"].as_str().unwrap()))
+        .acting_as(&ann)
+        .await
+        .assert_status(204);
+
+    app::actions::connections::replace_key(&connection, "second")
+        .await
+        .unwrap_err();
+    let kept = db::query!("SELECT secret_cipher FROM connections")
+        .scalar::<Option<String>>()
+        .await
+        .unwrap()
+        .flatten();
+    assert_eq!(kept, None);
 }

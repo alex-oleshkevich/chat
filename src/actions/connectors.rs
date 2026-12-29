@@ -71,11 +71,13 @@ impl Secret {
 
     pub async fn save(&self, connection_id: i64) -> laravel::Result<()> {
         let sealed = self.seal()?;
-        db::query!("UPDATE connections SET secret_cipher = {sealed} WHERE id = {connection_id}")
-            .update()
-            .await?;
+        let kept = db::query!(
+            "UPDATE connections SET secret_cipher = {sealed} WHERE id = {connection_id} AND deleted_at IS NULL"
+        )
+        .update()
+        .await?;
 
-        Ok(())
+        laravel::abort_if(kept == 0, 404)
     }
 }
 
@@ -100,9 +102,19 @@ impl Trouble {
         {
             Self::Login(None)
         } else {
-            Self::Down(error.to_string().chars().take(300).collect())
+            Self::Down(reason(&words))
         }
     }
+}
+
+/// The words of a service may repeat the key it was sent, so only the status is kept.
+fn reason(words: &str) -> String {
+    words
+        .find("HTTP ")
+        .and_then(|at| words.get(at..at + 8))
+        .filter(|status| status[5..].bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or("no answer")
+        .to_owned()
 }
 
 struct PublicOnly;
@@ -188,7 +200,13 @@ pub async fn open(connection_id: i64, url: &str, secret: &Secret, oauth: bool) -
         }
         let transport = StreamableHttpClientTransport::with_client(HTTP.clone(), config);
 
-        about_us().serve(transport).await.map_err(|error| initial(&error))
+        about_us()
+            .serve(transport)
+            .await
+            .map_err(|error| match initial(&error) {
+                Trouble::Down(reason) if reason == "HTTP 403" && secret.key.is_some() => Trouble::Login(None),
+                trouble => trouble,
+            })
     };
 
     tokio::time::timeout(OPEN_IN, opening)
@@ -256,7 +274,7 @@ async fn manager(connection_id: i64, url: &str) -> Result<AuthorizationManager, 
 async fn signed_in(connection_id: i64, url: &str) -> Result<AuthorizationManager, Trouble> {
     let secret = Secret::of(connection_id)
         .await
-        .map_err(|error| Trouble::Down(error.to_string()))?;
+        .map_err(|_| Trouble::Down("the saved access did not open".to_owned()))?;
     // Without the checked metadata the library would look it up again by itself.
     let metadata = secret.metadata.clone().ok_or(Trouble::Login(None))?;
     let mut manager = manager(connection_id, url).await.map_err(|error| Trouble::of(&error))?;

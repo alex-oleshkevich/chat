@@ -26,6 +26,7 @@ export default function Connections({ offers, countries }: ConnectionsProps) {
     const [items, setItems] = useState(offers);
     const [words, setWords] = useState('');
     const [open, setOpen] = useState<Offer>();
+    const [saving, setSaving] = useState<string[]>([]);
     const names = new Intl.DisplayNames(locale(), { type: 'region' });
 
     function put(url: string, choice: Choice) {
@@ -34,10 +35,13 @@ export default function Connections({ offers, countries }: ConnectionsProps) {
 
     function save({ url, on, countries: before }: Offer, choice: Choice) {
         put(url, choice);
-        send('PUT', '/admin/connections', { url, ...choice }).catch((error: unknown) => {
-            put(url, { on, countries: before });
-            toast.error(reason(error));
-        });
+        setSaving((all) => [...all, url]);
+        send('PUT', '/admin/connections', { url, ...choice })
+            .catch((error: unknown) => {
+                put(url, { on, countries: before });
+                toast.error(reason(error));
+            })
+            .finally(() => setSaving((all) => all.filter((other) => other !== url)));
     }
 
     return (
@@ -52,6 +56,7 @@ export default function Connections({ offers, countries }: ConnectionsProps) {
                         <button
                             type="button"
                             className="-ms-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-start hover:bg-muted"
+                            disabled={saving.includes(offer.url)}
                             onClick={() => setOpen(offer)}
                         >
                             <ServiceLogo icon={offer.icon} logo={offer.logo} />
@@ -65,6 +70,7 @@ export default function Connections({ offers, countries }: ConnectionsProps) {
                         <Switch
                             aria-label={offer.name}
                             checked={offer.on}
+                            disabled={saving.includes(offer.url)}
                             onCheckedChange={(on) => save(offer, { on, countries: offer.countries })}
                         />
                     </li>
