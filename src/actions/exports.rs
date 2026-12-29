@@ -712,7 +712,7 @@ fn list_of(sources: &[ReadSource], content: &str) -> String {
         named = sources.iter().collect();
     }
 
-    let mut list = format!("\n\n**{}**\n\n", lang::get!("Sources"));
+    let mut list = String::new();
     for ReadSource {
         number,
         url,
@@ -757,6 +757,7 @@ pub async fn words_of(message: &MessageCard) -> laravel::Result<String> {
         // A file goes to other people, and what was found in the person's own chats and files is not for them.
         sources.retain(|source| !chats::is_find(&source.url));
         if !sources.is_empty() {
+            words.push_str(&format!("\n\n**{}**\n\n", lang::get!("Sources")));
             words.push_str(&list_of(&sources, &message.content));
         }
     }
