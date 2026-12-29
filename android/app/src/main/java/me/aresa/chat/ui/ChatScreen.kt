@@ -60,9 +60,14 @@ import me.aresa.chat.data.Message
 import me.aresa.chat.data.Outgoing
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.TEMPORARY
+import me.aresa.chat.data.Wish
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.reason
 import me.aresa.chat.push.Push
+import java.util.UUID
+
+/** A research that waits for the choice of the person. */
+private class Beginning(val asked: Asked, val onStart: (Wish) -> Unit)
 
 /** How long the message somebody came to is lit. */
 private const val LIT = 2_500L
@@ -118,6 +123,7 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
     var cited by remember { mutableStateOf<Cited?>(null) }
     var shown by remember { mutableStateOf<FileCard?>(null) }
     var again by remember { mutableStateOf<Message?>(null) }
+    var beginning by remember { mutableStateOf<Beginning?>(null) }
     var isMenu by remember { mutableStateOf(false) }
     var isContents by remember { mutableStateOf(false) }
     var isTalking by rememberSaveable { mutableStateOf(beginsTalking) }
@@ -135,9 +141,10 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
     }
 
     val goTo: suspend (Long) -> Unit = { id ->
-        if (chat.loadUntil(id)) {
+        val seen = chat.loadUntil(id)
+        if (seen != null) {
             target = id
-            list.center(chat, id)
+            list.center(chat, seen)
             delay(LIT)
             target = null
         }
@@ -152,6 +159,21 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
         snapshotFlow { list.layoutInfo.run { (visibleItemsInfo.lastOrNull()?.index ?: 0) >= totalItemsCount - 3 } }
             .filter { it }
             .collect { chat.loadOlder() }
+    }
+
+    /** With `goesOn` a research takes what it has found before. */
+    fun askAgain(answer: Message, model: Long?, goesOn: Boolean = false) {
+        val question = chat.state.known[answer.parentId]
+        if (question?.depth != Depth.RESEARCH) {
+            chat.retry(answer, model)
+            return
+        }
+        val continues = answer.id.takeIf { goesOn && answer.research != null && answer.sources.isNotEmpty() }
+        val clientId = UUID.randomUUID().toString()
+        beginning =
+            Beginning(Asked(question.content, question.files, chat.uid, false, model)) {
+                chat.researchAgain(answer, model, it, clientId, continues)
+            }
     }
 
     val actions =
@@ -169,10 +191,26 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
 
                 override fun edit(message: Message) = writing.edit(message)
 
-                override fun retry(message: Message) = chat.retry(message)
+                override fun retry(message: Message) = askAgain(message, chat.modelId, goesOn = true)
 
                 override fun retryWith(message: Message) {
                     if (chat.free?.isReady == true) chat.retry(message, null) else again = message
+                }
+
+                override fun again(message: Message) = chat.retry(message, null)
+
+                override fun researchOn(message: Message) = retry(message)
+
+                override suspend fun writeUp(message: Message) = chat.writeUp(message)
+
+                override fun stop(message: Message) = chat.stop(message)
+
+                override fun pick(message: Message) = chat.pick(message)
+
+                override suspend fun differences(comparison: Long) = chat.differences(comparison)
+
+                override fun goOn() {
+                    scope.launch { chat.submit(Outgoing(t("Continue from where you stopped."))) }
                 }
             }
         }
@@ -183,7 +221,8 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
 
     Row(Modifier.fillMaxSize().background(colors.background)) {
         Column(Modifier.weight(1f).fillMaxHeight().imePadding()) {
-            Header(title, if (card.temporary) t("Temporary") else free?.takeIf { it.isReady }?.model?.name ?: model?.name) {
+            val answers = free?.takeIf { it.isReady }?.model?.name ?: model?.name?.takeIf { chat.compare.isEmpty() }
+            Header(title, if (card.temporary) t("Temporary") else answers) {
                 IconButton(R.drawable.ellipsis, t("More"), raised = !wide) { isMenu = true }
             }
             Box(Modifier.weight(1f)) {
@@ -224,8 +263,12 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
                             { chat.modelId = it },
                             chat.web,
                             { chat.web = it },
+                            chat.compare,
+                            chat::compareWith,
+                            chat.uid,
+                            card.temporary,
                             state.isAnswering,
-                            chat::stop,
+                            { chat.stop() },
                             { isTalking = true },
                             free,
                             submit,
@@ -251,7 +294,13 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
     shown?.let { Viewer(it.uid, it.name) { shown = null } }
     again?.let { message ->
         val others = if (message.isBroken) me.models.filter { it.name != message.modelName } else me.models
-        ModelList(t("Answer again with"), others, onClose = { again = null }) { chat.retry(message, it) }
+        ModelList(t("Answer again with"), others, onClose = { again = null }) { askAgain(message, it) }
+    }
+    beginning?.let { waiting ->
+        ResearchStart(waiting.asked, { beginning = null }) {
+            beginning = null
+            waiting.onStart(it)
+        }
     }
     if (isMenu) {
         ChatMenu(
@@ -279,7 +328,7 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
             { chat.state.isAnswering },
             beginsTalking,
             { chat.ask(it) },
-            chat::stop,
+            { chat.stop() },
         ) { isTalking = false }
     }
 }
@@ -293,7 +342,7 @@ private suspend fun LazyListState.center(chat: ChatModel, id: Long) {
     // The older messages are loaded, but the list learns of them only when it is drawn again.
     snapshotFlow { layoutInfo.totalItemsCount }.first { it > index + 1 }
     scrollToItem(index + 1)
-    val row = layoutInfo.visibleItemsInfo.find { it.key == id } ?: return
+    val row = layoutInfo.visibleItemsInfo.find { it.index == index + 1 } ?: return
     val room = layoutInfo.viewportSize.height
     if (row.size < room) {
         scrollBy(-(room - row.size) / 2f)
@@ -328,17 +377,45 @@ private fun Messages(
                 }
             }
         }
-        items(rows, { it.id }, { it.role }) { message ->
+        val isReader = card.role == "reader"
+        val isBusy = state.isAnswering || isReader
+        val isCompared = { message: Message -> state.together[message.id].orEmpty().size > 1 }
+        items(
+            rows,
+            { if (isCompared(it)) comparisonKey(it) else it.id },
+            { if (isCompared(it)) "comparison" else it.role },
+        ) { message ->
+            if (isCompared(message)) {
+                Box(Modifier.widthIn(max = 1120.dp)) {
+                    Comparison(
+                        chat.uid,
+                        state.together.getValue(message.id),
+                        picked = message,
+                        state.thinking,
+                        isBusy,
+                        isReader,
+                        speaks = me.voice.speaks,
+                        isAlone = chat.free?.isReady == true,
+                        isLast = message.id == rows.first().id,
+                        wanted = target,
+                        list,
+                        actions,
+                    )
+                }
+                return@items
+            }
             Box(Modifier.widthIn(max = 760.dp)) {
                 MessageView(
                     chat.uid,
                     message,
-                    isThinking = state.thinking == message.id,
-                    isBusy = state.isAnswering || card.role == "reader",
+                    isThinking = message.id in state.thinking,
+                    isBusy,
+                    isReader,
                     isMine = message.userId == null || message.userId == card.me,
                     speaks = me.voice.speaks,
                     isFound = target == message.id,
                     isAlone = chat.free?.isReady == true,
+                    isLast = message.id == rows.first().id,
                     actions,
                 )
             }

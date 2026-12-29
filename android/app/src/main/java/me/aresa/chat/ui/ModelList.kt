@@ -116,7 +116,7 @@ private fun goodFor(model: Model) =
     )
 
 /** How fast the model uses up the plan beside the first one of the list. */
-private fun weightOf(model: Model) =
+fun weightOf(model: Model) =
     when {
         model.weight <= 0.5 -> t("lasts longer")
         model.weight >= 2 -> t("takes ×:times", "times" to model.weight.roundToInt())
@@ -139,12 +139,12 @@ private val Depth.words
             Depth.RESEARCH -> t("Deep research")
         }
 
-/** The depths this model can do. One is no choice. */
+/** The depths one can ask this model for. A research has a model of its own to search. One is no choice. */
 fun depthsOf(me: Me, model: Model?) =
     listOfNotNull(
         Depth.USUAL,
         Depth.THINK.takeIf { model?.thinks == true },
-        Depth.RESEARCH.takeIf { model?.usesTools == true && me.internet },
+        Depth.RESEARCH.takeIf { model != null && me.internet },
     )
 
 @Composable

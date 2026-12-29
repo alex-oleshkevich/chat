@@ -108,14 +108,16 @@ pub fn read_profile(user: &Value) -> Option<Profile> {
     })
 }
 
-/// The person behind a sign-in. Nothing when their email is not confirmed.
+/// The person behind a sign-in. Nothing when their email is not confirmed or the account is gone.
 pub async fn profile(clerk_id: &str) -> laravel::Result<Option<Profile>> {
     let response = client::get(format!("{API}/users/{clerk_id}"))
         .token(Clerk::current().secret_key)
-        .ensure_successful()
         .await?;
+    if response.status() == 404 {
+        return Ok(None);
+    }
 
-    Ok(read_profile(&response.json::<Value>()?))
+    Ok(read_profile(&response.ensure_successful()?.json::<Value>()?))
 }
 
 /// A session that is already over is an error for Clerk, and never a reason to keep a person from leaving.

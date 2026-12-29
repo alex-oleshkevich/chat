@@ -63,6 +63,7 @@ import me.aresa.chat.data.Message
 import me.aresa.chat.data.Model
 import me.aresa.chat.data.Outgoing
 import me.aresa.chat.data.Picked
+import me.aresa.chat.data.Wish
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.reason
 import me.aresa.chat.data.tried
@@ -92,6 +93,7 @@ class Writing(private val scope: CoroutineScope, private var place: String, file
     var pickFiles: () -> Unit = {}
 
     val text get() = field.text
+    val files get() = attached.mapNotNull { it.card }
     val isEmpty get() = text.isBlank() && attached.isEmpty()
     val isReady get() = !isEmpty && attached.all { it.card != null } && !isSending
 
@@ -154,9 +156,9 @@ class Writing(private val scope: CoroutineScope, private var place: String, file
         }
     }
 
-    suspend fun send(depths: List<Depth>, onAsk: suspend (Outgoing, Long?) -> Boolean) {
+    suspend fun send(asked: Depth, compare: List<Long>, research: Wish?, onAsk: suspend (Outgoing, Long?) -> Boolean) {
         val (before, wanted) = attached.toList() to depth
-        val question = Outgoing(text.trim(), before.mapNotNull { it.card }, wanted.takeIf { it in depths } ?: Depth.USUAL)
+        val question = Outgoing(text.trim(), files, asked, compare = compare, research = research)
         val replaces = editing?.id
         isSending = true
         put("")
@@ -219,6 +221,12 @@ fun Composer(
     onModel: (Long) -> Unit,
     web: Boolean,
     onWeb: (Boolean) -> Unit,
+    /** The models that answer together, none while one answers. */
+    compare: List<Long>,
+    onCompare: (List<Long>) -> Unit,
+    /** The chat, unless the question begins one. */
+    chat: String? = null,
+    isTemporary: Boolean = false,
     isAnswering: Boolean = false,
     onStop: () -> Unit = {},
     onTalk: () -> Unit,
@@ -228,9 +236,19 @@ fun Composer(
 ) {
     val scope = rememberCoroutineScope()
     val depths = depthsOf(me, model.takeIf { free == null })
-    val depth = writing.depth.takeIf { it in depths } ?: Depth.USUAL
+    // Only one free model answers.
+    val together = if (free == null) me.models.filter { it.id in compare } else emptyList()
+    val isComparing = together.size > 1
+    val depth = writing.depth.takeIf { it in depths && !isComparing } ?: Depth.USUAL
     var isAdding by remember { mutableStateOf(false) }
     var isChoosing by remember { mutableStateOf(false) }
+    var isPairing by remember { mutableStateOf(false) }
+    var isStarting by remember { mutableStateOf(false) }
+    val send = { research: Wish? ->
+        val models = if (isComparing) together.map { it.id } else emptyList()
+        scope.launch { writing.send(depth, models, research, onAsk) }
+        Unit
+    }
     val dictating = rememberDictating(writing)
     val pickers = rememberPickers(writing)
     writing.pickFiles = pickers.files
@@ -244,6 +262,7 @@ fun Composer(
         }
         writing.Files()
         DepthChip(depth) { writing.depth = Depth.USUAL }
+        if (isComparing) CompareChip(together.size, { isPairing = true }) { onCompare(emptyList()) }
         Row(
             Modifier
                 .floating(RoundedCornerShape(27.dp))
@@ -303,7 +322,10 @@ fun Composer(
                         back = colors.brand,
                         busy = writing.isSending,
                         enabled = writing.isReady,
-                    ) { scope.launch { writing.send(depths, onAsk) } }
+                    ) {
+                        // The words stay in the field until the person agrees to the price.
+                        if (depth == Depth.RESEARCH) isStarting = true else send(null)
+                    }
             }
         }
     }
@@ -337,21 +359,46 @@ fun Composer(
                         enabled = !isResearch,
                         end = { Toggle(web || isResearch, label, !isResearch, onWeb) },
                     ) { onWeb(!web) }
-                    Rule(48.dp)
-                    ListRow(t("Model"), icon = R.drawable.sparkles, detail = model?.name, end = { Onward() }) {
-                        close()
-                        isChoosing = true
+                    if (!isComparing) {
+                        Rule(48.dp)
+                        ListRow(t("Model"), icon = R.drawable.sparkles, detail = model?.name, end = { Onward() }) {
+                            close()
+                            isChoosing = true
+                        }
+                    }
+                    if (me.models.size > 1) {
+                        Rule(48.dp)
+                        ListRow(
+                            t("Compare models"),
+                            icon = R.drawable.columns_2,
+                            detail = together.takeIf { isComparing }?.joinToString { it.name },
+                            end = { Onward() },
+                        ) {
+                            close()
+                            isPairing = true
+                        }
                     }
                 }
             }
-            DepthRows(depths, depth) {
-                writing.depth = it
-                close()
+            if (!isComparing) {
+                DepthRows(depths, depth) {
+                    writing.depth = it
+                    close()
+                }
             }
         }
     }
     if (isChoosing) {
         ModelList(t("Model"), me.models, model?.id, withSettings = true, onClose = { isChoosing = false }, onChoose = onModel)
+    }
+    if (isPairing) {
+        CompareSheet(me.models, together.map { it.id }.takeIf { isComparing }.orEmpty(), { isPairing = false }, onCompare)
+    }
+    if (isStarting) {
+        ResearchStart(Asked(writing.text.trim(), writing.files, chat, isTemporary, model?.id), { isStarting = false }) {
+            isStarting = false
+            send(it)
+        }
     }
 }
 

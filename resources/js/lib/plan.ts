@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
-import { OverError, reason } from '@/lib/http';
+import { OverError, reason, RefusedError } from '@/lib/http';
 
 let over: string | undefined;
 const listeners = new Set<() => void>();
@@ -19,6 +19,10 @@ export function report(error: unknown) {
         router.reload({ only: ['plan'] });
     } else {
         toast.error(reason(error));
+        // The operator may have closed a model while the page was open.
+        if (error instanceof RefusedError && error.status === 409) {
+            router.reload({ only: ['models'] });
+        }
     }
 }
 

@@ -8,6 +8,8 @@ const SHELL = '/shell';
 const OFFLINE = '/offline';
 const PAGE_DATA = /(<script data-page="app" type="application\/json">)([\s\S]*?)(<\/script>)/;
 
+let erased = 0;
+
 addEventListener('install', (event) => {
     skipWaiting();
     event.waitUntil(caches.open(STATIC).then((cache) => cache.addAll([OFFLINE, '/theme.js', '/icons/192.png'])));
@@ -77,12 +79,13 @@ async function newest(request) {
 }
 
 async function open(event, url, saved) {
+    const asked = erased;
     try {
         const response = (await event.preloadResponse) ?? (await fetch(event.request));
         // While the server restarts, its gateway answers with these.
         const down = [502, 503, 504].includes(response.status);
         if (!down) {
-            event.waitUntil(keep(url, response.clone()));
+            event.waitUntil(keep(url, response.clone(), asked));
         }
 
         return (down && (await saved(url))) || response;
@@ -100,7 +103,7 @@ function keyOf({ pathname, search }) {
 }
 
 /** Saves the last look of a page the person opened, to be read without the internet. */
-async function keep(url, response) {
+async function keep(url, response, asked) {
     if (!response.ok || url.pathname.startsWith('/admin')) {
         return;
     }
@@ -112,6 +115,7 @@ async function keep(url, response) {
     }
     const page = JSON.parse(data);
     if (/^(Landing$|Auth\/)/.test(page.component)) {
+        erased += 1;
         await caches.delete(PAGES);
 
         return;
@@ -123,6 +127,12 @@ async function keep(url, response) {
     }
 
     const cache = await caches.open(PAGES);
+    // The person signed out while this page was on its way, and the line above has brought the cache back.
+    if (asked !== erased) {
+        await caches.delete(PAGES);
+
+        return;
+    }
     if (!isVisit) {
         const { headers } = response;
         await cache.put(
@@ -175,9 +185,10 @@ async function savedDocument(url) {
 
 addEventListener('message', (event) => {
     const { page, assets = [] } = event.data;
+    const asked = erased;
     event.waitUntil(
         Promise.all([
-            fetch(page).then((response) => keep(new URL(page), response)),
+            fetch(page).then((response) => keep(new URL(page), response, asked)),
             ...assets.map((url) => asset(new Request(url))),
         ]).catch(() => undefined),
     );

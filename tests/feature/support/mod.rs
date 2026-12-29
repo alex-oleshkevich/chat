@@ -510,6 +510,9 @@ async fn serve(mut socket: TcpStream, base: String) {
     if body["reasoning_effort"] == "high" {
         let _ = send(&mut socket, &delta(" with effort")).await;
     }
+    if question.contains("Nine thousand words") && body["reasoning_effort"] == "low" {
+        let _ = send(&mut socket, &delta(" with few thoughts")).await;
+    }
     if question.contains("slow") || model == "slow-model" {
         tokio::time::sleep(Duration::from_secs(30)).await;
     }

@@ -276,7 +276,7 @@ impl Run {
     }
 
     fn leave_room_for_words(&self, step: PendingStep, most: u32) -> PendingStep {
-        if !self.thinks_long() || self.counts_itself() || u64::from(most) >= THINKING_ANSWER_TOKENS {
+        if !self.model.thinks || self.counts_itself() || u64::from(most) >= THINKING_ANSWER_TOKENS {
             return step;
         }
 
@@ -920,7 +920,7 @@ async fn start_report(run: &Run, searched: &Outcome) -> laravel::Result<Option<R
     if researches::found(research).await?.is_none() {
         return Ok(None);
     }
-    let author = AiModel::pick(Some(research.write_model_id)).await;
+    let author = choices::available(research.write_model_id).await;
 
     db::transaction(async |_| {
         let label = if cut { "cut" } else { "ok" };
@@ -1900,7 +1900,7 @@ async fn loop_attempts(run: &Run, cancel: &CancellationToken, outcome: &mut Outc
 
     for attempt in 1.. {
         outcome.prompt_chars = told.chars(run);
-        if run.searches() {
+        if run.research.is_some() {
             choices::available(run.model.id).await?;
         } else if !run.free {
             AiModel::pick(Some(run.model.id)).await?;
@@ -2587,11 +2587,12 @@ async fn revive(research: Research) -> laravel::Result<(Run, Outcome)> {
     let user = User::find_or_fail(research.user_id).await?;
     lang::set_locale(&user.locale);
     let seat = Seat::in_workspace(&user, cut.workspace_id).await?;
-    let model = if searches {
-        choices::available(research.gather_model_id).await?
+    let model_id = if searches {
+        research.gather_model_id
     } else {
-        AiModel::pick(Some(cut.model_id)).await?
+        cut.model_id
     };
+    let model = choices::available(model_id).await?;
     researches::try_again(&research).await?;
     close_steps(answer_id).await?;
 

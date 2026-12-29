@@ -22,6 +22,8 @@ impl RequestGuard for ClerkTokens {
         let Some(claims) = identity::verify_app(&token).await? else {
             return refused();
         };
+        // A new account keeps this language.
+        lang::set_locale(request.preferred_locale());
         let known = match User::first_where(User::clerk_id.eq(&claims.sub)).await? {
             Some(user) => Some(user),
             None => match identity::profile(&claims.sub).await? {

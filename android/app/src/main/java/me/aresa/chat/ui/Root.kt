@@ -2,9 +2,16 @@ package me.aresa.chat.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +23,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
@@ -45,6 +54,7 @@ import me.aresa.chat.push.Tap
 import me.aresa.chat.sound.Speaker
 
 private const val LEAVE_WITHIN = 8_000L
+private val SIGN_IN_HEIGHT = 560.dp
 
 /** False when the person is still signed in. */
 suspend fun leave(): Boolean {
@@ -83,16 +93,25 @@ fun Root(tap: Tap?, onTap: () -> Unit) {
                 }
 
             !isReady -> Unit
-            known == null ->
-                AuthView(
-                    Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(),
-                    preferredEmailStrategy = Strategy.from("email_code"),
-                    isDismissible = false,
-                )
-
+            known == null -> SignIn()
             else -> key(known) { SignedIn(tap, onTap) }
         }
         Toasts()
+    }
+}
+
+/** The pages of Clerk do not scroll: a keyboard on a small phone would squeeze the field and push the button away. */
+@Composable
+private fun SignIn() {
+    BoxWithConstraints(Modifier.fillMaxSize().background(colors.background).systemBarsPadding().displayCutoutPadding()) {
+        val height = max(maxHeight, SIGN_IN_HEIGHT)
+        Box(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+            AuthView(
+                Modifier.fillMaxWidth().height(height),
+                preferredEmailStrategy = Strategy.from("email_code"),
+                isDismissible = false,
+            )
+        }
     }
 }
 

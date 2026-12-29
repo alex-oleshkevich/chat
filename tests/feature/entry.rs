@@ -35,19 +35,21 @@ fn token(changes: &Value) -> String {
     .unwrap()
 }
 
+fn clerk_keys() -> HttpFake {
+    client::fake().with(
+        "https://clerk.test/.well-known/jwks.json",
+        json!({ "keys": [{ "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "key_1", "n": MODULUS, "e": "AQAB" }] }),
+    )
+}
+
 fn clerk(email: &str, status: &str) -> HttpFake {
-    client::fake()
-        .with(
-            "https://clerk.test/.well-known/jwks.json",
-            json!({ "keys": [{ "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "key_1", "n": MODULUS, "e": "AQAB" }] }),
-        )
-        .with(
-            "https://api.clerk.com/v1/users/*",
-            json!({
-                "id": "user_1", "first_name": "Ann", "last_name": "Lee", "primary_email_address_id": "mail_1",
-                "email_addresses": [{ "id": "mail_1", "email_address": email, "verification": { "status": status } }],
-            }),
-        )
+    clerk_keys().with(
+        "https://api.clerk.com/v1/users/*",
+        json!({
+            "id": "user_1", "first_name": "Ann", "last_name": "Lee", "primary_email_address_id": "mail_1",
+            "email_addresses": [{ "id": "mail_1", "email_address": email, "verification": { "status": status } }],
+        }),
+    )
 }
 
 async fn enter(app: &Application, token: String) -> TestResponse {
@@ -195,6 +197,16 @@ async fn the_rules_name_who_runs_the_service(app: Application) {
 }
 
 #[laravel::test]
+async fn a_live_token_of_a_deleted_person_opens_nothing(app: Application) {
+    let _clerk = clerk_keys().with("https://api.clerk.com/v1/users/*", 404);
+
+    app.get("/api/v1/me")
+        .header("authorization", format!("Bearer {}", token(&json!({ "azp": null }))))
+        .await
+        .assert_unauthorized();
+}
+
+#[laravel::test]
 async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
     let _clerk = clerk("ann@example.com", "verified");
     connect_model().await;
@@ -209,10 +221,13 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
     let me: Value = app
         .get("/api/v1/me")
         .header("authorization", &of_app)
+        .header("accept-language", "ru-RU,ru;q=0.9")
         .await
         .assert_ok()
         .json();
     assert_eq!(me["user"]["email"], "ann@example.com");
+    let locale = db::query!("SELECT locale FROM users").scalar::<String>().await.unwrap();
+    assert_eq!(locale.as_deref(), Some("ru"));
     assert_eq!(me["models"][0]["name"], "Test model");
     assert_eq!(me["voice"], json!({ "hears": false, "speaks": false }));
     assert_eq!(me["internet"], false);

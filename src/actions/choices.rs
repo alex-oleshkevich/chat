@@ -60,7 +60,7 @@ pub async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
 
     db::query!(
         "SELECT f.id, f.name,
-           CASE f.kind WHEN 'openrouter' THEN substr(f.slug, 1, max(instr(f.slug, '/') - 1, 0)) ELSE '' END AS maker,
+           CASE f.kind WHEN 'openrouter' THEN ltrim(substr(f.slug, 1, max(instr(f.slug, '/') - 1, 0)), '~') ELSE '' END AS maker,
            CASE WHEN {inside} > 0 THEN 0.1 * f.unit_nano * {units} * k.permille / {inside} END AS percent
          FROM available_models f LEFT JOIN markups k ON k.kind = f.purpose
          WHERE f.purpose = {purpose} AND f.featured AND f.problem IS NULL AND (f.sees_images OR NOT {edits})

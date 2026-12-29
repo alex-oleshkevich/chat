@@ -43,7 +43,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `POST /chats/{uid}/comparisons/{id}/differences` | where the answers differ: `answers` with their ids and `rows` of `{ "about", "said": [{ "words", "quote" }], "odd" }`, where `odd` is the number of the answer that stands alone, or 0 |
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
-| `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md` |
+| `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md`, with the sources it names at the end |
 
 ### Deep research
 

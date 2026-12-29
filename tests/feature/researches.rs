@@ -121,6 +121,14 @@ async fn one_model_searches_and_the_model_of_the_chat_writes(app: Application) -
             row("chat", "test-model", "platform_key")
         ]
     );
+    let file = app
+        .get(format!("/c/{uid}/messages/{}/download?format=md", answer["id"]))
+        .acting_as(&user)
+        .await
+        .text();
+    let sources = answer["sources"].as_array().unwrap();
+    let named = |number: usize| file.contains(&format!("<{}>", sources[number]["url"].as_str().unwrap()));
+    assert!(file.contains("**Sources**") && named(0) && !named(1), "{file}");
     let outside = db::query!(
         "SELECT count(*) FROM usage_calls WHERE NOT is_research AND kind <> 'embedding' AND origin <> 'house'"
     )
@@ -422,6 +430,24 @@ async fn a_restart_does_not_lose_the_work(app: Application) -> laravel::Result<(
         requests > Some(4),
         "what was asked before the restart is counted too: {requests:?}"
     );
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_research_is_finished_by_models_closed_on_the_way(app: Application) -> laravel::Result<()> {
+    let (user, _) = prepare("ann@example.com").await?;
+
+    for state in ["searching", "writing"] {
+        db::query!("UPDATE ai_models SET featured = 1").update().await?;
+        let uid = started(&app, &user, &format!("Kilns closed while {state}")).await;
+        cut(&ended(&app, &user, &uid).await, state, 1).await?;
+        db::query!("UPDATE ai_models SET featured = 0").update().await?;
+
+        answers::recover(app.resolve().await).await?;
+
+        let answer = ended(&app, &user, &uid).await;
+        assert_eq!(answer["content"], "Report by test-model from notes [1]", "{answer}");
+    }
     Ok(())
 }
 

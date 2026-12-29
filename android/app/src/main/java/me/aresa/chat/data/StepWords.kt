@@ -50,7 +50,7 @@ private val OWN_REASONS = setOf("refused", "empty", "request_rejected", "used_up
 fun problemWords(message: Message, isAlone: Boolean = false): String? =
     when (message.status) {
         "stopped" -> t("Stopped.")
-        "truncated" -> t("The answer reached the length limit of this model. Ask it to continue.")
+        "truncated" -> t("The answer reached the length limit of this model.")
         "interrupted" -> t("The answer was interrupted on our side.")
         "failed" ->
             when (message.errorCode.takeUnless { isAlone && it !in OWN_REASONS } ?: "alone".takeIf { isAlone }) {
@@ -60,6 +60,7 @@ fun problemWords(message: Message, isAlone: Boolean = false): String? =
                 "empty" -> t("The model returned nothing.")
                 "request_rejected" -> t("This model could not take the request. The chat may be too long for it.")
                 "used_up" -> t("This answer took all it may spend, so it stopped here.")
+                "nothing_found" -> t("Nothing was found on the internet.")
                 "no_credit" ->
                     t("Models do not answer because of a problem on our side. Your question is kept, try again later.")
 
