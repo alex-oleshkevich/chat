@@ -100,6 +100,8 @@
     ":host does not answer": ":host nie odpowiada",
     ":input in, :output out per million": ":input wejście, :output wyjście za milion",
     ":inviter shares a skill with you": ":inviter udostępnia ci umiejętność",
+    "A skill can be shared with :count people at most.": "Umiejętność można udostępnić najwyżej :count osobom.",
+    "{inviter} shares a skill with you": "{inviter} udostępnia ci umiejętność",
     ":model answered, :other was silent": "Odpowiada :model, bo :other milczał",
     ":name and :count more": ":name i jeszcze :count",
     ":name did not send its screen. The answer in words is above.": ":name nie przysłał swojego ekranu. Odpowiedź słowna jest powyżej.",

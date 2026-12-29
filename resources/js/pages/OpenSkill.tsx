@@ -77,7 +77,7 @@ export default function OpenSkill({ skill, title, contact }: OpenSkillProps) {
                 )
             }
         >
-            <section className="flex min-w-0 flex-col items-start gap-4">
+            <section className="flex min-w-0 flex-col items-start gap-4 md:sticky md:top-6 md:h-[min(100%,100dvh-3rem)] md:justify-center md:self-start">
                 <span className="grid size-12 place-items-center rounded-2xl bg-card shadow-lift">
                     <SquareSlashIcon className="size-6" />
                 </span>

@@ -56,7 +56,12 @@ pub async fn empty_trash() -> laravel::Result<()> {
         )
         .delete()
         .await?;
-        db::query!("DELETE FROM skills WHERE deleted_at < {before}")
+        // What was started from a skill of another person still has to tell that person's addresses from its own.
+        db::query!(
+            "DELETE FROM skills WHERE deleted_at < {before} AND NOT (taken_from IS NOT NULL AND EXISTS (
+               SELECT 1 FROM chats c WHERE c.workspace_id = skills.workspace_id AND c.strange = 1
+                 AND coalesce(c.deleted_at, {before}) >= {before}))"
+        )
             .delete()
             .await?;
         db::query!("DELETE FROM chats WHERE deleted_at < {before}")

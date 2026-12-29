@@ -76,7 +76,10 @@ fn check(draft: &Draft) -> laravel::Result<()> {
     let named = !draft.title.trim().is_empty() && !draft.instructions.trim().is_empty();
     let fields = draft.fields.len() <= 12
         && draft.fields.iter().all(|field| {
-            !field.label.trim().is_empty() && (field.kind != FieldKind::Choice || field.options.len() > 1)
+            !field.label.trim().is_empty()
+                && field.label.chars().count() <= 200
+                && field.options.iter().map(|option| option.chars().count()).sum::<usize>() <= 5_000
+                && (field.kind != FieldKind::Choice || field.options.len() > 1)
         });
     if !named || !fields || draft.instructions.chars().count() > 20_000 {
         laravel::abort!(
@@ -117,15 +120,16 @@ pub fn may_change(skill: &Skill, seat: &Seat) -> laravel::Result<()> {
     laravel::abort_unless(skill.mine || (skill.shared && seat.role != Role::Member), 403)
 }
 
-pub async fn create(user: &User, seat: &Seat, draft: &Draft) -> laravel::Result<String> {
+/// A skill made from a chat that followed another person's skill is a retelling of it, so it keeps that mark.
+pub async fn create(user: &User, seat: &Seat, draft: &Draft, strange_chat: Option<&str>) -> laravel::Result<String> {
     check(draft)?;
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     db::transaction(async |_| {
         let id = db::query!(
-            "INSERT INTO skills (uid, workspace_id, user_id, created_at, updated_at)
-             VALUES ({uid}, {workspace_id}, {user_id}, {now}, {now}) RETURNING id"
+            "INSERT INTO skills (uid, workspace_id, user_id, taken_from, created_at, updated_at)
+             VALUES ({uid}, {workspace_id}, {user_id}, {strange_chat}, {now}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?

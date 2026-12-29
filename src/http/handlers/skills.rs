@@ -19,6 +19,8 @@ pub struct SkillForm {
     #[validate(required, max_length(20_000))]
     instructions: String,
     fields: Value,
+    /// The chat a new skill is made from.
+    chat: Option<String>,
 }
 
 #[laravel::input]
@@ -95,7 +97,12 @@ pub async fn draft(
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<SkillForm>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
-    let uid = skills::create(&user, &seat, &form.draft()?).await?;
+    let mut strange_chat = None;
+    if let Some(chat) = form.chat.clone() {
+        let chat_id = chats::find(&user, &seat, &chat).await?.id;
+        strange_chat = skills::is_strange(chat_id).await?.then_some(chat);
+    }
+    let uid = skills::create(&user, &seat, &form.draft()?, strange_chat.as_deref()).await?;
 
     Ok(Json(json!({ "uid": uid })))
 }

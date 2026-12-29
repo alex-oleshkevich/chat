@@ -59,10 +59,12 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
     function save(event: FormEvent) {
         event.preventDefault();
         void attempt(
-            send<{ uid: string }>(item ? 'PUT' : 'POST', item ? base : '/skills', draft).then(({ uid }) => {
-                toast.success(t('Saved. Write / in any chat to use it.'));
-                router.visit(`/skills/${uid}`);
-            }),
+            send<{ uid: string }>(item ? 'PUT' : 'POST', item ? base : '/skills', { ...draft, chat: chat_uid }).then(
+                ({ uid }) => {
+                    toast.success(t('Saved. Write / in any chat to use it.'));
+                    router.visit(`/skills/${uid}`);
+                },
+            ),
         );
     }
 

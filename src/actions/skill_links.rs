@@ -1,5 +1,5 @@
 use laravel::prelude::*;
-use laravel::{db, str};
+use laravel::{db, lang, str};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -15,6 +15,7 @@ pub struct Opened {
     skill_id: i64,
     uid: String,
     user_id: i64,
+    workspace_id: i64,
     for_all: bool,
     pub number: i64,
     pub title: String,
@@ -73,13 +74,22 @@ pub async fn close(skill: &Skill) -> laravel::Result<()> {
 /// Lets the owner of this address in. Gives the token for a letter, or nothing when they are on the list already.
 pub async fn invite(skill: &Skill, email: &str) -> laravel::Result<Option<String>> {
     let (id, now) = (skill.id, now_ms());
-    let token = db::query!("SELECT token FROM skill_links WHERE skill_id = {id}")
+    let token = db::query!("SELECT token FROM skill_links WHERE skill_id = {id} AND for_all = 0")
         .scalar::<String>()
         .await?
         .or_abort(404)?;
+    let others = db::query!("SELECT count(*) FROM skill_people WHERE skill_id = {id} AND email <> {email}")
+        .scalar::<i64>()
+        .await?;
+    if others >= Some(MOST_PEOPLE) {
+        laravel::abort!(
+            422,
+            "{}",
+            lang::get!("A skill can be shared with :count people at most.", count = MOST_PEOPLE)
+        );
+    }
     let added = db::query!(
-        "INSERT INTO skill_people (skill_id, email, created_at)
-         SELECT {id}, {email}, {now} WHERE (SELECT count(*) FROM skill_people WHERE skill_id = {id}) < {MOST_PEOPLE}
+        "INSERT INTO skill_people (skill_id, email, created_at) VALUES ({id}, {email}, {now})
          ON CONFLICT (skill_id, email) DO NOTHING RETURNING id"
     )
     .insert_returning_id()
@@ -99,7 +109,7 @@ pub async fn remove(skill: &Skill, person_id: i64) -> laravel::Result<()> {
 
 pub async fn find(token: &str) -> laravel::Result<Opened> {
     db::query!(
-        "SELECT s.id AS skill_id, s.uid, s.user_id, l.for_all, v.number, v.title, v.about, v.instructions, v.fields
+        "SELECT s.id AS skill_id, s.uid, s.user_id, s.workspace_id, l.for_all, v.number, v.title, v.about, v.instructions, v.fields
          FROM skill_links l JOIN skills s ON s.id = l.skill_id AND s.deleted_at IS NULL
          JOIN users u ON u.id = s.user_id AND u.blocked_at IS NULL
          JOIN members m ON m.workspace_id = s.workspace_id AND m.user_id = s.user_id AND m.disabled_at IS NULL
@@ -117,7 +127,7 @@ impl Opened {
         if self.for_all {
             return Ok(true);
         }
-        let Some(user) = user else {
+        let Some(user) = user.filter(|user| user.blocked_at.is_none()) else {
             return Ok(false);
         };
         let id = self.skill_id;
@@ -131,7 +141,7 @@ impl Opened {
 
     /// Puts a copy among the skills of this person. The same version is never taken twice.
     pub async fn take(self, user: &User, seat: &Seat) -> laravel::Result<String> {
-        if skills::all(user, seat).await?.iter().any(|skill| skill.uid == self.uid) {
+        if self.user_id == user.id && self.workspace_id == seat.workspace_id {
             return Ok(self.uid);
         }
         let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());

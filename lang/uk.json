@@ -100,6 +100,8 @@
     ":host does not answer": ":host не відповідає",
     ":input in, :output out per million": ":input вхід, :output вихід за мільйон",
     ":inviter shares a skill with you": ":inviter ділиться з вами вмінням",
+    "A skill can be shared with :count people at most.": "Умінням можна поділитися щонайбільше з :count людьми.",
+    "{inviter} shares a skill with you": "{inviter} ділиться з вами вмінням",
     ":model answered, :other was silent": "Відповіла :model, :other мовчала",
     ":name and :count more": ":name і ще :count",
     ":name did not send its screen. The answer in words is above.": ":name не надіслав свій екран. Відповідь словами вище.",

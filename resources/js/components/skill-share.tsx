@@ -1,5 +1,5 @@
 import { CopyIcon, XIcon } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { IconButton } from '@/components/icon-button';
@@ -19,27 +19,33 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
     const [access, setAccess] = useState<Access>();
     const [email, setEmail] = useState('');
     const [busy, setBusy] = useState(false);
-    const base = `/skills/${uid}`;
     const link = access?.link;
     const address = link ? `${location.origin}/k/${link.token}` : '';
 
+    const fail = useEffectEvent((error: unknown) => {
+        toast.error(reason(error));
+        onClose();
+    });
     useEffect(() => {
         const leaving = new AbortController();
         send<Access>('GET', `/skills/${uid}/link`, undefined, leaving.signal)
             .then(setAccess)
             .catch((error: unknown) => {
                 if (!leaving.signal.aborted) {
-                    toast.error(reason(error));
+                    fail(error);
                 }
             });
 
         return () => leaving.abort();
     }, [uid]);
 
-    async function change(work: Promise<Access>) {
+    async function change(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: object) {
+        if (busy) {
+            return false;
+        }
         setBusy(true);
         try {
-            setAccess(await work);
+            setAccess(await send<Access>(method, `/skills/${uid}/${path}`, body));
 
             return true;
         } catch (error) {
@@ -53,7 +59,7 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
 
     async function add(event: FormEvent) {
         event.preventDefault();
-        if (await change(send<Access>('POST', `${base}/people`, { email: email.trim() }))) {
+        if (await change('POST', 'people', { email: email.trim() })) {
             setEmail('');
         }
     }
@@ -67,15 +73,13 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent className="grid-cols-[minmax(0,1fr)] gap-4 p-6 sm:max-w-[440px]">
                 <DialogTitle className="text-base font-semibold tracking-tight">{t('Share the skill')}</DialogTitle>
-                <fieldset disabled={busy || !access} className="contents">
+                <fieldset disabled={!access} className="contents">
                     <div className="flex">
                         <Segments
                             label={t('Who can open it')}
                             value={link ? (link.for_all ? 'all' : 'some') : undefined}
                             options={{ all: t('Everyone with the link'), some: t('By email') }}
-                            onChange={(value) =>
-                                change(send<Access>('PUT', `${base}/link`, { for_all: value === 'all' }))
-                            }
+                            onChange={(value) => change('PUT', 'link', { for_all: value === 'all' })}
                         />
                     </div>
                     {link && !link.for_all && (
@@ -101,9 +105,7 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
                                             <span className="truncate">{person.email}</span>
                                             <IconButton
                                                 label={t('Remove :name', { name: person.email })}
-                                                onClick={() =>
-                                                    change(send<Access>('DELETE', `${base}/people/${person.id}`))
-                                                }
+                                                onClick={() => change('DELETE', `people/${person.id}`)}
                                             >
                                                 <XIcon />
                                             </IconButton>
@@ -131,7 +133,7 @@ export function SkillShare({ uid, onClose }: { uid: string; onClose: () => void 
                                 variant="ghost"
                                 size="sm"
                                 className="-ms-3 -mb-2 justify-self-start text-destructive"
-                                onClick={() => change(send<Access>('DELETE', `${base}/link`))}
+                                onClick={() => change('DELETE', 'link')}
                             >
                                 {t('Close access')}
                             </Button>

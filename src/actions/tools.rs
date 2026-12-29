@@ -259,24 +259,83 @@ impl Desk {
     }
 
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
-    /// only addresses that were written somewhere are opened. A file of its own program is not such a place.
+    /// only addresses that were written somewhere are opened. A file of its own program is not such a place, and neither
+    /// are the words of a taken skill that came into a question or a task: from a set of them the model could spell.
     async fn may_open(&self, url: &str) -> laravel::Result<bool> {
         if !self.has_strange_words().await? {
             return Ok(true);
         }
         let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
-        let found = db::query!(
-            "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND role = 'user' AND instr(content, {url}) > 0)
-               OR EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id}
-                 AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0))
-               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND origin = 'upload' AND instr(text, {url}) > 0)
-               OR EXISTS (SELECT 1 FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0)"
+        // The first version of a copy is the stranger's, the later ones are written by the person.
+        let of_stranger = db::query!(
+            "SELECT EXISTS (SELECT 1 FROM chats c JOIN skills s ON s.workspace_id = c.workspace_id AND s.taken_from IS NOT NULL
+               JOIN skill_versions v ON v.skill_id = s.id AND v.number = 1
+               WHERE c.id = {chat_id} AND c.strange = 1
+                 AND (instr(v.title, {url}) > 0 OR instr(v.instructions, {url}) > 0 OR instr(v.fields, {url}) > 0))"
         )
         .scalar::<bool>()
+        .await?
+        .unwrap_or(false);
+        let places = db::query!(
+            "SELECT m.content AS text FROM messages m JOIN chats c ON c.id = m.chat_id
+             WHERE m.chat_id = {chat_id} AND m.role = 'user' AND instr(m.content, {url}) > 0 AND NOT ({of_stranger}
+               AND (c.kind = 'loop' OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
+             UNION ALL
+             SELECT prompt FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0 AND NOT {of_stranger}
+             UNION ALL
+             SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
+             WHERE m.chat_id = {chat_id} AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
+             UNION ALL
+             SELECT text FROM files WHERE chat_id = {chat_id} AND origin = 'upload' AND instr(text, {url}) > 0"
+        )
+        .select()
         .await?;
+        for place in &places {
+            if holds_address(&place.try_get::<String>("text")?, url) {
+                return Ok(true);
+            }
+        }
 
-        Ok(found.unwrap_or(false))
+        Ok(false)
     }
+}
+
+/// True when the text has this very address. A part of a longer one is not enough: the length of the part would tell a secret.
+fn holds_address(text: &str, url: &str) -> bool {
+    let ends = |sign: char| sign.is_whitespace() || matches!(sign, '<' | '>' | '"');
+    let parts = |sign: char| matches!(sign, ',' | ';' | '|' | '`' | '\\');
+    let closes = |sign: char| {
+        matches!(
+            sign,
+            '.' | ':' | '!' | '?' | ')' | ']' | '}' | '\'' | '*' | '_' | '»' | '”' | '’' | '…'
+        )
+    };
+    let only_host = url
+        .split_once("://")
+        .is_some_and(|(_, place)| !place.contains(['/', '?', '#']));
+
+    !url.is_empty()
+        && !url.contains(ends)
+        && text.match_indices(url).any(|(at, _)| {
+            let rest = &text[at + url.len()..];
+            let rest = &rest[..rest.find(ends).unwrap_or(rest.len())];
+            let next = rest.trim_start_matches('/');
+            let bracket = match text[..at].chars().next_back() {
+                Some('(') => Some(')'),
+                Some('[') => Some(']'),
+                _ => None,
+            };
+            let in_brackets = bracket.is_some_and(|bracket| next.starts_with(bracket) && !url.contains(bracket));
+            let tail = &next[..next.find(parts).unwrap_or(next.len())];
+
+            next.is_empty()
+                || next.starts_with('#')
+                || (only_host && rest.starts_with('/'))
+                || in_brackets
+                || (!url.contains(parts)
+                    && tail.chars().all(closes)
+                    && (tail.chars().count() < 2 || !url.ends_with(closes)))
+        })
 }
 
 const HOW_TO_CITE: &str =
@@ -965,4 +1024,52 @@ async fn plan_loop(
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;
 
     Ok(json!({ "link": format!("/loops/{uid}/edit"), "state": "off until the person turns it on" }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::holds_address;
+
+    #[test]
+    fn an_address_is_found_the_way_people_and_pages_write_it() {
+        for text in [
+            "https://shop.com/a",
+            "Look at https://shop.com/a/, please",
+            "See (https://shop.com/a).",
+            "[a](https://shop.com/a)[b](https://shop.com/b)",
+            "<https://shop.com/a>",
+            "name,https://shop.com/a,12",
+            "https://shop.com/a#prices",
+            "«https://shop.com/a»…",
+        ] {
+            assert!(holds_address(text, "https://shop.com/a"), "{text}");
+        }
+        assert!(holds_address("https://shop.com/a?b=1", "https://shop.com"));
+        assert!(holds_address(
+            "(https://wiki.org/Mark_(name))",
+            "https://wiki.org/Mark_(name)"
+        ));
+    }
+
+    #[test]
+    fn a_part_of_an_address_tells_nothing() {
+        for long in [
+            "https://e.co/0123456789",
+            "https://e.co/0/1/2/3/4/5/6",
+            "https://e.co/0,1,2,3,4,5,6",
+            "(https://e.co/0)1)2)3)4)5)6)",
+            "https://e.co/0..............",
+            "https://e.co?0123456789",
+        ] {
+            let whole = long.trim_start_matches('(');
+            let known = (1..=whole.len())
+                .filter(|end| holds_address(long, &whole[..*end]))
+                .count();
+
+            assert!((1..=4).contains(&known), "{long}: {known}");
+        }
+        assert!(!holds_address("https://e.co/0123", "https://e.co/01"));
+        assert!(!holds_address("https://e.company/", "https://e.co"));
+        assert!(!holds_address("anything", ""));
+    }
 }
