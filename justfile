@@ -36,10 +36,21 @@ uc := env("UC", "uc")
 
 # Build here, pack the image on the server and replace the running version
 deploy $TAG=datetime("%Y%m%d-%H%M%S"):
+    just with-secrets true
     npm run build
     cargo build --release
     docker -H ssh://root@ssh.aresa.me build -t chat:$TAG .
-    {{ uc }} -c default deploy --no-build --yes
+    just with-secrets {{ uc }} -c default deploy --no-build --yes
+
+# Run a command with the secrets of the live service from .secrets/ in its environment
+with-secrets *command:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    key=~/.config/chat/age-deploy.txt
+    if [ -z "${SOPS_AGE_KEY:-}${SOPS_AGE_KEY_FILE:-}" ] && [ -f "$key" ]; then export SOPS_AGE_KEY_FILE="$key"; fi
+    account=$(sops --decrypt .secrets/firebase-service-account.json | base64 -w0)
+    export FIREBASE_SERVICE_ACCOUNT="$account"
+    exec "$@"
 
 # Create an admin of the live service, or give one a new link to choose a password
 admin email name:

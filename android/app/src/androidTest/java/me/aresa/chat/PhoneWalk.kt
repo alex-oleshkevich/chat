@@ -18,7 +18,13 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.messaging.FirebaseMessaging
+import kotlinx.coroutines.runBlocking
+import me.aresa.chat.data.Api
+import me.aresa.chat.data.Kept
 import me.aresa.chat.data.Words.t
+import me.aresa.chat.push.Push
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Before
@@ -156,16 +162,38 @@ class PhoneWalk {
 
         press(By.desc(t("New chat")))
         // Only an answer somebody had to wait for comes as a notice.
-        ask("Write a story of about 1500 words about a lighthouse")
+        ask("Write a story of about 2500 words about a lighthouse")
         phone.pressHome()
+        val asked = SystemClock.uptimeMillis()
         phone.openNotification()
-        val notice = wait(By.text(t("There is news for you.")), 2 * ANSWER)
+        val news = By.text(t("There is news for you."))
+        val notice = phone.wait(Until.findObject(news), 2 * ANSWER) ?: run {
+            traceNotice()
+            wait(news, SOON)
+        }
+        val long = SystemClock.uptimeMillis() - asked
         shot("notice")
         notice.click()
-        find(By.desc(t("Message")))
+        find(By.clazz(FIELD))
         shot("opened")
 
+        ask("Write a story of about 2500 words about a mill")
         signOut()
+        phone.pressHome()
+        phone.openNotification()
+        assertFalse("A notice came after the sign-out", phone.wait(Until.hasObject(news), 2 * long) ?: false)
+        shot("silence")
+    }
+
+    /** Where a notice got lost: the answer, the server, the address of the phone or its line to Firebase. */
+    private fun traceNotice() {
+        val known = Kept.get("phone", "")
+        val address = runCatching { Tasks.await(FirebaseMessaging.getInstance().token, 20, TimeUnit.SECONDS) }
+        val inbox = runCatching { runBlocking { Api.send("GET", "/inbox") } }
+        val line = phone.executeShellCommand("dumpsys activity service com.google.android.gms/.gcm.GcmService")
+        File(app.getExternalFilesDir(null), "shots/notice.txt").writeText(
+            "allowed ${Push.isAllowed(app)}\nknown $known\naddress $address\ninbox $inbox\n\n$line",
+        )
     }
 
     private fun open() {

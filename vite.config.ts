@@ -30,6 +30,8 @@ export default defineConfig(({ isSsrBuild }) => ({
             'mobile/android/**',
             'mobile/ios/**',
             'android/**',
+            '.secrets/**',
+            '.sops.yaml',
         ],
     },
     plugins: lazyPlugins(() => [
