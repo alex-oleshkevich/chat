@@ -52,7 +52,7 @@ The server reads the Vite manifest and the language files once, at start. Restar
 A pushed tag builds the server for Linux x86_64 and macOS arm64, starts each build once, and publishes both as a GitHub release:
 
 ```shell
-git tag v0.1.0 && git push origin v0.1.0
+git tag v20261230.1 && git push origin v20261230.1
 ```
 
 On macOS the work with files has no limit of memory, so run a server for strangers on Linux.
@@ -60,7 +60,7 @@ On macOS the work with files has no limit of memory, so run a server for strange
 Each archive carries an attestation of the commit and workflow that built it:
 
 ```shell
-gh attestation verify chat-v0.1.0-linux-x86_64.tar.gz --repo alex-oleshkevich/chat
+gh attestation verify chat-v20261230.1-linux-x86_64.tar.gz --repo alex-oleshkevich/chat
 ```
 
 ## Deploy it
