@@ -29,7 +29,8 @@ jobs:
               with:
                   persist-credentials: false
 
-            - uses: dtolnay/rust-toolchain@stable
+            - name: Install Rust
+              run: rustup toolchain install stable --profile minimal && rustup default stable
 
             - uses: actions/setup-node@v7
               with:
@@ -62,7 +63,7 @@ jobs:
                   path: ${{ env.NAME }}.tar.gz
                   if-no-files-found: error
 
-    # Apart from the build, so that nothing but GitHub's own actions can sign or publish.
+    # Apart from the build, so that no code of a dependency can sign or publish.
     publish:
         name: Publish
         needs: build
