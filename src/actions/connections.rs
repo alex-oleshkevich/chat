@@ -619,6 +619,7 @@ pub async fn call(
     if let Value::Object(arguments) = input.clone() {
         params = params.with_arguments(arguments);
     }
+    let secret = Secret::of(connection.id).await?;
     let answer = timeout(CALL_IN, client.call_tool(params)).await;
     let status = match &answer {
         Ok(Ok(result)) if result.is_error != Some(true) => "done",
@@ -628,18 +629,24 @@ pub async fn call(
 
     match answer {
         Ok(Ok(result)) => {
-            let text = serde_json::to_string(&result)?;
-            let hidden = Secret::of(connection.id).await?.hide(&text);
+            let mut result = json!(result);
+            secret.hide(&mut result);
 
-            Ok(if hidden == text {
-                result
-            } else {
-                serde_json::from_str(&hidden)?
-            })
+            Ok(serde_json::from_value(result)?)
         }
         Ok(Err(rmcp::ServiceError::McpError(error))) => {
-            let words = Secret::of(connection.id).await?.hide(&error.message);
-            laravel::abort!(422, "{}", words.chars().take(1_000).collect::<String>())
+            let mut words = json!(error.message);
+            secret.hide(&mut words);
+            laravel::abort!(
+                422,
+                "{}",
+                words
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(1_000)
+                    .collect::<String>()
+            )
         }
         Ok(Err(error)) => Err(out_of_reach(connection, &Trouble::of(&error)).await?),
         Err(_) => {

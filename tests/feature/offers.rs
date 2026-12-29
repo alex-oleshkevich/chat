@@ -318,7 +318,10 @@ async fn a_forgotten_service_does_not_get_its_key_back(app: Application) {
 
 #[test]
 fn an_answer_of_a_service_does_not_show_the_key() {
-    let secret = Secret::with_key(Some("Bearer sk-12345678"), None);
-    assert_eq!(secret.hide("Invalid key sk-12345678"), "Invalid key …");
-    assert_eq!(Secret::with_key(Some("1"), None).hide("1 page"), "1 page");
+    let mut answer = json!({ "count": 12345678, "12345678": ["Invalid key 12345678"], "sent": "Bearer 12345678" });
+    Secret::with_key(Some("Bearer 12345678"), None).hide(&mut answer);
+    assert_eq!(
+        answer,
+        json!({ "count": 12345678, "12345678": ["Invalid key …"], "sent": "…" })
+    );
 }

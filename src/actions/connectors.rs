@@ -16,6 +16,7 @@ use rmcp::transport::auth::{
 use rmcp::transport::streamable_http_client::{StreamableHttpClientTransport, StreamableHttpClientTransportConfig};
 use rmcp::{RoleClient, ServiceExt};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 
 use crate::actions::web;
@@ -54,16 +55,33 @@ impl Secret {
     }
 
     /// A service may repeat what it was sent, and others in the chat read its answers.
-    pub fn hide(&self, text: &str) -> String {
+    pub fn hide(&self, answer: &mut Value) {
+        fn cover(value: &mut Value, words: &[&str]) {
+            match value {
+                Value::String(text) => {
+                    for word in words {
+                        if text.contains(word) {
+                            *text = text.replace(word, "…");
+                        }
+                    }
+                }
+                Value::Array(items) => items.iter_mut().for_each(|item| cover(item, words)),
+                Value::Object(fields) => fields.values_mut().for_each(|field| cover(field, words)),
+                _ => {}
+            }
+        }
         let saved = serde_json::json!(self.credentials);
         let token = saved["token_response"]["access_token"].as_str();
-        let key = self.key.as_deref().and_then(|key| key.split_whitespace().last());
-
-        [key, token]
+        let key = self.key.as_deref();
+        let bare = key.and_then(|key| key.split_whitespace().last());
+        // A shorter word would cover plain words of the answer too.
+        let words: Vec<&str> = [key, bare, token]
             .into_iter()
             .flatten()
             .filter(|word| word.len() >= 8)
-            .fold(text.to_owned(), |text, word| text.replace(word, "…"))
+            .collect();
+
+        cover(answer, &words);
     }
 
     pub fn seal(&self) -> laravel::Result<String> {
@@ -327,7 +345,7 @@ pub fn return_address() -> String {
 }
 
 /// The page that tells sign-in servers who we are, so no registration is needed.
-pub fn identity() -> serde_json::Value {
+pub fn identity() -> Value {
     serde_json::json!({
         "client_id": format!("{}/connect/client.json", site()),
         "client_name": laravel::config().app.name,
@@ -441,7 +459,7 @@ fn takes_identity(metadata: &AuthorizationMetadata) -> bool {
     metadata
         .additional_fields
         .get("client_id_metadata_document_supported")
-        .and_then(serde_json::Value::as_bool)
+        .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
