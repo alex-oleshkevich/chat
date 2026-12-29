@@ -65,6 +65,15 @@ class ChatModel(val uid: String) : ViewModel() {
     private val isFree get() = free?.isReady == true
     var modelId by mutableStateOf<Long?>(null)
     var web by mutableStateOf(true)
+    private var compared by mutableStateOf<List<Long>>(emptyList())
+
+    /** The models that answer together. A model may have gone since they were chosen. */
+    val compare: List<Long>
+        get() {
+            val left = compared.filter { id -> Store.me.data?.models.orEmpty().any { it.id == id } }
+
+            return if (left.size > 1) left else emptyList()
+        }
 
     private val base = "/chats/$uid"
     private var watching: Job? = null
@@ -72,6 +81,7 @@ class ChatModel(val uid: String) : ViewModel() {
     private var isLoadingOlder = false
     private val waiting = mutableListOf<ChatEvent>()
     private var starting = CompletableDeferred(Unit)
+    private var linesHeard = 0
 
     fun load() {
         if (card != null) {
@@ -89,6 +99,7 @@ class ChatModel(val uid: String) : ViewModel() {
             }.onSuccess { (chat, page) ->
                 modelId = chat.modelId
                 web = chat.web
+                compared = chat.compare
                 state = ChatState.open(page)
                 card = chat
             }.onFailure { problem = it }
@@ -138,7 +149,11 @@ class ChatModel(val uid: String) : ViewModel() {
                         showSoon()
                     }
 
-                    "queue" -> take(Api.json.decodeFromString(data))
+                    "queue" -> {
+                        linesHeard++
+                        take(Api.json.decodeFromString(data))
+                    }
+
                     "reset" -> {
                         state = state.copy(lost = true)
                         throw IOException("reset")
@@ -188,6 +203,13 @@ class ChatModel(val uid: String) : ViewModel() {
             awaitClose { call.cancel() }
         }
 
+    /** The answer to a request may come after a fresher event of the stream, and then the event is right. */
+    private suspend fun changeLine(request: suspend () -> Line) {
+        val before = linesHeard
+        val next = request()
+        if (linesHeard == before) take(next)
+    }
+
     private fun take(next: Line) {
         if (next.isUsedUp) {
             refuse(next.reason)
@@ -233,9 +255,11 @@ class ChatModel(val uid: String) : ViewModel() {
 
     /** Sends the question at once, or puts it in line while another one is being answered. */
     suspend fun submit(question: Outgoing, replaces: Long? = null): Boolean {
+        // A research is agreed for the chat as it is now, so it never waits in line.
+        val mayWait = replaces == null && question.depth != Depth.RESEARCH
         val waits = state.isAnswering || (line.questions.isNotEmpty() && !line.paused)
 
-        return if (waits && replaces == null) wait(question) else ask(question, replaces)
+        return if (waits && mayWait) wait(question) else ask(question, replaces)
     }
 
     suspend fun ask(question: Outgoing, replaces: Long? = null): Boolean {
@@ -265,7 +289,7 @@ class ChatModel(val uid: String) : ViewModel() {
 
     private suspend fun wait(question: Outgoing): Boolean =
         attempt {
-            take(Api.ask("POST", "$base/queue", *fieldsOf(question, QuestionId.of(question)), "calls_ai" to true))
+            changeLine { Api.ask("POST", "$base/queue", *fieldsOf(question, QuestionId.of(question)), "calls_ai" to true) }
             QuestionId.arrived()
         }
 
@@ -277,6 +301,8 @@ class ChatModel(val uid: String) : ViewModel() {
             "web" to web,
             "model_id" to modelId,
             "depth" to question.depth,
+            "research" to question.research,
+            "compare" to question.compare,
             "free" to isFree,
         )
 
@@ -300,7 +326,7 @@ class ChatModel(val uid: String) : ViewModel() {
 
     fun goOn(forFree: Boolean = isFree) {
         viewModelScope.launch {
-            attempt { take(Api.ask("PUT", "$base/queue", "web" to web, "model_id" to modelId, "free" to forFree)) }
+            attempt { changeLine { Api.ask("PUT", "$base/queue", "web" to web, "model_id" to modelId, "free" to forFree) } }
         }
     }
 
@@ -311,22 +337,67 @@ class ChatModel(val uid: String) : ViewModel() {
         }
     }
 
+    /** Without a model a compared answer is written again in its place. */
     fun retry(answer: Message, model: Long? = modelId) {
-        val question = answer.parentId ?: return
         viewModelScope.launch {
-            begin { Api.send("POST", "$base/messages/$question/answers", "model_id" to model, "free" to isFree) }
+            begin { Api.send("POST", "$base/messages/${answer.id}/answers", "model_id" to model, "free" to isFree) }
         }
+    }
+
+    /** Another research on the same question. It may begin with what an earlier report has found. */
+    fun researchAgain(answer: Message, model: Long?, research: Wish, clientId: String, continues: Long?) {
+        viewModelScope.launch {
+            begin {
+                Api.send(
+                    "POST",
+                    "$base/messages/${answer.id}/answers",
+                    "model_id" to model,
+                    "client_id" to clientId,
+                    "research" to research,
+                    "continues" to continues,
+                    "free" to isFree,
+                )
+            }
+        }
+    }
+
+    /** Ends the search and asks for the report now. */
+    suspend fun writeUp(answer: Message) = attempt { Api.send("POST", "$base/messages/${answer.id}/report") }
+
+    /** An empty list goes back to one model. */
+    fun compareWith(ids: List<Long>) {
+        compared = ids
+        if (card?.role == "owner") {
+            viewModelScope.launch { attempt { Api.send("PATCH", base, "compare" to ids) } }
+        }
+    }
+
+    /** The chat goes on with this answer and its model. */
+    fun pick(answer: Message) {
+        val comparison = answer.comparison ?: return
+        viewModelScope.launch {
+            val isPicked = attempt { Api.send("PUT", "$base/comparisons/${comparison.id}", "answer_id" to answer.id) }
+            if (isPicked) modelId = answer.modelId ?: modelId
+        }
+    }
+
+    suspend fun differences(comparison: Long): Differences? {
+        var found: Differences? = null
+        attempt { found = Api.ask("POST", "$base/comparisons/$comparison/differences") }
+
+        return found
     }
 
     fun openVersion(id: Long) {
         viewModelScope.launch { attempt { Api.send("PUT", "$base/messages/$id/open") } }
     }
 
-    fun stop() {
+    /** Stops one of several answers, or all of them. */
+    fun stop(answer: Message? = null) {
         viewModelScope.launch {
             // The server has nothing to stop until the question reaches it.
             starting.await()
-            attempt { Api.send("DELETE", "$base/answer") }
+            attempt { Api.send("DELETE", if (answer == null) "$base/answer" else "$base/answer?id=${answer.id}") }
         }
     }
 
@@ -342,15 +413,14 @@ class ChatModel(val uid: String) : ViewModel() {
         }
     }
 
-    /** Loads everything back to this message, so that the list can go to it. */
-    suspend fun loadUntil(id: Long): Boolean {
-        val oldest = state.path.firstOrNull() ?: return false
-        if (state.path.any { it.id == id }) {
-            return true
+    /** Loads everything back to this message, so that the list can go to it. Gives the message that shows it. */
+    suspend fun loadUntil(id: Long): Long? {
+        val oldest = state.path.firstOrNull() ?: return null
+        if (state.seenAt(id) == null) {
+            attempt { state = state.older(Api.get("$base/messages?before=${oldest.id}&until=$id")) }
         }
 
-        return attempt { state = state.older(Api.get("$base/messages?before=${oldest.id}&until=$id")) } &&
-            state.path.any { it.id == id }
+        return state.seenAt(id)
     }
 
     /** The chat is kept, moved or renamed. */

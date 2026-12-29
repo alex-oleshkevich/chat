@@ -184,6 +184,7 @@ data class Message(
     val content: String = "",
     val status: String = "done",
     @SerialName("error_code") val errorCode: String? = null,
+    @SerialName("model_id") val modelId: Long? = null,
     @SerialName("model_name") val modelName: String? = null,
     /** The model that was asked first and did not answer. */
     @SerialName("stands_in_for") val standsInFor: String? = null,
@@ -204,7 +205,30 @@ data class Message(
     val videos: List<Video> = emptyList(),
     /** What the model knows of the chat up to this message, when it no longer reads it whole. */
     val summary: String? = null,
+    val research: Research? = null,
+    /** Set when other models answered the same question together with this one. */
+    val comparison: Comparison? = null,
 ) {
+    @Serializable
+    data class Research(
+        val state: String = "",
+        /** The search ended early, so it can go on. */
+        val incomplete: Boolean = false,
+        /** The last part with a note. */
+        val part: Int? = null,
+        val parts: Int? = null,
+    )
+
+    @Serializable
+    data class Comparison(
+        val id: Long,
+        val place: Int = 0,
+        /** The answer the chat goes on with. */
+        @SerialName("picked_id") val pickedId: Long? = null,
+        /** The person has chosen it. */
+        val decided: Boolean = false,
+    )
+
     @Serializable
     data class Source(val number: Int, val url: String = "", val title: String = "")
 
@@ -226,11 +250,25 @@ data class Message(
 
     /** There is no answer to keep, so it can be asked for again. */
     val isBroken get() = isFailed || status == "interrupted"
+
+    /** There is a beginning that the model can go on from. */
+    val isCut get() = (status == "truncated" || status == "stopped") && content.isNotEmpty()
+
+    /** Can be compared with other answers. */
+    val isWhole get() = (status == "done" || status == "truncated") && content.isNotBlank()
+
+    /** The research can look further into its question. */
+    val goesOn get() = !isGrowing && research?.incomplete == true && research.state != "failed"
+
+    /** The only addresses a report may link to. Other answers link anywhere. */
+    val links get() = if (research == null) null else sources.map { it.url }.toSet()
 }
 
 @Serializable
 data class MessagePage(
     val messages: List<Message> = emptyList(),
+    /** The other answers of the comparisons among these messages. */
+    val beside: List<Message> = emptyList(),
     @SerialName("has_more") val hasMore: Boolean = false,
     val cursor: Long = 0,
 )
@@ -249,6 +287,8 @@ data class ChatCard(
     /** Other people write here too. */
     val room: Boolean = false,
     val me: Long = 0,
+    /** The models that answer together here. */
+    val compare: List<Long> = emptyList(),
 )
 
 /** What a person sends: a question with everything that goes with it. */
@@ -259,7 +299,30 @@ data class Outgoing(
     val depth: Depth = Depth.USUAL,
     /** Said by voice, and the answer will be heard and not read. */
     val aloud: Boolean = false,
+    /** The models that answer together. */
+    val compare: List<Long> = emptyList(),
+    val research: Wish? = null,
 )
+
+/** Where the answers of a comparison differ. */
+@Immutable
+@Serializable
+data class Differences(val answers: List<Long> = emptyList(), val rows: List<Row> = emptyList()) {
+    @Immutable
+    @Serializable
+    data class Row(
+        val about: String = "",
+        /** One entry for every answer. */
+        val said: List<Said> = emptyList(),
+        /** The number of the answer that stands alone. Zero when none does. */
+        val odd: Int = 0,
+    )
+
+    /** An empty quote means that the words were not found in the answer. */
+    @Immutable
+    @Serializable
+    data class Said(val words: String = "", val quote: String = "")
+}
 
 /** The questions of this person that wait for their turn. The server sends them one by one. */
 @Immutable

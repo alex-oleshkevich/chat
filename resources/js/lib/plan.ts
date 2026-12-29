@@ -2,7 +2,7 @@ import { router, usePage } from '@inertiajs/react';
 import { useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
-import { OverError, reason } from '@/lib/http';
+import { OverError, reason, RefusedError } from '@/lib/http';
 
 let over: string | undefined;
 const listeners = new Set<() => void>();
@@ -19,6 +19,10 @@ export function report(error: unknown) {
         router.reload({ only: ['plan'] });
     } else {
         toast.error(reason(error));
+        // The operator may have closed a model while the page was open.
+        if (error instanceof RefusedError && error.status === 409) {
+            router.reload({ only: ['models'] });
+        }
     }
 }
 
@@ -35,11 +39,11 @@ export function useOver() {
     );
 }
 
-/** Nothing while the plan lasts, in a chat with other people and when there is no free model. */
-export function useFree(room = false) {
+/** Nothing while the plan lasts, in a chat with words of other people and when there is no free model. */
+export function useFree() {
     const refused = useOver() !== undefined;
-    const { plan } = usePage().props;
-    if (room || !plan?.free || plan.own_keys || !(plan.over || refused)) {
+    const { plan, chat } = usePage<{ chat?: { others_wrote: boolean } }>().props;
+    if (chat?.others_wrote || !plan?.free || plan.own_keys || !(plan.over || refused)) {
         return undefined;
     }
 

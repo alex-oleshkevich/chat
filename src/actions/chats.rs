@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::artifacts::ArtifactKind;
 use crate::actions::files::{self, FileCard};
+use crate::actions::forks;
 use crate::actions::researches::Size;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -56,6 +57,7 @@ pub struct ChatItem {
     pub mine: bool,
     /// How many people are here besides the owner.
     pub guests: i64,
+    pub forked: bool,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -354,10 +356,11 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
     let (archived, trashed) = (shelf == Shelf::Archived, shelf == Shelf::Trashed);
 
     db::query!(
-        "SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests FROM (
+        "SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests, forked FROM (
            SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
              EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
              c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests,
+             c.forked_from IS NOT NULL AS forked,
              row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
            FROM chats c
            WHERE c.kind = 'chat' AND NOT c.temporary AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
@@ -374,7 +377,7 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
 
     db::query!(
         "SELECT c.uid, c.title, c.folder_id, 0 AS pinned, c.updated_at, 0 AS answering, 1 AS mine,
-           (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests
+           (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests, c.forked_from IS NOT NULL AS forked
          FROM chats c
          WHERE c.kind = 'chat' AND NOT c.temporary AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
            AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS {folder_id} AND c.updated_at < {before}
@@ -654,6 +657,29 @@ pub async fn is_room(chat_id: i64) -> laravel::Result<bool> {
     Ok(found.unwrap_or(false))
 }
 
+/// Several people wrote here, even if one of them is alone now: the others left, or it is a fork of a shared chat.
+pub async fn has_several_authors(chat_id: i64) -> laravel::Result<bool> {
+    let found = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = {chat_id})
+           OR (SELECT count(DISTINCT user_id) FROM messages WHERE chat_id = {chat_id} AND role = 'user') > 1"
+    )
+    .scalar::<bool>()
+    .await?;
+
+    Ok(found.unwrap_or(false))
+}
+
+/// Other people wrote here, or the chat goes on from a brief that may hold their words.
+pub async fn has_words_of_others(chat_id: i64) -> laravel::Result<bool> {
+    let briefed = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM chats WHERE id = {chat_id} AND brief IS NOT NULL AND heard_strangers)"
+    )
+    .scalar::<bool>()
+    .await?;
+
+    Ok(briefed.unwrap_or(false) || has_several_authors(chat_id).await?)
+}
+
 pub async fn ensure_idle(chat_id: i64) -> laravel::Result<()> {
     if !active_answers(chat_id).await?.is_empty() {
         laravel::abort!(409, "{}", lang::get!("Wait for the answer or stop it."));
@@ -667,6 +693,21 @@ pub async fn active_answers(chat_id: i64) -> laravel::Result<Vec<i64>> {
     db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND status = 'streaming' ORDER BY place")
         .select_as::<i64>()
         .await
+}
+
+/// True once the chat holds words written by strangers: skills, pages, files or answers of connected services. They must
+/// not be able to change the memory or spend much, so then the person is asked first. A fork inherits this.
+pub async fn has_strange_words(chat_id: i64) -> laravel::Result<bool> {
+    let found = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM chats WHERE id = {chat_id} AND (strange OR heard_strangers))
+           OR EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id})
+           OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND origin = 'upload')
+           OR EXISTS (SELECT 1 FROM connection_calls WHERE chat_id = {chat_id})"
+    )
+    .scalar::<bool>()
+    .await?;
+
+    Ok(found.unwrap_or(false))
 }
 
 /// How many letters of this chat go to a model with the next question.
@@ -701,7 +742,10 @@ pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
     )
     .select_as()
     .await?;
-    let said: Vec<String> = said.iter().map(|(role, words)| format!("{role}: {words}")).collect();
+    let mut said: Vec<String> = said.iter().map(|(role, words)| format!("{role}: {words}")).collect();
+    if let Some(brief) = forks::brief_of(chat_id).await? {
+        said.insert(0, brief);
+    }
     let said = said.join("\n\n");
     let skipped = said.chars().count().saturating_sub(most);
 
@@ -760,15 +804,17 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
 
     let messages: Vec<Hit> = db::query!(
         "WITH found AS MATERIALIZED (
-           SELECT m.id, m.chat_id, message_fts.rank AS place
+           SELECT m.id, m.chat_id, coalesce(m.copied_from, m.id) AS original, message_fts.rank AS place
            FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
            WHERE message_fts MATCH {words} AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
                OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
              AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
+         ), once AS (
+           SELECT *, row_number() OVER (PARTITION BY original ORDER BY id) AS twin FROM found
          ), best AS (
            SELECT id, chat_id, place, row_number() OVER (PARTITION BY chat_id ORDER BY place, id) AS turn,
              count(*) OVER (PARTITION BY chat_id) - 1 AS more
-           FROM found
+           FROM once WHERE twin = 1
          )
          SELECT c.uid, c.title, m.id AS message_id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS snippet,
            m.created_at AS updated_at, b.more

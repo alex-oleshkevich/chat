@@ -1,5 +1,5 @@
 declare module 'fast-formula-parser' {
-    interface Position {
+    export interface Position {
         sheet: string;
         row: number;
         col: number;
@@ -7,9 +7,10 @@ declare module 'fast-formula-parser' {
 
     export interface FormulaArgument {
         value: unknown;
+        omitted?: boolean;
     }
 
-    type FormulaFunction = (...args: FormulaArgument[]) => unknown;
+    export type FormulaFunction = (...args: FormulaArgument[]) => unknown;
 
     export class FormulaParser {
         static FormulaError: new (name: string) => Error;
@@ -19,6 +20,8 @@ declare module 'fast-formula-parser' {
             onRange: (range: { sheet: string; from: Position; to: Position }) => unknown[][];
         });
         functions: Record<string, FormulaFunction>;
+        funsNeedContext: string[];
+        funsNeedContextAndNoDataRetrieve: string[];
         parse(formula: string, position: Position): unknown;
     }
 

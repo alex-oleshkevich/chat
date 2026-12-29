@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react';
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, XIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import { memo, useRef, useState } from 'react';
 
 import { IconButton } from '@/components/icon-button';
@@ -53,7 +53,6 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
                 <span className="truncate">{current?.name ?? t('Choose a model')}</span>
                 <ChevronDownIcon className="text-muted-foreground" />
             </PopoverTrigger>
-            {/* Without a search field the first thing to focus would be the button that removes a model. */}
             <PopoverContent
                 align="end"
                 className="w-80 max-w-[calc(100vw-24px)] p-0"
@@ -89,18 +88,6 @@ export const ModelPicker = memo(function ModelPicker({ models, value, onChange, 
                                 <span className="shrink-0 grow self-start pt-0.5 text-end text-xs text-muted-foreground">
                                     {weightOf(model)}
                                 </span>
-                                {!all && !model.featured && model.shown && !model.main && (
-                                    <IconButton
-                                        label={t('Remove :name from the list', { name: model.name })}
-                                        className="-my-1"
-                                        onClick={(event) => {
-                                            event.stopPropagation();
-                                            void showModel(model.id, false);
-                                        }}
-                                    >
-                                        <XIcon />
-                                    </IconButton>
-                                )}
                             </CommandItem>
                         ))}
                         {!all && more && (

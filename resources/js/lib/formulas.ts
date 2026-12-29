@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { FormulaArgument, FormulaParser } from 'fast-formula-parser';
+import type { FormulaParser, Position } from 'fast-formula-parser';
 
-type Parser = typeof FormulaParser;
+type Functions = typeof import('@/lib/functions');
 
 export type Cell = string | number | boolean | null;
 
@@ -14,36 +14,21 @@ export const isFormula = (cell: Cell | undefined): cell is string => typeof cell
 export const hasFormulas = (book: Book) =>
     book.sheets.some((sheet) => sheet.rows.some((row) => row.some((cell) => isFormula(cell))));
 
-const load = () => import('fast-formula-parser').then((module) => module.default);
+const load = () => import('@/lib/functions');
 
 export function useFormulas(needed: boolean) {
-    const [found, setFound] = useState<{ Parser: Parser }>();
+    const [found, setFound] = useState<Functions>();
     useEffect(() => {
         if (needed) {
-            void load().then((Parser) => setFound({ Parser }));
+            void load().then((module) => setFound(module));
         }
     }, [needed]);
 
-    return found?.Parser;
+    return found;
 }
 
-const valuesOf = (args: FormulaArgument[]) =>
-    args.flatMap(({ value }) => (Array.isArray(value) ? value.flat() : [value]) as unknown[]);
-
-const numbersOf = (args: FormulaArgument[]) =>
-    valuesOf(args).filter((value): value is number => typeof value === 'number');
-
-/** The library does not know these. */
-const MISSING = {
-    MIN: (...args: FormulaArgument[]) => numbersOf(args).sort((one, other) => one - other)[0] ?? 0,
-    MAX: (...args: FormulaArgument[]) => numbersOf(args).sort((one, other) => other - one)[0] ?? 0,
-    COUNTA: (...args: FormulaArgument[]) => valuesOf(args).filter((value) => value !== null && value !== '').length,
-};
-
-const OVER_CELLS = ['SUM', 'AVERAGE', 'PRODUCT', 'SUMPRODUCT', 'MIN', 'MAX'];
-
 /** Counts formulas on demand. A mistake in one cell shows in every cell that counts with it, also where a cell needs itself. */
-export function calculator(book: Book, Parser: Parser | undefined) {
+export function calculator(book: Book, functions: Functions | undefined) {
     const done = new Map<string, Cell | Error>();
     // A parser cannot begin a formula in the middle of another one, so each depth has its own.
     const parsers: FormulaParser[] = [];
@@ -51,18 +36,22 @@ export function calculator(book: Book, Parser: Parser | undefined) {
 
     function read(sheet: string, row: number, column: number): Cell | Error {
         const cell = book.sheets.find((item) => item.name === sheet)?.rows[row - 1]?.[column - 1] ?? null;
-        if (!isFormula(cell) || !Parser) {
+        if (!isFormula(cell)) {
             return cell;
+        }
+        // The functions are still on their way.
+        if (!functions) {
+            return null;
         }
         const key = `${sheet}!${row}:${column}`;
         if (!done.has(key)) {
-            done.set(key, new Parser.FormulaError('↻'));
-            const parser = (parsers[depth] ??= parserFor(Parser));
+            done.set(key, new functions.FormulaError('↻'));
+            const parser = (parsers[depth] ??= functions.parserFor({ onCell, onRange }));
             depth++;
             try {
                 done.set(key, parser.parse(cell.slice(1), { sheet, row, col: column }) as Cell | Error);
             } catch (error) {
-                done.set(key, error instanceof Error ? error : new Parser.FormulaError('#ERROR!'));
+                done.set(key, error instanceof Error ? error : new functions.FormulaError('#ERROR!'));
             }
             depth--;
         }
@@ -70,31 +59,19 @@ export function calculator(book: Book, Parser: Parser | undefined) {
         return done.get(key) ?? null;
     }
 
-    function parserFor(Known: Parser) {
-        const parser = new Known({
-            functions: MISSING,
-            onCell: ({ sheet, row, col }) => read(sheet, row, col),
-            onRange: ({ sheet, from, to }) => {
-                const rows = book.sheets.find((item) => item.name === sheet)?.rows.length ?? 0;
-                const values: (Cell | Error)[][] = [];
-                for (let row = from.row; row <= Math.min(to.row, rows); row++) {
-                    values.push([]);
-                    for (let column = from.col; column <= Math.min(to.col, 200); column++) {
-                        values[values.length - 1].push(read(sheet, row, column));
-                    }
-                }
+    const onCell = ({ sheet, row, col }: Position) => read(sheet, row, col);
 
-                return values;
-            },
-        });
-        // By itself the library leaves a mistake out of the sum, and a wrong total looks right.
-        for (const name of OVER_CELLS) {
-            const count = parser.functions[name];
-            parser.functions[name] = (...args) =>
-                valuesOf(args).find((value) => value instanceof Error) ?? count(...args);
+    function onRange({ sheet, from, to }: { sheet: string; from: Position; to: Position }) {
+        const rows = book.sheets.find((item) => item.name === sheet)?.rows.length ?? 0;
+        const values: (Cell | Error)[][] = [];
+        for (let row = from.row; row <= Math.min(to.row, rows); row++) {
+            values.push([]);
+            for (let column = from.col; column <= Math.min(to.col, 200); column++) {
+                values[values.length - 1].push(read(sheet, row, column));
+            }
         }
 
-        return parser;
+        return values;
     }
 
     return read;

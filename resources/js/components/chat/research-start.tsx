@@ -5,10 +5,10 @@ import { IconButton } from '@/components/icon-button';
 import { Segments } from '@/components/segments';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { reason, send } from '@/lib/http';
 import { locale, t, tn } from '@/lib/i18n';
 import type { FileCard, Outline, ResearchLevel, ResearchSize, Wish } from '@/types';
@@ -45,6 +45,19 @@ interface ResearchStartProps {
 
 const LEVELS: ResearchLevel[] = ['less', 'usual', 'more'];
 const NO_PLAN: Outline = { parts: [], assumptions: [] };
+const BUSY_MS = 5000;
+
+interface Left {
+    question: string;
+    picked?: ResearchSize;
+    money: ResearchLevel;
+    time: ResearchLevel;
+    researcher?: number;
+    plan?: Outline;
+}
+
+/** A window closed by accident opens with the same choice, and its outline is not asked from the model again. */
+let left: Left | undefined;
 
 function percent(share: number) {
     const digits = share < 30 ? 1 : 0;
@@ -56,15 +69,20 @@ function percent(share: number) {
 export function ResearchStart({ asked, onStart, onClose }: ResearchStartProps) {
     const [offer, setOffer] = useState<Offer>();
     const [problem, setProblem] = useState<string>();
-    const [picked, setPicked] = useState<ResearchSize>();
-    const [money, setMoney] = useState<ResearchLevel>('usual');
-    const [time, setTime] = useState<ResearchLevel>('usual');
-    const [researcher, setResearcher] = useState<number>();
-    const [plan, setPlan] = useState<Outline>();
-    const [planning, setPlanning] = useState(false);
-    const start = useRef<HTMLButtonElement>(null);
     const { chatUid, modelId, text, temporary } = asked;
     const files = asked.files.map((file) => file.uid).join();
+    const question = JSON.stringify([chatUid, text, files, temporary]);
+    const [before] = useState(left?.question === question ? left : undefined);
+    const [picked, setPicked] = useState(before?.picked);
+    const [money, setMoney] = useState<ResearchLevel>(before?.money ?? 'usual');
+    const [time, setTime] = useState<ResearchLevel>(before?.time ?? 'usual');
+    const [researcher, setResearcher] = useState(before?.researcher);
+    const [plan, setPlan] = useState(before?.plan);
+    const [planning, setPlanning] = useState(false);
+    const [asks, setAsks] = useState(0);
+    const start = useRef<HTMLButtonElement>(null);
+    const busy = Boolean(offer?.busy);
+    const planned = before?.plan !== undefined;
 
     useEffect(() => {
         const abort = new AbortController();
@@ -86,9 +104,22 @@ export function ResearchStart({ asked, onStart, onClose }: ResearchStartProps) {
             .catch((error: unknown) => !abort.signal.aborted && setProblem(reason(error)));
 
         return () => abort.abort();
-    }, [chatUid, modelId, researcher, text, files]);
+    }, [chatUid, modelId, researcher, text, files, asks]);
+
+    // Nobody tells this window that the other research is over.
+    useEffect(() => {
+        if (!busy) {
+            return;
+        }
+        const timer = setInterval(() => setAsks((count) => count + 1), BUSY_MS);
+
+        return () => clearInterval(timer);
+    }, [busy]);
 
     useEffect(() => {
+        if (planned) {
+            return;
+        }
         const abort = new AbortController();
         const question = { chat: chatUid, content: text || t('Look into the attached files'), temporary };
         send<Outline>('POST', '/research/plan', question, abort.signal)
@@ -97,7 +128,7 @@ export function ResearchStart({ asked, onStart, onClose }: ResearchStartProps) {
             .catch(() => !abort.signal.aborted && setPlan((mine) => mine ?? NO_PLAN));
 
         return () => abort.abort();
-    }, [chatUid, text, temporary]);
+    }, [chatUid, text, temporary, planned]);
 
     const size = picked ?? offer?.size ?? 'short';
     const terms = offer?.sizes.find((candidate) => candidate.size === size);
@@ -109,6 +140,7 @@ export function ResearchStart({ asked, onStart, onClose }: ResearchStartProps) {
         }
         const parts = (plan?.parts ?? []).filter((part) => part.trim()).slice(0, terms.parts);
         const assumptions = (plan?.assumptions ?? []).filter((line) => line.trim());
+        left = undefined;
         onStart({
             size,
             money,
@@ -119,8 +151,13 @@ export function ResearchStart({ asked, onStart, onClose }: ResearchStartProps) {
         });
     }
 
+    function close() {
+        left = { question, picked, money, time, researcher, plan: plan === NO_PLAN ? undefined : plan };
+        onClose();
+    }
+
     return (
-        <Dialog open onOpenChange={(open) => !open && onClose()}>
+        <Dialog open onOpenChange={(open) => !open && close()}>
             <DialogContent
                 initialFocus={start}
                 className="gap-5 max-sm:top-auto max-sm:bottom-0 max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none max-sm:pb-[max(1.25rem,env(safe-area-inset-bottom))]"
@@ -299,13 +336,16 @@ function Lines({ label, add, lines, most, sorted = false, onChange }: LinesProps
         <ul className="flex flex-col gap-2">
             {lines.map((line, index) => (
                 <li key={index} className="flex items-center gap-1">
-                    <Input
+                    <Textarea
                         aria-label={sorted ? `${label} ${index + 1}` : label}
                         dir="auto"
+                        rows={1}
                         maxLength={200}
+                        className="min-h-10 resize-none"
                         autoFocus={line === ''}
                         value={line}
-                        onChange={(event) => onChange(lines.with(index, event.target.value))}
+                        onChange={(event) => onChange(lines.with(index, event.target.value.replaceAll('\n', ' ')))}
+                        onKeyDown={(event) => event.key === 'Enter' && event.preventDefault()}
                     />
                     {sorted && (
                         <IconButton label={t('Move up')} disabled={index === 0} onClick={() => raise(index)}>

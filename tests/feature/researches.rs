@@ -121,6 +121,14 @@ async fn one_model_searches_and_the_model_of_the_chat_writes(app: Application) -
             row("chat", "test-model", "platform_key")
         ]
     );
+    let file = app
+        .get(format!("/c/{uid}/messages/{}/download?format=md", answer["id"]))
+        .acting_as(&user)
+        .await
+        .text();
+    let sources = answer["sources"].as_array().unwrap();
+    let named = |number: usize| file.contains(&format!("<{}>", sources[number]["url"].as_str().unwrap()));
+    assert!(file.contains("**Sources**") && named(0) && !named(1), "{file}");
     let outside = db::query!(
         "SELECT count(*) FROM usage_calls WHERE NOT is_research AND kind <> 'embedding' AND origin <> 'house'"
     )

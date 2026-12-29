@@ -18,6 +18,7 @@ pub fn configure() -> ApplicationBuilder {
             ("CLERK_PUBLISHABLE_KEY", "pk_test_Y2xlcmsudGVzdCQ="),
             ("CLERK_SECRET_KEY", "sk_test_secret"),
             ("CLERK_WEBHOOK_SECRET", "whsec_c2VjcmV0"),
+            ("DB_CONNECTION", "sqlite"),
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("COMPARISON_PATIENCE", "3"),

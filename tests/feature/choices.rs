@@ -7,7 +7,7 @@ use laravel::http::client;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::support::{add_model, connect_model, person, start_chat};
+use crate::support::{add_model, connect_model, person, settled, start_chat};
 
 #[laravel::test]
 async fn a_person_chooses_who_draws_for_them(app: Application) -> laravel::Result<()> {
@@ -137,8 +137,9 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
         .scalar::<i64>()
         .await?;
     assert_eq!(second, Some(70_000_000));
-    // Nobody looked at these yet, so they work only for those who choose them.
+    // The operator has not opened them yet.
     assert!(AiModel::for_job(Job::Image).await.is_err());
+    assert!(choices::named(Job::Image, "draws").await.is_err());
     Ok(())
 }
 
@@ -185,9 +186,6 @@ async fn a_person_keeps_a_short_list_of_models(app: Application) -> laravel::Res
     let usual = connect_model().await;
     let rare = add_model("rare-model", "chat").await;
     let painter = add_model("painter", "image").await;
-    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {rare}")
-        .update()
-        .await?;
     let show = async |id: i64, shown: bool| {
         app.put(format!("/settings/picker/{id}"))
             .acting_as(&ann)
@@ -203,11 +201,9 @@ async fn a_person_keeps_a_short_list_of_models(app: Application) -> laravel::Res
             .collect())
     };
 
-    assert_eq!(list(&ann).await?, [usual]);
-    show(rare, true).await.assert_status(204);
     show(usual, false).await.assert_status(204);
     assert_eq!(list(&ann).await?, [rare]);
-    assert_eq!(list(&bob).await?, [usual]);
+    assert_eq!(list(&bob).await?, [usual, rare]);
 
     show(painter, true).await.assert_not_found();
     app.put(format!("/settings/picker/{rare}"))
@@ -218,6 +214,51 @@ async fn a_person_keeps_a_short_list_of_models(app: Application) -> laravel::Res
     accounts::close(ann).await?;
     let left = db::query!("SELECT count(*) FROM model_picks").scalar::<i64>().await?;
     assert_eq!(left, Some(0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn people_reach_only_the_models_the_operator_opened(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let usual = connect_model().await;
+    let (rare, painter) = (
+        add_model("rare-model", "chat").await,
+        add_model("painter", "image").await,
+    );
+    add_model("usual-painter", "image").await;
+    choices::choose(user.id, Job::Chat, Some(rare)).await?;
+    choices::choose(user.id, Job::Image, Some(painter)).await?;
+    let uid = start_chat(&app, &user, "Hello").await;
+    settled(&app, &user, &uid).await;
+    choices::offered(Job::Research, rare).await?;
+
+    db::query!("UPDATE ai_models SET featured = 0 WHERE id IN ({rare}, {painter})")
+        .update()
+        .await?;
+
+    let models = AiModel::for_chat(Some(user.id)).await?;
+    assert_eq!(models.iter().map(|model| model.id).collect::<Vec<_>>(), [usual]);
+    assert_eq!(choices::model(user.id, Job::Chat).await?.id, usual);
+    assert_eq!(choices::model(user.id, Job::Image).await?.slug, "usual-painter");
+    assert!(choices::choose(user.id, Job::Image, Some(painter)).await.is_err());
+    assert!(AiModel::pick(Some(rare)).await.is_err());
+    assert!(choices::offered(Job::Research, rare).await.is_err());
+
+    app.post(format!("/c/{uid}/messages"))
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-compare", "content": "Hi", "compare": [usual, rare] }))
+        .await
+        .assert_status(409);
+    app.put(format!("/settings/picker/{rare}"))
+        .acting_as(&user)
+        .json(json!({ "shown": true }))
+        .await
+        .assert_not_found();
+    app.patch(format!("/c/{uid}"))
+        .acting_as(&user)
+        .json(json!({ "model_id": rare }))
+        .await
+        .assert_status(409);
     Ok(())
 }
 

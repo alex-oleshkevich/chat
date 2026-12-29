@@ -73,6 +73,7 @@ const forms = {
         parts: ['How much do small kilns cost?', 'What power do they need?', 'Which ones last?'],
         assumptions: ['The kiln stands in a flat'],
     },
+    summary: { summary: '- They take cups and mugs, 12 kinds\n- Open: what to make first' },
     title: { title: 'What to take to the fair' },
     rows: {
         rows: [

@@ -129,6 +129,8 @@ pub async fn may_open_file(chat_id: i64, file_id: i64) -> laravel::Result<bool> 
            f.chat_id = c.id
            OR EXISTS (SELECT 1 FROM message_files t JOIN messages m ON m.id = t.message_id WHERE t.file_id = f.id AND m.chat_id = c.id)
            OR EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id AND b.folder_id = c.folder_id)
+           OR EXISTS (SELECT 1 FROM message_files t JOIN messages m ON m.id = t.message_id JOIN chats o ON o.id = m.chat_id
+             WHERE t.file_id = f.id AND o.folder_id = c.folder_id AND o.user_id = c.user_id AND o.deleted_at IS NULL)
            OR NOT EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id)))"
     )
     .scalar::<bool>()
@@ -143,7 +145,7 @@ pub async fn may_open_artifact(chat_id: i64, artifact_id: i64) -> laravel::Resul
         "SELECT EXISTS (SELECT 1 FROM chats c JOIN artifacts a ON a.id = {artifact_id} WHERE c.id = {chat_id} AND (
            a.chat_id = c.id
            OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.pointed ->> 'artifact' = a.uid)
-           OR EXISTS (SELECT 1 FROM artifact_borders b WHERE b.artifact_id = a.id AND b.folder_id = c.folder_id)
+           OR (NOT a.apart AND EXISTS (SELECT 1 FROM artifact_borders b WHERE b.artifact_id = a.id AND b.folder_id = c.folder_id))
            OR NOT EXISTS (SELECT 1 FROM artifact_borders b WHERE b.artifact_id = a.id)))"
     )
     .scalar::<bool>()

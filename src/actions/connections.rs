@@ -21,8 +21,6 @@ use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
-/// What we offer to connect.
-pub const CATALOG: &str = include_str!("../../resources/connectors.json");
 const CALL_IN: std::time::Duration = std::time::Duration::from_secs(150);
 const RESULT_CHARS: usize = 60_000;
 const SCREEN_BYTES: usize = 3_000_000;
@@ -44,7 +42,6 @@ pub struct Connection {
     /// The kind of the service. It is shown while there is no logo.
     pub icon: String,
     pub logo: String,
-    #[serde(skip)]
     pub auth: String,
     pub status: String,
     pub problem: Option<String>,
@@ -87,6 +84,8 @@ pub struct NewConnection<'a> {
     pub name: &'a str,
     pub url: &'a str,
     pub icon: &'a str,
+    /// How the person says the service is entered. Without it the service is asked.
+    pub auth: Option<&'a str>,
     pub key: Option<&'a str>,
     pub header: Option<&'a str>,
 }
@@ -155,12 +154,6 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
     let secret = Secret::with_key(new.key, new.header);
     let opened = connectors::open(0, &url, &secret, false).await;
     let auth = match &opened {
-        Ok(_) if new.key.is_some() => "key",
-        Ok(_) => "none",
-        Err(Trouble::Login(_)) if new.key.is_none() => "oauth",
-        Err(Trouble::Login(_)) => {
-            laravel::abort!(422, "{}", lang::get!("The service did not accept this key."));
-        }
         Err(Trouble::Down(reason)) => {
             tracing::info!(reason, "no connector at the address");
             laravel::abort!(
@@ -169,6 +162,14 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
                 lang::get!("There is no connector at this address. Check it with the service.")
             );
         }
+        _ if new.auth == Some("oauth") => "oauth",
+        Ok(_) if new.key.is_some() => "key",
+        Ok(_) => "none",
+        Err(Trouble::Login(_)) if new.key.is_some() => return Err(wrong_key()),
+        Err(Trouble::Login(_)) if new.auth == Some("none") => {
+            laravel::abort!(422, "{}", lang::get!("This service wants you to sign in."));
+        }
+        Err(Trouble::Login(_)) => "oauth",
     };
 
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
@@ -189,22 +190,41 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
     .await?
     .or_abort(500)?;
 
-    match opened {
-        Ok(client) => {
+    let challenge = match opened {
+        Ok(client) if auth != "oauth" => {
             learn(id, &client).await?;
 
-            Ok(Added::Ready(uid))
+            return Ok(Added::Ready(uid));
         }
-        Err(Trouble::Login(challenge)) => match connectors::start_login(id, user_id, &url, challenge).await {
-            Ok(address) => Ok(Added::Login { uid, address }),
-            Err(error) => {
-                db::query!("DELETE FROM connections WHERE id = {id}").delete().await?;
+        Err(Trouble::Login(challenge)) => challenge,
+        _ => None,
+    };
+    match connectors::start_login(id, user_id, &url, challenge).await {
+        Ok(address) => Ok(Added::Login { uid, address }),
+        Err(error) => {
+            db::query!("DELETE FROM connections WHERE id = {id}").delete().await?;
 
-                Err(error)
-            }
-        },
-        Err(Trouble::Down(_)) => Err(laravel::abort(502)),
+            Err(error)
+        }
     }
+}
+
+fn wrong_key() -> laravel::Error {
+    laravel::abort_with(422, lang::get!("The service did not accept this key."))
+}
+
+/// The old key stays until the service has accepted the new one.
+pub async fn replace_key(connection: &Connection, key: &str) -> laravel::Result<()> {
+    laravel::abort_unless(connection.auth == "key", 422)?;
+    let secret = Secret::of(connection.id).await?.rekeyed(key);
+    let client = match connectors::open(connection.id, &connection.url, &secret, false).await {
+        Ok(client) => client,
+        Err(Trouble::Login(_)) => return Err(wrong_key()),
+        Err(Trouble::Down(_)) => laravel::abort!(422, "{}", lang::get!("The service does not answer.")),
+    };
+    secret.save(connection.id).await?;
+
+    learn(connection.id, &client).await
 }
 
 fn given_name(client: &Client) -> Option<String> {

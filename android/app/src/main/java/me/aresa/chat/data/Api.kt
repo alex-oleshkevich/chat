@@ -1,5 +1,6 @@
 package me.aresa.chat.data
 
+import android.os.LocaleList
 import android.webkit.MimeTypeMap
 import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
@@ -15,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import me.aresa.chat.BuildConfig
 import me.aresa.chat.data.Words.t
 import okhttp3.Call
@@ -63,6 +65,8 @@ object Api {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
+            // A new person gets the language of the phone.
+            .addInterceptor { it.proceed(it.request().newBuilder().header("Accept-Language", LocaleList.getDefault().toLanguageTags()).build()) }
             .build()
 
     /** The stream of a chat is quiet for as long as nobody writes. */
@@ -217,6 +221,7 @@ fun Any?.toJson(): JsonElement =
         is Boolean -> JsonPrimitive(this)
         is Number -> JsonPrimitive(this)
         is Depth -> JsonPrimitive(name.lowercase())
+        is Wish -> Api.json.encodeToJsonElement(this)
         is Map<*, *> -> JsonObject(filterValues { it != null }.entries.associate { (key, value) -> "$key" to value.toJson() })
         is Iterable<*> -> JsonArray(map { it.toJson() })
         else -> JsonPrimitive(toString())

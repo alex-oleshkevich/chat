@@ -9,7 +9,7 @@ use zip::write::{SimpleFileOptions, StreamWriter, ZipWriter};
 use crate::actions::artifacts::Artifact;
 use crate::actions::files::{self, StoredFile};
 use crate::actions::memory::Memory;
-use crate::actions::{exports, folders, skills};
+use crate::actions::{exports, folders, forks, skills};
 use crate::models::{Seat, User};
 
 const LONGEST_NAME: usize = 80;
@@ -115,7 +115,9 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
                 exports::markdown_of(id, &title, head_id).await?.as_bytes(),
             )
             .await?;
-        let whole = serde_json::json!({ "title": title, "created_at": created_at, "messages": lines });
+        let whole = serde_json::json!({
+            "title": title, "created_at": created_at, "brief": forks::brief_of(id).await?, "messages": lines
+        });
         parcel
             .put("chats-json", &title, "json", &serde_json::to_vec_pretty(&whole)?)
             .await?;

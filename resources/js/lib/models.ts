@@ -20,10 +20,10 @@ export const showModel = (id: number, shown: boolean) => save(`/settings/picker/
 export const chooseModel = (role: string, model_id: number | null) =>
     save(`/settings/models/${role}`, { model_id }, ['models', 'choices']);
 
-/** The short list of the person, or what we recommend when nothing else is left in it. */
+/** The short list of the person, or every model when nothing else is left in it. */
 export function offered(models: Model[], except?: string | null) {
     const others = models.filter((model) => model.name !== except);
     const short = others.filter((model) => model.shown);
 
-    return short.length > 0 ? short : others.filter((model) => model.featured);
+    return short.length > 0 ? short : others;
 }

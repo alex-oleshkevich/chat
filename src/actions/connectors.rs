@@ -45,6 +45,14 @@ impl Secret {
         }
     }
 
+    /// The same door with another key.
+    pub fn rekeyed(self, key: &str) -> Self {
+        Self {
+            key: Some(key.to_owned()),
+            ..self
+        }
+    }
+
     pub fn seal(&self) -> laravel::Result<String> {
         crypt::encrypt_string(&serde_json::to_string(self)?)
     }
@@ -61,7 +69,7 @@ impl Secret {
         }
     }
 
-    async fn save(&self, connection_id: i64) -> laravel::Result<()> {
+    pub async fn save(&self, connection_id: i64) -> laravel::Result<()> {
         let sealed = self.seal()?;
         db::query!("UPDATE connections SET secret_cipher = {sealed} WHERE id = {connection_id}")
             .update()

@@ -16,10 +16,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,8 +32,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +59,7 @@ import me.aresa.chat.data.Block
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.blocksOf
 import me.aresa.chat.data.children
+import me.aresa.chat.data.placeOf
 import me.aresa.chat.data.wordsOf
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -75,12 +84,32 @@ import org.commonmark.node.Heading as Headline
 /** Called with the number of a source and the words that rest on it. */
 typealias Cite = (Int, String) -> Unit
 
+/** The only addresses that may be opened, or null when any may. */
+private val LocalLinks = compositionLocalOf<Set<String>?> { null }
+
+/** Words of the text to light and to go to. Only the first place that says them counts. */
+class Quote(val words: String) {
+    private var isFound = false
+
+    fun placeIn(text: String) = if (isFound) null else placeOf(text, words)?.also { isFound = true }
+}
+
+private val LocalQuote = compositionLocalOf<Quote?> { null }
+
 @Composable
-fun Markdown(text: String, isGrowing: Boolean = false, onCite: Cite? = null) {
+fun Markdown(
+    text: String,
+    isGrowing: Boolean = false,
+    onCite: Cite? = null,
+    links: Set<String>? = null,
+    quote: Quote? = null,
+) {
     val blocks = remember(text, isGrowing) { blocksOf(text, isGrowing) }
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (block in blocks) BlockView(block, onCite)
+    CompositionLocalProvider(LocalLinks provides links, LocalQuote provides quote) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (block in blocks) BlockView(block, onCite)
+            }
         }
     }
 }
@@ -93,8 +122,9 @@ private fun BlockView(block: Block, onCite: Cite?) = Part(block.node, onCite)
 private fun Part(node: Node, onCite: Cite?) {
     when (node) {
         is Headline ->
-            Txt(
-                inline(node, onCite),
+            Words(
+                node,
+                onCite,
                 Modifier.padding(top = 6.dp).semantics { heading() },
                 if (node.level <= 2) Size.TITLE else Size.BODY,
                 Weight.BOLD,
@@ -114,7 +144,7 @@ private fun Part(node: Node, onCite: Cite?) {
         is IndentedCodeBlock -> CodeView(node.literal.trimEnd('\n'), "")
         is TableBlock -> TableView(node, onCite)
         is ThematicBreak -> Rule(0.dp, Modifier.padding(vertical = 6.dp))
-        else -> Txt(inline(node, onCite))
+        else -> Words(node, onCite)
     }
 }
 
@@ -132,17 +162,59 @@ private fun Points(list: Node, onCite: Cite?, mark: (Int) -> String) {
     }
 }
 
+@Composable
+private fun Words(
+    node: Node,
+    onCite: Cite?,
+    modifier: Modifier = Modifier,
+    size: Size = Size.BODY,
+    weight: Weight = Weight.NORMAL,
+    color: Color = colors.text,
+) {
+    val text = inline(node, onCite)
+    val quote = LocalQuote.current
+    val place = remember(text, quote) { quote?.placeIn(text.text) }
+    if (place == null) {
+        Txt(text, modifier, size, weight, color)
+        return
+    }
+    val here = remember { BringIntoViewRequester() }
+    val room = with(LocalDensity.current) { ROOM_AROUND.toPx() }
+    LaunchedEffect(quote) { here.bringIntoView(Rect(0f, -room, 1f, room)) }
+    val lit = SpanStyle(background = colors.mark)
+    Txt(
+        buildAnnotatedString {
+            append(text)
+            addStyle(lit, place.first, place.last + 1)
+        },
+        modifier.bringIntoViewRequester(here),
+        size,
+        weight,
+        color,
+    )
+}
+
+/** What stands over a quote must not cover it. */
+private val ROOM_AROUND = 140.dp
+
 private val CITED = Regex("""\[(\d{1,3})]""")
 
 @Composable
 private fun inline(node: Node, onCite: Cite?): AnnotatedString {
     val context = LocalContext.current
     val colors = colors
+    val links = LocalLinks.current
 
-    return remember(node, onCite, colors) { Inline(context, colors, onCite, wordsOf(node)).of(node) }
+    return remember(node, onCite, colors, links) { Inline(context, colors, onCite, links, wordsOf(node)).of(node) }
 }
 
-private class Inline(val context: Context, val colors: Colors, val onCite: Cite?, val sentence: String) {
+private class Inline(
+    val context: Context,
+    val colors: Colors,
+    val onCite: Cite?,
+    val links: Set<String>?,
+    val sentence: String,
+) {
     private val linked = TextLinkStyles(SpanStyle(color = colors.brand))
     private val cited =
         TextLinkStyles(
@@ -169,8 +241,11 @@ private class Inline(val context: Context, val colors: Colors, val onCite: Cite?
         }
     }
 
-    private fun AnnotatedString.Builder.link(address: String, content: AnnotatedString.Builder.() -> Unit) =
+    /** A page may talk the model into a link that carries away what it knows, so a report links only to its sources. */
+    private fun AnnotatedString.Builder.link(address: String, content: AnnotatedString.Builder.() -> Unit) {
+        if (links != null && address !in links) return content()
         withLink(LinkAnnotation.Clickable("link", linked) { context.follow(address) }) { content() }
+    }
 
     /** Sources are marked only in answers that have them. */
     private fun AnnotatedString.Builder.words(text: String) {
@@ -246,8 +321,9 @@ private fun TableView(table: Node, onCite: Cite?) {
                     widths.forEachIndexed { column, width ->
                         Box(Modifier.width((width + spare).dp).padding(end = 8.dp, top = 8.dp, bottom = 8.dp)) {
                             row.getOrNull(column)?.let {
-                                Txt(
-                                    inline(it, onCite),
+                                Words(
+                                    it,
+                                    onCite,
                                     size = Size.SMALL,
                                     weight = if (column == 0 && index > 0) Weight.MEDIUM else Weight.NORMAL,
                                     color = if (index == 0) colors.muted else colors.text,

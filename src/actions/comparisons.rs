@@ -259,7 +259,7 @@ struct Found {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Schema)]
 pub struct Row {
-    /// What the answers disagree about, in two to five words.
+    /// What the answers disagree about, in two to five words, in the language of the question.
     pub about: String,
     /// One entry for every answer, in their order.
     pub said: Vec<Said>,
@@ -269,7 +269,7 @@ pub struct Row {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Schema)]
 pub struct Said {
-    /// What this answer says about it, in at most twelve words.
+    /// What this answer says about it, in at most twelve words, in the language of the question.
     pub words: String,
     /// The exact words of the answer that say so. Empty when it does not speak of it.
     pub quote: String,
@@ -317,6 +317,8 @@ pub async fn differences(user: &User, seat: &Seat, chat_id: i64, id: i64) -> lar
         let said: String = answer.content.chars().take(ANSWER_CHARS).collect();
         words.push_str(&format!("\n<answer number=\"{number}\">\n{said}\n</answer>"));
     }
+    // Fast models forget the language of the question behind English rules and a long text.
+    words.push_str("\n\nWrite every `about` and `words` in the language of the <question>, not in English unless it is asked in English.");
     let work = Work {
         user,
         seat,

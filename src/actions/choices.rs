@@ -32,7 +32,6 @@ pub struct Offer {
     id: i64,
     name: String,
     maker: String,
-    featured: bool,
     /// The part of the plan one picture, scene, song or page read aloud takes.
     percent: Option<f64>,
 }
@@ -60,14 +59,13 @@ pub async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
     let units = if job == Job::Video { SCENE_SECONDS } else { 1 };
 
     db::query!(
-        "WITH fit AS (SELECT * FROM available_models WHERE purpose = {purpose} AND problem IS NULL AND (sees_images OR NOT {edits})
-             AND (NOT {research} OR (uses_tools AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT LIKE '%:free')))
-         SELECT f.id, f.name, f.featured,
-           CASE f.kind WHEN 'openrouter' THEN substr(f.slug, 1, max(instr(f.slug, '/') - 1, 0)) ELSE '' END AS maker,
+        "SELECT f.id, f.name,
+           CASE f.kind WHEN 'openrouter' THEN ltrim(substr(f.slug, 1, max(instr(f.slug, '/') - 1, 0)), '~') ELSE '' END AS maker,
            CASE WHEN {inside} > 0 THEN 0.1 * f.unit_nano * {units} * k.permille / {inside} END AS percent
-         FROM fit f LEFT JOIN markups k ON k.kind = f.purpose
-         WHERE f.featured OR f.name NOT IN (SELECT name FROM fit WHERE featured)
-         ORDER BY f.featured DESC, f.name"
+         FROM available_models f LEFT JOIN markups k ON k.kind = f.purpose
+         WHERE f.purpose = {purpose} AND f.featured AND f.problem IS NULL AND (f.sees_images OR NOT {edits})
+           AND (NOT {research} OR (f.uses_tools AND coalesce(f.context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND f.slug NOT LIKE '%:free'))
+         ORDER BY f.name"
     )
     .select_as()
     .await
@@ -76,7 +74,7 @@ pub async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
 async fn chosen(user_id: i64, job: Job) -> laravel::Result<Option<AiModel>> {
     db::query!(
         "SELECT m.* FROM model_choices c JOIN available_models m ON m.id = c.model_id
-         WHERE c.user_id = {user_id} AND c.role = {job} AND m.problem IS NULL"
+         WHERE c.user_id = {user_id} AND c.role = {job} AND m.featured AND m.problem IS NULL"
     )
     .select_one_as()
     .await
@@ -114,7 +112,7 @@ pub async fn choose(user_id: i64, job: Job, model_id: Option<i64>) -> laravel::R
 pub async fn show(user_id: i64, model_id: i64, shown: bool) -> laravel::Result<()> {
     let done = db::query!(
         "INSERT INTO model_picks (user_id, model_id, shown)
-         SELECT {user_id}, id, {shown} FROM available_models WHERE id = {model_id} AND purpose = 'chat'
+         SELECT {user_id}, id, {shown} FROM available_models WHERE id = {model_id} AND purpose = 'chat' AND featured
          ON CONFLICT (user_id, model_id) DO UPDATE SET shown = excluded.shown"
     )
     .update()
@@ -154,7 +152,7 @@ pub async fn named(job: Job, words: &str) -> laravel::Result<AiModel> {
             let name = format!("{} {}", offer.maker, offer.name).to_lowercase();
             words.split_whitespace().all(|word| name.contains(word))
         })
-        .min_by_key(|offer| (!offer.featured, offer.name.len()));
+        .min_by_key(|offer| offer.name.len());
     let Some(id) = found.map(|offer| offer.id) else {
         let names: Vec<&str> = offers.iter().map(|offer| offer.name.as_str()).collect();
         laravel::abort!(422, "There is no such model here. There are: {}.", names.join(", "));

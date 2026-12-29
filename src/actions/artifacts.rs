@@ -366,8 +366,11 @@ async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>>
     for uid in named {
         let file: Option<StoredFile> = db::query!(
             "SELECT f.id, f.uid, f.name, f.mime, f.kind, f.bytes, f.width, f.height, f.origin, f.text, f.note
-             FROM files f JOIN artifacts a ON a.user_id = f.user_id AND a.workspace_id = f.workspace_id
-             WHERE a.id = {id} AND f.uid = {uid} AND f.kind = 'image' AND f.deleted_at IS NULL"
+             FROM artifacts a JOIN files f ON f.uid = {uid} AND f.kind = 'image' AND f.deleted_at IS NULL
+             WHERE a.id = {id} AND ((a.user_id = f.user_id AND a.workspace_id = f.workspace_id) OR EXISTS (
+               SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id
+                 JOIN chat_access x ON x.chat_id = m.chat_id AND x.user_id = a.user_id
+               WHERE mf.file_id = f.id AND m.chat_id = a.chat_id))"
         )
         .select_one_as()
         .await?;
