@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import me.aresa.chat.ChatApp
 import me.aresa.chat.R
@@ -437,6 +438,7 @@ private fun rememberPickers(writing: Writing): Pickers {
 private class Dictating {
     var dictation by mutableStateOf<Dictation?>(null)
     var isBusy by mutableStateOf(false)
+    var beginning: Job? = null
     val isListening get() = dictation != null
     var press: () -> Unit = {}
     var talk: (() -> Unit) -> Unit = {}
@@ -463,6 +465,7 @@ private fun rememberDictating(writing: Writing): Dictating {
         }
     }
     state.talk = { open ->
+        state.beginning?.cancel()
         state.dictation?.drop()
         state.dictation = null
         withMicrophone(open)
@@ -471,9 +474,18 @@ private fun rememberDictating(writing: Writing): Dictating {
         val going = state.dictation
         if (going == null) {
             withMicrophone {
-                runCatching {
-                    Dictation(context, scope) { Toaster.show(t("The recording is long enough. Finish it.")) }
-                }.onSuccess { state.dictation = it }.onFailure { Toaster.show(reason(it)) }
+                state.isBusy = true
+                state.beginning =
+                    scope.launch {
+                        try {
+                            attempt {
+                                state.dictation =
+                                    Dictation.begin(context, scope) { Toaster.show(t("The recording is long enough. Finish it.")) }
+                            }
+                        } finally {
+                            state.isBusy = false
+                        }
+                    }
             }
         } else {
             state.dictation = null

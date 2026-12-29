@@ -125,6 +125,7 @@
     ":input in, :output out per million": ":input вхід, :output вихід за мільйон",
     ":inviter shares a skill with you": ":inviter ділиться з вами вмінням",
     "A skill can be shared with :count people at most.": "Умінням можна поділитися щонайбільше з :count людьми.",
+    "The microphone does not respond. Try again.": "Мікрофон не відповідає. Спробуйте ще раз.",
     "{inviter} shares a skill with you": "{inviter} ділиться з вами вмінням",
     ":model answered, :other was silent": "Відповіла :model, :other мовчала",
     ":name and :count more": ":name і ще :count",
