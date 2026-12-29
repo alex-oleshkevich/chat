@@ -31,13 +31,10 @@ class Group(val main: ChatItem, val forks: List<ChatItem>) {
 }
 
 fun groupsOf(chats: List<ChatItem>): List<Group> {
-    val known = chats.map { it.uid }.toSet()
+    val known = chats.associateBy { it.uid }
 
-    return chats.groupBy { chat -> chat.under?.takeIf { it in known } ?: chat.uid }.map { (uid, some) ->
-        // An older chat may have been read before the one above it moved.
-        val main = some.find { it.uid == uid } ?: some.first()
-        Group(main, some - main)
-    }
+    // An older chat may have been read before the one above it moved, so the way up is walked to its end.
+    return chats.groupBy { chat -> generateSequence(chat) { known[it.under] }.last() }.map { (main, some) -> Group(main, some - main) }
 }
 
 @Immutable

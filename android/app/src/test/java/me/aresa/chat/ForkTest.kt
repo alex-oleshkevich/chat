@@ -50,6 +50,13 @@ class ForkTest {
     }
 
     @Test
+    fun `a fork read before its chat went under another one stands there too`() {
+        val chats = listOf(ChatItem("first"), ChatItem("second", under = "first"), ChatItem("third", under = "second"))
+
+        assertEquals(listOf("second", "third"), groupsOf(chats).single().forks.map { it.uid })
+    }
+
+    @Test
     fun `the parts of the plan are added up`() {
         fun models(vararg percents: Double?) = percents.map { Model(1, "", answerPercent = it) }
 

@@ -5,14 +5,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -94,7 +95,7 @@ private sealed interface Entry {
     }
 }
 
-private fun rowsOf(group: Group, level: Int, closed: List<String>): List<Entry> {
+private fun rowsOf(group: Group, level: Int, closed: Set<String>): List<Entry> {
     val isOpen = group.main.uid !in closed
     val main = Entry.Chat(group.main, level, forks = group.forks, isOpen = isOpen)
 
@@ -102,7 +103,7 @@ private fun rowsOf(group: Group, level: Int, closed: List<String>): List<Entry> 
 }
 
 /** Pinned chats first, then by the days a person remembers. */
-private fun byAge(groups: List<Group>, closed: List<String>): List<Entry> {
+private fun byAge(groups: List<Group>, closed: Set<String>): List<Entry> {
     fun before(days: Long) =
         LocalDate.now().minusDays(days).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
@@ -184,7 +185,7 @@ private fun Shelves(current: String?, bottom: Dp) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val (opened, setOpened) = kept("folders", emptyList<Long>())
-    val (closed, setClosed) = kept("forks", emptyList<String>())
+    val (closed, setClosed) = kept("forks", emptySet<String>())
     val older = remember { mutableStateMapOf<Long?, Older>() }
     var isPulled by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<ChatItem?>(null) }
@@ -258,6 +259,9 @@ private fun Shelves(current: String?, bottom: Dp) {
 private suspend fun readOlder(last: ChatItem, older: MutableMap<Long?, Older>) {
     val folder = last.folderId?.let { "&folder=$it" }.orEmpty()
     val next = Api.get<List<ChatItem>>("/chats/older?before=${last.updatedAt}$folder")
+    // A chat that has moved since then stands in one list only.
+    val moved = next.map { it.uid }.toSet()
+    for ((place, list) in older.toMap()) older[place] = Older(list.chats.filter { it.uid !in moved }, list.isOver)
     older[last.folderId] = Older(older[last.folderId]?.chats.orEmpty() + next, next.size < PORTION)
 }
 
@@ -265,12 +269,14 @@ private fun entriesOf(
     side: Side,
     older: Map<Long?, Older>,
     opened: List<Long>,
-    closed: List<String>,
+    closed: Set<String>,
     current: String?,
 ): List<Entry> {
     val shelves = side.chats.groupBy { it.folderId }
 
-    fun chatsOf(folder: Long?) = (shelves[folder].orEmpty() + older[folder]?.chats.orEmpty()).distinctBy { it.uid }
+    val fresh = side.chats.map { it.uid }.toSet()
+
+    fun chatsOf(folder: Long?) = shelves[folder].orEmpty() + older[folder]?.chats.orEmpty().filter { it.uid !in fresh }
 
     fun moreOf(folder: Long?): List<Entry> {
         val known = shelves[folder].orEmpty()
@@ -341,34 +347,42 @@ private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) colors.fill else Color.Transparent)
-            .pressed(onMenu, t("More"), onClick)
-            .semantics { selected = isSelected }
-            .heightIn(min = 46.dp)
-            .padding(start = if (hasForks) indent - 12.dp else indent, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .height(IntrinsicSize.Min),
     ) {
         if (hasForks) {
             val label = t("Chats started from here")
             Box(
                 Modifier
-                    .size(42.dp, 46.dp)
+                    .padding(start = indent - 12.dp)
+                    .width(42.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
                     .toggleable(entry.isOpen, role = Role.Button) { onToggle() }
                     .semantics { contentDescription = label },
                 Alignment.Center,
             ) { Sign(if (entry.isOpen) R.drawable.chevron_down else R.drawable.chevron_right, 18.dp, colors.muted) }
-        } else if (entry.level == 0 || entry.isFork) {
-            val icon =
-                when {
-                    entry.isFork -> R.drawable.split
-                    chat.pinned -> R.drawable.pin
-                    chat.byTask -> R.drawable.repeat
-                    chat.forked -> R.drawable.split
-                    else -> R.drawable.message_square
-                }
-            Sign(icon, 18.dp, colors.muted)
-            Spacer(Modifier.width(12.dp))
         }
-        Row(Modifier.weight(1f), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(
+            Modifier
+                .weight(1f)
+                .pressed(onMenu, t("More"), onClick)
+                .semantics { selected = isSelected }
+                .heightIn(min = 46.dp)
+                .padding(start = if (hasForks) 0.dp else indent, end = 12.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (!hasForks && (entry.level == 0 || entry.isFork)) {
+                val icon =
+                    when {
+                        entry.isFork -> R.drawable.split
+                        chat.pinned -> R.drawable.pin
+                        chat.byTask -> R.drawable.repeat
+                        chat.forked -> R.drawable.split
+                        else -> R.drawable.message_square
+                    }
+                Sign(icon, 18.dp, colors.muted)
+            }
             Txt(
                 chat.title.ifEmpty { t("New chat") },
                 Modifier.weight(1f),

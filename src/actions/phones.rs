@@ -83,8 +83,8 @@ pub async fn send(user_id: i64, message: &Message) -> laravel::Result<()> {
         match answer {
             Ok(answer) if answer.successful() => {}
             Ok(answer) if is_gone(&answer.json().unwrap_or_default()) => {
-                tracing::warn!(user_id, "Firebase does not know a phone, so its address was removed");
                 remove(user_id, &token).await?;
+                tracing::warn!(user_id, "Firebase does not know a phone, so its address was removed");
             }
             Ok(answer) => {
                 let status = answer.status().as_u16();
