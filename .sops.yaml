@@ -1,0 +1,12 @@
+# Files in .secrets/ are encrypted with sops and age. The encrypted files are committed, the open ones never are.
+keys:
+  - &alex age1u7yj3etxy9qg4flxzppqf5v0eu39hxxf4nrd99x7mmn8a9z5lfwq5hctt5
+  # The machine that deploys: its private key is ~/.config/chat/age-deploy.txt
+  - &deploy age1wsp7m0szyp27vg3tau6qenc5lhrp8z5p8rpk6xsd9h37lnneus7qm322pn
+
+creation_rules:
+  - path_regex: ^\.secrets/.*$
+    key_groups:
+      - age:
+          - *alex
+          - *deploy
