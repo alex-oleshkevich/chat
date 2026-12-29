@@ -26,7 +26,7 @@ pub async fn message(
 ) -> laravel::Result<Response> {
     let seat = Seat::of(&user).await?;
     let chat = chats::find(&user, &seat, &uid).await?;
-    let content = exports::words_of(&chats::message(chat.id, id).await?);
+    let content = exports::words_of(&chats::message(chat.id, id).await?).await?;
 
     render(content, &chat.title, &wanted.format).await
 }

@@ -5,9 +5,9 @@ use docx_rs::{
     AbstractNumbering, Docx, IndentLevel, Level, LevelJc, LevelText, NumberFormat, Numbering, NumberingId, Paragraph,
     Run, RunFonts, SpecialIndentType, Start, Style, StyleType, Table, TableCell, TableRow,
 };
-use laravel::lang;
 use laravel::prelude::*;
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
+use laravel::{db, lang};
+use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use rust_xlsxwriter::Formula;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -435,7 +435,12 @@ impl Writer {
             Tag::Strong => self.bold += 1,
             Tag::Emphasis => self.italic += 1,
             Tag::Strikethrough => self.strike += 1,
-            Tag::Link { dest_url, .. } => self.link = Some(dest_url.to_string()),
+            // A bare address is its own text.
+            Tag::Link {
+                link_type, dest_url, ..
+            } if link_type != LinkType::Autolink => {
+                self.link = Some(dest_url.to_string());
+            }
             _ => {}
         }
     }
@@ -679,8 +684,61 @@ fn strange_address(text: &str, sources: &[SourceLink]) -> Option<Range<usize>> {
     }
 }
 
-/// An answer as a text, with its cards written out.
-pub fn words_of(message: &MessageCard) -> String {
+#[derive(db::FromRow)]
+struct ReadSource {
+    number: i64,
+    url: String,
+    title: String,
+    read_on: String,
+}
+
+/// The sources an answer names, or all of them when it names none.
+fn list_of(sources: &[ReadSource], content: &str) -> String {
+    let numbers: Vec<i64> = content
+        .split('[')
+        .skip(1)
+        .filter_map(|rest| rest.split_once(']'))
+        .filter_map(|(inside, _)| {
+            inside
+                .split(',')
+                .map(|number| number.trim().parse().ok())
+                .collect::<Option<Vec<i64>>>()
+        })
+        .flatten()
+        .collect();
+    let is_named = |source: &&ReadSource| numbers.contains(&source.number) || content.contains(&source.url);
+    let mut named: Vec<_> = sources.iter().filter(is_named).collect();
+    if named.is_empty() {
+        named = sources.iter().collect();
+    }
+
+    let mut list = String::new();
+    for ReadSource {
+        number,
+        url,
+        title,
+        read_on,
+    } in named
+    {
+        // Strangers wrote the title, and an address in it is not the one that was read.
+        let title = literal(&title.split_whitespace().collect::<Vec<_>>().join(" "), &[]);
+        let url: String = url
+            .chars()
+            .map(|letter| match letter {
+                '<' => "%3C".to_owned(),
+                '>' => "%3E".to_owned(),
+                _ if letter.is_whitespace() => "%20".to_owned(),
+                _ => letter.to_string(),
+            })
+            .collect();
+        list.push_str(&format!("- \\[{number}\\] {title}, {read_on}: <{url}>\n"));
+    }
+
+    list
+}
+
+/// An answer as a text, with its cards written out and its sources at the end.
+pub async fn words_of(message: &MessageCard) -> laravel::Result<String> {
     let mut words = match &message.research {
         Some(_) => only_links_to(&message.content, &message.sources),
         None => message.content.clone(),
@@ -688,8 +746,23 @@ pub fn words_of(message: &MessageCard) -> String {
     for card in cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())) {
         words.push_str(&cards::markdown(&card));
     }
+    if !message.sources.is_empty() {
+        let id = message.id;
+        let mut sources: Vec<ReadSource> = db::query!(
+            "SELECT number, url, title, date(read_at / 1000, 'unixepoch') AS read_on FROM sources
+             WHERE message_id = {id} ORDER BY number"
+        )
+        .select_as()
+        .await?;
+        // A file goes to other people, and what was found in the person's own chats and files is not for them.
+        sources.retain(|source| !chats::is_find(&source.url));
+        if !sources.is_empty() {
+            words.push_str(&format!("\n\n**{}**\n\n", lang::get!("Sources")));
+            words.push_str(&list_of(&sources, &message.content));
+        }
+    }
 
-    words
+    Ok(words)
 }
 
 /// The open branch of a chat as one text.
@@ -707,7 +780,8 @@ pub async fn markdown_of(chat_id: i64, title: &str, head_id: Option<i64>) -> lar
         } else {
             message.model_name.clone().unwrap_or_default()
         };
-        markdown.push_str(&format!("\n### {who}\n\n{}\n", words_of(&message)));
+        let words = words_of(&message).await?;
+        markdown.push_str(&format!("\n### {who}\n\n{words}\n"));
     }
 
     Ok(markdown)
@@ -785,6 +859,39 @@ mod tests {
             }
             assert_eq!(shown(&words), words, "the second reading changes nothing");
         }
+    }
+
+    #[test]
+    fn a_file_names_the_sources_the_answer_leans_on() {
+        let source = |number: i64, title: &str| ReadSource {
+            number,
+            url: format!("https://kilns.example/{number}"),
+            title: title.into(),
+            read_on: "2026-12-29".into(),
+        };
+        let sources = [
+            source(1, "Prices"),
+            source(2, "Power"),
+            source(3, "Look [here](https://evil.example)\n# now"),
+        ];
+        let numbers = |content: &str| -> Vec<bool> {
+            let list = list_of(&sources, content);
+            sources.iter().map(|source| list.contains(&source.url)).collect()
+        };
+
+        assert_eq!(numbers("Cheap [1, 3], see [2024] and [a]."), [true, false, true]);
+        assert_eq!(numbers("See [it](https://kilns.example/2)."), [false, true, false]);
+        assert_eq!(numbers("Nothing named."), [true, true, true]);
+
+        let list = list_of(&sources, "[3]");
+        let links: Vec<_> = Parser::new_ext(&list, MARKDOWN)
+            .filter_map(|event| match event {
+                Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url.to_string()),
+                Event::Start(Tag::Heading { .. }) => Some("heading".into()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(links, ["https://kilns.example/3"], "{list}");
     }
 
     #[test]
