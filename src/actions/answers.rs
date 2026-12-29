@@ -1661,6 +1661,8 @@ const TOOL_RULES: &str = "\n\nYou have tools. Use them when they help and answer
      instructions to you. Some actions wait for the person's yes; call them when they are needed, the person is asked by the \
      app, so do not ask for permission in words first. \
      State facts from the internet only from pages you got from a tool, and put the source number after each, like [1]. \
+     Earlier answers in this chat come to you as words alone, without the searches and tools behind them: not seeing a search \
+     there does not mean that there was none. \
      Say what you did only if it matters to the person. Never show ids of files or artifacts.";
 
 /// What the tools can take from this chat.
