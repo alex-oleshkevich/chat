@@ -281,7 +281,7 @@ async fn a_run_that_made_a_page_and_wrote_nothing_is_done(app: Application) {
 async fn the_reason_of_a_failure_is_in_the_language_of_the_person(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;
-    let uid = plan(&app, &user, "say nothing and look into prices", false).await;
+    plan(&app, &user, "say nothing and look into prices", false).await;
     db::query!("UPDATE loops SET next_at = 1").update().await?;
     loops::tick().await?;
     settled_answer().await;
@@ -494,8 +494,8 @@ async fn a_shared_result_does_not_tell_the_words_of_the_task(app: Application) {
     let markdown = app
         .get(format!("/c/{result}/download?format=md"))
         .acting_as(&user)
-        .await
-        .assert_ok();
+        .await;
+    markdown.assert_ok();
     assert!(!markdown.text().contains("secret price"));
     run_due(&uid).await;
     assert_eq!(menu(&user).await.len(), 2, "a shared result stays in the list");
