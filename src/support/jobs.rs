@@ -53,10 +53,16 @@ impl Job {
     async fn hand_over(&self, input: Vec<u8>) -> io::Result<Vec<u8>> {
         // Tests are a program of their own, and Cargo tells them where this one is.
         let program = env::var_os("CARGO_BIN_EXE_chat").map_or_else(env::current_exe, |path| Ok(path.into()))?;
-        // The limit must stand before the program starts, because its allocator takes a large area at once.
-        let mut child = Command::new("nice")
-            .args(["-n", "10", "prlimit", "--core=0"])
-            .args(self.most_memory().map(|most| format!("--data={most}")))
+        let mut command = Command::new("nice");
+        command.args(["-n", "10"]);
+        // macOS has no prlimit and does not hold a process to a limit of memory.
+        if cfg!(target_os = "linux") {
+            // The limit must stand before the program starts, because its allocator takes a large area at once.
+            command
+                .args(["prlimit", "--core=0"])
+                .args(self.most_memory().map(|most| format!("--data={most}")));
+        }
+        let mut child = command
             .arg(program)
             .arg(COMMAND)
             .arg(serde_json::to_string(self)?)

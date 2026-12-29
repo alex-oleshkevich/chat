@@ -59,7 +59,7 @@ One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop wit
 
 ## Files and exports
 
-Reading a PDF or an office file, drawing its scanned pages, making a PDF and writing Word or Excel is work on what strangers and models wrote. `support/jobs.rs` runs each such job as `chat job …`, a process of its own without secrets: 20 seconds, 256 MB, two at once, and it gives way to the server. A page has no limit of memory of its own, because its photographs need more. A file that was not read is kept and marked `no_text`. The limits come from `nice` and `prlimit`, which the image already has.
+Reading a PDF or an office file, drawing its scanned pages, making a PDF and writing Word or Excel is work on what strangers and models wrote. `support/jobs.rs` runs each such job as `chat job …`, a process of its own without secrets: 20 seconds, 256 MB, two at once, and it gives way to the server. A page has no limit of memory of its own, because its photographs need more. A file that was not read is kept and marked `no_text`. The limits come from `nice` and `prlimit`, which the image already has. macOS has no `prlimit`, so there a job has every limit but the one of memory.
 
 ## Money
 

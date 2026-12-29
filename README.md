@@ -55,6 +55,8 @@ A pushed tag builds the server for Linux x86_64 and macOS arm64, starts each bui
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
+On macOS the work with files has no limit of memory, so run a server for strangers on Linux.
+
 Each archive carries an attestation of the commit and workflow that built it:
 
 ```shell
