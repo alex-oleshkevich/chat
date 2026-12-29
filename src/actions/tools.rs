@@ -16,7 +16,7 @@ use crate::actions::chats::Depth;
 use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::exports;
-use crate::actions::files::{FileKind, StoredFile};
+use crate::actions::files::{FileKind, Scans, StoredFile};
 use crate::actions::folders::{self, FolderMemory, Place};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
@@ -485,6 +485,9 @@ fn without_text(file: &StoredFile, made_by: Option<String>) -> Value {
     let hint = match file.kind {
         FileKind::Image => {
             "A picture, there is no text in it. Put it into a page as <img src=\"file:ID\"> or give its id to make_image."
+        }
+        _ if !Scans::of(file).shown.is_empty() => {
+            "A scan. Its pages came as pictures together with the question. If you do not see them, say so."
         }
         _ => "There is no text in this file. Do not guess what is inside.",
     };

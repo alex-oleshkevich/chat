@@ -13,12 +13,15 @@ use tokio::time::{Instant, timeout_at};
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
+use crate::actions::skills::{Draft, Skill};
 use crate::actions::{accounts, choices, files, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::{Live, TYPING};
+
+const SKILLS_AT_HAND: usize = 4;
 
 #[laravel::query]
 pub struct NewChatPage {
@@ -125,14 +128,21 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
         Some(uid) => vec![files::find(&user, uid).await?.card()],
         None => Vec::new(),
     };
+    let known = skills::all(&user, &seat).await?;
     let skill = match &query.skill {
-        Some(uid) => Some(skills::find(&user, &seat, uid).await?),
+        Some(uid) => Some(known.iter().find(|skill| skill.uid == *uid).or_abort(404)?.clone()),
         None => None,
     };
+    let own: Vec<Skill> = known.into_iter().take(SKILLS_AT_HAND).collect();
+    let ready: Vec<Draft> = skills::ready_made()
+        .into_iter()
+        .filter(|draft| own.iter().all(|skill| skill.title != draft.title))
+        .take(SKILLS_AT_HAND - own.len())
+        .collect();
 
     Ok(inertia::render(
         "Chat/New",
-        props! { models => AiModel::for_chat(Some(user.id)).await?, folder_id => query.folder, files, skill },
+        props! { models => AiModel::for_chat(Some(user.id)).await?, folder_id => query.folder, files, skill, own, ready },
     ))
 }
 
@@ -394,6 +404,7 @@ pub async fn events(
                 if payload == line_changed {
                     new_line = true;
                 } else {
+                    let payload = if guest { chats::event_without_finds(payload) } else { payload };
                     sender.send(sse::Event::new("chat", payload).id(seq.to_string())).await?;
                 }
                 cursor = seq;

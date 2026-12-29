@@ -35,7 +35,7 @@
         {{ vite("resources/js/app.tsx", "resources/js/pages/" ~ page.component ~ ".tsx") }}
         {{ inertia_head }}
     </head>
-    <body>
+    <body data-screen="{{ page.component }}">
         {{ inertia }}
     </body>
 </html>

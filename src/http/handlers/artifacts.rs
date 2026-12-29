@@ -256,3 +256,18 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
 
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+
+    let restored = db::query!(
+        "UPDATE artifacts SET deleted_at = NULL
+         WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id}"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(restored == 0, 404)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}

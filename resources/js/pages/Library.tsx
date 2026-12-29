@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
-import { LibraryIcon, SearchIcon, StarIcon, UploadIcon } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { EllipsisIcon, LibraryIcon, PencilIcon, SearchIcon, StarIcon, Trash2Icon, UploadIcon } from 'lucide-react';
+import { useRef, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
@@ -8,6 +8,13 @@ import { DropArea, FilePicker, type PickerHandle } from '@/components/chat/attac
 import { PictureDialog } from '@/components/chat/produced';
 import { Segments } from '@/components/segments';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { ARTIFACT_ICONS, FILE_ICONS, size } from '@/lib/files';
@@ -44,6 +51,7 @@ interface LibraryProps {
 export default function Library({ items, has_more, q, kind, starred, page }: LibraryProps) {
     const [busy, setBusy] = useState(false);
     const [shown, setShown] = useState<Item>();
+    const [renaming, setRenaming] = useState<Item>();
     const picker = useRef<PickerHandle>(null);
     const timer = useRef(0);
     const Icon = starred ? StarIcon : LibraryIcon;
@@ -72,8 +80,40 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
         router.reload();
     }
 
+    const address = (item: Item) => `/${item.is_artifact ? 'artifacts' : 'files'}/${item.uid}`;
+
+    async function change(work: Promise<unknown>) {
+        try {
+            await work;
+            router.reload();
+
+            return true;
+        } catch (error) {
+            toast.error(reason(error));
+
+            return false;
+        }
+    }
+
+    async function remove(item: Item) {
+        if (await change(send('DELETE', address(item)))) {
+            toast(t('Deleted.'), {
+                action: { label: t('Undo'), onClick: () => void change(send('POST', `${address(item)}/restore`)) },
+            });
+        }
+    }
+
+    function rename(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        const name = (new FormData(event.currentTarget).get('name') as string).trim();
+        if (renaming && name) {
+            void change(send('PATCH', address(renaming), renaming.is_artifact ? { title: name } : { name }));
+        }
+        setRenaming(undefined);
+    }
+
     async function star(item: Item) {
-        await send('PATCH', `/${item.is_artifact ? 'artifacts' : 'files'}/${item.uid}`, { starred: !item.starred });
+        await send('PATCH', address(item), { starred: !item.starred });
         if (!item.starred) {
             tellStarred();
         }
@@ -144,6 +184,8 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
                                 key={item.uid}
                                 item={item}
                                 onStar={() => star(item)}
+                                onRename={() => setRenaming(item)}
+                                onRemove={() => remove(item)}
                                 onOpen={item.kind === 'image' ? () => setShown(item) : undefined}
                             />
                         ))}
@@ -161,11 +203,38 @@ export default function Library({ items, has_more, q, kind, starred, page }: Lib
                 )}
             </div>
             {shown && <PictureDialog file={shown as unknown as FileCard} onClose={() => setShown(undefined)} />}
+            <Dialog open={renaming !== undefined} onOpenChange={(open) => !open && setRenaming(undefined)}>
+                <DialogContent className="sm:max-w-sm">
+                    <form className="flex flex-col gap-4" onSubmit={rename}>
+                        <DialogHeader>
+                            <DialogTitle>{t('Rename')}</DialogTitle>
+                        </DialogHeader>
+                        <Input
+                            name="name"
+                            defaultValue={renaming?.name}
+                            maxLength={200}
+                            aria-label={t('Name')}
+                            autoFocus
+                        />
+                        <DialogFooter>
+                            <Button type="submit">{t('Save')}</Button>
+                        </DialogFooter>
+                    </form>
+                </DialogContent>
+            </Dialog>
         </>
     );
 }
 
-function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen?: () => void }) {
+interface CardProps {
+    item: Item;
+    onStar: () => void;
+    onRename: () => void;
+    onRemove: () => void;
+    onOpen?: () => void;
+}
+
+function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
     const Icon = item.is_artifact ? ARTIFACT_ICONS[item.kind as ArtifactKind] : FILE_ICONS[item.kind as FileKind];
     const face =
         item.kind === 'image' ? (
@@ -238,6 +307,24 @@ function Card({ item, onStar, onOpen }: { item: Item; onStar: () => void; onOpen
                 >
                     <StarIcon className={cn('size-3.5', item.starred && 'fill-current text-brand')} />
                 </button>
+                <DropdownMenu>
+                    <DropdownMenuTrigger
+                        aria-label={t('More about :name', { name: item.name })}
+                        className="grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+                    >
+                        <EllipsisIcon className="size-3.5" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem onClick={onRename}>
+                            <PencilIcon />
+                            {t('Rename')}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+                            <Trash2Icon />
+                            {t('Delete')}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
             </div>
             <p className="truncate text-[13px] text-muted-foreground">
                 {item.chat_uid ? (

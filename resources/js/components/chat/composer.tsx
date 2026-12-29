@@ -27,6 +27,7 @@ import {
 import {
     AttachmentTray,
     BlindWarning,
+    needsEyes,
     DropArea,
     FilePicker,
     useAttachments,
@@ -65,6 +66,8 @@ export interface ComposerHandle {
     put: (question: Outgoing) => void;
     /** Without files the person chooses them. */
     attach: (files?: Iterable<File>) => void;
+    /** Opens the form of a skill over the field. */
+    use: (skill: Skill) => void;
 }
 
 interface ComposerProps {
@@ -152,7 +155,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const canSend = hasWords && !lacks && !uploading && model !== undefined && !disabled && called === undefined;
     const talks =
         !answering && !hasWords && !disabled && !free && props.onTalk !== undefined && voice?.hears && voice.speaks;
-    const blind = model?.sees_images === false && attached.files.some((file) => file.kind === 'image');
+    const blind = model?.sees_images === false && attached.files.some(needsEyes);
 
     function noteChange() {
         draft.current?.note();
@@ -208,6 +211,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 noteChange();
             }
         },
+        use: (chosen) => handle.pick(chosen),
     }));
 
     const handle = {

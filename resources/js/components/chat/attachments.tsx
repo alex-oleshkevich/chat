@@ -96,8 +96,21 @@ export function AttachmentTray({ files, pending, remove }: Attachments) {
     );
 }
 
+function pagesOf(file: FileCard, part: string) {
+    return file.note
+        ?.split(';')
+        .find((item) => item.startsWith(`${part}:`))
+        ?.slice(part.length + 1);
+}
+
+/** Pictures and scanned pages: a model without eyes gets nothing from them. */
+export function needsEyes(file: FileCard) {
+    return file.kind === 'image' || pagesOf(file, 'pages_as_pictures') !== undefined;
+}
+
 export function FileChip({ file }: { file: FileCard }) {
     const Icon = FILE_ICONS[file.kind];
+    const unread = pagesOf(file, 'pages_without_text');
     if (file.kind === 'image') {
         return (
             <img
@@ -118,9 +131,9 @@ export function FileChip({ file }: { file: FileCard }) {
                 <span className="block truncate text-xs text-muted-foreground">
                     {file.note === 'no_text' ? (
                         <span className="text-attn">{t('The text could not be read')}</span>
-                    ) : file.note?.startsWith('pages_without_text:') ? (
+                    ) : unread ? (
                         <span className="text-attn">
-                            {t('Pages without text: :pages', { pages: file.note.split(':')[1].replaceAll(',', ', ') })}
+                            {t('Pages without text: :pages', { pages: unread.replaceAll(',', ', ') })}
                         </span>
                     ) : (
                         size(file.bytes)

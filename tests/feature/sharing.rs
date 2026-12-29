@@ -92,6 +92,40 @@ async fn an_invited_person_writes_and_a_removed_one_sees_nothing(app: Applicatio
 }
 
 #[laravel::test]
+async fn finds_in_other_chats_stay_with_the_owner(app: Application) {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "What is new?").await;
+    let answer = settled(&app, &owner, &uid).await[1]["id"].as_i64().unwrap();
+    let own = format!("{}/c/other?at=1", laravel::config().app.url.trim_end_matches('/'));
+    for (number, url) in [(1, own.as_str()), (2, "https://example.com/news")] {
+        db::query!(
+            "INSERT INTO sources (message_id, number, url, title, text, read_at) VALUES ({answer}, {number}, {url}, 'Page', 'Words', 1)"
+        )
+        .insert()
+        .await
+        .unwrap();
+    }
+    let base = format!("/c/{uid}");
+    let invitation = invite(&app, &owner, &base).await;
+    app.post(&invitation).acting_as(&guest).await.assert_redirect_to(&base);
+
+    for (who, known) in [(&owner, vec![1, 2]), (&guest, vec![2])] {
+        let messages = settled(&app, who, &uid).await;
+        let numbers: Vec<i64> = messages[1]["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|source| source["number"].as_i64().unwrap())
+            .collect();
+        assert_eq!(numbers, known);
+    }
+    let source = format!("{base}/messages/{answer}/sources/1");
+    app.get(&source).acting_as(&owner).await.assert_ok();
+    app.get(&source).acting_as(&guest).await.assert_not_found();
+}
+
+#[laravel::test]
 async fn a_service_added_by_address_shows_the_icon_of_its_site(app: Application) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let site = format!("http://{}/mcp", listener.local_addr().unwrap());

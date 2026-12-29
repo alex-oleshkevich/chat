@@ -143,7 +143,7 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
     const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
 
     return (
-        <section className="flex flex-col gap-2.5 pe-1.5" aria-label={skill.title}>
+        <section data-skill className="flex flex-col gap-2.5 pe-1.5" aria-label={skill.title}>
             <header className="flex items-center gap-2">
                 <span className="flex h-8 items-center gap-2 rounded-lg bg-brand-soft px-2.5 font-medium text-brand">
                     <SquareSlashIcon className="size-4" />

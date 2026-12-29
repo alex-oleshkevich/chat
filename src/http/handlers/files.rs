@@ -128,3 +128,17 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
 
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
+    let user_id = user.id;
+
+    let restored = db::query!(
+        "UPDATE files SET deleted_at = NULL WHERE uid = {uid} AND user_id = {user_id}
+           AND workspace_id IN (SELECT workspace_id FROM members WHERE user_id = {user_id} AND disabled_at IS NULL)"
+    )
+    .update()
+    .await?;
+    laravel::abort_if(restored == 0, 404)?;
+
+    Ok(StatusCode::NO_CONTENT)
+}

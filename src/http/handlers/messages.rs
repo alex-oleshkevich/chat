@@ -83,7 +83,8 @@ pub async fn source(
     Params((uid, id, number)): Params<(String, i64, i64)>,
 ) -> laravel::Result<Json<serde_json::Value>> {
     let seat = Seat::of(&user).await?;
-    let chat_id = chats::find(&user, &seat, &uid).await?.id;
+    let chat = chats::find(&user, &seat, &uid).await?;
+    let chat_id = chat.id;
 
     let row = db::query!(
         "SELECT s.url, s.title, s.text, s.read_at FROM sources s JOIN messages m ON m.id = s.message_id
@@ -98,6 +99,7 @@ pub async fn source(
         row.try_get("text")?,
         row.try_get("read_at")?,
     );
+    laravel::abort_if(chat.role != "owner" && chats::is_find(&url), 404)?;
 
     Ok(Json(
         serde_json::json!({ "url": url, "title": title, "text": text, "read_at": read_at }),

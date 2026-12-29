@@ -107,6 +107,33 @@ pub struct MessageCard {
     pub summary: Option<String>,
 }
 
+impl MessageCard {
+    /// Finds in the owner's other chats and files are nobody else's business.
+    pub fn without_finds(mut self) -> Self {
+        self.sources.retain(|source| !is_find(&source.url));
+
+        self
+    }
+}
+
+/// The same for an event of the journal, which was written for the owner.
+pub fn event_without_finds(payload: String) -> String {
+    let Ok(mut event) = serde_json::from_str::<serde_json::Value>(&payload) else {
+        return payload;
+    };
+    match event["message"]["sources"].as_array_mut() {
+        Some(sources) => sources.retain(|source| !source["url"].as_str().is_some_and(is_find)),
+        None => return payload,
+    }
+
+    event.to_string()
+}
+
+/// True for a source from the person's own chats and files, not from the internet.
+pub fn is_find(url: &str) -> bool {
+    url.starts_with(laravel::config().app.url.trim_end_matches('/'))
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VideoLink {
     pub id: i64,
@@ -372,6 +399,10 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         None => path(chat_id, start, PAGE as i64).await?,
     };
     let has_more = messages.first().is_some_and(|first| first.parent_id.is_some());
+    let messages = match chat.role == "owner" {
+        true => messages,
+        false => messages.into_iter().map(MessageCard::without_finds).collect(),
+    };
 
     Ok(Page {
         messages,

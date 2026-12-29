@@ -747,3 +747,17 @@ async fn a_folder_made_for_a_chat_takes_it_in(app: Application) -> laravel::Resu
     assert_eq!(inside.as_deref(), Some("Fairs"));
     Ok(())
 }
+
+#[laravel::test]
+async fn a_new_chat_offers_ready_skills_to_a_newcomer(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+
+    app.get("/")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .component("Chat/New")
+        .has_count("own", 0)
+        .has_count("ready", 4);
+}

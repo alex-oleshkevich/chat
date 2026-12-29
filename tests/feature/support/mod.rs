@@ -167,8 +167,12 @@ async fn serve(mut socket: TcpStream, base: String) {
     }
     let messages = body["messages"].as_array().unwrap();
     let after_tool = messages.last().unwrap()["role"] == "tool";
-    let question = messages.last().unwrap()["content"]
+    let content = &messages.last().unwrap()["content"];
+    let parts = content.as_array().map(Vec::as_slice).unwrap_or_default();
+    let pictures = parts.iter().filter(|part| part["type"] == "image_url").count();
+    let question = content
         .as_str()
+        .or_else(|| parts.iter().find_map(|part| part["text"].as_str()))
         .unwrap_or_default()
         .to_owned();
 
@@ -342,6 +346,9 @@ async fn serve(mut socket: TcpStream, base: String) {
         .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
+    }
+    if pictures > 0 {
+        let _ = send(&mut socket, &delta(&format!(" sees {pictures} pictures"))).await;
     }
     if question.contains("<open_artifact") && question.contains(r"<h1>Cups<\/h1>") {
         let _ = send(&mut socket, &delta(" sees the heading")).await;

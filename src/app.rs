@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use laravel::foundation::ApplicationBuilder;
+use laravel::http::client::Client;
 use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
@@ -7,6 +10,8 @@ use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, 
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
+
+const KEEP_CONNECTIONS: Duration = Duration::from_secs(600);
 
 laravel::db::migrations!(fn migrations = "database/migrations");
 
@@ -19,6 +24,8 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_services(|app| {
             app.instance(PasswordRule::min(10));
+            // A new connection to a model costs the first word of an answer a noticeable wait.
+            app.instance(Client::new().configure_transport(|transport| transport.pool_idle_timeout(KEEP_CONNECTIONS)));
         })
         .with_routing(|routing, _| {
             routing

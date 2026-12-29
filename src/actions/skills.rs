@@ -247,7 +247,7 @@ fn skill(title: impl ToString, about: impl ToString, instructions: &str, fields:
     }
 }
 
-/// Skills everyone may add to their own list.
+/// Skills everyone may add to their own list. The first ones are offered on the page of a new chat.
 pub fn ready_made() -> Vec<Draft> {
     let line = |label: String, required| Field {
         label,
@@ -261,31 +261,29 @@ pub fn ready_made() -> Vec<Draft> {
         required: true,
         options: Vec::new(),
     };
+    let file = |label: String, required| Field {
+        label,
+        kind: FieldKind::File,
+        required,
+        options: Vec::new(),
+    };
 
     vec![
         skill(
-            lang::get!("Short summary"),
-            lang::get!("The main points of a long text"),
-            "Summarize the material in the person's language. Start with one sentence that says the most important thing. Then \
-             give at most seven points, each one short sentence. Keep numbers, dates and names exactly. End with what the \
-             reader has to do, if anything. Do not add anything that is not in the material.",
-            vec![text(word(lang::get!("Text or link")))],
-        ),
-        skill(
-            lang::get!("Simpler words"),
-            lang::get!("The same meaning, easy to read"),
-            "Rewrite the text so that anyone understands it at the first reading: short sentences, usual words, active voice, \
-             one thought in a paragraph. Keep the meaning, facts and tone. Return only the new text.",
-            vec![text(word(lang::get!("Text")))],
-        ),
-        skill(
             lang::get!("Reply to a letter"),
-            lang::get!("A polite answer with your decision"),
-            "Write a reply to the letter. Use the language of the letter. Say the decision in the first two sentences, answer \
-             every question of the sender, stay polite and short. Never promise anything the person did not say. Return only \
-             the letter.",
+            lang::get!("What they want, by when, and your answer"),
+            "The letter is in the attached photos or files, or in the text. First tell the person, in the person's language and \
+             in at most four lines, who writes, what they want and by when. Quote the words of the letter about the date \
+             exactly. If the time runs from the day the letter was received, say so and ask for that day. Then write the \
+             reply in the language of the letter: say the decision in the first two sentences, answer every question of the \
+             sender, stay polite and short. Never promise anything the person did not say. If a part of the letter cannot be \
+             read, say which.",
             vec![
-                text(word(lang::get!("The letter"))),
+                file(word(lang::get!("Photo or file of the letter")), false),
+                Field {
+                    required: false,
+                    ..text(word(lang::get!("Or its text")))
+                },
                 text(word(lang::get!("What to answer"))),
                 Field {
                     label: word(lang::get!("Tone")),
@@ -300,6 +298,28 @@ pub fn ready_made() -> Vec<Draft> {
             ],
         ),
         skill(
+            lang::get!("Offer for a client"),
+            lang::get!("A ready document with your prices"),
+            "Write a commercial offer as a document in the language of the client. Begin with what the client wants, in one or \
+             two sentences. Then give a table with the work or goods, quantity, price and sum, and the total under it, counted \
+             exactly. Then the terms: time, payment, how long the offer is valid. Take prices and terms only from what the \
+             person gave. Where something is missing, leave a visible gap in square brackets and list the gaps under the \
+             document. Never invent a price, a discount or a promise.",
+            vec![
+                text(word(lang::get!("What the client wants"))),
+                text(word(lang::get!("Your prices and terms"))),
+                file(word(lang::get!("Price list")), false),
+            ],
+        ),
+        skill(
+            lang::get!("Short summary"),
+            lang::get!("The main points of a long text"),
+            "Summarize the material in the person's language. Start with one sentence that says the most important thing. Then \
+             give at most seven points, each one short sentence. Keep numbers, dates and names exactly. End with what the \
+             reader has to do, if anything. Do not add anything that is not in the material.",
+            vec![text(word(lang::get!("Text or link")))],
+        ),
+        skill(
             lang::get!("Translation"),
             lang::get!("Natural text in another language"),
             "Translate the text so that it reads as if it was written in the target language. Keep names, numbers, formatting \
@@ -308,6 +328,13 @@ pub fn ready_made() -> Vec<Draft> {
                 text(word(lang::get!("Text"))),
                 line(word(lang::get!("Into which language")), true),
             ],
+        ),
+        skill(
+            lang::get!("Simpler words"),
+            lang::get!("The same meaning, easy to read"),
+            "Rewrite the text so that anyone understands it at the first reading: short sentences, usual words, active voice, \
+             one thought in a paragraph. Keep the meaning, facts and tone. Return only the new text.",
+            vec![text(word(lang::get!("Text")))],
         ),
         skill(
             lang::get!("Meeting notes"),
@@ -322,12 +349,7 @@ pub fn ready_made() -> Vec<Draft> {
             "Compare the offers in a table: one row for each property that matters to the person, one column for each offer. \
              Mark what an offer does not say. Under the table advise one of them in two sentences and name the main risk.",
             vec![
-                Field {
-                    label: word(lang::get!("Offers")),
-                    kind: FieldKind::File,
-                    required: true,
-                    options: Vec::new(),
-                },
+                file(word(lang::get!("Offers")), true),
                 line(word(lang::get!("What matters most")), false),
             ],
         ),

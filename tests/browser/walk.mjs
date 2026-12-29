@@ -405,7 +405,7 @@ await step('devices', async () => {
     const field = other.getByRole('textbox', { name: 'Message', exact: true });
     await Promise.all([kept(other), field.pressSequentially('Begun on the phone')]);
     await page.goto(chat);
-    await page.waitForFunction(() => document.querySelector('textarea').value === 'Begun on the phone');
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === 'Begun on the phone');
 
     // Both devices type at once, and neither loses a word.
     await phone.setOffline(true);
@@ -413,7 +413,7 @@ await step('devices', async () => {
     await Promise.all([kept(page), composer.fill('Changed on the computer')]);
     await phone.setOffline(false);
     await other.waitForFunction(() => {
-        const text = document.querySelector('textarea').value;
+        const text = document.querySelector('textarea')?.value ?? '';
 
         return text.includes('Changed on the computer') && text.includes('Begun on the phone, offline');
     });
@@ -421,7 +421,7 @@ await step('devices', async () => {
     await Promise.all([kept(other), field.fill('')]);
     await phone.close();
     await page.reload();
-    await page.waitForFunction(() => document.querySelector('textarea').value === '');
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === '');
 });
 
 await step('stop', async () => {
@@ -431,6 +431,10 @@ await step('stop', async () => {
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await page.getByText('Stopped.').waitFor();
     await shot('stopped');
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByText('That is all for “Continue from where').waitFor();
+    await answersDone();
+    assert.equal(await page.getByRole('button', { name: 'Continue', exact: true }).count(), 0);
 });
 
 await step('failure', async () => {
@@ -725,6 +729,26 @@ await step('favorites', async () => {
     await page.getByText('No favorites yet').waitFor();
 });
 
+await step('library', async () => {
+    await page.goto(`${base}/library`);
+    await page
+        .locator('input[type=file]')
+        .setInputFiles({ name: 'rules.txt', mimeType: 'text/plain', buffer: Buffer.from('Come at nine') });
+    await page.getByRole('button', { name: 'More about rules.txt' }).click();
+    await page.getByRole('menuitem', { name: 'Rename' }).click();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Rules of the fair.txt');
+    await check('library-rename');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    const more = page.getByRole('button', { name: 'More about Rules of the fair.txt' });
+    await more.click();
+    await shot('library-menu');
+    await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await more.waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await more.waitFor();
+    await check('library');
+});
+
 await step('sheet', async () => {
     await page.goto(base);
     await composer.fill('make a table of prices');
@@ -898,9 +922,13 @@ await step('bell', async () => {
 
 await step('skill', async () => {
     await page.goto(base);
+    await page.getByRole('button', { name: 'Short summary', exact: true }).click();
+    await page.getByLabel('Text or link').waitFor();
+    await check('skill-ready');
     await page.goto(`${base}/skills`);
-    await page.getByRole('button', { name: 'Take', exact: true }).first().click();
     await page.getByRole('link', { name: 'Short summary' }).waitFor();
+    await page.getByRole('button', { name: 'Take', exact: true }).first().click();
+    await page.getByRole('link', { name: 'Reply to a letter' }).waitFor();
     await check('skills');
     await page.goto(`${base}/skills/new`);
     await page.getByLabel('Name', { exact: true }).fill('Fair plan');

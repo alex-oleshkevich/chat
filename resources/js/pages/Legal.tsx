@@ -1,7 +1,7 @@
 import { Head, Link } from '@inertiajs/react';
 
 import { Markdown } from '@/components/chat/markdown';
-import { t } from '@/lib/i18n';
+import { LegalLinks } from '@/components/legal-links';
 
 export default function Legal({ title, text }: { title: string; text: string }) {
     return (
@@ -19,16 +19,4 @@ export default function Legal({ title, text }: { title: string; text: string }) 
             </main>
         </div>
     );
-}
-
-export function LegalLinks() {
-    return [
-        ['privacy', t('Privacy')],
-        ['terms', t('Terms')],
-        ['refunds', t('Refunds')],
-    ].map(([page, title]) => (
-        <Link key={page} href={`/legal/${page}`} className="hover:text-foreground">
-            {title}
-        </Link>
-    ));
 }

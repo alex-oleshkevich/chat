@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use crate::actions::artifacts::Pointed;
 use crate::actions::brands::Brand;
 use crate::actions::chats::{self, ChatEvent, Depth, Step};
-use crate::actions::files::{self, FileKind, StoredFile};
+use crate::actions::files::{self, FileKind, Scans, StoredFile};
 use crate::actions::loops;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::queue;
@@ -896,12 +896,8 @@ async fn turns(
             text = format!("<skill>\n{skill}\n</skill>\nDo the work described in the skill with this:\n\n{text}");
         }
         for file in files::of_message(id).await? {
-            if file.kind == FileKind::Image && sees_images && role == "user" {
-                pictures.push(
-                    Attachment::from_storage(file.path())
-                        .content_type(&file.mime)
-                        .name(&file.name),
-                );
+            if sees_images && role == "user" {
+                pictures.extend(files::pictures(&file).await?);
             }
             text.push_str(&describe(&file, role == "user", sees_images));
         }
@@ -936,25 +932,42 @@ fn describe(file: &StoredFile, uploaded: bool, sees_images: bool) -> String {
             } else {
                 String::new()
             };
-            let gaps = file
-                .note
-                .as_deref()
-                .and_then(|note| note.strip_prefix("pages_without_text:"))
-                .map(|pages| {
-                    format!("\n[Pages {pages} are pictures without text. Tell the person they were not read.]")
-                })
-                .unwrap_or_default();
+            let scans = about_scans(file, sees_images);
 
-            format!("{head}>\n{part}{more}{gaps}\n</file>")
+            format!("{head}>\n{part}{more}{scans}\n</file>")
         }
         None if file.kind == FileKind::Image && sees_images => format!("{head} />"),
         None if file.kind == FileKind::Image => {
             format!("{head}>This model cannot see pictures. Tell the person to choose one that can.</file>")
         }
+        None if !Scans::of(file).shown.is_empty() => format!("{head}>{}\n</file>", about_scans(file, sees_images)),
         None => {
             format!("{head}>Its text could not be read. Tell the person so and do not guess what is inside.</file>")
         }
     }
+}
+
+fn about_scans(file: &StoredFile, sees_images: bool) -> String {
+    let Scans { shown, unread } = Scans::of(file);
+    let mut told = match (shown.is_empty(), sees_images) {
+        (true, _) => String::new(),
+        (false, true) => format!(
+            "\n[Pages {} are scans. You get them as pictures of this message, in this order. Read them as a part of the file.]",
+            files::listed(&shown)
+        ),
+        (false, false) => format!(
+            "\n[Pages {} are scans and this model cannot see pictures. Tell the person to choose one that can.]",
+            files::listed(&shown)
+        ),
+    };
+    if !unread.is_empty() {
+        told.push_str(&format!(
+            "\n[Pages {} are pictures without text. Tell the person they were not read.]",
+            files::listed(&unread)
+        ));
+    }
+
+    told
 }
 
 // An answer that failed before its first word leaves two questions in a row, which some providers reject.

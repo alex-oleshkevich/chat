@@ -17,9 +17,8 @@ import { lazy, memo, Suspense, useCallback, useState, type KeyboardEvent } from 
 
 import { StepCards } from '@/components/cards';
 import { AskCard } from '@/components/chat/ask-card';
-import { FileChip } from '@/components/chat/attachments';
 import { DepthNote } from '@/components/chat/depth';
-import { Bubble } from '@/components/chat/bubble';
+import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
@@ -39,7 +38,7 @@ import { copyAnswer } from '@/lib/copy';
 import { shortDate, t, tn } from '@/lib/i18n';
 import { problemWords } from '@/lib/steps';
 import { useFree } from '@/lib/plan';
-import type { ArtifactLink, FileCard, FormAnswer, Message, Outgoing } from '@/types';
+import type { ArtifactLink, FormAnswer, Message, Outgoing } from '@/types';
 
 const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
 
@@ -60,6 +59,8 @@ interface MessageViewProps {
     onEdit: (id: number, text: string) => void;
     onRetry: (id: number) => void;
     onForm?: (question: Outgoing) => void;
+    /** Nothing was said after this message. */
+    last?: boolean;
     sent?: FormAnswer[];
     room?: boolean;
     mine?: boolean;
@@ -71,22 +72,6 @@ interface MessageViewProps {
 export const MessageView = memo(function MessageView(props: MessageViewProps) {
     return props.message.role === 'user' ? <UserMessage {...props} /> : <Answer {...props} />;
 });
-
-export function QuestionFiles({ files }: { files: FileCard[] }) {
-    if (files.length === 0) {
-        return null;
-    }
-
-    return (
-        <div className="flex flex-wrap justify-end gap-2">
-            {files.map((file) => (
-                <a key={file.uid} href={`/files/${file.uid}`} target="_blank" rel="noreferrer" title={file.name}>
-                    <FileChip file={file} />
-                </a>
-            ))}
-        </div>
-    );
-}
 
 export function PointedPart({ pointed }: { pointed?: Message['pointed'] }) {
     if (!pointed?.name) {
@@ -206,6 +191,7 @@ export function Answer(props: MessageViewProps) {
         busy,
         onOpenVersion,
         onRetry,
+        last,
         onSource,
         onArtifact,
         onForm,
@@ -260,7 +246,16 @@ export function Answer(props: MessageViewProps) {
                     (step) => step.status === 'asking' && <AskCard key={step.call_id} step={step} base={base} />,
                 )}
             {growing && !working && (message.content === '' || thinking || formComes) && <Thinking deep={thinking} />}
-            {!growing && <Ending message={message} busy={busy} reader={reader} room={props.room} onRetry={onRetry} />}
+            {!growing && (
+                <Ending
+                    message={message}
+                    busy={busy}
+                    reader={reader}
+                    room={props.room}
+                    onRetry={onRetry}
+                    onForm={last ? onForm : undefined}
+                />
+            )}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
                     {!plain && (
@@ -347,28 +342,16 @@ export function SaveMenu({ base }: { base: string }) {
     );
 }
 
-export function Thinking({ deep = false }: { deep?: boolean }) {
-    return (
-        <p role="status" className="flex h-7 items-center gap-2 text-muted-foreground">
-            <span aria-hidden className="thinking flex gap-1">
-                <i />
-                <i />
-                <i />
-            </span>
-            {deep ? t('Thinking it over') : <span className="sr-only">{t('The answer is coming')}</span>}
-        </p>
-    );
-}
+type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'onRetry' | 'onForm'>;
 
-type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'onRetry'>;
-
-function Ending({ message, busy, reader, room, onRetry }: EndingProps) {
+function Ending({ message, busy, reader, room, onRetry, onForm }: EndingProps) {
     const alone = useFree(room)?.ready;
     const text = problemWords(message, alone);
     if (!text) {
         return null;
     }
     const failed = message.status === 'failed' || message.status === 'interrupted';
+    const goesOn = (message.status === 'truncated' || message.status === 'stopped') && message.content !== '';
 
     return (
         <div
@@ -376,11 +359,22 @@ function Ending({ message, busy, reader, room, onRetry }: EndingProps) {
             className={
                 failed
                     ? 'flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl bg-destructive-soft px-4 py-2.5 text-destructive'
-                    : 'text-muted-foreground'
+                    : 'flex flex-wrap items-center gap-x-3 gap-y-2 text-muted-foreground'
             }
         >
             {failed && <TriangleAlertIcon className="size-4 shrink-0" />}
-            <p className="min-w-0 flex-1">{text}</p>
+            <p className={failed ? 'min-w-0 flex-1' : undefined}>{text}</p>
+            {goesOn && !reader && onForm && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-foreground"
+                    disabled={busy}
+                    onClick={() => onForm({ text: t('Continue from where you stopped.'), files: [] })}
+                >
+                    {t('Continue')}
+                </Button>
+            )}
             {failed && !reader && (
                 <div className="flex flex-wrap gap-2 text-foreground">
                     <Button variant="outline" size="sm" disabled={busy} onClick={() => onRetry(message.id)}>

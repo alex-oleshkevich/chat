@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
+import { FileChip } from '@/components/chat/attachments';
 import { t } from '@/lib/i18n';
+import type { FileCard } from '@/types';
 
 const LONG_QUESTION = 1400;
 
@@ -20,5 +22,34 @@ export function Bubble({ text }: { text: string }) {
                 </button>
             )}
         </div>
+    );
+}
+
+export function QuestionFiles({ files }: { files: FileCard[] }) {
+    if (files.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="flex flex-wrap justify-end gap-2">
+            {files.map((file) => (
+                <a key={file.uid} href={`/files/${file.uid}`} target="_blank" rel="noreferrer" title={file.name}>
+                    <FileChip file={file} />
+                </a>
+            ))}
+        </div>
+    );
+}
+
+export function Thinking({ deep = false }: { deep?: boolean }) {
+    return (
+        <p role="status" className="flex h-7 items-center gap-2 text-muted-foreground">
+            <span aria-hidden className="thinking flex gap-1">
+                <i />
+                <i />
+                <i />
+            </span>
+            {deep ? t('Thinking it over') : <span className="sr-only">{t('The answer is coming')}</span>}
+        </p>
     );
 }

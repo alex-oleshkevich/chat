@@ -159,6 +159,7 @@ pub fn routes(route: &mut Router) {
             route.get("/files/{uid}", files::show);
             route.patch("/files/{uid}", files::update);
             route.delete("/files/{uid}", files::destroy);
+            route.post("/files/{uid}/restore", files::restore);
 
             route.get("/video/{uid}", videos::show);
             route.get("/sound/{uid}", videos::show);
@@ -182,6 +183,7 @@ pub fn routes(route: &mut Router) {
                 .post("/artifacts/{uid}/versions", artifacts::store)
                 .middleware(LimitBody::megabytes(5));
             route.delete("/artifacts/{uid}", artifacts::destroy);
+            route.post("/artifacts/{uid}/restore", artifacts::restore);
             route
                 .post("/artifacts/{uid}/element", elements::store)
                 .middleware(LimitBody::megabytes(5))

@@ -27,6 +27,8 @@ zip = "9.10.1"
 infer = "0.19.0"
 dom_smoothie = "0.20.0"
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
+heif-oxide = "0.4"
+hayro = "0.7"
 base64 = "0.23.1"
 url = "2.5.9"
 typst-as-lib = { version = "0.18", features = ["typst-kit-fonts", "typst-kit-embed-fonts"] }

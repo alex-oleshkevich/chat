@@ -4,6 +4,8 @@ use laravel::{db, str};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
+const PORTION_BYTES: usize = 500_000;
+
 #[laravel::input]
 pub struct OldMessage {
     asked: bool,
@@ -37,10 +39,8 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Import>) -> lar
     let mut added = 0;
 
     let folder_id = folder(&user, &seat, &form.from).await?;
-    // Chat by chat, so other people can write between them.
     for chat in &form.chats {
-        let new = db::transaction(async |_| bring(&user, &seat, folder_id, &form.from, chat).await).await?;
-        added += i64::from(new);
+        added += i64::from(bring(&user, &seat, folder_id, &form.from, chat).await?);
     }
 
     Ok(Json(serde_json::json!({ "added": added })))
@@ -78,9 +78,19 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
     let begun = past(chat.messages.first().map_or(now, |message| message.at));
     let ended = past(chat.messages.last().map_or(now, |message| message.at));
 
+    // It lies in the bin until all its messages are in. One left there halfway is begun anew.
+    if let Some(half) = db::query!(
+        "SELECT id FROM chats WHERE user_id = {user_id} AND client_id = {client_id} AND head_id IS NULL AND deleted_at IS NOT NULL"
+    )
+    .scalar::<i64>()
+    .await?
+    {
+        db::query!("DELETE FROM messages WHERE chat_id = {half}").delete().await?;
+        db::query!("DELETE FROM chats WHERE id = {half}").delete().await?;
+    }
     let chat_id = db::query!(
-        "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, created_at, updated_at)
-         VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {begun}, {ended})
+        "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, created_at, updated_at, deleted_at)
+         VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {begun}, {ended}, {now})
          ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id"
     )
     .insert_returning_id()
@@ -90,28 +100,50 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
     };
 
     let mut parent: Option<i64> = None;
-    for message in &chat.messages {
-        let (at, text) = (past(message.at), &message.text);
-        let (role, author, model) = if message.asked {
-            ("user", Some(user_id), None)
-        } else {
-            ("assistant", None, Some(from))
-        };
-        let id = db::query!(
-            "INSERT INTO messages (chat_id, user_id, parent_id, role, content, status, model_name, created_at, finished_at)
-             VALUES ({chat_id}, {author}, {parent}, {role}, {text}, 'done', {model}, {at}, {at}) RETURNING id"
-        )
-        .insert_returning_id()
-        .await?
-        .or_abort(500)?;
-        db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {text})")
-            .insert()
-            .await?;
-        parent = Some(id);
+    for portion in portions(&chat.messages) {
+        parent = db::transaction(async |_| {
+            let mut parent = parent;
+            for message in portion {
+                let (at, text) = (past(message.at), &message.text);
+                let (role, author, model) = if message.asked {
+                    ("user", Some(user_id), None)
+                } else {
+                    ("assistant", None, Some(from))
+                };
+                let id = db::query!(
+                    "INSERT INTO messages (chat_id, user_id, parent_id, role, content, status, model_name, created_at, finished_at)
+                     VALUES ({chat_id}, {author}, {parent}, {role}, {text}, 'done', {model}, {at}, {at}) RETURNING id"
+                )
+                .insert_returning_id()
+                .await?
+                .or_abort(500)?;
+                db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {text})")
+                    .insert()
+                    .await?;
+                parent = Some(id);
+            }
+
+            Ok(parent)
+        })
+        .await?;
     }
-    db::query!("UPDATE chats SET head_id = {parent} WHERE id = {chat_id}")
+    db::query!("UPDATE chats SET head_id = {parent}, deleted_at = NULL WHERE id = {chat_id}")
         .update()
         .await?;
 
     Ok(true)
+}
+
+/// A long chat goes in by portions, so answers being written get their turn at the database.
+fn portions(messages: &[OldMessage]) -> Vec<&[OldMessage]> {
+    let (mut portions, mut start, mut bytes) = (Vec::new(), 0, 0);
+    for (place, message) in messages.iter().enumerate() {
+        bytes += message.text.len();
+        if bytes >= PORTION_BYTES || place + 1 == messages.len() {
+            portions.push(&messages[start..=place]);
+            (start, bytes) = (place + 1, 0);
+        }
+    }
+
+    portions
 }

@@ -12,9 +12,9 @@ import { Contents } from '@/components/chat/contents';
 import { DepthNote } from '@/components/chat/depth';
 import { TemporaryActions, TemporaryNote } from '@/components/chat/temporary';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
-import { Bubble } from '@/components/chat/bubble';
+import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { loadCards } from '@/components/cards';
-import { MessageView, PointedPart, QuestionFiles, retryMenu, Thinking } from '@/components/chat/message-view';
+import { MessageView, PointedPart, retryMenu } from '@/components/chat/message-view';
 import { Answers } from '@/components/chat/drawn-form';
 import { Faces, names } from '@/components/chat/room-panel';
 import { beginTalk, isTalking, Talk } from '@/components/chat/talk';
@@ -333,6 +333,7 @@ export default function Show({ chat, page, at, share, models }: ShowProps) {
                                             onEdit={handle.edit}
                                             onRetry={handle.retry}
                                             onForm={reader ? undefined : handle.submit}
+                                            last={message === path.at(-1) && line.questions.length === 0}
                                             sent={answersTo(message, answers)}
                                             room={chat.room}
                                             mine={message.user_id === null || message.user_id === chat.me}

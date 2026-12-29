@@ -70,7 +70,7 @@ export function problemWords(message: Message, alone = false) {
         case 'stopped':
             return t('Stopped.');
         case 'truncated':
-            return t('The answer reached the length limit of this model. Ask it to continue.');
+            return t('The answer reached the length limit of this model.');
         case 'interrupted':
             return t('The answer was interrupted on our side.');
         case 'failed':

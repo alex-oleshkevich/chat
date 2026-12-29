@@ -1,6 +1,11 @@
 use std::io::{Cursor, Read};
 
 use calamine::Reader;
+use hayro::hayro_interpret::InterpreterSettings;
+use hayro::hayro_syntax::Pdf;
+use hayro::hayro_syntax::page::Page;
+use image::metadata::Orientation;
+use laravel::ai::Attachment;
 use laravel::prelude::*;
 use laravel::{db, lang, storage, str};
 use serde::{Deserialize, Serialize};
@@ -16,6 +21,11 @@ const MAX_TEXT: usize = 4_000_000;
 const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
 // The widest run of empty cells written out.
 const MAX_GAP: u32 = 50;
+/// Scanned pages of one file that a model gets as pictures.
+const MOST_SCANS: usize = 10;
+const SCAN_SIDE: f32 = 1600.0;
+// The largest photo of an iPhone has 48 megapixels.
+const MOST_PIXELS: u64 = 50_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -126,7 +136,11 @@ pub async fn store(
     bytes: Vec<u8>,
     from: Origin,
 ) -> laravel::Result<StoredFile> {
-    let (mut kind, mut mime) = recognize(name, detected);
+    let (bytes, name, detected) = match open_heic(&bytes).await? {
+        Some(made) => (made, jpeg_name(name), Some("image/jpeg")),
+        None => (bytes, name.to_owned(), detected),
+    };
+    let (mut kind, mut mime) = recognize(&name, detected);
     if kind == FileKind::Text && (bytes.contains(&0) || std::str::from_utf8(&bytes).is_err()) {
         (kind, mime) = (FileKind::Other, "application/octet-stream".to_owned());
     }
@@ -135,10 +149,18 @@ pub async fn store(
     let uid = str::ulid().to_string().to_lowercase();
     storage::put(&path(&uid), bytes.clone()).await?;
 
-    let label = name.to_owned();
+    let label = name.clone();
+    let room = match kind {
+        FileKind::Pdf => Some(UNPACKING.acquire().await?),
+        _ => None,
+    };
     let read = spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
         .await?
         .unwrap_or_default();
+    drop(room);
+    for (place, scan) in read.scans.into_iter().enumerate() {
+        storage::put(&scan_path(&uid, place), scan).await?;
+    }
     let (width, height) = read.size.unzip();
     let (text, note, now) = (read.text, read.note, now_ms());
     let origin = match (&from.prompt, from.edited) {
@@ -167,12 +189,12 @@ pub async fn store(
     let id = match kept {
         Ok(id) => id,
         Err(error) => {
-            storage::delete(&path(&uid)).await?;
+            erase_bytes(&uid).await?;
             return Err(error);
         }
     };
 
-    Ok(StoredFile {
+    let file = StoredFile {
         id,
         uid,
         name,
@@ -184,7 +206,63 @@ pub async fn store(
         origin: origin.to_owned(),
         text,
         note,
-    })
+    };
+    if file.origin != "generated" {
+        smaller(&file, Copy::Model).await?;
+    }
+
+    Ok(file)
+}
+
+/// Browsers and models do not open the photos of an iPhone, so they are kept as JPEG.
+async fn open_heic(bytes: &[u8]) -> laravel::Result<Option<Vec<u8>>> {
+    if !is_heic(bytes) {
+        return Ok(None);
+    }
+    let _room = UNPACKING.acquire().await?;
+    let bytes = bytes.to_vec();
+
+    Ok(spawn_blocking(move || std::panic::catch_unwind(|| heic_to_jpeg(&bytes)).ok().flatten()).await?)
+}
+
+fn is_heic(bytes: &[u8]) -> bool {
+    bytes.get(4..8) == Some(b"ftyp")
+        && matches!(
+            bytes.get(8..12),
+            Some(b"heic" | b"heix" | b"heim" | b"heis" | b"hevc" | b"hevx" | b"mif1" | b"msf1")
+        )
+}
+
+fn heic_to_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let about = heif_oxide::read_metadata(bytes).ok()?;
+    if u64::from(about.width) * u64::from(about.height) > MOST_PIXELS {
+        return None;
+    }
+    let photo = heif_oxide::decode_bytes(bytes).ok()?;
+    let (width, height) = (photo.width, photo.height);
+    let pixels = match photo.pixels {
+        heif_oxide::Pixels::Rgb8(pixels) => pixels,
+        _ => photo
+            .to_rgba8()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2]])
+            .collect(),
+    };
+
+    let mut made = Cursor::new(Vec::new());
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut made, 90)
+        .encode(&pixels, width, height, image::ExtendedColorType::Rgb8)
+        .ok()?;
+
+    Some(made.into_inner())
+}
+
+fn jpeg_name(name: &str) -> String {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+
+    format!("{stem}.jpg")
 }
 
 /// A file is open to its owner and to everyone in a chat it was used in.
@@ -238,13 +316,95 @@ pub async fn bytes(file: &StoredFile) -> laravel::Result<Vec<u8>> {
 }
 
 pub async fn erase(uid: &str) -> laravel::Result<()> {
-    storage::delete(&path(uid)).await?;
-    for copy in [Copy::Preview, Copy::Page] {
-        storage::delete(&copy.path(uid)).await?;
-    }
+    erase_bytes(uid).await?;
     db::query!("DELETE FROM files WHERE uid = {uid}").delete().await?;
 
     Ok(())
+}
+
+async fn erase_bytes(uid: &str) -> laravel::Result<()> {
+    storage::delete(&path(uid)).await?;
+    for copy in [Copy::Preview, Copy::Page, Copy::Model] {
+        storage::delete(&copy.path(uid)).await?;
+    }
+    for place in 0..MOST_SCANS {
+        storage::delete(&scan_path(uid, place)).await?;
+    }
+
+    Ok(())
+}
+
+fn scan_path(uid: &str, place: usize) -> String {
+    format!("{}.scan{place}", path(uid))
+}
+
+/// The pictures a model gets for this file: the photo itself or the scanned pages.
+pub async fn pictures(file: &StoredFile) -> laravel::Result<Vec<Attachment>> {
+    if file.kind == FileKind::Image {
+        let light = Copy::Model.path(&file.uid);
+        let picture = if storage::exists(&light).await? {
+            Attachment::from_storage(light).content_type("image/jpeg")
+        } else {
+            Attachment::from_storage(file.path()).content_type(&file.mime)
+        };
+
+        return Ok(vec![picture.name(&file.name)]);
+    }
+
+    Ok(Scans::of(file)
+        .shown
+        .iter()
+        .enumerate()
+        .map(|(place, page)| {
+            Attachment::from_storage(scan_path(&file.uid, place))
+                .content_type("image/jpeg")
+                .name(format!("page-{page}.jpg"))
+        })
+        .collect())
+}
+
+/// Pages of a PDF without text, by their numbers: those a model gets as pictures and those nobody read.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Scans {
+    pub shown: Vec<usize>,
+    pub unread: Vec<usize>,
+}
+
+impl Scans {
+    pub fn of(file: &StoredFile) -> Self {
+        file.note.as_deref().map(Self::parse).unwrap_or_default()
+    }
+
+    fn parse(note: &str) -> Self {
+        let numbers = |list: &str| list.split(',').filter_map(|number| number.parse().ok()).collect();
+
+        note.split(';').fold(Self::default(), |mut scans, part| {
+            match part.split_once(':') {
+                Some(("pages_as_pictures", list)) => scans.shown = numbers(list),
+                Some(("pages_without_text", list)) => scans.unread = numbers(list),
+                _ => {}
+            }
+
+            scans
+        })
+    }
+
+    fn note(&self) -> Option<String> {
+        let part = |name: &str, pages: &[usize]| (!pages.is_empty()).then(|| format!("{name}:{}", listed(pages)));
+        let parts: Vec<String> = [
+            part("pages_as_pictures", &self.shown),
+            part("pages_without_text", &self.unread),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+
+        (!parts.is_empty()).then(|| parts.join(";"))
+    }
+}
+
+pub fn listed(pages: &[usize]) -> String {
+    pages.iter().map(ToString::to_string).collect::<Vec<_>>().join(",")
 }
 
 /// A smaller copy of a picture.
@@ -252,6 +412,7 @@ pub async fn erase(uid: &str) -> laravel::Result<()> {
 enum Copy {
     Preview,
     Page,
+    Model,
 }
 
 impl Copy {
@@ -259,6 +420,7 @@ impl Copy {
         match self {
             Self::Preview => 720,
             Self::Page => 1600,
+            Self::Model => 2048,
         }
     }
 
@@ -266,6 +428,7 @@ impl Copy {
         let ending = match self {
             Self::Preview => "preview",
             Self::Page => "page",
+            Self::Model => "model",
         };
 
         format!("{}.{ending}", path(uid))
@@ -274,8 +437,8 @@ impl Copy {
 
 const MOST_SIDE: u32 = 16_000;
 
-/// Unpacked pictures are large, so only a few are held in memory at once.
-pub static UNPACKING: Semaphore = Semaphore::const_new(2);
+/// Unpacked pictures are large, so only one is held in memory at once.
+pub static UNPACKING: Semaphore = Semaphore::const_new(1);
 
 /// The path of a small copy, made at the first request.
 pub async fn preview(file: &StoredFile) -> laravel::Result<String> {
@@ -308,7 +471,7 @@ async fn smaller(file: &StoredFile, copy: Copy) -> laravel::Result<String> {
 
     let _room = UNPACKING.acquire().await?;
     let bytes = bytes(file).await?;
-    let Some(made) = spawn_blocking(move || shrink(&bytes, most)).await? else {
+    let Some(made) = spawn_blocking(move || shrink(&bytes, copy)).await? else {
         return Ok(file.path());
     };
     storage::put(&path, made).await?;
@@ -317,18 +480,23 @@ async fn smaller(file: &StoredFile, copy: Copy) -> laravel::Result<String> {
 }
 
 pub fn unpack(bytes: &[u8]) -> Option<image::DynamicImage> {
+    let (mut picture, turn) = unpack_unturned(bytes)?;
+    picture.apply_orientation(turn);
+
+    Some(picture)
+}
+
+fn unpack_unturned(bytes: &[u8]) -> Option<(image::DynamicImage, Orientation)> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MOST_SIDE);
     limits.max_image_height = Some(MOST_SIDE);
-    limits.max_alloc = Some(300 * 1024 * 1024);
+    limits.max_alloc = Some(MOST_PIXELS * 3 + 16 * 1024 * 1024);
     reader.limits(limits);
     let mut decoder = reader.into_decoder().ok()?;
     let turn = image::ImageDecoder::orientation(&mut decoder).ok()?;
-    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
-    picture.apply_orientation(turn);
 
-    Some(picture)
+    Some((image::DynamicImage::from_decoder(decoder).ok()?, turn))
 }
 
 const HEAVY: usize = 1_000_000;
@@ -362,8 +530,23 @@ fn opaque_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(made.into_inner())
 }
 
-fn shrink(bytes: &[u8], most: u32) -> Option<Vec<u8>> {
-    let picture = unpack(bytes)?.thumbnail(most, most * 2);
+fn shrink(bytes: &[u8], copy: Copy) -> Option<Vec<u8>> {
+    let (picture, turn) = unpack_unturned(bytes)?;
+    if matches!(copy, Copy::Model) && picture.color().has_alpha() {
+        return None;
+    }
+    let (wide, tall) = match copy {
+        Copy::Model => (copy.side(), copy.side()),
+        _ => (copy.side(), copy.side() * 2),
+    };
+    // Turning needs a second picture in memory, so the small one is turned.
+    let mut picture = match turn {
+        Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH => {
+            picture.thumbnail(tall, wide)
+        }
+        _ => picture.thumbnail(wide, tall),
+    };
+    picture.apply_orientation(turn);
 
     let mut made = Cursor::new(Vec::new());
     if picture.color().has_alpha() {
@@ -382,6 +565,7 @@ struct Contents {
     text: Option<String>,
     note: Option<String>,
     size: Option<(i64, i64)>,
+    scans: Vec<Vec<u8>>,
 }
 
 fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
@@ -397,13 +581,23 @@ fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
                 ..Contents::default()
             };
         }
-        FileKind::Pdf => read_pdf(bytes),
+        FileKind::Pdf => {
+            let (text, blank) = read_pdf(bytes);
+            let (scans, note) = draw_pages(bytes, blank);
+
+            return Contents {
+                note: note.or_else(|| text.is_none().then(|| "no_text".to_owned())),
+                text: text.map(|text| cut(text, MAX_TEXT)),
+                size: None,
+                scans,
+            };
+        }
         FileKind::Sheet => read_sheet(name, bytes),
         FileKind::Document => (read_office(bytes), None),
         FileKind::Text => (String::from_utf8(bytes.to_vec()).ok(), None),
         _ => (None, None),
     };
-    let unreadable = kind != FileKind::Other
+    let unreadable = (kind != FileKind::Other || is_heic(bytes))
         && !matches!(kind, FileKind::Audio | FileKind::Video)
         && text.as_deref().is_none_or(|text| text.trim().is_empty());
 
@@ -412,7 +606,7 @@ fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
         text: text
             .map(|text| cut(text, MAX_TEXT))
             .filter(|text| !text.trim().is_empty()),
-        size: None,
+        ..Contents::default()
     }
 }
 
@@ -425,18 +619,16 @@ fn cut(mut text: String, most: usize) -> String {
     text
 }
 
-fn read_pdf(bytes: &[u8]) -> (Option<String>, Option<String>) {
+/// The text and the numbers of the pages without any. No numbers mean that the text could not be looked for.
+fn read_pdf(bytes: &[u8]) -> (Option<String>, Option<Vec<usize>>) {
     let Ok(pages) = pdf_extract::extract_text_from_mem_by_pages(bytes) else {
         return (None, None);
     };
-    let blank: Vec<String> = pages
-        .iter()
-        .enumerate()
-        .filter(|(_, text)| text.trim().is_empty())
-        .map(|(index, _)| (index + 1).to_string())
+    let blank: Vec<usize> = (1..=pages.len())
+        .filter(|page| pages[page - 1].trim().is_empty())
         .collect();
     if blank.len() == pages.len() {
-        return (None, None);
+        return (None, Some(blank));
     }
     let text = pages
         .iter()
@@ -444,10 +636,64 @@ fn read_pdf(bytes: &[u8]) -> (Option<String>, Option<String>) {
         .map(|(index, text)| format!("[page {}]\n{}\n", index + 1, text.trim()))
         .collect();
 
-    (
-        Some(text),
-        (!blank.is_empty()).then(|| format!("pages_without_text:{}", blank.join(","))),
-    )
+    (Some(text), Some(blank))
+}
+
+/// Draws the pages without text, so that a model reads them with its eyes.
+fn draw_pages(bytes: &[u8], blank: Option<Vec<usize>>) -> (Vec<Vec<u8>>, Option<String>) {
+    let Ok(pdf) = Pdf::new(bytes.to_vec()) else {
+        return (Vec::new(), None);
+    };
+    let blank = blank.unwrap_or_else(|| (1..=pdf.pages().len()).collect());
+    let cache = hayro::RenderCache::new();
+    let (mut drawn, mut scans) = (Vec::new(), Scans::default());
+    for number in blank {
+        let picture = pdf
+            .pages()
+            .get(number - 1)
+            .filter(|_| drawn.len() < MOST_SCANS)
+            .and_then(|page| draw_page(page, &cache));
+        match picture {
+            Some(picture) => {
+                drawn.push(picture);
+                scans.shown.push(number);
+            }
+            None => scans.unread.push(number),
+        }
+    }
+
+    (drawn, scans.note())
+}
+
+fn draw_page<'a>(page: &'a Page<'a>, cache: &hayro::RenderCache<'a>) -> Option<Vec<u8>> {
+    let (width, height) = page.render_dimensions();
+    let scale = SCAN_SIDE / width.max(height);
+    if !scale.is_finite() || width * scale < 1.0 || height * scale < 1.0 {
+        return None;
+    }
+    let settings = hayro::RenderSettings {
+        x_scale: scale,
+        y_scale: scale,
+        bg_color: hayro::vello_cpu::color::palette::css::WHITE,
+        ..Default::default()
+    };
+    let shown = hayro::render(page, cache, &InterpreterSettings::default(), &settings);
+    let pixels: Vec<u8> = shown
+        .data()
+        .iter()
+        .flat_map(|pixel| [pixel.r, pixel.g, pixel.b])
+        .collect();
+    let mut made = Cursor::new(Vec::new());
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut made, 82)
+        .encode(
+            &pixels,
+            shown.width().into(),
+            shown.height().into(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .ok()?;
+
+    Some(made.into_inner())
 }
 
 fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
@@ -625,6 +871,17 @@ mod tests {
         assert_eq!(recognize("page.html", None).1, "text/plain; charset=utf-8");
         assert_eq!(recognize("report.xlsx", Some("application/zip")).0, FileKind::Sheet);
         assert_eq!(recognize("photo", Some("image/png")).0, FileKind::Image);
+    }
+
+    #[test]
+    fn pages_of_a_scan_are_told_apart() {
+        let scans = Scans {
+            shown: vec![1, 2],
+            unread: vec![11],
+        };
+        assert_eq!(Scans::parse(&scans.note().unwrap()), scans);
+        assert_eq!(Scans::parse("no_text"), Scans::default());
+        assert_eq!(Scans::default().note(), None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use crate::support::{PICTURE, add_model, connect_model, person};
+use crate::support::{PICTURE, add_model, connect_model, person, settled};
 use app::models::User;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -78,4 +78,112 @@ async fn a_lost_connection_is_told_in_plain_words(app: Application) {
         .assert_unprocessable()
         .assert_see("The model does not respond.");
     assert_eq!(held().await, "void");
+}
+
+async fn upload(app: &Application, user: &User, name: &str, bytes: Vec<u8>) -> Value {
+    app.post("/files")
+        .acting_as(user)
+        .attach("file", Attachment::from_data(bytes, name))
+        .await
+        .assert_ok()
+        .json()
+}
+
+/// A PDF whose only page has a gray square and no text.
+fn scan() -> Vec<u8> {
+    let drawing = "0.5 g 20 20 100 100 re f";
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 300] /Contents 4 0 R /Resources << >> >>".to_owned(),
+        format!("<< /Length {} >>\nstream\n{drawing}\nendstream", drawing.len()),
+    ];
+    let mut pdf = "%PDF-1.4\n".to_owned();
+    let mut table = "0000000000 65535 f \n".to_owned();
+    for (place, object) in objects.iter().enumerate() {
+        table += &format!("{:010} 00000 n \n", pdf.len());
+        pdf += &format!("{} 0 obj\n{object}\nendobj\n", place + 1);
+    }
+    let start = pdf.len();
+    pdf += &format!("xref\n0 5\n{table}trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n");
+
+    pdf.into_bytes()
+}
+
+async fn ask_about(app: &Application, user: &User, file: &Value) -> String {
+    let chat: Value = app
+        .post("/chats")
+        .acting_as(user)
+        .json(json!({ "client_id": "client-one", "content": "What is it?", "files": [file["uid"]] }))
+        .await
+        .assert_ok()
+        .json();
+
+    settled(app, user, chat["uid"].as_str().unwrap()).await[1]["content"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[laravel::test]
+async fn a_photo_of_an_iphone_becomes_a_picture_everybody_opens(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE ai_models SET sees_images = 1")
+        .update()
+        .await
+        .unwrap();
+
+    let file = upload(&app, &user, "IMG_1.HEIC", include_bytes!("support/photo.heic").to_vec()).await;
+
+    assert_eq!(file["name"], "IMG_1.jpg", "{file}");
+    assert_eq!((&file["kind"], &file["width"]), (&json!("image"), &json!(64)));
+    assert!(ask_about(&app, &user, &file).await.contains("sees 1 pictures"));
+}
+
+#[laravel::test]
+async fn a_broken_photo_of_an_iphone_is_told_apart(app: Application) {
+    let user = person("ann@example.com").await;
+    let half = include_bytes!("support/photo.heic")[..400].to_vec();
+
+    let file = upload(&app, &user, "IMG_1.HEIC", half).await;
+
+    assert_eq!(
+        (&file["name"], &file["note"]),
+        (&json!("IMG_1.HEIC"), &json!("no_text"))
+    );
+}
+
+#[laravel::test]
+async fn a_scan_reaches_the_model_as_pictures(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE ai_models SET sees_images = 1")
+        .update()
+        .await
+        .unwrap();
+
+    let file = upload(&app, &user, "contract.pdf", scan()).await;
+
+    assert_eq!(file["note"], "pages_as_pictures:1", "{file}");
+    assert!(ask_about(&app, &user, &file).await.contains("sees 1 pictures"));
+}
+
+#[laravel::test]
+async fn a_deleted_file_comes_back_only_for_its_owner(app: Application) {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    let file = upload(&app, &user, "notes.txt", b"Buy bread".to_vec()).await;
+    let address = format!("/files/{}", file["uid"].as_str().unwrap());
+
+    app.delete(&address).acting_as(&user).await.assert_no_content();
+    app.get(&address).acting_as(&user).await.assert_not_found();
+    app.post(format!("{address}/restore"))
+        .acting_as(&stranger)
+        .await
+        .assert_not_found();
+    app.post(format!("{address}/restore"))
+        .acting_as(&user)
+        .await
+        .assert_no_content();
+    app.get(&address).acting_as(&user).await.assert_ok();
 }

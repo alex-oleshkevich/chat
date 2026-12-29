@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { AppWindowIcon, ChevronDownIcon, FolderIcon, ImageIcon, PaperclipIcon, RepeatIcon } from 'lucide-react';
+import { ChevronDownIcon, FolderIcon, ImageIcon, MessagesSquareIcon, RepeatIcon, SquareSlashIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
 import { startChatIn } from '@/components/chat/chat-menu';
@@ -8,8 +9,7 @@ import { DepthNote } from '@/components/chat/depth';
 import { TemporaryNote, TemporarySwitch } from '@/components/chat/temporary';
 import { Composer, type ComposerHandle } from '@/components/chat/composer';
 import { beginTalk, Talk } from '@/components/chat/talk';
-import { Bubble } from '@/components/chat/bubble';
-import { QuestionFiles, Thinking } from '@/components/chat/message-view';
+import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { PlanOver } from '@/components/plan-over';
 import { Button } from '@/components/ui/button';
 import {
@@ -19,14 +19,14 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { send } from '@/lib/http';
+import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { onOpenedFiles, takeShared } from '@/lib/installed';
 import { forgetOver, report, useFree } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
 import { useWide } from '@/lib/use-wide';
 import { questionArrived, questionId } from '@/lib/use-chat';
-import type { FileCard, Model, Outgoing, Skill } from '@/types';
+import type { FileCard, Model, Outgoing, Skill, SkillDraft } from '@/types';
 
 const NEWCOMER_CHATS = 3;
 
@@ -35,9 +35,11 @@ interface NewProps {
     folder_id: number | null;
     files: FileCard[];
     skill: Skill | null;
+    own: Skill[];
+    ready: SkillDraft[];
 }
 
-export default function New({ models, folder_id, files, skill }: NewProps) {
+export default function New({ models, folder_id, files, skill, own, ready }: NewProps) {
     const { user, sidebar } = usePage().props;
     // Without a real name Clerk leaves us the beginning of the address, and nobody is called that.
     const name = user && !user.email.startsWith(`${user.name}@`) ? user.name.split(' ')[0] : undefined;
@@ -48,6 +50,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     const [talking, setTalking] = useState(false);
     const [temporary, setTemporary] = useState(false);
     const [asked, setAsked] = useState<Outgoing>();
+    const taking = useRef(false);
     const wide = useWide();
     const composer = useRef<ComposerHandle>(null);
     const free = useFree();
@@ -61,6 +64,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
         models[0];
 
     const canAsk = models.length > 0;
+    const isNewcomer = (sidebar?.chats.length ?? 0) < NEWCOMER_CHATS;
     useEffect(() => {
         if (canAsk) {
             void takeShared().then((shared) => {
@@ -74,6 +78,29 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
     }, [canAsk]);
 
     const begin = (text: string) => () => composer.current?.put({ text: `${text} `, files: [] });
+
+    async function take(draft: SkillDraft) {
+        if (taking.current) {
+            return;
+        }
+        taking.current = true;
+        try {
+            const { uid } = await send<{ uid: string }>('POST', '/skills', draft);
+            composer.current?.use({
+                ...draft,
+                uid,
+                number: 1,
+                shared: false,
+                mine: true,
+                author: user?.name ?? '',
+                updated_at: Date.now(),
+            });
+            router.reload({ only: ['own', 'ready'] });
+        } catch (error) {
+            toast.error(reason(error));
+        }
+        taking.current = false;
+    }
 
     async function start(question: Outgoing) {
         const { text: content } = question;
@@ -170,7 +197,7 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                     {models.length === 0 ? (
                         <NoModels />
                     ) : (
-                        <div className="flex flex-col">
+                        <div className="group/new flex flex-col">
                             <PlanOver />
                             <Composer
                                 ref={composer}
@@ -191,32 +218,63 @@ export default function New({ models, folder_id, files, skill }: NewProps) {
                                 onSend={start}
                                 onTalk={async () => setTalking(await beginTalk())}
                             />
-                            {(sidebar?.chats.length ?? 0) < NEWCOMER_CHATS && !temporary && (
-                                <div className="mt-4 flex flex-wrap justify-center gap-2 max-md:order-first max-md:mt-0 max-md:mb-4">
-                                    {!free && (
-                                        <Button variant="outline" size="sm" onClick={begin(t('Draw a picture:'))}>
-                                            <ImageIcon />
-                                            {t('Draw a picture')}
-                                        </Button>
-                                    )}
-                                    <Button variant="outline" size="sm" onClick={begin(t('Make a web page:'))}>
-                                        <AppWindowIcon />
-                                        {t('Make a web page')}
-                                    </Button>
-                                    <Button variant="outline" size="sm" onClick={() => composer.current?.attach()}>
-                                        <PaperclipIcon />
-                                        {t('Ask about a file')}
-                                    </Button>
-                                    {!free && (
+                            {!temporary && (
+                                <div className="mt-4 flex flex-wrap justify-center gap-2 group-has-data-skill/new:hidden max-md:order-first max-md:mt-0 max-md:mb-4">
+                                    {own.map((item) => (
                                         <Button
+                                            key={item.uid}
                                             variant="outline"
                                             size="sm"
-                                            nativeButton={false}
-                                            render={<Link href="/loops/new" />}
+                                            onClick={() => composer.current?.use(item)}
                                         >
-                                            <RepeatIcon />
-                                            {t('Hand over what repeats')}
+                                            <SquareSlashIcon />
+                                            <span className="max-w-48 truncate">{item.title}</span>
                                         </Button>
+                                    ))}
+                                    {ready.map((draft) => (
+                                        <Button
+                                            key={draft.title}
+                                            variant="outline"
+                                            size="sm"
+                                            onClick={() => take(draft)}
+                                        >
+                                            <SquareSlashIcon />
+                                            {draft.title}
+                                        </Button>
+                                    ))}
+                                    {isNewcomer && (
+                                        <>
+                                            {!free && (
+                                                <>
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        onClick={begin(t('Draw a picture:'))}
+                                                    >
+                                                        <ImageIcon />
+                                                        {t('Draw a picture')}
+                                                    </Button>
+                                                    <Button
+                                                        variant="outline"
+                                                        size="sm"
+                                                        nativeButton={false}
+                                                        render={<Link href="/loops/new" />}
+                                                    >
+                                                        <RepeatIcon />
+                                                        {t('Hand over what repeats')}
+                                                    </Button>
+                                                </>
+                                            )}
+                                            <Button
+                                                variant="outline"
+                                                size="sm"
+                                                nativeButton={false}
+                                                render={<Link href="/settings/data" />}
+                                            >
+                                                <MessagesSquareIcon />
+                                                {t('Bring chats from ChatGPT or Claude')}
+                                            </Button>
+                                        </>
                                     )}
                                 </div>
                             )}

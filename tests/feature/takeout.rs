@@ -1,5 +1,6 @@
 use std::io::{Cursor, Read};
 
+use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
@@ -88,4 +89,27 @@ async fn everything_leaves_in_one_archive(app: Application) {
         unsent,
         "# make a page\n\nAsk later\n\n# make a page\n\nHalf a question\n\n"
     );
+}
+
+#[laravel::test]
+async fn a_chat_that_came_halfway_is_brought_anew(app: Application) {
+    let user = person("ann@example.com").await;
+    let bring = async || -> Value {
+        app.post("/import")
+            .json(old_chats())
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json()
+    };
+    bring().await;
+    db::query!("UPDATE chats SET head_id = NULL, deleted_at = 1")
+        .update()
+        .await
+        .unwrap();
+
+    assert_eq!(bring().await["added"], 1);
+    let hits: Value = app.get("/search?q=kiln").acting_as(&user).await.assert_ok().json();
+    let messages = settled(&app, &user, hits[0]["uid"].as_str().unwrap()).await;
+    assert_eq!(messages.len(), 2);
 }

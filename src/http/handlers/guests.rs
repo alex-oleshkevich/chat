@@ -65,11 +65,11 @@ impl Opened {
 pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
     let opened = find(&token).await?;
     let room = chats::is_room(opened.chat_id).await?;
-    let site = laravel::config().app.url.trim_end_matches('/').to_owned();
     let messages: Vec<Shown> = opened
         .messages()
         .await?
         .into_iter()
+        .map(MessageCard::without_finds)
         .map(|message| {
             let (files, hidden) = if opened.with_files {
                 (message.files, 0)
@@ -94,12 +94,7 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
                 created_at: message.created_at,
                 files,
                 hidden_files: hidden,
-                // Finds in the owner's other chats and files are nobody else's business.
-                sources: message
-                    .sources
-                    .into_iter()
-                    .filter(|source| !source.url.starts_with(&site))
-                    .collect(),
+                sources: message.sources,
                 artifacts: message.artifacts,
                 cards: cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())),
             }
