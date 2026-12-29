@@ -627,9 +627,19 @@ pub async fn call(
     note(connection.id, user_id, chat_id, action, &input, status).await?;
 
     match answer {
-        Ok(Ok(result)) => Ok(result),
+        Ok(Ok(result)) => {
+            let text = serde_json::to_string(&result)?;
+            let hidden = Secret::of(connection.id).await?.hide(&text);
+
+            Ok(if hidden == text {
+                result
+            } else {
+                serde_json::from_str(&hidden)?
+            })
+        }
         Ok(Err(rmcp::ServiceError::McpError(error))) => {
-            laravel::abort!(422, "{}", error.message.chars().take(1_000).collect::<String>())
+            let words = Secret::of(connection.id).await?.hide(&error.message);
+            laravel::abort!(422, "{}", words.chars().take(1_000).collect::<String>())
         }
         Ok(Err(error)) => Err(out_of_reach(connection, &Trouble::of(&error)).await?),
         Err(_) => {

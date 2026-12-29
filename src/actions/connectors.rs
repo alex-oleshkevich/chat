@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use laravel::http::client::reqwest;
 use laravel::prelude::*;
 use laravel::{crypt, db, lang};
-use rmcp::model::{ClientCapabilities, ClientConfig, Implementation};
+use rmcp::model::{ClientCapabilities, ClientConfig, Implementation, ProtocolVersion};
 use rmcp::service::{ClientInitializeError, RunningService};
 use rmcp::transport::auth::{
     AuthClient, AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest, AuthorizationSession,
@@ -51,6 +51,19 @@ impl Secret {
             key: Some(key.to_owned()),
             ..self
         }
+    }
+
+    /// A service may repeat what it was sent, and others in the chat read its answers.
+    pub fn hide(&self, text: &str) -> String {
+        let saved = serde_json::json!(self.credentials);
+        let token = saved["token_response"]["access_token"].as_str();
+        let key = self.key.as_deref().and_then(|key| key.split_whitespace().last());
+
+        [key, token]
+            .into_iter()
+            .flatten()
+            .filter(|word| word.len() >= 8)
+            .fold(text.to_owned(), |text, word| text.replace(word, "…"))
     }
 
     pub fn seal(&self) -> laravel::Result<String> {
@@ -102,7 +115,7 @@ impl Trouble {
         {
             Self::Login(None)
         } else {
-            Self::Down(reason(&words))
+            Self::Down(reason(&error.to_string()))
         }
     }
 }
@@ -115,6 +128,14 @@ fn reason(words: &str) -> String {
         .filter(|status| status[5..].bytes().all(|byte| byte.is_ascii_digit()))
         .unwrap_or("no answer")
         .to_owned()
+}
+
+/// What a failed sign-in may tell the log.
+fn blame(error: &AuthError) -> String {
+    let words = format!("{error:?}");
+    let kind = words.split(['(', ' ']).next().unwrap_or_default();
+
+    format!("{kind}, {}", reason(&error.to_string()))
 }
 
 struct PublicOnly;
@@ -177,7 +198,9 @@ fn about_us() -> ClientConfig {
         .into(),
     );
 
+    // The newest version has no handshake, and Stripe refuses a handshake that names it.
     ClientConfig::new(can, Implementation::new("chat", env!("CARGO_PKG_VERSION")))
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
 }
 
 pub async fn open(connection_id: i64, url: &str, secret: &Secret, oauth: bool) -> Result<Client, Trouble> {
@@ -378,7 +401,7 @@ pub async fn start_login(
         Ok::<_, AuthError>((session, client_secret, metadata))
     };
     let (session, client_secret, metadata) = begin.await.map_err(|error| {
-        tracing::warn!(%error, connection_id, "sign-in could not start");
+        tracing::warn!(error = blame(&error), connection_id, "sign-in could not start");
 
         laravel::abort_with(
             422,
@@ -466,7 +489,11 @@ pub async fn finish_login(user_id: i64, state: &str, query: &str) -> laravel::Re
         .handle_callback_url(&format!("{}?{query}", return_address()))
         .await
         .map_err(|error| {
-            tracing::warn!(%error, connection_id = login.connection_id, "sign-in did not finish");
+            tracing::warn!(
+                error = blame(&error),
+                connection_id = login.connection_id,
+                "sign-in did not finish"
+            );
 
             laravel::abort_with(422, lang::get!("The service did not let you in. Try again."))
         })?;

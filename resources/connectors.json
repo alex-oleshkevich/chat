@@ -536,15 +536,6 @@
         "on": false
     },
     {
-        "name": "Similarweb",
-        "url": "https://mcp.similarweb.com",
-        "icon": "table",
-        "about": "Visits of any site",
-        "group": "sites",
-        "logo": "/services/mcp.similarweb.com.png",
-        "on": false
-    },
-    {
         "name": "PostHog",
         "url": "https://mcp.posthog.com/mcp",
         "icon": "table",

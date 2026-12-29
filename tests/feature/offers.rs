@@ -158,7 +158,9 @@ async fn service() -> String {
                     _ => Value::Null,
                 };
                 let half = head.contains("x-key: half") && question["method"] != "tools/list";
-                let (status, body) = if head.contains("x-key: echo") {
+                let (status, body) = if question["params"]["protocolVersion"] == "2026-07-28" {
+                    ("422 Unprocessable Entity", String::new())
+                } else if head.contains("x-key: echo") {
                     ("500 Internal Server Error", head.clone())
                 } else if !let_in && !half {
                     ("401 Unauthorized", String::new())
@@ -299,17 +301,24 @@ async fn a_forgotten_service_does_not_get_its_key_back(app: Application) {
         .json();
     let seat = Seat::of(&ann).await.unwrap();
     let connection = app::actions::connections::all(&ann, &seat).await.unwrap().remove(0);
+    let secret = Secret::of(connection.id).await.unwrap();
     app.delete(format!("/connections/{}", added["uid"].as_str().unwrap()))
         .acting_as(&ann)
         .await
         .assert_status(204);
 
-    let replaced = app::actions::connections::replace_key(&connection, "second").await;
-    assert!(replaced.is_err());
+    assert!(secret.save(connection.id).await.is_err());
     let kept = db::query!("SELECT secret_cipher FROM connections")
         .scalar::<Option<String>>()
         .await
         .unwrap()
         .flatten();
     assert_eq!(kept, None);
+}
+
+#[test]
+fn an_answer_of_a_service_does_not_show_the_key() {
+    let secret = Secret::with_key(Some("Bearer sk-12345678"), None);
+    assert_eq!(secret.hide("Invalid key sk-12345678"), "Invalid key …");
+    assert_eq!(Secret::with_key(Some("1"), None).hide("1 page"), "1 page");
 }
