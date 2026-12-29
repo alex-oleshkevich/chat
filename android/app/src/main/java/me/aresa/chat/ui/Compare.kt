@@ -27,6 +27,7 @@ import me.aresa.chat.data.Model
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.Words.tn
 import me.aresa.chat.data.kept
+import me.aresa.chat.data.percentTogether
 
 /** As many as the server lets answer together. */
 private const val MOST = 3
@@ -67,6 +68,13 @@ fun CompareSheet(models: List<Model>, chosen: List<Long>, onClose: () -> Unit, o
         t("Compare models"),
         onClose,
         footer = {
+            if (models.any { it.answerPercent != null }) {
+                // The place is kept, so that the list does not move under the finger.
+                Box(Modifier.fillMaxWidth().heightIn(min = 20.dp), Alignment.Center) {
+                    val percent = percentTogether(short.filter { it.id in ids })?.takeIf { ids.size > 1 }
+                    percent?.let { Txt(t(":percent % of the plan per question", "percent" to it), size = Size.SMALL, color = colors.muted) }
+                }
+            }
             Button(if (chosen.isEmpty()) t("Turn on") else t("Save"), Modifier.fillMaxWidth(), enabled = ids.size > 1) {
                 val inOrder = short.map { it.id }.filter { it in ids }
                 setLast(inOrder)
@@ -85,10 +93,7 @@ fun CompareSheet(models: List<Model>, chosen: List<Long>, onClose: () -> Unit, o
                     color = if (isOpen) colors.text else colors.muted,
                     enabled = isOpen,
                     selected = isOn,
-                    end = {
-                        weightOf(model)?.let { Txt(it, size = Size.SMALL, color = colors.muted) }
-                        Tick(isOn)
-                    },
+                    end = { Tick(isOn) },
                 ) { ids = if (isOn) ids - model.id else ids + model.id }
             }
         }
