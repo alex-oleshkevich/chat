@@ -36,5 +36,11 @@ pub fn configure() -> ApplicationBuilder {
             ("SMS_SENDER", "log"),
             ("WORKFLOW_STORE", "memory"),
         ])
+        .with_config(|config, _| {
+            // laravel-rust before 0.7 hands over a test database while the last test still closes it: wait for its lock.
+            if let Some(sqlite) = config.database.connections.get_mut("sqlite") {
+                *sqlite = sqlite.clone().initialize("BEGIN IMMEDIATE").initialize("COMMIT");
+            }
+        })
         .refresh_database()
 }
