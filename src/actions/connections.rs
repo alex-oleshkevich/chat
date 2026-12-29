@@ -635,9 +635,18 @@ pub async fn call(
             Ok(serde_json::from_value(result)?)
         }
         Ok(Err(rmcp::ServiceError::McpError(error))) => {
-            let mut words = json!(error.message.chars().take(1_000).collect::<String>());
+            let mut words = json!(error.message);
             secret.hide(&mut words);
-            laravel::abort!(422, "{}", words.as_str().unwrap_or_default())
+            laravel::abort!(
+                422,
+                "{}",
+                words
+                    .as_str()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(1_000)
+                    .collect::<String>()
+            )
         }
         Ok(Err(error)) => Err(out_of_reach(connection, &Trouble::of(&error)).await?),
         Err(_) => {
