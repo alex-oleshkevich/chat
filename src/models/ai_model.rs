@@ -203,7 +203,7 @@ impl AiModel {
                LEFT JOIN model_picks p ON p.user_id = {user_id} AND p.model_id = m.id
                LEFT JOIN model_choices c ON c.user_id = {user_id} AND c.role = 'chat' AND c.model_id = m.id
                WHERE m.purpose = 'chat' AND m.featured)
-             SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
+             SELECT id, name, CASE kind WHEN 'openrouter' THEN ltrim(substr(slug, 1, max(instr(slug, '/') - 1, 0)), '~') ELSE '' END AS maker,
                featured, shown, main, sees_images, uses_tools, thinks,
                round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, created_at, id), 1), 1) AS weight
              FROM chat
