@@ -493,7 +493,13 @@ pub async fn older(
 }
 
 pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json::Value> {
-    let (chat_id, now) = (chat.id, now_ms());
+    let (chat_id, user_id, now) = (chat.id, user.id, now_ms());
+    let task = db::query!(
+        "SELECT l.uid FROM loop_runs r JOIN loops l ON l.id = r.loop_id
+         WHERE r.chat_id = {chat_id} AND l.user_id = {user_id} AND l.deleted_at IS NULL"
+    )
+    .scalar::<String>()
+    .await?;
     let public = db::query!(
         "SELECT EXISTS (SELECT 1 FROM chat_links WHERE chat_id = {chat_id} AND live AND expires_at > {now})"
     )
@@ -505,7 +511,7 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
     };
 
     Ok(json!({
-        "public": public, "compare": compare, "temporary": chat.temporary,
+        "public": public, "compare": compare, "temporary": chat.temporary, "task": task,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
         "others_wrote": chats::has_words_of_others(chat.id).await?,

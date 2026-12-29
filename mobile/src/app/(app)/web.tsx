@@ -11,8 +11,10 @@ import { Header } from '@/components/header';
 import { Button, Nothing, Waiting } from '@/components/ui';
 import { SITE } from '@/lib/api';
 import { t } from '@/lib/i18n';
+import { chatOf } from '@/lib/links';
 import { useSeen } from '@/lib/session';
 import { useColors } from '@/lib/theme';
+import { go } from '@/lib/visit';
 
 // The types of the props for Windows do not agree with this version of React Native and turn all of them into never.
 const Page = WebView as unknown as ComponentType<
@@ -29,6 +31,7 @@ export default function WebPage() {
     const { bottom } = useSafeAreaInsets();
     const page = useRef<WebView>(null);
     const [deep, setDeep] = useState(false);
+    const place = useRef('');
     const own = path.startsWith('/') && !path.startsWith('//');
     useSeen(path);
     const { status, webViewProps, retry } = useAuthenticatedWebView({
@@ -86,7 +89,16 @@ export default function WebPage() {
                                 incognito
                                 allowsBackForwardNavigationGestures
                                 style={{ flex: 1, backgroundColor: colors.canvas }}
-                                onNavigationStateChange={({ canGoBack }) => setDeep(status === 'ready' && canGoBack)}
+                                onNavigationStateChange={({ canGoBack, url }) => {
+                                    setDeep(status === 'ready' && canGoBack);
+                                    const link = url.startsWith(`${SITE}/`) ? url.slice(SITE.length) : '';
+                                    // One visit is told about several times.
+                                    if (url !== place.current && chatOf(link)) {
+                                        page.current?.goBack();
+                                        go(router, link);
+                                    }
+                                    place.current = url;
+                                }}
                             />
                         )}
                         {status !== 'ready' && (

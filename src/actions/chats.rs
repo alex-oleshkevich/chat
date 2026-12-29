@@ -58,6 +58,8 @@ pub struct ChatItem {
     /// How many people are here besides the owner.
     pub guests: i64,
     pub forked: bool,
+    /// A task by schedule made it.
+    pub by_task: bool,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -74,6 +76,8 @@ pub struct MessageCard {
     pub client_id: Option<String>,
     pub role: String,
     pub content: String,
+    /// A task by schedule asked this, and the content is only its title.
+    pub by_task: bool,
     pub status: String,
     pub error_code: Option<String>,
     pub model_id: Option<i64>,
@@ -356,11 +360,12 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
     let (archived, trashed) = (shelf == Shelf::Archived, shelf == Shelf::Trashed);
 
     db::query!(
-        "SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests, forked FROM (
+        "SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests, forked, by_task FROM (
            SELECT c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
              EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
              c.user_id = {user_id} AS mine, (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests,
              c.forked_from IS NOT NULL AS forked,
+             EXISTS (SELECT 1 FROM loop_runs r WHERE r.chat_id = c.id) AS by_task,
              row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
            FROM chats c
            WHERE c.kind = 'chat' AND NOT c.temporary AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
@@ -377,7 +382,8 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
 
     db::query!(
         "SELECT c.uid, c.title, c.folder_id, 0 AS pinned, c.updated_at, 0 AS answering, 1 AS mine,
-           (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests, c.forked_from IS NOT NULL AS forked
+           (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests, c.forked_from IS NOT NULL AS forked,
+           EXISTS (SELECT 1 FROM loop_runs r WHERE r.chat_id = c.id) AS by_task
          FROM chats c
          WHERE c.kind = 'chat' AND NOT c.temporary AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
            AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS {folder_id} AND c.updated_at < {before}
@@ -719,7 +725,7 @@ pub async fn letters(chat: &Chat) -> laravel::Result<usize> {
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          ), known(depth) AS (SELECT min(p.depth) FROM path p JOIN summaries s ON s.message_id = p.id)
-         SELECT coalesce(sum(length(m.content) + (SELECT coalesce(sum(min(length(coalesce(f.text, '')), {shown})), 0)
+         SELECT coalesce(sum(length(coalesce(m.prompt, m.content)) + (SELECT coalesce(sum(min(length(coalesce(f.text, '')), {shown})), 0)
            FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = m.id AND m.role = 'user')), 0)
          FROM path p JOIN messages m ON m.id = p.id WHERE p.depth < coalesce((SELECT depth FROM known), {MAX_PATH})"
     )
@@ -738,7 +744,7 @@ pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < 5
          )
-         SELECT m.role, substr(m.content, 1, 2000) FROM path p JOIN messages m ON m.id = p.id ORDER BY p.depth DESC"
+         SELECT m.role, substr(iif(m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt), 1, 2000) FROM path p JOIN messages m ON m.id = p.id ORDER BY p.depth DESC"
     )
     .select_as()
     .await?;

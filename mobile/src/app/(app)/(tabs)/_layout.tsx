@@ -13,7 +13,6 @@ export default function TabsLayout() {
             tabBar={(props) => (wide ? null : <TabBar {...props} />)}
         >
             <Tabs.Screen name="index" />
-            <Tabs.Screen name="loops" />
             <Tabs.Screen name="library" />
         </Tabs>
     );

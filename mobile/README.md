@@ -2,7 +2,7 @@
 
 One Expo app for iPhone, iPad and Android. It talks to the server through [`/api/v1`](../docs/api.md) and shares code with the website: `@/…` looks in `mobile/src` first and then in `../resources/js`. The translations are the files of `../lang`.
 
-Chats with their folders and cards, the bell, tasks, the library, the settings menu and voice are screens of the app. Everything else opens as a page of the website inside the app, signed in as the same person.
+Chats with their folders and cards, the bell, the library, the settings menu and voice are screens of the app. Everything else opens as a page of the website inside the app, signed in as the same person.
 
 ## Run it
 

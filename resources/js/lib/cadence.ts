@@ -1,5 +1,4 @@
 import { locale, t } from '@/lib/i18n';
-import type { Loop } from '@/types';
 
 export interface Cadence {
     every: 'hour' | 'day' | 'week' | 'month';
@@ -44,9 +43,4 @@ function dayName(ms: number) {
 
 export function dayTime(ms: number) {
     return `${dayName(ms)}, ${new Date(ms).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}`;
-}
-
-/** The hour is already in the schedule, unless it runs every hour or lives in another time zone. */
-export function nextTime({ cadence, timezone }: Pick<Loop, 'cadence' | 'timezone'>, at: number) {
-    return cadence.every === 'hour' || timezone !== TIMEZONE ? dayTime(at) : dayName(at);
 }

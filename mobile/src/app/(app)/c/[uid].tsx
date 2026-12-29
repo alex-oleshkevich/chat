@@ -38,6 +38,8 @@ interface Card {
     room: boolean;
     temporary: boolean;
     me: number;
+    /** The task by schedule whose result this is. */
+    task: string | null;
 }
 
 /** How long the message somebody came to is lit. */
@@ -264,6 +266,7 @@ function OpenChat({ me, card, page, beginsTalking, at }: OpenChatProps) {
                             busy={answering || reads}
                             mine={item.user_id === null || item.user_id === card.me}
                             speaks={me.voice.speaks}
+                            task={card.task}
                             found={target?.id === item.id}
                             onSource={cite}
                             onPicture={setPicture}

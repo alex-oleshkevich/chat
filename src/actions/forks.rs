@@ -238,17 +238,18 @@ async fn others_spoke(user: &User, path: &[i64]) -> laravel::Result<bool> {
 }
 
 async fn copy_messages(user: &User, chat: &Chat, path: &[i64], fork_id: i64) -> laravel::Result<()> {
+    let user_id = user.id;
     let mut copies = Vec::with_capacity(path.len());
     let mut parent: Option<i64> = None;
     for old in path {
         let new = db::query!(
-            "INSERT INTO messages (chat_id, user_id, parent_id, copied_from, role, content, status, error_code, model_id, model_name,
+            "INSERT INTO messages (chat_id, user_id, parent_id, copied_from, role, content, prompt, status, error_code, model_id, model_name,
                stands_in_for, depth, form, pointed, from_skill, created_at, finished_at)
-             SELECT {fork_id}, m.user_id, {parent}, coalesce(m.copied_from, m.id), m.role, m.content, m.status, m.error_code, m.model_id,
-               m.model_name, m.stands_in_for, m.depth, m.form, m.pointed,
-               m.from_skill OR c.kind = 'loop' OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id),
+             SELECT {fork_id}, m.user_id, {parent}, coalesce(m.copied_from, m.id), m.role, m.content,
+               iif(m.user_id = {user_id}, m.prompt, NULL), m.status, m.error_code, m.model_id, m.model_name, m.stands_in_for, m.depth,
+               m.form, m.pointed, m.from_skill OR m.prompt IS NOT NULL OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id),
                m.created_at, m.finished_at
-             FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.id = {old} RETURNING id"
+             FROM messages m WHERE m.id = {old} RETURNING id"
         )
         .insert_returning_id()
         .await?

@@ -8,13 +8,11 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.TextStyle
 import java.util.Locale
 
 /** The words of the website. A phrase in English is its own key. */
@@ -108,15 +106,15 @@ fun shortDate(ms: Long): String {
     )
 }
 
-fun describe(cadence: Cadence): String =
-    when (cadence.every) {
-        "hour" -> Words.t("every hour at :minute min", "minute" to cadence.time.substringAfter(':', "00"))
-        "day" -> Words.t("every day, :time", "time" to cadence.time)
-        "week" ->
-            cadence.weekdays.sorted().joinToString { DayOfWeek.of(it).getDisplayName(TextStyle.FULL_STANDALONE, Words.locale) } +
-                ", ${cadence.time}"
+fun dayTime(ms: Long): String {
+    val day =
+        when (at(ms).toLocalDate()) {
+            LocalDate.now() -> Words.t("Today")
+            LocalDate.now().minusDays(1) -> Words.t("Yesterday")
+            else -> written(ms, "dMMMM")
+        }
 
-        else -> Words.t("on day :day of the month, :time", "day" to cadence.monthDay, "time" to cadence.time)
-    }
+    return "$day, ${written(ms, "Hm")}"
+}
 
 fun String.capital() = replaceFirstChar { it.titlecase(Words.locale) }

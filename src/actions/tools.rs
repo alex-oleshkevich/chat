@@ -272,11 +272,9 @@ impl Desk {
                UNION
                SELECT m.chat_id FROM line l JOIN chats c ON c.id = l.id JOIN messages m ON m.id = c.forked_from
              )
-             SELECT m.content AS text FROM messages m JOIN chats c ON c.id = m.chat_id
-             WHERE m.chat_id IN line AND m.role = 'user' AND instr(m.content, {url}) > 0 AND NOT ({of_stranger}
-               AND (m.from_skill OR c.kind = 'loop' OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
-             UNION ALL
-             SELECT prompt FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0 AND NOT {of_stranger}
+             SELECT coalesce(m.prompt, m.content) AS text FROM messages m
+             WHERE m.chat_id IN line AND m.role = 'user' AND instr(coalesce(m.prompt, m.content), {url}) > 0 AND NOT ({of_stranger}
+               AND (m.from_skill OR m.prompt IS NOT NULL OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
              UNION ALL
              SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
              WHERE m.chat_id IN line AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
@@ -1044,7 +1042,7 @@ async fn plan_loop(
     };
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;
 
-    Ok(json!({ "link": format!("/loops/{uid}/edit"), "state": "off until the person turns it on" }))
+    Ok(json!({ "link": format!("/loops/{uid}"), "state": "off until the person turns it on" }))
 }
 
 #[cfg(test)]

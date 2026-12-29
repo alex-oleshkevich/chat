@@ -14,6 +14,7 @@ import {
     PinIcon,
     PinOffIcon,
     PlusIcon,
+    RepeatIcon,
     SearchIcon,
     Trash2Icon,
     UsersIcon,
@@ -335,7 +336,7 @@ interface ChatRowProps {
 
 function ChatRow({ chat, nested, isNew, selected, onPress, onMenu }: ChatRowProps) {
     const colors = useColors();
-    const Icon = chat.pinned ? PinIcon : MessageSquareIcon;
+    const Icon = chat.pinned ? PinIcon : chat.by_task ? RepeatIcon : MessageSquareIcon;
 
     return (
         <Pressable

@@ -11,6 +11,7 @@ use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::plans;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::live::Live;
 
 /// The model writes this alone when a watched thing did not change.
 pub const NOTHING_NEW: &str = "NOTHING_NEW";
@@ -26,6 +27,7 @@ pub struct Loop {
     pub workspace_id: i64,
     #[serde(skip)]
     pub user_id: i64,
+    /// The pattern for the chats of its runs: the folder, the border and whose words these are.
     #[serde(skip)]
     pub chat_id: i64,
     pub title: String,
@@ -180,11 +182,11 @@ pub async fn turn(item: &Loop, on: bool) -> laravel::Result<()> {
     notices::done(&reference(id)).await
 }
 
-async fn month_cost(chat_id: i64) -> laravel::Result<i64> {
+async fn month_cost(loop_id: i64) -> laravel::Result<i64> {
     let start = month_start_ms();
     let cost = db::query!(
         "SELECT coalesce(sum(CASE status WHEN 'settled' THEN cost_nano WHEN 'void' THEN 0 ELSE hold_nano END), 0)
-         FROM usage_calls WHERE chat_id = {chat_id} AND created_at >= {start}"
+         FROM usage_calls WHERE message_id IN (SELECT message_id FROM loop_runs WHERE loop_id = {loop_id}) AND created_at >= {start}"
     )
     .scalar::<i64>()
     .await?;
@@ -195,7 +197,7 @@ async fn month_cost(chat_id: i64) -> laravel::Result<i64> {
 /// What the run of a loop that writes this answer may still spend. None for the answers a person asked for.
 pub async fn left_in_run(answer_id: i64) -> laravel::Result<Option<i64>> {
     let limits: Option<(i64, i64, i64)> = db::query!(
-        "SELECT l.run_limit_nano, l.month_limit_nano, l.chat_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
+        "SELECT l.run_limit_nano, l.month_limit_nano, l.id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
          WHERE r.message_id = {answer_id}"
     )
     .select_one()
@@ -204,11 +206,11 @@ pub async fn left_in_run(answer_id: i64) -> laravel::Result<Option<i64>> {
         Ok::<_, laravel::Error>((
             row.try_get("run_limit_nano")?,
             row.try_get("month_limit_nano")?,
-            row.try_get("chat_id")?,
+            row.try_get("id")?,
         ))
     })
     .transpose()?;
-    let Some((run, month, chat_id)) = limits else {
+    let Some((run, month, loop_id)) = limits else {
         return Ok(None);
     };
     let spent = db::query!(
@@ -219,7 +221,7 @@ pub async fn left_in_run(answer_id: i64) -> laravel::Result<Option<i64>> {
     .await?
     .unwrap_or(0);
 
-    Ok(Some((run - spent).min(month - month_cost(chat_id).await?)))
+    Ok(Some((run - spent).min(month - month_cost(loop_id).await?)))
 }
 
 /// Everything the clock does for loops. Called every few seconds by one process.
@@ -235,7 +237,7 @@ pub async fn tick() -> laravel::Result<()> {
             .map(|row| row.try_get("id"))
             .collect::<Result<_, _>>()?;
     for run_id in waiting {
-        answer(run_id).await?;
+        answer(run_id, false).await?;
     }
 
     Ok(())
@@ -271,14 +273,15 @@ async fn claim_due() -> laravel::Result<()> {
         })
         .await?;
         if let Some(run_id) = run_id {
-            answer(run_id).await?;
+            answer(run_id, false).await?;
         }
     }
 
     Ok(())
 }
 
-pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<i64> {
+/// Starts a run in front of the person and gives the chat it writes in.
+pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<String> {
     let (id, now) = (item.id, now_ms());
     let started = db::query!(
         "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at) SELECT {id}, {now}, {rehearsal}, 'running', {now}
@@ -287,24 +290,51 @@ pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<i64> {
     )
     .insert_returning_id()
     .await?;
-    if let Some(run_id) = started {
-        answer(run_id).await?;
+    let run_id = match started {
+        Some(run_id) => {
+            answer(run_id, true).await?;
 
-        return Ok(run_id);
-    }
+            run_id
+        }
+        // The page may not know about the run that goes on, so it is led to it.
+        None => db::query!("SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'running' AND rehearsal = 0")
+            .scalar::<i64>()
+            .await?
+            .filter(|_| !rehearsal)
+            .ok_or_else(|| laravel::abort_with(409, lang::get!("It is already running.")))?,
+    };
 
-    // The page may not know about the run that goes on, so it is led to it.
-    let real = db::query!("SELECT id FROM loop_runs WHERE loop_id = {id} AND status = 'running' AND rehearsal = 0")
-        .scalar::<i64>()
-        .await?;
-    match real {
-        Some(run_id) if !rehearsal => Ok(run_id),
-        _ => laravel::abort!(409, "{}", lang::get!("It is already running.")),
-    }
+    let (chat_id, uid, reason): (Option<i64>, Option<String>, Option<String>) = db::query!(
+        "SELECT r.chat_id, c.uid, r.reason FROM loop_runs r LEFT JOIN chats c ON c.id = r.chat_id WHERE r.id = {run_id}"
+    )
+    .select_one_as()
+    .await?
+    .or_abort(500)?;
+    let (Some(chat_id), Some(uid)) = (chat_id, uid) else {
+        laravel::abort!(
+            409,
+            "{}",
+            reason.unwrap_or_else(|| lang::get!("It is already running.").to_string())
+        );
+    };
+    reveal(chat_id).await?;
+
+    Ok(uid)
 }
 
-async fn answer(run_id: i64) -> laravel::Result<()> {
-    if let Err(error) = begin(run_id).await {
+/// Puts the chat of a run among the chats of the person.
+pub async fn reveal(chat_id: i64) -> laravel::Result<()> {
+    let now = now_ms();
+
+    db::query!("UPDATE chats SET kind = 'chat', updated_at = {now} WHERE id = {chat_id} AND kind = 'loop'")
+        .update()
+        .await?;
+
+    Ok(())
+}
+
+async fn answer(run_id: i64, shown: bool) -> laravel::Result<()> {
+    if let Err(error) = begin(run_id, shown).await {
         tracing::info!(%error, run_id, "a loop run did not start");
         // Only a refusal speaks to the person; a fault inside stays in the log.
         let reason = if error.status().is_client_error() {
@@ -318,7 +348,7 @@ async fn answer(run_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn begin(run_id: i64) -> laravel::Result<()> {
+async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
     let item: Loop = db::query!("SELECT l.* FROM loops l JOIN loop_runs r ON r.loop_id = l.id WHERE r.id = {run_id}")
         .select_one_as()
         .await?
@@ -333,17 +363,14 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
         laravel::abort!(409, "{}", lang::get!("This account is blocked. Write to support."));
     }
     let seat = Seat::in_workspace(&user, item.workspace_id).await?;
-    let left = item.month_limit_nano - month_cost(item.chat_id).await?;
+    let left = item.month_limit_nano - month_cost(item.id).await?;
     if left <= 0 {
         laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
-    let question = question(&item).await?;
 
     answers::launch(async move {
         db::transaction(async |_| {
-            let chat_id = item.chat_id;
-            let question_id =
-                chats::ask(user.id, chat_id, None, &format!("run-{run_id}-{}", now_ms()), &question).await?;
+            let (chat_id, question_id) = place(&item, run_id, shown).await?;
             let model = AiModel::pick(item.model_id).await?;
             // The other half of the run is for pictures, searches and further requests.
             let share = if model.uses_tools { 2 } else { 1 };
@@ -366,29 +393,76 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
     .await
 }
 
-async fn question(item: &Loop) -> laravel::Result<String> {
-    let loop_id = item.id;
-    let mut text = item.prompt.clone();
-    if !item.only_changes {
-        return Ok(text);
+/// The chat of a run and the question in it. A run that starts again after a restart keeps both.
+async fn place(item: &Loop, run_id: i64, shown: bool) -> laravel::Result<(i64, i64)> {
+    let known: Option<(i64, i64)> = db::query!(
+        "SELECT m.chat_id, m.id FROM loop_runs r JOIN messages m ON m.chat_id = r.chat_id
+         WHERE r.id = {run_id} AND m.role = 'user' ORDER BY m.id LIMIT 1"
+    )
+    .select_one_as()
+    .await?;
+    if let Some(known) = known {
+        return Ok(known);
     }
 
+    let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
+    // Not the number of the run: the database gives it out again, and the chats of old runs stay.
+    let client_id = format!("run-{uid}");
+    let kind = if shown { "chat" } else { "loop" };
+    // The run reads the previous result, and that may repeat the words of strangers.
+    let heard_strangers = match previous_chat(item.id).await? {
+        Some(chat_id) if item.only_changes => chats::has_strange_words(chat_id).await?,
+        _ => false,
+    };
+    let chat_id = db::query!(
+        "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, strange, heard_strangers, folder_id, apart,
+           created_at, updated_at)
+         SELECT {uid}, workspace_id, user_id, {client_id}, {item.title}, {item.model_id}, {item.web}, {kind}, strange, {heard_strangers}, folder_id, apart,
+           {now}, {now}
+         FROM chats WHERE id = {item.chat_id} RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .or_abort(500)?;
+    db::query!("UPDATE loop_runs SET chat_id = {chat_id} WHERE id = {run_id}")
+        .update()
+        .await?;
+    let question_id = chats::ask(item.user_id, chat_id, None, &client_id, &item.title).await?;
+    db::query!("UPDATE messages SET prompt = {item.prompt} WHERE id = {question_id}")
+        .update()
+        .await?;
+
+    Ok((chat_id, question_id))
+}
+
+async fn previous_chat(loop_id: i64) -> laravel::Result<Option<i64>> {
+    db::query!(
+        "SELECT chat_id FROM loop_runs WHERE loop_id = {loop_id} AND status = 'done' AND rehearsal = 0 AND chat_id IS NOT NULL
+         ORDER BY id DESC LIMIT 1"
+    )
+    .scalar::<i64>()
+    .await
+}
+
+/// What a run of a watching task must know besides the task. A person who starts it by hand wants the whole result.
+pub async fn to_compare(chat_id: i64) -> laravel::Result<String> {
     let previous = db::query!(
-        "SELECT m.content FROM loop_runs r JOIN messages m ON m.id = r.message_id
-         WHERE r.loop_id = {loop_id} AND r.status = 'done' AND r.rehearsal = 0 ORDER BY r.id DESC LIMIT 1"
+        "SELECT m.content FROM chats c JOIN loop_runs n ON n.chat_id = c.id JOIN loops l ON l.id = n.loop_id
+           JOIN loop_runs r ON r.loop_id = l.id AND r.status = 'done' AND r.rehearsal = 0 JOIN messages m ON m.id = r.message_id
+         WHERE c.id = {chat_id} AND c.kind = 'loop' AND l.only_changes ORDER BY r.id DESC LIMIT 1"
     )
     .scalar::<String>()
     .await?;
-    if let Some(previous) = previous {
-        let previous: String = previous.chars().take(20_000).collect();
-        text.push_str(&format!(
-            "\n\n<previous_result>\n{previous}\n</previous_result>\nThis task runs on a schedule. Do it again and compare \
-             with the previous result. If nothing that matters has changed, answer with {NOTHING_NEW} and nothing else. \
-             Otherwise say what changed first."
-        ));
-    }
+    let Some(previous) = previous else {
+        return Ok(String::new());
+    };
+    let previous: String = previous.chars().take(20_000).collect();
 
-    Ok(text)
+    Ok(format!(
+        "\n\n<previous_result>\n{previous}\n</previous_result>\nThis task runs on a schedule. Do it again and compare \
+         with the previous result. If nothing that matters has changed, answer with {NOTHING_NEW} and nothing else. \
+         Otherwise say what changed first."
+    ))
 }
 
 #[derive(db::FromRow)]
@@ -422,9 +496,12 @@ async fn close_runs() -> laravel::Result<()> {
                 db::query!("UPDATE loop_runs SET message_id = NULL, reason = 'retried' WHERE id = {id}")
                     .update()
                     .await?;
-                answer(id).await?;
+                answer(id, false).await?;
             }
-            "stopped" => finish(id, "failed", &lang::get!("Stopped by hand.")).await?,
+            // The person knows what they did, and it says nothing about the task.
+            "stopped" => {
+                close(id, "failed", &lang::get!("Stopped by hand.")).await?;
+            }
             _ => {
                 let code = run.error_code.unwrap_or_default();
                 let reason = match code.as_str() {
@@ -455,34 +532,113 @@ pub async fn keep_reason(answer_id: i64, refusal: &str) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {
+#[derive(db::FromRow)]
+struct Closed {
+    loop_id: i64,
+    chat_id: Option<i64>,
+    chat_uid: Option<String>,
+    /// The person can open the chat: the run asked them something, or they started it.
+    shown: bool,
+    message_id: Option<i64>,
+    rehearsal: bool,
+    content: String,
+    /// The task was deleted while it worked.
+    gone: bool,
+}
+
+/// Writes down how a run ended and shows its chat, or takes it away when there is nothing to read in it.
+async fn close(run_id: i64, status: &str, reason: &str) -> laravel::Result<Option<Closed>> {
     let now = now_ms();
-    let closed = db::query!(
-        "UPDATE loop_runs SET status = {status}, reason = nullif({reason}, ''), finished_at = {now}
-         WHERE id = {run_id} AND status = 'running'"
+
+    db::transaction(async |_| {
+        let closed = db::query!(
+            "UPDATE loop_runs SET status = {status}, reason = nullif({reason}, ''), finished_at = {now}
+             WHERE id = {run_id} AND status = 'running'"
+        )
+        .update()
+        .await?;
+        if closed == 0 {
+            return Ok(None);
+        }
+        let run: Closed = db::query!(
+            "SELECT l.id AS loop_id, r.chat_id, c.uid AS chat_uid, coalesce(c.kind = 'chat', 0) AS shown, r.message_id, r.rehearsal, coalesce(m.content, '') AS content,
+               l.deleted_at IS NOT NULL AS gone
+             FROM loop_runs r JOIN loops l ON l.id = r.loop_id LEFT JOIN chats c ON c.id = r.chat_id
+             LEFT JOIN messages m ON m.id = r.message_id WHERE r.id = {run_id}"
+        )
+        .select_one_as()
+        .await?
+        .or_abort(500)?;
+        let Some(chat_id) = run.chat_id else {
+            return Ok(Some(run));
+        };
+
+        if status == "done" && !run.gone {
+            reveal(chat_id).await?;
+            if !run.rehearsal {
+                archive_older(run.loop_id, chat_id).await?;
+            }
+        }
+        match run.message_id {
+            Some(message_id) if status == "same" && run.shown => {
+                say_nothing_changed(chat_id, message_id, &run.content).await?;
+            }
+            _ => {
+                db::query!("UPDATE chats SET deleted_at = {now} WHERE id = {chat_id} AND kind = 'loop'")
+                    .update()
+                    .await?;
+            }
+        }
+
+        Ok(Some(run))
+    })
+    .await
+}
+
+/// Only the newest result of a task stands among the chats, with those the person made their own.
+async fn archive_older(loop_id: i64, chat_id: i64) -> laravel::Result<()> {
+    let now = now_ms();
+
+    db::query!(
+        "UPDATE chats SET archived_at = {now}
+         WHERE id IN (SELECT chat_id FROM loop_runs WHERE loop_id = {loop_id}) AND id <> {chat_id}
+           AND archived_at IS NULL AND pinned_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = chats.id)
+           AND NOT EXISTS (SELECT 1 FROM chat_invites i WHERE i.chat_id = chats.id)
+           AND NOT EXISTS (SELECT 1 FROM chat_links s WHERE s.chat_id = chats.id)
+           AND NOT EXISTS (SELECT 1 FROM queued_questions q WHERE q.chat_id = chats.id)
+           AND (SELECT count(*) FROM messages m WHERE m.chat_id = chats.id AND m.role = 'user') < 2"
     )
     .update()
     .await?;
-    if closed == 0 {
-        return Ok(());
-    }
 
-    let row = db::query!(
-        "SELECT r.rehearsal, coalesce(m.content, '') AS content, l.id AS loop_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
-         LEFT JOIN messages m ON m.id = r.message_id WHERE r.id = {run_id}"
-    )
-    .select_one()
-    .await?
-    .or_abort(500)?;
-    let (rehearsal, content, loop_id): (bool, String, i64) = (
-        row.try_get("rehearsal")?,
-        row.try_get("content")?,
-        row.try_get("loop_id")?,
-    );
-    if rehearsal {
+    Ok(())
+}
+
+async fn say_nothing_changed(chat_id: i64, message_id: i64, said: &str) -> laravel::Result<()> {
+    let words = lang::get!("Nothing has changed since the previous result.").to_string();
+    // The index must be told the old words before they are gone.
+    db::query!("INSERT INTO message_fts(message_fts, rowid, content) VALUES ('delete', {message_id}, {said})")
+        .insert()
+        .await?;
+    db::query!("UPDATE messages SET content = {words} WHERE id = {message_id}")
+        .update()
+        .await?;
+    db::query!("INSERT INTO message_fts(rowid, content) VALUES ({message_id}, {words})")
+        .insert()
+        .await?;
+
+    chats::publish_message(chat_id, message_id).await
+}
+
+async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {
+    let Some(run) = close(run_id, status, reason).await? else {
+        return Ok(());
+    };
+    if run.rehearsal || run.gone {
         return Ok(());
     }
-    let failed = status == "failed";
+    let (loop_id, failed) = (run.loop_id, status == "failed");
     db::query!("UPDATE loops SET failures = CASE WHEN {failed} THEN failures + 1 ELSE 0 END WHERE id = {loop_id}")
         .update()
         .await?;
@@ -500,12 +656,21 @@ async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> 
         .select_one_as()
         .await?
         .or_abort(500)?;
+    let live = laravel::resolve::<Live>().await?;
+    if !stopped && run.chat_id.is_some_and(|chat_id| live.is_seen(chat_id, item.user_id)) {
+        return Ok(());
+    }
     let title = match (failed, stopped) {
         (false, _) => item.title.clone(),
         (true, false) => lang::get!("“:title” did not work this time", title = item.title).to_string(),
         (true, true) => lang::get!("“:title” is stopped after two failures", title = item.title).to_string(),
     };
-    let body = if failed { reason.to_owned() } else { plain(&content) };
+    let body = if failed { reason.to_owned() } else { plain(&run.content) };
+    let link = match run.chat_uid.filter(|_| !failed) {
+        Some(uid) => format!("/c/{uid}"),
+        None if stopped => format!("/loops/{}", item.uid),
+        None => format!("/loops/{}?tab=history", item.uid),
+    };
 
     notices::tell(Notice {
         workspace_id: item.workspace_id,
@@ -513,8 +678,12 @@ async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> 
         kind: Kind::Loop,
         title: &title,
         body: &body,
-        link: &format!("/loops/{}?run={run_id}", item.uid),
-        reference: stopped.then(|| reference(item.id)),
+        link: &link,
+        reference: match (failed, stopped) {
+            (false, _) => Some(format!("result:{loop_id}")),
+            (true, false) => None,
+            (true, true) => Some(reference(loop_id)),
+        },
         needs: stopped,
     })
     .await

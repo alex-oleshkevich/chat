@@ -38,6 +38,7 @@ import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
+import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
 
 private enum class Opening { WAITS, READY, FAILED }
@@ -118,6 +119,7 @@ fun WebPage(path: String, title: String) {
                                     // The page that brought the session is not a place to go back to.
                                     val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
                                     isDeep = before?.url?.toUri()?.origin == site
+                                    if (url.toUri().origin == site) chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
                                 }
 
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
