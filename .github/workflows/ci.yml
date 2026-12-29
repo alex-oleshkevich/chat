@@ -14,8 +14,13 @@ concurrency:
 
 jobs:
     rust:
-        name: Rust
-        runs-on: ubuntu-latest
+        name: Rust (${{ matrix.os }})
+        runs-on: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                # macos-latest is Apple silicon.
+                os: [ubuntu-latest, macos-latest]
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
@@ -66,6 +71,8 @@ jobs:
 
     browser:
         name: Browser
+        # Needs a development instance of Clerk: the variable CLERK_PUBLISHABLE_KEY and the secret CLERK_SECRET_KEY.
+        if: vars.CLERK_PUBLISHABLE_KEY != '' && github.event.pull_request.head.repo.fork != true
         runs-on: ubuntu-latest
         env:
             CARGO_TERM_COLOR: always
@@ -78,9 +85,6 @@ jobs:
             COMPANY_ADDRESS: 1 Clay street
             COMPANY_EMAIL: help@cups.test
             DATABASE_URL: sqlite://walk.sqlite?mode=rwc&journal_mode=wal
-            # A development instance of Clerk. Its test addresses get no letters.
-            CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-            CLERK_PUBLISHABLE_KEY: ${{ secrets.CLERK_PUBLISHABLE_KEY }}
         steps:
             - uses: actions/checkout@v7
 
@@ -100,6 +104,10 @@ jobs:
               run: cp .env.example .env && npm run build && cargo build
 
             - name: Walk through the app, check accessibility and the frame budget
+              env:
+                  # Its test addresses get no letters.
+                  CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+                  CLERK_PUBLISHABLE_KEY: ${{ vars.CLERK_PUBLISHABLE_KEY }}
               run: |
                   ./target/debug/chat key:generate
                   ./target/debug/chat migrate --force

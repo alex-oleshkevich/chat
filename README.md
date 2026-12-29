@@ -47,6 +47,20 @@ node tests/browser/frames.mjs <email>   # the main thread stays within 8.3 ms pe
 
 The server reads the Vite manifest and the language files once, at start. Restart it after `npm run build` or a change in `lang/`.
 
+## Release it
+
+A pushed tag builds the server for Linux x86_64 and macOS arm64, starts each build once, and publishes both as a GitHub release:
+
+```shell
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+Each archive carries an attestation of the commit and workflow that built it:
+
+```shell
+gh attestation verify chat-v0.1.0-linux-x86_64.tar.gz --repo alex-oleshkevich/chat
+```
+
 ## Deploy it
 
 ```shell
@@ -54,7 +68,7 @@ just deploy
 just admin you@example.com You
 ```
 
-`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run). Settings come from `.env.production`, which is not in git.
+`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git.
 
 - **Keep `APP_KEY`.** Provider keys are encrypted with it; without it they have to be entered again.
 - **One server process per database.** Answers are written by the process that started them, so a second one would close them as interrupted. That is why the old version stops before the new one starts.
