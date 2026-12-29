@@ -56,6 +56,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import { claimDrafts, moveDraft, OpenDraft, readDraft } from '@/lib/drafts';
+import { questionId } from '@/lib/use-chat';
 import type { Waiting } from '@/lib/line';
 import { useFree } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
@@ -235,15 +236,17 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             field.value = '';
             noteChange();
             const words = skill ? [toWords(skill.fields, filled), text].filter(Boolean).join('\n\n') : text;
-            const sending = onSend({
+            const question = {
                 text: words || skill?.title || '',
                 files: attached.files,
                 depth,
                 compare: comparing ? together.map((candidate) => candidate.id) : [],
                 callsAi: !props.room || skill !== null || CALL.test(text),
+                pointed: props.pointed,
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
-            });
-            void draft.current?.leave(text, sending);
+            };
+            const id = questionId(question);
+            void draft.current?.leave(text, id, onSend({ ...question, id }));
             attached.set([]);
             setSkill(null);
             setFilled({});

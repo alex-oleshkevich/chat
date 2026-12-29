@@ -127,6 +127,7 @@ pub fn routes(route: &mut Router) {
             route.put("/c/{uid}/queue", queue::update);
             route.delete("/c/{uid}/queue/{client_id}", queue::destroy);
             route.get("/drafts/{place}", drafts::show);
+            route.get("/drafts/{place}/questions/{client_id}", drafts::question);
             route
                 .put("/drafts/{place}", drafts::update)
                 .middleware(Throttle::per_minute(240).bucket("drafts"));

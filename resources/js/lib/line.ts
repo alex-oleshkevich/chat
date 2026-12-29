@@ -1,8 +1,8 @@
-import { useEffect, useEffectEvent, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
-import { RefusedError, OverError, send } from '@/lib/http';
+import { RefusedError, OverError, send, sendQuestion } from '@/lib/http';
 import { forgetOver, report } from '@/lib/plan';
-import { newId } from '@/lib/use-chat';
+import { newId, questionEnded, questionId } from '@/lib/use-chat';
 import type { FileCard, Outgoing } from '@/types';
 
 /** A question as the server keeps it. */
@@ -28,7 +28,14 @@ export interface Waiting extends Outgoing {
 const EMPTY: Line = { questions: [], paused: false, reason: null, status: null };
 
 function bodyOf({ text, callsAi, files, skill, ...rest }: Outgoing) {
-    return { ...rest, content: text, files: files.map((file) => file.uid), skill: skill?.uid, calls_ai: callsAi };
+    return {
+        ...rest,
+        id: undefined,
+        content: text,
+        files: files.map((file) => file.uid),
+        skill: skill?.uid,
+        calls_ai: callsAi,
+    };
 }
 
 export function useLine(uid: string, free = false) {
@@ -36,6 +43,7 @@ export function useLine(uid: string, free = false) {
     const [line, setLine] = useState(EMPTY);
     /** On their way to the server. */
     const [added, setAdded] = useState<Waiting[]>([]);
+    const heard = useRef(0);
     const { reason, status } = line;
     const over = status === 402 ? reason : null;
 
@@ -52,15 +60,26 @@ export function useLine(uid: string, free = false) {
     const known = new Set(kept.map(({ id }) => id));
     const questions: Waiting[] = [...kept, ...added.filter(({ id }) => !known.has(id))];
 
+    /** The answer to a request may come after an event that is newer than it. */
+    async function take(answer: Promise<Line>) {
+        const before = heard.current;
+        const fresh = await answer;
+        if (heard.current === before) {
+            setLine(fresh);
+        }
+    }
+
     async function add(question: Outgoing, web: boolean, modelId: number | null) {
-        const id = newId();
+        const id = questionId(question);
         setAdded((all) => [...all, { ...question, id }]);
         try {
             const body = { ...bodyOf(question), client_id: id, web, model_id: modelId, free };
-            setLine(await send<Line>('POST', url, body));
+            await take(sendQuestion<Line>(url, body));
+            questionEnded(id, question, true);
 
             return true;
         } catch (error) {
+            questionEnded(id, question, false);
             report(error);
 
             return false;
@@ -87,7 +106,7 @@ export function useLine(uid: string, free = false) {
 
     async function resume(web: boolean, modelId: number | null, agreed = free) {
         try {
-            setLine(await send<Line>('PUT', url, { web, model_id: modelId, free: agreed }));
+            await take(send<Line>('PUT', url, { web, model_id: modelId, free: agreed }));
         } catch (error) {
             report(error);
         }
@@ -97,7 +116,10 @@ export function useLine(uid: string, free = false) {
         questions,
         paused: line.paused,
         reason: over === null ? reason : null,
-        set: setLine,
+        set: (fresh: Line) => {
+            heard.current += 1;
+            setLine(fresh);
+        },
         add,
         remove,
         resume,

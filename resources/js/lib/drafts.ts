@@ -12,6 +12,8 @@ import { merge } from '@/lib/merge';
  * `draft:<place>` is the text and `drafted:<place>` is what we know about it. A place is the uid of a chat, or `new:`
  * with the folder where a new chat begins. A place that begins with `temporary:` leaves no trace: its words stay in this
  * tab and never reach the server.
+ *
+ * `leaving:<question id>` is a text on its way to a chat. It is no part of the draft, so no other device sees it.
  */
 interface Known {
     /** The version the server had last. */
@@ -176,6 +178,40 @@ async function exchange(key: string, atTheEnd: boolean) {
     }
 }
 
+/** A page that closed while it was sending never heard whether the question arrived. If it did not, its words come back. */
+async function settle(name: string) {
+    const saved = localStorage.getItem(name);
+    if (!saved) {
+        return;
+    }
+    const { key, words } = JSON.parse(saved) as { key: string; words: string };
+    const url = `/drafts/${encodeURIComponent(key)}/questions/${name.slice('leaving:'.length)}`;
+    const { taken } = await send<{ taken: boolean }>('GET', url).catch((error: unknown) => {
+        if (error instanceof RefusedError && [403, 404].includes(error.status)) {
+            return { taken: false };
+        }
+        throw error;
+    });
+    if (closed || localStorage.getItem(name) !== saved) {
+        return;
+    }
+    if (!taken) {
+        addToDraft(key, words);
+    }
+    localStorage.removeItem(name);
+}
+
+function settleAll() {
+    for (const name of Object.keys(localStorage).filter((name) => name.startsWith('leaving:'))) {
+        const work =
+            'locks' in navigator
+                ? navigator.locks.request(name, { ifAvailable: true }, (lock) => lock && settle(name))
+                : settle(name);
+        // Without a connection it is tried again when the person comes back.
+        void work.catch(() => undefined);
+    }
+}
+
 /** A folder that is gone gives its draft to the general one. For a chat that is gone the words stay here. */
 function refuse(key: string) {
     const [text, { base, version }] = [readDraft(key), known(key)];
@@ -218,8 +254,6 @@ export class OpenDraft {
     private timer = 0;
     /** What the field and the storage agreed on last. Another tab may have changed the storage since. */
     private seen: string;
-    /** The words on their way to the chat. They stay in the draft until the chat has them. */
-    private leaving = '';
 
     constructor(
         private key: string,
@@ -243,7 +277,7 @@ export class OpenDraft {
     };
 
     private follow = ({ key }: StorageEvent) => {
-        if (key === `draft:${this.key}` && !this.edited && !this.composing && !this.leaving) {
+        if (key === `draft:${this.key}` && !this.edited && !this.composing) {
             this.show(readDraft(this.key));
         }
     };
@@ -261,14 +295,11 @@ export class OpenDraft {
         }
         this.edited = false;
         clearTimeout(this.timer);
-        const [text, stored] = [
-            [this.leaving, this.field.value].filter((words) => words.trim()).join('\n\n'),
-            readDraft(this.key),
-        ];
+        const [text, stored] = [this.field.value, readDraft(this.key)];
         const all = stored === this.seen ? text : merge(this.seen, text, stored);
         write(this.key, all);
         this.seen = readDraft(this.key);
-        if (all !== text && !this.leaving) {
+        if (all !== text) {
             this.show(all);
         }
     }
@@ -292,22 +323,22 @@ export class OpenDraft {
         this.onShow();
     }
 
-    /** The field is empty already, and the draft follows when the chat has taken the words. */
-    async leave(words: string, sending: unknown) {
-        this.leaving = words;
-        this.note();
-        const taken = await sending;
-        this.leaving = '';
-        // The words that were refused have no field to come back to.
-        if (taken === false && !this.field.isConnected) {
-            return;
+    /** The words have left the field for the chat. They wait beside the draft until the chat has them. */
+    async leave(words: string, id: string, sending: Promise<boolean>) {
+        const name = `leaving:${id}`;
+        if (words && !isTemporary(this.key)) {
+            localStorage.setItem(name, JSON.stringify({ key: this.key, words }));
         }
-        this.edited = true;
         this.save();
-        const next = opened.get(this.key);
-        if (next && next !== this && !next.edited) {
-            next.show(readDraft(this.key));
+        if ('locks' in navigator) {
+            // It tells the other tabs that this page is still here and will see how it ends.
+            void navigator.locks.request(name, () => sending);
         }
+        // The words that were refused have come back to the field, if it is still on the page.
+        if (!(await sending) && !this.field.isConnected) {
+            addToDraft(this.key, words);
+        }
+        localStorage.removeItem(name);
     }
 
     close() {
@@ -353,7 +384,9 @@ function forget() {
     waiting.clear();
     for (const store of [localStorage, sessionStorage]) {
         for (const name of Object.keys(store)) {
-            if (['draft:', 'drafted:', 'queue:', 'card:', 'drafts-of'].some((kind) => name.startsWith(kind))) {
+            if (
+                ['draft:', 'drafted:', 'leaving:', 'queue:', 'card:', 'drafts-of'].some((kind) => name.startsWith(kind))
+            ) {
                 store.removeItem(name);
             }
         }
@@ -375,6 +408,7 @@ export function closeDrafts() {
 export function watchDrafts() {
     const sendAll = () => unsaved().forEach((key) => void sync(key));
     const refresh = () => {
+        settleAll();
         sendAll();
         opened.forEach((_, key) => void sync(key));
     };
@@ -387,6 +421,7 @@ export function watchDrafts() {
     };
     const end = () => opened.forEach((draft) => draft.save());
 
+    settleAll();
     sendAll();
     addEventListener('online', refresh);
     addEventListener('focus', refresh);

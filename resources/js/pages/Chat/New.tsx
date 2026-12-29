@@ -1,6 +1,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { ChevronDownIcon, FolderIcon, ImageIcon, MessagesSquareIcon, RepeatIcon, SquareSlashIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
@@ -19,13 +20,13 @@ import {
     DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { reason, send } from '@/lib/http';
+import { reason, send, sendQuestion } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { onOpenedFiles, takeShared } from '@/lib/installed';
 import { forgetOver, report, useFree } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
 import { useWide } from '@/lib/use-wide';
-import { questionArrived, questionId } from '@/lib/use-chat';
+import { questionEnded, questionId } from '@/lib/use-chat';
 import type { FileCard, Model, Outgoing, Skill, SkillDraft } from '@/types';
 
 const NEWCOMER_CHATS = 3;
@@ -107,11 +108,12 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
     async function start(question: Outgoing) {
         const { text: content } = question;
         const uids = question.files.map((file) => file.uid);
+        const client_id = questionId(question);
         setAsked(question);
         try {
-            const { uid } = await send<{ uid: string }>('POST', '/chats', {
+            const { uid } = await sendQuestion<{ uid: string }>('/chats', {
                 free: free?.ready,
-                client_id: questionId([content, ...uids].join()),
+                client_id,
                 content,
                 files: uids,
                 skill: question.skill?.uid,
@@ -124,13 +126,15 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
                 compare: question.compare,
                 temporary,
             });
-            questionArrived();
+            questionEnded(client_id, question, true);
             forgetOver();
             router.visit(`/c/${uid}`);
 
             return true;
         } catch (error) {
-            setAsked(undefined);
+            questionEnded(client_id, question, false);
+            // The field takes the focus only when it is on the page again.
+            flushSync(() => setAsked(undefined));
             composer.current?.put(question);
             report(error);
 

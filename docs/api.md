@@ -76,6 +76,8 @@ What is typed and not sent is the same on every device.
 
 A compared answer has `comparison`: `{ "id", "place", "picked_id", "decided" }`. Until the person decides, the chat goes on with `picked_id`, which is the first answer. When `free` is sent and the plan is used up, one free model answers instead of all of them.
 
+`GET /drafts/{place}/questions/{client_id}` gives `{ "taken" }`: whether a question sent from this place has arrived. An app that was closed while it was sending asks this before it shows the words again.
+
 `client_id` is made by the app, 8 to 64 letters. Sending the same one again does not ask twice, so a request may be repeated after a lost connection.
 
 ## Live events

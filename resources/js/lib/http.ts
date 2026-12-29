@@ -58,6 +58,26 @@ export async function send<T = void>(
     return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
+/**
+ * A broken connection does not tell whether the question arrived, so it is sent once more: the server knows it by its id.
+ * A page that is closing breaks its requests too, and it is gone before the second try.
+ */
+export async function sendQuestion<T = void>(
+    url: string,
+    question: { client_id: string; [field: string]: unknown },
+): Promise<T> {
+    try {
+        return await send<T>('POST', url, question);
+    } catch (error) {
+        if (error instanceof RefusedError || error instanceof OverError) {
+            throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+
+        return send<T>('POST', url, question);
+    }
+}
+
 export function reason(error: unknown) {
     return error instanceof Error ? error.message : t('Something went wrong. Please try again.');
 }

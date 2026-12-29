@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from 'react';
 
 import { branch, compared, open, reduce, type Numbered, type ServerEvent } from '@/lib/chat';
-import { send } from '@/lib/http';
+import { send, sendQuestion } from '@/lib/http';
 import { forgetOver, report } from '@/lib/plan';
 import type { Line } from '@/lib/line';
 import type { MessagePage, Outgoing } from '@/types';
@@ -22,18 +22,17 @@ export function newId() {
     );
 }
 
-let unsure: { id: string; content: string } | undefined;
+let lost: { id: string; question: string } | undefined;
 
-export function questionId(content: string) {
-    if (unsure?.content !== content) {
-        unsure = { id: newId(), content };
-    }
+const nameOf = ({ text, files, pointed }: Outgoing) => [text, ...files.map(({ uid }) => uid), pointed?.place].join();
 
-    return unsure.id;
+/** The same question sent again after a failure keeps its id, because the server may have it already. */
+export function questionId(question: Outgoing) {
+    return question.id ?? (lost?.question === nameOf(question) ? lost.id : newId());
 }
 
-export function questionArrived() {
-    unsure = undefined;
+export function questionEnded(id: string, question: Outgoing, taken: boolean) {
+    lost = taken ? undefined : { id, question: nameOf(question) };
 }
 
 export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => void, free = false) {
@@ -179,16 +178,12 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
         return attempt(send('DELETE', `${base}/answer${id === undefined ? '' : `?id=${id}`}`));
     }
 
-    async function ask(
-        { text: content, files, skill, form, pointed, callsAi = true, aloud, depth, compare }: Outgoing,
-        web: boolean,
-        modelId: number | null,
-        replaces?: number,
-    ) {
+    async function ask(outgoing: Outgoing, web: boolean, modelId: number | null, replaces?: number) {
+        const { text: content, files, skill, form, pointed, callsAi = true, aloud, depth, compare } = outgoing;
         const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
         const uids = files.map((file) => file.uid);
         const question = {
-            client_id: questionId([content, ...uids, pointed?.place].join()),
+            client_id: questionId(outgoing),
             content,
             files,
             parent_id: parentId,
@@ -201,7 +196,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
 
         const { client_id } = question;
         const accepted = await start(
-            send('POST', `${base}/messages`, {
+            sendQuestion(`${base}/messages`, {
                 free,
                 client_id,
                 content,
@@ -218,9 +213,8 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
                 calls_ai: callsAi,
             }),
         );
-        if (accepted) {
-            questionArrived();
-        } else {
+        questionEnded(client_id, outgoing, accepted);
+        if (!accepted) {
             dispatch({ type: 'refused' });
         }
 

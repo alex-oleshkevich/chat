@@ -237,6 +237,7 @@ export interface Pointed {
 export type Depth = 'usual' | 'think' | 'research';
 
 export interface Outgoing {
+    id?: string;
     text: string;
     files: FileCard[];
     depth?: Depth;

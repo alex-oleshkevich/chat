@@ -382,11 +382,14 @@ await step('devices', async () => {
     await composer.fill('A long answer please');
     await composer.press('Enter');
     await page.getByRole('button', { name: 'Stop', exact: true }).waitFor();
-    for (const question of ['Asked and left', 'Asked and left again']) {
-        await composer.fill(question);
-        await Promise.all([accepted(), composer.press('Enter')]);
-    }
+    await composer.fill('Asked and left');
+    await Promise.all([accepted(), composer.press('Enter')]);
+    // This page closes before it hears that the question has arrived.
+    await composer.fill('Asked and left again');
+    const arrived = new Promise((resolve) => page.route('**/queue', (route) => route.fetch().then(resolve)));
+    await Promise.all([arrived, composer.press('Enter')]);
     await page.goto('about:blank');
+    await page.unroute('**/queue');
 
     const { cookies } = await context.storageState();
     const phone = await browser.newContext({
@@ -423,14 +426,42 @@ await step('devices', async () => {
     await phone.close();
     await page.reload();
     await page.waitForFunction(() => document.querySelector('textarea')?.value === '');
+
+    // A question that never arrived comes back to the field.
+    await composer.fill('Lost on the way');
+    const lost = new Promise((resolve) => page.route('**/messages', resolve));
+    await Promise.all([lost, composer.press('Enter')]);
+    await page.goto('about:blank');
+    await page.unroute('**/messages');
+    await page.goto(chat);
+    await page.waitForFunction(() => document.querySelector('textarea')?.value === 'Lost on the way');
+    await composer.fill('');
 });
 
 await step('stop', async () => {
     await composer.fill('A long answer please');
     await composer.press('Enter');
     await page.getByRole('heading', { name: 'Part 2' }).first().waitFor();
+    // The server says that the question waits, and this comes later than the news that the line has stopped.
+    const release = Promise.withResolvers();
+    await page.route('**/queue', async (route) => {
+        const response = await route.fetch();
+        await release.promise;
+        await route.fulfill({ response });
+    });
+    await composer.fill('Asked before the stop');
+    await composer.press('Enter');
     await page.getByRole('button', { name: 'Stop', exact: true }).click();
     await page.getByText('Stopped.').waitFor();
+    await page.getByRole('button', { name: 'Continue', exact: true }).waitFor();
+    const late = page.waitForResponse((answer) => answer.url().endsWith('/queue'));
+    release.resolve();
+    await (await late).finished();
+    await page.waitForTimeout(300);
+    assert.ok(await page.getByRole('button', { name: 'Continue', exact: true }).isVisible());
+    await page.unroute('**/queue');
+    await page.getByRole('button', { name: 'Remove from the line' }).click();
+    await page.getByText('Next in line').waitFor({ state: 'hidden' });
     await shot('stopped');
     await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await page.getByText('That is all for “Continue from where').waitFor();

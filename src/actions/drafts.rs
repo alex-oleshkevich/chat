@@ -53,6 +53,25 @@ impl Place {
     }
 }
 
+/// Whether the question of this person that was sent from here has arrived.
+pub async fn has_taken(user_id: i64, place: Place, client_id: &str) -> laravel::Result<bool> {
+    let taken = match place.chat_id {
+        Some(chat_id) => db::query!(
+            "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND client_id = {client_id} AND user_id = {user_id})
+               OR EXISTS (SELECT 1 FROM queued_questions WHERE chat_id = {chat_id} AND client_id = {client_id} AND user_id = {user_id})"
+        )
+        .scalar::<bool>()
+        .await?,
+        None => {
+            db::query!("SELECT EXISTS (SELECT 1 FROM chats WHERE user_id = {user_id} AND client_id = {client_id})")
+                .scalar::<bool>()
+                .await?
+        }
+    };
+
+    Ok(taken == Some(true))
+}
+
 pub async fn read(user_id: i64, Place { chat_id, folder_id }: Place) -> laravel::Result<Draft> {
     let draft = db::query!(
         "SELECT content, version FROM drafts WHERE user_id = {user_id} AND chat_id IS {chat_id} AND folder_id IS {folder_id}"

@@ -128,3 +128,40 @@ async fn a_temporary_chat_leaves_no_draft(app: Application) {
         .await
         .assert_not_found();
 }
+
+#[laravel::test]
+async fn a_closed_page_learns_whether_its_question_has_arrived(app: Application) {
+    let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &ann, "What is new?").await;
+    settled(&app, &ann, &uid).await;
+    app.post(format!("/c/{uid}/queue?paused=true"))
+        .acting_as(&ann)
+        .json(json!({ "client_id": "question-in-line", "content": "And then?" }))
+        .await
+        .assert_ok();
+    app.post("/chats")
+        .acting_as(&ann)
+        .json(json!({ "client_id": "question-of-new-chat", "content": "Another talk" }))
+        .await
+        .assert_ok();
+
+    for (user, place, question, taken) in [
+        (&ann, uid.as_str(), "question-in-line", true),
+        (&ann, uid.as_str(), "question-never-sent", false),
+        (&ann, "new:0", "question-of-new-chat", true),
+        (&bob, "new:0", "question-of-new-chat", false),
+    ] {
+        let answer: Value = app
+            .get(format!("/drafts/{place}/questions/{question}"))
+            .acting_as(user)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(answer["taken"], taken, "{place} {question}");
+    }
+    app.get(format!("/drafts/{uid}/questions/question-in-line"))
+        .acting_as(&bob)
+        .await
+        .assert_not_found();
+}

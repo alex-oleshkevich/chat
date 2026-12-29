@@ -1,4 +1,5 @@
 use laravel::prelude::*;
+use serde_json::{Value, json};
 
 use crate::actions::drafts::{self, Draft, Place};
 use crate::models::User;
@@ -35,5 +36,16 @@ pub async fn update(
             form.version,
         )
         .await?,
+    ))
+}
+
+pub async fn question(
+    user: Authenticated<User>,
+    Params((place, client_id)): Params<(String, String)>,
+) -> laravel::Result<Json<Value>> {
+    let place = Place::find(&user, &place).await?;
+
+    Ok(Json(
+        json!({ "taken": drafts::has_taken(user.id, place, &client_id).await? }),
     ))
 }
