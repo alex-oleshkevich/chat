@@ -4,9 +4,9 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::actions::connections::{self, Added, CATALOG, Connection, NewConnection};
+use crate::actions::connections::{self, Added, Connection, NewConnection};
 use crate::actions::connectors;
-use crate::actions::logos;
+use crate::actions::{logos, offers};
 use crate::models::{Role, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -33,10 +33,19 @@ pub struct ConnectionForm {
     url: String,
     #[validate(max_length(40))]
     icon: Option<String>,
+    #[validate(one_of(["oauth", "header", "none"]))]
+    auth: Option<String>,
     #[validate(max_length(4000))]
     key: Option<String>,
-    #[validate(max_length(100))]
+    #[validate(max_length(100), regex(r"^[A-Za-z0-9-]*$"))]
     header: Option<String>,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
+pub struct NewKey {
+    #[validate(required, max_length(4000))]
+    key: String,
 }
 
 #[laravel::input]
@@ -90,21 +99,10 @@ pub async fn index(user: Authenticated<User>, Query(opened): Query<Opened>) -> l
         "Connections",
         props! {
             items, open, problem => opened.problem,
-            catalog => offers().await?,
+            catalog => offers::open_to(&user).await?,
             may_share => seat.role != Role::Member,
         },
     ))
-}
-
-/// Some services let in only the apps they know, so they are shown when an admin has added our id there.
-async fn offers() -> laravel::Result<Vec<Value>> {
-    let known = connectors::known_hosts().await?;
-    let mut offers: Vec<Value> = serde_json::from_str(CATALOG)?;
-    offers.retain(|offer| {
-        offer["invited"] != true || known.contains(&connections::host_of(offer["url"].as_str().unwrap_or_default()))
-    });
-
-    Ok(offers)
 }
 
 /// The connections a person can switch in a chat.
@@ -134,7 +132,13 @@ pub async fn logo(user: Authenticated<User>, Params(uid): Params<String>) -> lar
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<ConnectionForm>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
     let filled = |text: Option<String>| text.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty());
-    let (key, header) = (filled(form.key), filled(form.header));
+    let (key, header) = match form.auth.as_deref() {
+        Some("oauth" | "none") => (None, None),
+        _ => (filled(form.key), filled(form.header)),
+    };
+    if form.auth.as_deref() == Some("header") && key.is_none() {
+        laravel::abort!(422, "{}", lang::get!("Fill in the value of the header."));
+    }
     let added = connections::add(
         &user,
         &seat,
@@ -142,6 +146,7 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<ConnectionForm>
             name: form.name.as_deref().unwrap_or_default(),
             url: &form.url,
             icon: form.icon.as_deref().unwrap_or_default(),
+            auth: form.auth.as_deref(),
             key: key.as_deref(),
             header: header.as_deref(),
         },
@@ -201,6 +206,17 @@ pub async fn identity() -> Json<Value> {
 pub async fn check(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
     connections::check(&connections::mine(&user, &seat, &uid).await?).await?;
+
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn replace_key(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Valid(form): Valid<NewKey>,
+) -> laravel::Result<StatusCode> {
+    let seat = Seat::of(&user).await?;
+    connections::replace_key(&connections::mine(&user, &seat, &uid).await?, form.key.trim()).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

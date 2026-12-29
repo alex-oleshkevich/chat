@@ -60,7 +60,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
     // Tasks made in a chat run by the clock of the person.
     useEffect(() => {
         if (movedFrom !== undefined) {
-            void send('PUT', '/timezone', { timezone: TIMEZONE }).catch(() => undefined);
+            void send('PUT', '/timezone', { timezone: TIMEZONE }).then(
+                () => location.pathname === '/connections' && router.reload({ only: ['catalog'] }),
+                () => undefined,
+            );
         }
     }, [movedFrom]);
 
