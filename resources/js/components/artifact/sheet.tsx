@@ -48,8 +48,8 @@ export function Sheet({ content, onChange, onSave }: SheetProps) {
     const [book, setBook] = useState(() => JSON.parse(content) as Book);
     const [open, setOpen] = useState(0);
     const [editing, setEditing] = useState<[number, number]>();
-    const Parser = useFormulas(useMemo(() => hasFormulas(book), [book]));
-    const read = useMemo(() => calculator(book, Parser), [book, Parser]);
+    const functions = useFormulas(useMemo(() => hasFormulas(book), [book]));
+    const read = useMemo(() => calculator(book, functions), [book, functions]);
 
     const sheet = book.sheets[open] ?? book.sheets[0];
     const width = Math.max(1, ...sheet.rows.map((row) => row.length));
