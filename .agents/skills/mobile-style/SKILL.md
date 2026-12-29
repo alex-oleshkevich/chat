@@ -69,7 +69,7 @@ Icons are Lucide, the same ones the website uses for the same thing. Each is a v
 
 ## Tablet
 
-`isWide` is true from 840. The list then stands on the left, sources on the right, a conversation is at most 760 wide and a sheet at most 560. Raised buttons lose their circle in the wide header.
+`isWide` is true from 840. The list then stands on the left, sources on the right, a conversation is at most 760 wide and a sheet at most 560. Only answers given together go up to 1120, side by side where each has 260. Raised buttons lose their circle in the wide header.
 
 ## Words
 

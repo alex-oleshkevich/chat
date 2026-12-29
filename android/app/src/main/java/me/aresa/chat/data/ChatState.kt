@@ -34,7 +34,8 @@ data class ChatState(
     val known: Map<Long, Message> = emptyMap(),
     val head: Long? = null,
     val asking: Asking? = null,
-    val thinking: Long? = null,
+    /** The answers whose models are thinking now. */
+    val thinking: Set<Long> = emptySet(),
     val draft: Draft? = null,
     /** The number of the last event already applied. */
     val cursor: Long = 0,
@@ -47,7 +48,25 @@ data class ChatState(
         generateSequence(tip?.let(known::get)) { message -> message.parentId?.let(known::get) }.toList().asReversed()
     }
 
-    val isAnswering get() = asking != null || path.any { it.isGrowing }
+    /** The answers given together with those of the branch, by the id of the one that stands in it. */
+    val together: Map<Long, List<Message>> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val compared = path.filter { it.comparison != null }
+        if (compared.isEmpty()) {
+            emptyMap()
+        } else {
+            val groups = known.values.filter { it.comparison != null }.groupBy { it.comparison?.id }
+            compared.associate { message ->
+                // An answer asked for again stands in the place of the old one.
+                val places = groups[message.comparison?.id].orEmpty().groupBy { it.comparison?.place ?: 0 }
+                message.id to places.toSortedMap().values.map { same -> same.maxBy { it.id } }
+            }
+        }
+    }
+
+    val isAnswering get() = asking != null || path.any { it.isGrowing } || together.values.any { all -> all.any { it.isGrowing } }
+
+    /** The message of the branch that shows this one: an answer nobody chose is seen beside the chosen one. */
+    fun seenAt(id: Long) = path.find { it.id == id || together[it.id].orEmpty().any { answer -> answer.id == id } }?.id
 
     fun asked(question: Asking) =
         // The reply to the first try can be lost after the answer has come.
@@ -55,10 +74,10 @@ data class ChatState(
 
     fun refused() = copy(asking = null)
 
-    fun older(page: MessagePage) = copy(known = known + page.messages.associateBy { it.id })
+    fun older(page: MessagePage) = copy(known = known + page.all)
 
     fun reopened(page: MessagePage): ChatState {
-        val all = known + page.messages.associateBy { it.id }
+        val all = known + page.all
         val newest = page.messages.lastOrNull()?.id
 
         return copy(
@@ -80,17 +99,17 @@ data class ChatState(
 
         return when (event.type) {
             "message" -> event.message?.let(next::with) ?: next
-            "delta" -> next.change(event.id) { it.copy(content = it.content + event.text) }.copy(thinking = null)
+            "delta" -> next.change(event.id) { it.copy(content = it.content + event.text) }.copy(thinking = thinking - event.id)
             "step" -> {
                 val step = event.step ?: return next
                 next
                     .change(event.id) { message ->
                         val rest = message.steps.filter { it.callId != step.callId }
                         message.copy(steps = (rest + step).sortedBy { it.seq })
-                    }.copy(thinking = null)
+                    }.copy(thinking = thinking - event.id)
             }
 
-            "thinking" -> next.copy(thinking = event.id)
+            "thinking" -> next.copy(thinking = thinking + event.id)
             "draft" -> {
                 val before = draft?.takeIf { it.callId == event.callId }?.text.orEmpty()
                 next.copy(draft = Draft(event.id, event.callId, before + event.text))
@@ -110,7 +129,9 @@ data class ChatState(
     private fun with(message: Message): ChatState {
         val all = known.toMutableMap()
         all[message.id] = message
-        for (id in message.versions) {
+        // A compared answer that nobody chose knows only of itself.
+        val isHidden = message.comparison != null && message.comparison.pickedId != message.id
+        for (id in if (isHidden) emptyList() else message.versions) {
             val version = all[id]
             if (version != null && version.versions.size != message.versions.size) {
                 all[id] = version.copy(versions = message.versions)
@@ -120,7 +141,7 @@ data class ChatState(
 
         return copy(
             known = all,
-            thinking = thinking.takeUnless { it == message.id },
+            thinking = thinking - message.id,
             draft = draft.takeUnless { it?.id == message.id && !isMaking },
         )
     }
@@ -151,12 +172,14 @@ data class ChatState(
     companion object {
         fun open(page: MessagePage) =
             ChatState(
-                known = page.messages.associateBy { it.id },
+                known = page.all,
                 head = page.messages.lastOrNull()?.id,
                 cursor = page.cursor,
             )
     }
 }
+
+private val MessagePage.all get() = (beside + messages).associateBy { it.id }
 
 // A quote inside a string is always escaped, so this name is found only outside of the strings.
 private val TITLE = Regex(""""title"\s*:\s*("(?:[^"\\]|\\.)*")""")

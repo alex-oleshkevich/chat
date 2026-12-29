@@ -280,11 +280,18 @@ fun Onward() = Sign(R.drawable.chevron_right, 18.dp, colors.muted)
 
 /** Two to five kinds of one thing, one of them open. */
 @Composable
-fun <T> Segments(options: List<Pair<T, String>>, value: T, modifier: Modifier = Modifier, onChange: (T) -> Unit) {
+fun <T> Segments(
+    options: List<Pair<T, String>>,
+    value: T,
+    modifier: Modifier = Modifier,
+    /** Stands beside the name. */
+    mark: @Composable (T) -> Unit = {},
+    onChange: (T) -> Unit,
+) {
     Row(modifier.fillMaxWidth().background(colors.card, RoundedCornerShape(16.dp)).padding(3.dp)) {
         for ((key, name) in options) {
             val isOn = key == value
-            Box(
+            Row(
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(13.dp))
@@ -293,9 +300,18 @@ fun <T> Segments(options: List<Pair<T, String>>, value: T, modifier: Modifier = 
                     .semantics { selected = isOn }
                     .heightIn(min = 44.dp)
                     .padding(horizontal = 8.dp),
-                Alignment.Center,
+                Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+                Alignment.CenterVertically,
             ) {
-                Txt(name, size = Size.SMALL, weight = Weight.MEDIUM, color = if (isOn) colors.text else colors.muted, lines = 1)
+                Txt(
+                    name,
+                    Modifier.weight(1f, fill = false),
+                    Size.SMALL,
+                    Weight.MEDIUM,
+                    if (isOn) colors.text else colors.muted,
+                    1,
+                )
+                mark(key)
             }
         }
     }

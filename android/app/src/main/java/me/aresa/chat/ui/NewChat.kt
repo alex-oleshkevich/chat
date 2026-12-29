@@ -74,6 +74,7 @@ fun NewChat(
     var isTalking by remember { mutableStateOf(false) }
     var over by remember { mutableStateOf<String?>(null) }
     var picked by rememberSaveable { mutableStateOf<Long?>(null) }
+    var compare by rememberSaveable { mutableStateOf(emptyList<Long>()) }
     val model =
         me.models.run { find { it.id == picked } ?: find { it.main } ?: find { it.id == lastModel } ?: firstOrNull() }
     val free = me.free(isRefused = over != null)
@@ -96,6 +97,8 @@ fun NewChat(
                 "web" to web,
                 "aloud" to question.aloud,
                 "depth" to question.depth,
+                "research" to question.research,
+                "compare" to question.compare,
                 "temporary" to isTemporary,
                 "free" to (free?.isReady == true),
             )
@@ -116,7 +119,7 @@ fun NewChat(
     Column(Modifier.fillMaxSize().imePadding()) {
         Header(
             if (wide) "" else t("New chat"),
-            (free?.takeIf { it.isReady }?.model?.name ?: model?.name).takeUnless { wide },
+            (free?.takeIf { it.isReady }?.model?.name ?: model?.name?.takeIf { compare.isEmpty() }).takeUnless { wide },
             // A folder keeps its chats, so a chat inside it cannot be temporary.
             end =
                 if (me.models.isEmpty() || folder != null) null
@@ -178,6 +181,9 @@ fun NewChat(
                         },
                         web,
                         setWeb,
+                        compare,
+                        { compare = it },
+                        isTemporary = isTemporary,
                         onTalk = { isTalking = true },
                         free = free,
                         onAsk = { question, _ -> begin(question) },

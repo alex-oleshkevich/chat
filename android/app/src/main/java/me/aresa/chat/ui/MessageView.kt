@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -40,6 +41,7 @@ import me.aresa.chat.R
 import me.aresa.chat.cards.Sound
 import me.aresa.chat.cards.StepCards
 import me.aresa.chat.data.Depth
+import me.aresa.chat.data.Differences
 import me.aresa.chat.data.FileCard
 import me.aresa.chat.data.Labelled
 import me.aresa.chat.data.Message
@@ -64,6 +66,22 @@ interface MessageActions {
     fun retryWith(message: Message)
 
     fun goOn()
+
+    /** Another research on the same question that begins with what this one has found. */
+    fun researchOn(message: Message)
+
+    /** Ends the search of a research and asks for its report. */
+    suspend fun writeUp(message: Message): Boolean
+
+    fun stop(message: Message)
+
+    /** The chat goes on with this answer of a comparison. */
+    fun pick(message: Message)
+
+    /** Asks the same model again, and the new answer stands in the place of this one. */
+    fun again(message: Message)
+
+    suspend fun differences(comparison: Long): Differences?
 }
 
 @Composable
@@ -72,6 +90,7 @@ fun MessageView(
     message: Message,
     isThinking: Boolean,
     isBusy: Boolean,
+    isReader: Boolean,
     isMine: Boolean,
     speaks: Boolean,
     /** The person has just come here from the contents or the search. */
@@ -84,7 +103,7 @@ fun MessageView(
     val lit = if (isFound) Modifier.background(colors.brandSoft, RoundedCornerShape(20.dp)).padding(10.dp) else Modifier
     Box(lit.fillMaxWidth()) {
         if (message.isQuestion) Question(message, isMine, isBusy, actions)
-        else Answer(chat, message, isThinking, isBusy, speaks, isAlone, isLast, actions)
+        else Answer(chat, message, isThinking, isBusy, isReader, speaks, isAlone, isLast, actions)
     }
 }
 
@@ -164,15 +183,19 @@ fun Asked(
 }
 
 @Composable
-private fun Answer(
+fun Answer(
     chat: String,
     message: Message,
     isThinking: Boolean,
     isBusy: Boolean,
+    isReader: Boolean,
     speaks: Boolean,
     isAlone: Boolean,
     isLast: Boolean,
     actions: MessageActions,
+    /** One of several answers: its model stands above it, and only what helps to compare stands below. */
+    isBeside: Boolean = false,
+    quote: Quote? = null,
 ) {
     val nav = LocalNav.current
     val isGrowing = message.isGrowing
@@ -183,8 +206,9 @@ private fun Answer(
 
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         Steps(message.steps, isGrowing)
+        if (isGrowing && message.research?.state == "searching") Searching(message, message.research, isReader, actions)
         if (message.content.isNotEmpty()) {
-            Markdown(message.content, isGrowing, cite.takeIf { message.sources.isNotEmpty() }, links)
+            Markdown(message.content, isGrowing, cite.takeIf { message.sources.isNotEmpty() }, links, quote)
         }
         for (file in message.files) MadeFile(file, actions::show)
         for (video in message.videos) {
@@ -203,10 +227,37 @@ private fun Answer(
             val isWorking = message.steps.any { it.isRunning || it.isAsking }
             if (!isWorking && (message.content.isEmpty() || isThinking)) Thinking(isThinking)
         } else {
-            problemWords(message, isAlone)?.let { ProblemCard(it, message, isBusy, isAlone, isLast, actions) }
-            Foot(chat, message, isBusy, speaks, actions)
+            val problem = problemWords(message, isAlone) ?: t("The report is incomplete.").takeIf { message.goesOn }
+            problem?.let { ProblemCard(it, message, isBusy, isAlone || isBeside, isLast, actions) }
+            if (!isBeside || message.content.isNotEmpty() || message.sources.isNotEmpty()) {
+                Foot(chat, message, isBusy, speaks, isBeside, actions)
+            }
         }
         message.summary?.let { Summary(it) }
+    }
+}
+
+/** How far a research is, and a way to have its report now. */
+@Composable
+private fun Searching(message: Message, research: Message.Research, isReader: Boolean, actions: MessageActions) {
+    val scope = rememberCoroutineScope()
+    var isAsked by remember(message.id) { mutableStateOf(false) }
+    val parts = research.parts ?: 0
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (parts > 0) {
+            val part = ((research.part ?: 0) + 1).coerceAtMost(parts)
+            Txt(t("Part :part of :parts", "part" to part, "parts" to parts), size = Size.SMALL, color = colors.muted)
+        }
+        if (!isReader) {
+            Button(t("Enough, write the report"), kind = Kind.PLAIN, small = true, busy = isAsked) {
+                isAsked = true
+                scope.launch { isAsked = actions.writeUp(message) }
+            }
+        }
     }
 }
 
@@ -251,7 +302,11 @@ private fun ProblemCard(
         Arrangement.spacedBy(10.dp),
     ) {
         Txt(words, size = Size.SMALL, color = if (message.isFailed) colors.bad else colors.muted)
-        if (message.isCut && isLast) {
+        if (message.goesOn) {
+            Button(t("Continue"), kind = Kind.PLAIN, icon = R.drawable.telescope, small = true, enabled = !isBusy) {
+                actions.researchOn(message)
+            }
+        } else if (message.isCut && isLast) {
             Button(t("Continue"), kind = Kind.PLAIN, small = true, enabled = !isBusy, onClick = actions::goOn)
         }
         if (message.isBroken) {
@@ -266,22 +321,26 @@ private fun ProblemCard(
 }
 
 @Composable
-private fun Foot(chat: String, message: Message, isBusy: Boolean, speaks: Boolean, actions: MessageActions) {
+private fun Foot(chat: String, message: Message, isBusy: Boolean, speaks: Boolean, isBeside: Boolean, actions: MessageActions) {
     val other = message.standsInFor?.takeUnless { message.isFailed }
     val model = message.modelName.orEmpty()
     val hasWords = message.content.isNotEmpty()
+    // The first icon stands under the first letter of the answer, without the room around it.
+    val inset = if (isBeside && message.sources.isEmpty()) (-9).dp else 0.dp
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 36.dp),
+        Modifier.fillMaxWidth().heightIn(min = 36.dp).offset(x = inset),
         Arrangement.spacedBy(4.dp),
         Alignment.CenterVertically,
     ) {
-        Txt(
-            if (other == null) model else t(":model answered, :other was silent", "model" to model, "other" to other),
-            Modifier.weight(1f, fill = false),
-            Size.TINY,
-            color = colors.muted,
-            lines = 1,
-        )
+        if (!isBeside) {
+            Txt(
+                if (other == null) model else t(":model answered, :other was silent", "model" to model, "other" to other),
+                Modifier.weight(1f, fill = false),
+                Size.TINY,
+                color = colors.muted,
+                lines = 1,
+            )
+        }
         if (message.sources.isNotEmpty()) {
             Row(
                 Modifier
@@ -295,14 +354,14 @@ private fun Foot(chat: String, message: Message, isBusy: Boolean, speaks: Boolea
                 Txt(tn(message.sources.size, ":count source", ":count sources"), size = Size.TINY, color = colors.muted, lines = 1)
             }
         }
-        Spacer(Modifier.weight(0.01f))
-        Versions(message, isBusy, actions::openVersion)
-        if (hasWords) {
-            CopyButton(message.content)
+        if (!isBeside) Spacer(Modifier.weight(0.01f))
+        if (!isBeside) Versions(message, isBusy, actions::openVersion)
+        if (hasWords) CopyButton(message.content)
+        if (hasWords && !isBeside) {
             if (speaks) Aloud("/chats/$chat/messages/${message.id}/voice")
             Save(chat, message.id)
         }
-        if (!message.isBroken) {
+        if (!message.isBroken && !isBeside) {
             IconButton(R.drawable.refresh_cw, t("Another answer"), small = true, enabled = !isBusy) { actions.retryWith(message) }
         }
     }

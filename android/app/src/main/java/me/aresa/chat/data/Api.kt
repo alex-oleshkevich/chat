@@ -16,6 +16,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.encodeToJsonElement
 import me.aresa.chat.BuildConfig
 import me.aresa.chat.data.Words.t
 import okhttp3.Call
@@ -220,6 +221,7 @@ fun Any?.toJson(): JsonElement =
         is Boolean -> JsonPrimitive(this)
         is Number -> JsonPrimitive(this)
         is Depth -> JsonPrimitive(name.lowercase())
+        is Wish -> Api.json.encodeToJsonElement(this)
         is Map<*, *> -> JsonObject(filterValues { it != null }.entries.associate { (key, value) -> "$key" to value.toJson() })
         is Iterable<*> -> JsonArray(map { it.toJson() })
         else -> JsonPrimitive(toString())

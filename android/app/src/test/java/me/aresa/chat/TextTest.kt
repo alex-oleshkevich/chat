@@ -10,6 +10,7 @@ import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.closest
 import me.aresa.chat.data.form
 import me.aresa.chat.data.merge
+import me.aresa.chat.data.placeOf
 import me.aresa.chat.data.stepOf
 import me.aresa.chat.data.wordsOf
 import org.junit.Assert.assertEquals
@@ -77,5 +78,14 @@ class TextTest {
     fun `words follow the count`() {
         assertEquals(listOf("one", "few", "many", "many", "one"), listOf(1, 3, 5, 12, 21).map { form("ru", it) })
         assertEquals(listOf("one", "few", "many", "many"), listOf(1, 22, 5, 21).map { form("pl", it) })
+    }
+
+    @Test
+    fun `a quote is found behind the marks of its source`() {
+        val shown = "It costs 900 euro\u20092\u2009 and lasts long."
+
+        assertEquals("900 euro\u20092\u2009 and lasts", shown.substring(placeOf(shown, "**900 euro** [2] and\nlasts")!!))
+        assertNull(placeOf(shown, "1000 euro"))
+        assertNull(placeOf(shown, "** "))
     }
 }
