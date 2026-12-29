@@ -124,6 +124,7 @@
     ":host does not answer": ":host не відповідає",
     ":input in, :output out per million": ":input вхід, :output вихід за мільйон",
     ":inviter shares a skill with you": ":inviter ділиться з вами вмінням",
+    "The microphone does not respond. Try again.": "Мікрофон не відповідає. Спробуйте ще раз.",
     "A skill can be shared with :count people at most.": "Умінням можна поділитися щонайбільше з :count людьми.",
     "{inviter} shares a skill with you": "{inviter} ділиться з вами вмінням",
     ":model answered, :other was silent": "Відповіла :model, :other мовчала",
