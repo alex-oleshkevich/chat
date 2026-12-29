@@ -1,6 +1,7 @@
 package me.aresa.chat.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -40,6 +41,7 @@ import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
+import java.io.File
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -156,4 +158,16 @@ fun WebPage(path: String, title: String) {
 private fun forgetPages() {
     CookieManager.getInstance().removeAllCookies(null)
     WebStorage.getInstance().deleteAllData()
+}
+
+/** A page that was open when Android closed the app has left its session here, and what was seen on pages is kept too. */
+fun forgetBrowser(context: Context) {
+    // The browser starts slowly, so it stays asleep where no page has ever been open.
+    if (File(context.dataDir, "app_webview").exists()) {
+        forgetPages()
+        WebView(context).run {
+            clearCache(true)
+            destroy()
+        }
+    }
 }

@@ -7,8 +7,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
@@ -27,6 +29,9 @@ private const val RECONNECT_AFTER = 2_500L
 
 /** Words are shown a few times a second, so a long answer does not keep the phone busy. */
 private const val SHOW_EVERY = 70L
+
+/** A new chat goes on being made when the person leaves the old one. */
+private val making = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /** The same question sent again after a lost connection keeps its number, and the server does not ask twice. */
 object QuestionId {
@@ -58,6 +63,10 @@ class ChatModel(val uid: String) : ViewModel() {
     var over by mutableStateOf<String?>(null)
         private set
     var isGone by mutableStateOf(false)
+        private set
+
+    /** The answer a new chat is being made from. */
+    var forking by mutableStateOf<Long?>(null)
         private set
 
     /** What goes on while the plan is used up. */
@@ -388,6 +397,30 @@ class ChatModel(val uid: String) : ViewModel() {
         return found
     }
 
+    /** Gives the new chat. The one who asked may be gone when it is ready, and then it is only in the lists. */
+    suspend fun fork(answer: Message, kind: ForkKind): String? {
+        if (forking != null) {
+            return null
+        }
+        forking = answer.id
+
+        return making.async { make(answer, kind).also { forking = null } }.await()
+    }
+
+    private suspend fun make(answer: Message, kind: ForkKind): String? {
+        // The same number goes again after a lost connection, so nothing is made or paid for twice.
+        val key = "${kind.path}:${answer.id}"
+        val clientId = Kept.read(key) ?: UUID.randomUUID().toString().also { Kept.write(key, it) }
+        var made: Begun? = null
+        attempt { made = Api.ask("POST", "$base/messages/${answer.id}/${kind.path}", "client_id" to clientId) }
+        val uid = made?.uid ?: return null
+        Kept.forget(key)
+        card = card?.let { it.copy(forks = it.forks + Fork(answer.id, uid, it.title)) }
+        Store.side.refresh()
+
+        return uid
+    }
+
     fun openVersion(id: Long) {
         viewModelScope.launch { attempt { Api.send("PUT", "$base/messages/$id/open") } }
     }
@@ -418,6 +451,13 @@ class ChatModel(val uid: String) : ViewModel() {
         val oldest = state.path.firstOrNull() ?: return null
         if (state.seenAt(id) == null) {
             attempt { state = state.older(Api.get("$base/messages?before=${oldest.id}&until=$id")) }
+        }
+        // It stands in a version that is closed now.
+        if (state.seenAt(id) == null && card?.role != "reader" && !state.isAnswering) {
+            tried {
+                Api.send("PUT", "$base/messages/$id/open")
+                state = state.reopened(Api.get("$base/messages?until=$id"))
+            }
         }
 
         return state.seenAt(id)

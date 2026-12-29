@@ -151,6 +151,7 @@ pub fn routes(route: &mut Router) {
                     route.post("/connections", connections::store);
                     route.post("/connections/{uid}/login", connections::login);
                     route.post("/connections/{uid}/check", connections::check);
+                    route.put("/connections/{uid}/key", connections::replace_key);
                 });
             route.patch("/connections/{uid}", connections::update);
             route.put("/connections/{uid}/actions", connections::permit);
@@ -367,6 +368,9 @@ pub fn routes(route: &mut Router) {
             .middleware(Timeout::after(3.minutes()));
 
         route.get("/cards", cards::index);
+
+        route.get("/connections", admin::connections::index);
+        route.put("/connections", admin::connections::update);
 
         route.get("/services", admin::services::index);
         route.post("/services", admin::services::store);

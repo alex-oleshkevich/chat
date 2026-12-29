@@ -1,10 +1,11 @@
 import { Head, router } from '@inertiajs/react';
-import { CheckIcon, RefreshCwIcon, SearchIcon, ServerIcon, UsersIcon } from 'lucide-react';
+import { PlusIcon, RefreshCwIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Sectioned } from '@/components/section-nav';
 import { useMySections } from '@/components/sections';
+import { ServiceGroup, ServiceGroups, ServiceSearch } from '@/components/service-groups';
 import { ServiceLogo } from '@/components/service-logo';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -12,24 +13,17 @@ import { Pill } from '@/components/pill';
 import { Segments } from '@/components/segments';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Field, FieldError, FieldGroup, FieldLabel, FieldTitle } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import { useWide } from '@/lib/use-wide';
-import type { Connection } from '@/types';
+import type { Connection, Offer } from '@/types';
 import { cn } from 'cn';
 
 type Permission = 'auto' | 'ask' | 'never';
@@ -51,15 +45,6 @@ interface Opened {
     calls: { tool: string; words: string; status: 'done' | 'failed' | 'refused'; created_at: number }[];
 }
 
-interface Offer {
-    name: string;
-    url: string;
-    icon: string;
-    logo?: string;
-    about: string;
-    group: string;
-}
-
 interface Props {
     items: Connection[];
     open: Opened | null;
@@ -72,6 +57,7 @@ interface NewConnection {
     name: string;
     url: string;
     icon?: string;
+    auth?: string;
     key?: string;
     header?: string;
 }
@@ -94,52 +80,41 @@ async function attempt(work: Promise<unknown>) {
     }
 }
 
-function about(connection: Connection) {
-    const host = new URL(connection.url).host;
-    if (connection.status === 'login') {
-        return host;
-    }
-    if (connection.status === 'down') {
-        return t(':host does not answer', { host });
-    }
-
-    return connection.mine ? host : t('Connected by :name for everyone', { name: connection.owner });
-}
-
 export default function Connections({ items, open, problem, catalog, may_share }: Props) {
     const [adding, setAdding] = useState(false);
     const [shown, setShown] = useState(open !== null);
+    const [words, setWords] = useState('');
     const wide = useWide();
+    const wanted = words.trim().toLowerCase();
+    const found = items.filter((item) => item.name.toLowerCase().includes(wanted));
+    const known = new Set(items.map((item) => new URL(item.url).href));
 
     return (
         <>
             <Head title={t('Connections')} />
-            <Sectioned
-                title={t('Settings')}
-                sections={useMySections()}
-                actions={
-                    <Button variant="outline" size="sm" onClick={() => setAdding(true)}>
-                        <ServerIcon />
-                        {t('Add by address')}
-                    </Button>
-                }
-            >
-                {problem && (
-                    <Alert variant="destructive" className="mb-4 max-w-3xl">
-                        <AlertDescription>
-                            {t('The service did not let you in. Press “Sign in” and try again.')}
-                        </AlertDescription>
-                    </Alert>
-                )}
-                {[
-                    { title: t('Sign-in is needed'), rows: items.filter(({ status }) => status === 'login') },
-                    { title: t('Connected'), rows: items.filter(({ status }) => status !== 'login') },
-                ].map(
-                    ({ title, rows }) =>
-                        rows.length > 0 && (
-                            <section key={title} className="mb-9 max-w-3xl">
-                                <h2 className="mb-1 text-base font-semibold tracking-tight">{title}</h2>
-                                <ul className="divide-y">
+            <Sectioned title={t('Settings')} sections={useMySections()}>
+                <div className="max-w-3xl">
+                    {problem && (
+                        <Alert variant="destructive" className="mb-4">
+                            <AlertDescription>
+                                {t('The service did not let you in. Press “Sign in” and try again.')}
+                            </AlertDescription>
+                        </Alert>
+                    )}
+                    <div className="mb-6 flex items-center justify-between gap-3">
+                        <ServiceSearch words={words} onChange={setWords} />
+                        <Button variant="outline" onClick={() => setAdding(true)}>
+                            <PlusIcon />
+                            {t('Your own')}
+                        </Button>
+                    </div>
+                    {[
+                        { title: t('Sign-in is needed'), rows: found.filter(({ status }) => status === 'login') },
+                        { title: t('Connected'), rows: found.filter(({ status }) => status !== 'login') },
+                    ].map(
+                        ({ title, rows }) =>
+                            rows.length > 0 && (
+                                <ServiceGroup key={title} name={title}>
                                     {rows.map((item) => (
                                         <Row
                                             key={item.uid}
@@ -154,11 +129,11 @@ export default function Connections({ items, open, problem, catalog, may_share }
                                             }}
                                         />
                                     ))}
-                                </ul>
-                            </section>
-                        ),
-                )}
-                <Catalog offers={catalog} connected={items} first={items.length === 0} />
+                                </ServiceGroup>
+                            ),
+                    )}
+                    <Catalog offers={catalog.filter((offer) => !known.has(new URL(offer.url).href))} words={words} />
+                </div>
             </Sectioned>
             <Sheet open={shown && open !== null} onOpenChange={setShown}>
                 <SheetContent
@@ -172,40 +147,32 @@ export default function Connections({ items, open, problem, catalog, may_share }
                     {open && <Details key={open.connection.uid} opened={open} mayShare={may_share} />}
                 </SheetContent>
             </Sheet>
-            {adding && <AddByAddress onClose={() => setAdding(false)} />}
+            {adding && <AddOwn onClose={() => setAdding(false)} />}
         </>
     );
 }
 
+const ROW = '-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-start hover:bg-muted';
+
 function Row({ item, onOpen }: { item: Connection; onOpen: () => void }) {
     return (
-        <li className="flex items-center gap-3 py-3">
-            <button
-                type="button"
-                className="-ms-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-start hover:bg-muted"
-                onClick={onOpen}
-            >
+        <li className="flex items-center gap-3">
+            <button type="button" className={ROW} onClick={onOpen}>
                 <ServiceLogo icon={item.icon} logo={item.logo} />
                 <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{item.name}</span>
-                    <span className="block truncate text-[13px] text-muted-foreground">{about(item)}</span>
+                    {!item.mine && (
+                        <span className="block truncate text-[13px] text-muted-foreground">
+                            {t('Connected by :name for everyone', { name: item.owner })}
+                        </span>
+                    )}
                 </span>
             </button>
-            {item.status === 'login' && item.mine ? (
-                <SignIn uid={item.uid} />
-            ) : item.status === 'down' ? (
-                <Pill tone="fail">{t('Does not answer')}</Pill>
-            ) : item.shared ? (
-                <Pill>
-                    <UsersIcon />
-                    {t('For everyone')}
-                </Pill>
-            ) : (
-                <Pill>
-                    <CheckIcon className="text-brand" />
-                    {t('Works')}
-                </Pill>
+            {item.status === 'login' && item.mine && item.auth !== 'key' && <SignIn uid={item.uid} />}
+            {item.status === 'login' && item.mine && item.auth === 'key' && (
+                <Pill tone="fail">{t('The key does not work')}</Pill>
             )}
+            {item.status === 'down' && <Pill tone="fail">{t('Does not answer')}</Pill>}
         </li>
     );
 }
@@ -231,24 +198,13 @@ function SignIn({ uid }: { uid: string }) {
     );
 }
 
-function groups(): Record<string, string> {
-    return { work: t('Work'), files: t('Files and design'), sales: t('Sales and customers'), more: t('More') };
-}
-
-function Catalog({ offers, connected, first }: { offers: Offer[]; connected: Connection[]; first: boolean }) {
-    const [words, setWords] = useState('');
+function Catalog({ offers, words }: { offers: Offer[]; words: string }) {
     const [busy, setBusy] = useState<string>();
-    const wanted = words.trim().toLowerCase();
-    const known = new Set(connected.map((item) => new URL(item.url).host));
-    const found = offers.filter(
-        (offer) =>
-            !known.has(new URL(offer.url).host) && `${offer.name} ${t(offer.about)}`.toLowerCase().includes(wanted),
-    );
 
-    async function add(offer: Offer) {
-        setBusy(offer.url);
+    async function add({ name, url, icon }: Offer) {
+        setBusy(url);
         try {
-            await connect(offer);
+            await connect({ name, url, icon });
         } catch (error) {
             toast.error(reason(error));
         }
@@ -256,71 +212,24 @@ function Catalog({ offers, connected, first }: { offers: Offer[]; connected: Con
     }
 
     return (
-        <section className="max-w-3xl">
-            {first && (
-                <p className="mb-6 text-[15px] text-muted-foreground">
-                    {t(
-                        'Connect the services you work with, and the models will find, read and do things there for you. You decide what they may do by themselves.',
-                    )}
-                </p>
+        <ServiceGroups offers={offers} words={words}>
+            {(offer) => (
+                <li key={offer.url} className="flex">
+                    <button type="button" className={ROW} disabled={busy !== undefined} onClick={() => add(offer)}>
+                        <ServiceLogo icon={offer.icon} logo={offer.logo} />
+                        <span className="min-w-0 flex-1">
+                            <span className="block truncate font-medium">{offer.name}</span>
+                            <span className="block truncate text-[13px] text-muted-foreground">{t(offer.about)}</span>
+                        </span>
+                        {busy === offer.url ? (
+                            <Spinner />
+                        ) : (
+                            <PlusIcon role="img" aria-label={t('Add')} className="size-4 text-muted-foreground" />
+                        )}
+                    </button>
+                </li>
             )}
-            <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-base font-semibold tracking-tight">{t('Can be added')}</h2>
-                <InputGroup className="w-60">
-                    <InputGroupAddon>
-                        <SearchIcon />
-                    </InputGroupAddon>
-                    <InputGroupInput
-                        type="search"
-                        aria-label={t('Find a service')}
-                        placeholder={t('Find a service')}
-                        value={words}
-                        onChange={(event) => setWords(event.target.value)}
-                    />
-                </InputGroup>
-            </header>
-            {Object.entries(groups()).map(([group, name]) => {
-                const inside = found.filter((offer) => offer.group === group);
-
-                return (
-                    inside.length > 0 && (
-                        <div key={group} className="mb-6">
-                            <h3 className="mb-1 text-[13px] text-muted-foreground">{name}</h3>
-                            <ul className="grid gap-x-8 sm:grid-cols-2">
-                                {inside.map((offer) => {
-                                    return (
-                                        <li key={offer.url} className="flex items-center gap-3 py-2">
-                                            <ServiceLogo icon={offer.icon} logo={offer.logo} />
-                                            <span className="min-w-0 flex-1">
-                                                <span className="block truncate font-medium">{offer.name}</span>
-                                                <span className="block truncate text-[13px] text-muted-foreground">
-                                                    {t(offer.about)}
-                                                </span>
-                                            </span>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                aria-label={t('Add :name', { name: offer.name })}
-                                                disabled={busy !== undefined}
-                                                onClick={() => add(offer)}
-                                            >
-                                                {busy === offer.url && <Spinner />}
-                                                {t('Add')}
-                                            </Button>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </div>
-                    )
-                );
-            })}
-            {found.length === 0 && (
-                <p className="text-muted-foreground">
-                    {t('No such service here. If it has an address for connections, add it by address.')}
-                </p>
-            )}
-        </section>
+        </ServiceGroups>
     );
 }
 
@@ -356,7 +265,12 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
                     </IconButton>
                 )}
             </header>
-            {connection.status === 'login' && connection.mine && <SignIn uid={connection.uid} />}
+            {connection.mine && connection.auth === 'key' && (
+                <Key uid={connection.uid} broken={connection.status === 'login'} />
+            )}
+            {connection.status === 'login' && connection.mine && connection.auth !== 'key' && (
+                <SignIn uid={connection.uid} />
+            )}
             {actions.length > 0 && (
                 <section>
                     <h3 className="mb-1 font-medium">{t('What it may do')}</h3>
@@ -485,10 +399,67 @@ function Toggle({ name, on, onChange }: { name: string; on: boolean; onChange: (
     );
 }
 
-function AddByAddress({ onClose }: { onClose: () => void }) {
+function Key({ uid, broken }: { uid: string; broken: boolean }) {
+    const [open, setOpen] = useState(broken);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState('');
-    const [withKey, setWithKey] = useState(false);
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setBusy(true);
+        setProblem('');
+        try {
+            await send('PUT', `/connections/${uid}/key`, { key: new FormData(event.currentTarget).get('key') });
+            setOpen(false);
+            router.reload();
+        } catch (error) {
+            setProblem(reason(error));
+        }
+        setBusy(false);
+    }
+
+    if (!open) {
+        return (
+            <div className="flex items-center justify-between gap-3">
+                <h3 className="font-medium">{t('Key')}</h3>
+                <Button variant="outline" size="sm" onClick={() => setOpen(true)}>
+                    {t('Replace')}
+                </Button>
+            </div>
+        );
+    }
+
+    return (
+        <form onSubmit={submit}>
+            <Field data-invalid={problem !== '' || undefined}>
+                <div className="flex gap-2">
+                    <Input
+                        name="key"
+                        type="password"
+                        autoComplete="off"
+                        autoFocus
+                        required
+                        maxLength={4000}
+                        aria-label={t('New key')}
+                        placeholder={t('New key')}
+                        aria-invalid={problem !== '' || undefined}
+                        aria-describedby={problem ? 'key-problem' : undefined}
+                    />
+                    <Button type="submit" className="h-10" disabled={busy}>
+                        {busy && <Spinner />}
+                        {t('Save')}
+                    </Button>
+                </div>
+                {problem && <FieldError id="key-problem">{problem}</FieldError>}
+            </Field>
+        </form>
+    );
+}
+
+function AddOwn({ onClose }: { onClose: () => void }) {
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState('');
+    const [auth, setAuth] = useState('oauth');
 
     async function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
@@ -496,7 +467,7 @@ function AddByAddress({ onClose }: { onClose: () => void }) {
         setBusy(true);
         setProblem('');
         try {
-            await connect(form);
+            await connect({ ...form, auth });
         } catch (error) {
             setProblem(reason(error));
         }
@@ -508,10 +479,7 @@ function AddByAddress({ onClose }: { onClose: () => void }) {
             <DialogContent>
                 <form className="flex flex-col gap-5" onSubmit={submit}>
                     <DialogHeader>
-                        <DialogTitle>{t('Add a service by address')}</DialogTitle>
-                        <DialogDescription>
-                            {t('Many services have such an address in their help, under the letters MCP.')}
-                        </DialogDescription>
+                        <DialogTitle>{t('Your own service')}</DialogTitle>
                     </DialogHeader>
                     <FieldGroup>
                         <Field data-invalid={problem !== '' || undefined}>
@@ -525,61 +493,49 @@ function AddByAddress({ onClose }: { onClose: () => void }) {
                                 maxLength={1000}
                                 placeholder="https://"
                                 aria-invalid={problem !== '' || undefined}
-                                aria-describedby="connection-problem"
+                                aria-describedby={problem ? 'connection-problem' : undefined}
                             />
-                            <FieldDescription
-                                id="connection-problem"
-                                role={problem ? 'alert' : undefined}
-                                className={problem ? 'text-destructive' : undefined}
-                            >
-                                {problem || t('If the service wants you to sign in, its page will open.')}
-                            </FieldDescription>
+                            {problem && <FieldError id="connection-problem">{problem}</FieldError>}
                         </Field>
                         <Field>
                             <FieldLabel htmlFor="connection-name">{t('Name')}</FieldLabel>
-                            <Input
-                                id="connection-name"
-                                name="name"
-                                maxLength={60}
-                                placeholder={t('As the service calls itself')}
-                            />
+                            <Input id="connection-name" name="name" maxLength={60} placeholder={t('Optional')} />
                         </Field>
-                        {withKey ? (
-                            <>
-                                <Field>
-                                    <FieldLabel htmlFor="connection-key">{t('Key')}</FieldLabel>
-                                    <Input
-                                        id="connection-key"
-                                        name="key"
-                                        type="password"
-                                        autoComplete="off"
-                                        maxLength={4000}
-                                    />
-                                    <FieldDescription>
-                                        {t('It is stored encrypted and never shown again, not even to you.')}
-                                    </FieldDescription>
-                                </Field>
-                                <Field>
-                                    <FieldLabel htmlFor="connection-header">{t('Name of the header')}</FieldLabel>
-                                    <Input
-                                        id="connection-header"
-                                        name="header"
-                                        maxLength={100}
-                                        placeholder="Authorization: Bearer"
-                                    />
-                                </Field>
-                            </>
-                        ) : (
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                className="-ms-2.5 self-start"
-                                onClick={() => setWithKey(true)}
-                            >
-                                {t('I have a key')}
-                            </Button>
-                        )}
+                        <Field>
+                            <FieldTitle id="connection-auth">{t('Sign-in')}</FieldTitle>
+                            <Tabs value={auth} onValueChange={setAuth}>
+                                <TabsList aria-labelledby="connection-auth">
+                                    <TabsTrigger value="oauth">OAuth</TabsTrigger>
+                                    <TabsTrigger value="header">{t('Header')}</TabsTrigger>
+                                    <TabsTrigger value="none">{t('No sign-in')}</TabsTrigger>
+                                </TabsList>
+                                <TabsContent value="header" className="grid gap-3 sm:grid-cols-2">
+                                    <Field>
+                                        <FieldLabel htmlFor="connection-header">{t('Name')}</FieldLabel>
+                                        <Input
+                                            id="connection-header"
+                                            name="header"
+                                            required
+                                            maxLength={100}
+                                            pattern="[A-Za-z0-9\-]+"
+                                            defaultValue="Authorization"
+                                        />
+                                    </Field>
+                                    <Field>
+                                        <FieldLabel htmlFor="connection-key">{t('Value')}</FieldLabel>
+                                        <Input
+                                            id="connection-key"
+                                            name="key"
+                                            type="password"
+                                            autoComplete="off"
+                                            required
+                                            maxLength={4000}
+                                            placeholder="Bearer …"
+                                        />
+                                    </Field>
+                                </TabsContent>
+                            </Tabs>
+                        </Field>
                     </FieldGroup>
                     <DialogFooter>
                         <Button type="submit" disabled={busy}>

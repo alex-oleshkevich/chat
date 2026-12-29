@@ -5,8 +5,10 @@ use base64::prelude::{BASE64_STANDARD, Engine};
 use laravel::ai::{Tool, ToolContext, ToolOutput};
 use laravel::prelude::*;
 use laravel::{db, lang, str, task};
-use rmcp::model::{CallToolRequestParams, CallToolResult, ContentBlock, ReadResourceRequestParams, ResourceContents};
-use serde::Serialize;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResult, ContentBlock, ReadResourceRequestParams, ResourceContents, Tool as Listed,
+};
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -16,13 +18,12 @@ use crate::actions::connectors::{self, Client, Secret, Trouble};
 use crate::actions::files::{self, Origin};
 use crate::actions::logos;
 use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::offers::CATALOG;
 use crate::actions::skills;
 use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
-/// What we offer to connect.
-pub const CATALOG: &str = include_str!("../../resources/connectors.json");
 const CALL_IN: std::time::Duration = std::time::Duration::from_secs(150);
 const RESULT_CHARS: usize = 60_000;
 const SCREEN_BYTES: usize = 3_000_000;
@@ -40,11 +41,11 @@ pub struct Connection {
     #[serde(skip)]
     pub workspace_id: i64,
     pub name: String,
+    #[serde(serialize_with = "without_access")]
     pub url: String,
     /// The kind of the service. It is shown while there is no logo.
     pub icon: String,
     pub logo: String,
-    #[serde(skip)]
     pub auth: String,
     pub status: String,
     pub problem: Option<String>,
@@ -56,6 +57,19 @@ pub struct Connection {
     pub mine: bool,
     /// Who connected it.
     pub owner: String,
+}
+
+/// An address typed by a person may hold a token, and a shared connection is seen by others.
+fn without_access<S: Serializer>(url: &str, serializer: S) -> Result<S::Ok, S::Error> {
+    let parsed = url::Url::parse(url).ok();
+    let ours = CATALOG.iter().any(|offer| url::Url::parse(&offer.url).ok() == parsed);
+    let shown = if ours {
+        url.to_owned()
+    } else {
+        parsed.map(|url| url.origin().ascii_serialization()).unwrap_or_default()
+    };
+
+    serializer.serialize_str(&shown)
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -87,6 +101,8 @@ pub struct NewConnection<'a> {
     pub name: &'a str,
     pub url: &'a str,
     pub icon: &'a str,
+    /// How the person says the service is entered. Without it the service is asked.
+    pub auth: Option<&'a str>,
     pub key: Option<&'a str>,
     pub header: Option<&'a str>,
 }
@@ -155,12 +171,6 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
     let secret = Secret::with_key(new.key, new.header);
     let opened = connectors::open(0, &url, &secret, false).await;
     let auth = match &opened {
-        Ok(_) if new.key.is_some() => "key",
-        Ok(_) => "none",
-        Err(Trouble::Login(_)) if new.key.is_none() => "oauth",
-        Err(Trouble::Login(_)) => {
-            laravel::abort!(422, "{}", lang::get!("The service did not accept this key."));
-        }
         Err(Trouble::Down(reason)) => {
             tracing::info!(reason, "no connector at the address");
             laravel::abort!(
@@ -169,6 +179,23 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
                 lang::get!("There is no connector at this address. Check it with the service.")
             );
         }
+        _ if new.auth == Some("oauth") => "oauth",
+        Ok(_) if new.key.is_some() => "key",
+        Ok(_) => "none",
+        Err(Trouble::Login(_)) if new.key.is_some() => return Err(wrong_key()),
+        Err(Trouble::Login(_)) if new.auth == Some("none") => {
+            laravel::abort!(422, "{}", lang::get!("This service wants you to sign in."));
+        }
+        Err(Trouble::Login(_)) => "oauth",
+    };
+    let listed = match &opened {
+        Ok(client) if auth != "oauth" => Some(list(client).await.map_err(|trouble| match trouble {
+            Trouble::Login(_) if new.key.is_none() => {
+                laravel::abort_with(422, lang::get!("This service wants you to sign in."))
+            }
+            trouble => refused(&trouble),
+        })?),
+        _ => None,
     };
 
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
@@ -189,22 +216,47 @@ pub async fn add(user: &User, seat: &Seat, new: NewConnection<'_>) -> laravel::R
     .await?
     .or_abort(500)?;
 
-    match opened {
-        Ok(client) => {
-            learn(id, &client).await?;
+    if let Some(listed) = listed {
+        keep(id, &listed).await?;
 
-            Ok(Added::Ready(uid))
-        }
-        Err(Trouble::Login(challenge)) => match connectors::start_login(id, user_id, &url, challenge).await {
-            Ok(address) => Ok(Added::Login { uid, address }),
-            Err(error) => {
-                db::query!("DELETE FROM connections WHERE id = {id}").delete().await?;
-
-                Err(error)
-            }
-        },
-        Err(Trouble::Down(_)) => Err(laravel::abort(502)),
+        return Ok(Added::Ready(uid));
     }
+    let challenge = match opened {
+        Err(Trouble::Login(challenge)) => challenge,
+        _ => None,
+    };
+    match connectors::start_login(id, user_id, &url, challenge).await {
+        Ok(address) => Ok(Added::Login { uid, address }),
+        Err(error) => {
+            db::query!("DELETE FROM connections WHERE id = {id}").delete().await?;
+
+            Err(error)
+        }
+    }
+}
+
+fn wrong_key() -> laravel::Error {
+    laravel::abort_with(422, lang::get!("The service did not accept this key."))
+}
+
+fn refused(trouble: &Trouble) -> laravel::Error {
+    match trouble {
+        Trouble::Login(_) => wrong_key(),
+        Trouble::Down(_) => laravel::abort_with(422, lang::get!("The service does not answer.")),
+    }
+}
+
+/// The old key stays until the service has accepted the new one.
+pub async fn replace_key(connection: &Connection, key: &str) -> laravel::Result<()> {
+    laravel::abort_unless(connection.auth == "key", 422)?;
+    let secret = Secret::of(connection.id).await?.rekeyed(key);
+    let client = connectors::open(connection.id, &connection.url, &secret, false)
+        .await
+        .map_err(|trouble| refused(&trouble))?;
+    let listed = list(&client).await.map_err(|trouble| refused(&trouble))?;
+    secret.save(connection.id).await?;
+
+    keep(connection.id, &listed).await
 }
 
 fn given_name(client: &Client) -> Option<String> {
@@ -268,15 +320,26 @@ async fn note_trouble(connection: &Connection, trouble: &Trouble) -> laravel::Re
     Ok(())
 }
 
-pub async fn learn(id: i64, client: &Client) -> laravel::Result<()> {
-    let listed = timeout(CALL_IN, client.list_all_tools())
+async fn list(client: &Client) -> Result<Vec<Listed>, Trouble> {
+    timeout(CALL_IN, client.list_all_tools())
         .await
-        .map_err(|_| laravel::abort_with(422, lang::get!("The service does not answer.")))?
-        .map_err(|error| {
-            tracing::info!(%error, id, "the list of actions did not come");
+        .map_err(|_| Trouble::Down("no answer".to_owned()))?
+        .map_err(|error| Trouble::of(&error))
+}
 
-            laravel::abort_with(422, lang::get!("The service does not answer."))
-        })?;
+pub async fn learn(id: i64, client: &Client) -> laravel::Result<()> {
+    let listed = list(client).await.map_err(|trouble| {
+        if let Trouble::Down(reason) = trouble {
+            tracing::info!(reason, id, "the list of actions did not come");
+        }
+
+        laravel::abort_with(422, lang::get!("The service does not answer."))
+    })?;
+
+    keep(id, &listed).await
+}
+
+async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
     let now = now_ms();
 
     db::transaction(async |_| {
@@ -564,9 +627,19 @@ pub async fn call(
     note(connection.id, user_id, chat_id, action, &input, status).await?;
 
     match answer {
-        Ok(Ok(result)) => Ok(result),
+        Ok(Ok(result)) => {
+            let text = serde_json::to_string(&result)?;
+            let hidden = Secret::of(connection.id).await?.hide(&text);
+
+            Ok(if hidden == text {
+                result
+            } else {
+                serde_json::from_str(&hidden)?
+            })
+        }
         Ok(Err(rmcp::ServiceError::McpError(error))) => {
-            laravel::abort!(422, "{}", error.message.chars().take(1_000).collect::<String>())
+            let words = Secret::of(connection.id).await?.hide(&error.message);
+            laravel::abort!(422, "{}", words.chars().take(1_000).collect::<String>())
         }
         Ok(Err(error)) => Err(out_of_reach(connection, &Trouble::of(&error)).await?),
         Err(_) => {
@@ -657,7 +730,7 @@ async fn keep_screen(
 ) -> laravel::Result<()> {
     let found = timeout(CALL_IN, client.read_resource(ReadResourceRequestParams::new(uri)))
         .await?
-        .map_err(|error| laravel::abort_with(422, error.to_string()))?;
+        .map_err(|_| laravel::abort_with(422, "the service did not give its screen"))?;
     let (html, meta) = found
         .contents
         .into_iter()
