@@ -53,12 +53,14 @@ md.renderer.rules.fence = md.renderer.rules.code_block = (tokens, index) =>
 
 md.inline.ruler.before('link', 'cite', (state, silent) => {
     const { cites } = state.env as unknown as Env;
-    const found = cites ? /^\[(\d{1,3})\](?!\()/.exec(state.src.slice(state.pos, state.pos + 6)) : null;
+    const found = cites ? /^\[(\d{1,3}(?:, ?\d{1,3})*)\](?!\()/.exec(state.src.slice(state.pos, state.pos + 64)) : null;
     if (!found) {
         return false;
     }
     if (!silent) {
-        state.push('cite', '', 0).content = found[1];
+        for (const number of found[1].split(',')) {
+            state.push('cite', '', 0).content = number.trim();
+        }
     }
     state.pos += found[0].length;
 
