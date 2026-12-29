@@ -17,7 +17,7 @@ jobs:
                     # The oldest runner: a binary needs the glibc it was built with, or newer.
                     - os: ubuntu-22.04
                       platform: linux-x86_64
-                    - os: macos-latest
+                    - os: macos-15
                       platform: macos-arm64
         env:
             CARGO_TERM_COLOR: always
