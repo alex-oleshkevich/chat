@@ -25,8 +25,10 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { reason, send } from '@/lib/http';
 import { money, shortDate, t, tn } from '@/lib/i18n';
@@ -96,6 +98,7 @@ const perMillion = (pico: number) => money(pico * 1000);
 
 export default function ModelsPage({ providers, models, roles }: ModelsProps) {
     const [checking, setChecking] = useState(false);
+    const open = models.filter((model) => model.featured);
 
     return (
         <>
@@ -123,8 +126,8 @@ export default function ModelsPage({ providers, models, roles }: ModelsProps) {
                 </Button>
             </AdminHead>
             <div className="flex max-w-5xl flex-col gap-11">
-                <Providers providers={providers} models={models} />
-                {models.length > 0 && <Roles roles={roles} models={models} />}
+                <Providers providers={providers} models={open} />
+                {models.length > 0 && <Roles roles={roles} models={open} />}
                 <Models models={models} roles={roles} />
             </div>
         </>
@@ -276,7 +279,7 @@ interface ModelSelectProps {
 
 function ModelSelect({ label, models, value, onChange }: ModelSelectProps) {
     const items = [
-        { value: 0, label: models.length === 0 ? t('add one above') : t('not chosen') },
+        { value: 0, label: models.length === 0 ? t('none is open') : t('not chosen') },
         ...models.map((model) => ({ value: model.id, label: model.name })),
     ];
 
@@ -671,81 +674,126 @@ function PriceForm({ provider, model, onBack, onDone }: PriceFormProps) {
 }
 
 function Models({ models, roles }: { models: Model[]; roles: ModelRole[] }) {
+    const [purpose, setPurpose] = useState<Purpose>('chat');
+    const [text, setText] = useState('');
+    // The open ones stand first, but a row stays in its place while it is switched.
+    const [first] = useState(() => new Set(models.filter((model) => model.featured).map((model) => model.id)));
     if (models.length === 0) {
         return null;
     }
 
+    const words = text.trim().toLowerCase();
+    const found = models
+        .filter((model) => model.purpose === purpose && `${model.name} ${model.slug}`.toLowerCase().includes(words))
+        .sort((one, other) => Number(first.has(other.id)) - Number(first.has(one.id)));
+
     return (
         <section>
-            <SectionHead title={t('Models for people')}>
-                <p className="text-[13px] text-muted-foreground">
-                    {t('These are in the short list. The rest of OpenRouter is under “All models”.')}
+            <SectionHead title={t('Models for people')} />
+            <PurposePicker value={purpose} onChange={setPurpose} />
+            <Input
+                type="search"
+                aria-label={t('Find a model')}
+                placeholder={t('Find a model')}
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+            />
+            {found.length === 0 && (
+                <p className="py-6 text-center text-muted-foreground">
+                    {words ? t('Nothing found') : t('None yet. Press “Add a model” at a provider.')}
                 </p>
-            </SectionHead>
+            )}
             <ul className="divide-y">
-                {models.map((model) => (
-                    <li key={model.id} className="flex items-center gap-3 py-3">
-                        <div className="min-w-0 flex-1">
-                            <p className="flex items-center gap-2 font-medium">
-                                <span className="truncate">{model.name}</span>
-                                {model.is_default && <Badge variant="secondary">{t('First choice')}</Badge>}
-                            </p>
-                            <p className="truncate text-[13px] text-muted-foreground tabular-nums">
-                                {model.provider_name} ·{' '}
-                                {model.purpose === 'chat'
-                                    ? t(':input in, :output out per million', {
-                                          input: perMillion(model.input_pico),
-                                          output: perMillion(model.output_pico),
-                                      })
-                                    : priceOf(model)}
-                            </p>
-                        </div>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger
-                                render={
-                                    <IconButton label={t('Actions: :name', { name: model.name })}>
-                                        <EllipsisIcon />
-                                    </IconButton>
-                                }
-                            />
-                            <DropdownMenuContent align="end" className="w-52">
-                                {!model.is_default && model.purpose === 'chat' && (
-                                    <DropdownMenuItem
-                                        onClick={() =>
-                                            router.put(
-                                                `/admin/models/${model.id}/default`,
-                                                {},
-                                                { preserveScroll: true },
-                                            )
-                                        }
-                                    >
-                                        {t('Make the first choice')}
-                                    </DropdownMenuItem>
-                                )}
-                                {!model.is_default &&
-                                    !['transcription', 'embedding'].includes(model.purpose) &&
-                                    !roles.some((role) => [role.model_id, role.spare_id].includes(model.id)) && (
-                                        <DropdownMenuItem
-                                            onClick={() =>
-                                                router.delete(`/admin/models/${model.id}/featured`, {
-                                                    preserveScroll: true,
-                                                })
-                                            }
-                                        >
-                                            {t('Keep only under “All models”')}
-                                        </DropdownMenuItem>
-                                    )}
-                                <DropdownMenuItem
-                                    variant="destructive"
-                                    onClick={() => router.delete(`/admin/models/${model.id}`, { preserveScroll: true })}
-                                >
-                                    {t('Remove')}
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </li>
+                {found.map((model) => (
+                    <ModelRow
+                        key={model.id}
+                        model={model}
+                        busy={
+                            model.is_default ||
+                            ['transcription', 'embedding'].includes(model.purpose) ||
+                            roles.some((role) => [role.model_id, role.spare_id].includes(model.id))
+                        }
+                    />
                 ))}
             </ul>
         </section>
+    );
+}
+
+/** A busy model does some work of the service, so it cannot be closed. */
+function ModelRow({ model, busy }: { model: Model; busy: boolean }) {
+    return (
+        <li className="flex items-center gap-3 py-3">
+            <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 font-medium">
+                    <span className="truncate">{model.name}</span>
+                    {model.is_default ? (
+                        <Badge variant="secondary">{t('First choice')}</Badge>
+                    ) : (
+                        model.featured && busy && <Badge variant="secondary">{t('In use')}</Badge>
+                    )}
+                    {model.problem && <State model={model} />}
+                </p>
+                <p className="truncate text-[13px] text-muted-foreground tabular-nums">
+                    {model.provider_name} ·{' '}
+                    {model.purpose === 'chat'
+                        ? t(':input in, :output out per million', {
+                              input: perMillion(model.input_pico),
+                              output: perMillion(model.output_pico),
+                          })
+                        : priceOf(model)}
+                </p>
+            </div>
+            {model.featured && (
+                <DropdownMenu>
+                    <DropdownMenuTrigger
+                        render={
+                            <IconButton label={t('Actions: :name', { name: model.name })}>
+                                <EllipsisIcon />
+                            </IconButton>
+                        }
+                    />
+                    <DropdownMenuContent align="end" className="w-52">
+                        {!model.is_default && model.purpose === 'chat' && (
+                            <DropdownMenuItem
+                                onClick={() =>
+                                    router.put(`/admin/models/${model.id}/default`, {}, { preserveScroll: true })
+                                }
+                            >
+                                {t('Make the first choice')}
+                            </DropdownMenuItem>
+                        )}
+                        <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() => router.delete(`/admin/models/${model.id}`, { preserveScroll: true })}
+                        >
+                            {t('Remove')}
+                        </DropdownMenuItem>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            )}
+            <Switch
+                aria-label={model.name}
+                checked={model.featured}
+                disabled={model.featured && busy}
+                onCheckedChange={(open) =>
+                    router
+                        .optimistic<ModelsProps>(({ models }) => ({
+                            models: models.map((other) =>
+                                other.id === model.id ? { ...other, featured: open } : other,
+                            ),
+                        }))
+                        .put(
+                            `/admin/models/${model.id}/open`,
+                            { open },
+                            {
+                                preserveScroll: true,
+                                preserveState: true,
+                                onError: (errors) => toast.error(errors.open),
+                            },
+                        )
+                }
+            />
+        </li>
     );
 }

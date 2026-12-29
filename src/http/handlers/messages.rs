@@ -7,7 +7,7 @@ use crate::actions::artifacts::Pointed;
 use crate::actions::chats::{self, Depth};
 use crate::actions::queue::{self, Queued};
 use crate::actions::researches::{self, Wish};
-use crate::actions::{comparisons, skills};
+use crate::actions::{comparisons, forks, skills};
 use crate::models::{AiModel, Seat, User};
 
 #[laravel::query]
@@ -186,6 +186,7 @@ pub async fn ask(
             };
             let model = AiModel::pick(model_id.or(chat.model_id)).await?;
             let question_id = chats::ask(user.id, chat_id, parent, client_id, content).await?;
+            forks::name_by(chat_id, question_id, content).await?;
             let compare = comparisons::together(&user, compare, *free).await?;
             if compare.is_empty() {
                 chats::deepen(question_id, *depth).await?;

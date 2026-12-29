@@ -296,7 +296,19 @@ async fn keep(video: &Ordered, bytes: Vec<u8>, cost: Option<i64>, model: String)
         ..Default::default()
     };
     match files::store(&user, &seat, &name, Some("video/mp4"), bytes, origin).await {
-        Ok(file) => files::attach(video.message_id, file.id).await?,
+        Ok(file) => {
+            files::attach(video.message_id, file.id).await?;
+            // The chats that were started meanwhile hold the same promise.
+            let message_id = video.message_id;
+            let copies: Vec<(i64, i64)> =
+                db::query!("SELECT chat_id, id FROM messages WHERE copied_from = {message_id}")
+                    .select_as()
+                    .await?;
+            for (chat_id, copy) in copies {
+                files::attach(copy, file.id).await?;
+                chats::publish_message(chat_id, copy).await?;
+            }
+        }
         Err(error) => {
             tracing::warn!(%error, video = video.id, "a ready video was not saved");
             return close(video, "failed").await;

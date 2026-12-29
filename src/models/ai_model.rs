@@ -129,6 +129,8 @@ pub struct AiModel {
     pub context_tokens: Option<i64>,
     pub max_output_tokens: Option<i64>,
     pub is_default: bool,
+    /// Open to people.
+    pub featured: bool,
     pub purpose: Purpose,
     pub sees_images: bool,
     pub uses_tools: bool,
@@ -159,7 +161,7 @@ pub struct ModelCard {
     pub uses_tools: bool,
     pub thinks: bool,
     pub maker: String,
-    /// Stands in the short list. The rest is found under "All models".
+    /// Always true: installed mobile apps look at it.
     pub featured: bool,
     /// Stands in the short list of this person.
     pub shown: bool,
@@ -183,29 +185,30 @@ impl AiModel {
         (TYPICAL_QUESTION * self.input_pico + TYPICAL_ANSWER * self.output_pico) / 1000
     }
 
-    /// The models the operator works with, without the open list of the reseller.
-    pub async fn featured() -> laravel::Result<Vec<Self>> {
-        db::query!("SELECT * FROM available_models WHERE featured ORDER BY is_default DESC, created_at, id")
-            .select_as()
-            .await
+    /// What the operator chooses from: the models open to people and those that can be opened.
+    pub async fn all() -> laravel::Result<Vec<Self>> {
+        db::query!(
+            "SELECT * FROM available_models WHERE featured OR problem IS NULL ORDER BY is_default DESC, name, id"
+        )
+        .select_as()
+        .await
     }
 
-    /// Every model a person may chat with: the ones of the operator's choice first, then the rest by name.
+    /// Every model the operator opened for chats.
     pub async fn for_chat(user_id: Option<i64>) -> laravel::Result<Vec<ModelCard>> {
         db::query!(
             "WITH chat AS (SELECT m.*, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer,
-                 c.model_id IS NOT NULL AS main, coalesce(p.shown, m.featured) OR c.model_id IS NOT NULL AS shown
+                 c.model_id IS NOT NULL AS main, coalesce(p.shown, 1) OR c.model_id IS NOT NULL AS shown
                FROM available_models m
                LEFT JOIN model_picks p ON p.user_id = {user_id} AND p.model_id = m.id
                LEFT JOIN model_choices c ON c.user_id = {user_id} AND c.role = 'chat' AND c.model_id = m.id
-               WHERE m.purpose = 'chat')
+               WHERE m.purpose = 'chat' AND m.featured)
              SELECT id, name, CASE kind WHEN 'openrouter' THEN substr(slug, 1, max(instr(slug, '/') - 1, 0)) ELSE '' END AS maker,
                featured, shown, main, sees_images, uses_tools, thinks,
-               round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, featured DESC, created_at, id), 1), 1) AS weight
+               round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, created_at, id), 1), 1) AS weight
              FROM chat
-             WHERE (featured OR (problem IS NULL AND name NOT IN (SELECT name FROM chat WHERE featured)))
-               AND NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
-             ORDER BY is_default DESC, featured DESC, CASE WHEN featured THEN created_at END, CASE WHEN featured THEN id END, name"
+             WHERE NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
+             ORDER BY is_default DESC, created_at, id"
         )
         .select_as()
         .await
@@ -214,7 +217,7 @@ impl AiModel {
     /// A free model has a limit and a consent of its own, so it is never picked like the others.
     pub async fn pick(wanted: Option<i64>) -> laravel::Result<Self> {
         let model = db::query!(
-            "SELECT * FROM available_models WHERE purpose = 'chat' AND (id = {wanted} OR ({wanted} IS NULL AND featured))
+            "SELECT * FROM available_models WHERE purpose = 'chat' AND featured AND id = coalesce({wanted}, id)
                AND NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
              ORDER BY is_default DESC, created_at, id LIMIT 1"
         )
