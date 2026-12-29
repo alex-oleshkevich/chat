@@ -79,6 +79,8 @@ interface ShowProps {
         connections: string[] | null;
         /** The models that answer together here. */
         compare: number[];
+        /** The task by schedule whose result this is. */
+        task: string | null;
     };
     /** Where this chat was forked from. */
     origin: Origin | null;
@@ -463,6 +465,7 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
                                                     onForm={reader ? undefined : handle.submit}
                                                     last={message === last && line.questions.length === 0}
                                                     sent={answersTo(message, answers)}
+                                                    task={chat.task}
                                                     mine={message.user_id === null || message.user_id === chat.me}
                                                 />
                                             )}

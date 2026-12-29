@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 
 import { Heading, Status } from '@/components/auth-layout';
 import { Clerk, waiting } from '@/components/clerk';
-import { t } from '@/lib/i18n';
+import { followLanguage, t } from '@/lib/i18n';
 
 interface EnterProps {
     joining: boolean;
@@ -92,7 +92,8 @@ function Door({ joining, signupOpen, refused }: DoorProps) {
             return;
         }
         fresh.current = false;
-        void getToken().then((token) => router.post('/login', { token: token ?? '' }));
+        const onSuccess = ({ props }: { props: { locale: string } }) => followLanguage(props.locale);
+        void getToken().then((token) => router.post('/login', { token: token ?? '' }, { onSuccess }));
     }, [isLoaded, isSignedIn, getToken, signOut]);
 
     if (!isLoaded || isSignedIn) {

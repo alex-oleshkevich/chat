@@ -12,6 +12,7 @@ import {
     MousePointerClickIcon,
     PencilIcon,
     RefreshCwIcon,
+    RepeatIcon,
     VideoIcon,
     Volume2Icon,
     type LucideIcon,
@@ -29,10 +30,13 @@ import { Steps } from '@/components/steps';
 import { attempt } from '@/components/toast';
 import { Button, Card, IconButton, Row, Sheet, Txt } from '@/components/ui';
 import { shareAnswer, shareFile } from '@/components/viewer';
+import { dayTime } from '@/lib/cadence';
 import { shortDate, t, tn } from '@/lib/i18n';
+import { capital } from '@/lib/numbers';
 import { player, useSounds } from '@/lib/player';
 import { problemWords } from '@/lib/steps';
 import { useColors } from '@/lib/theme';
+import { go } from '@/lib/visit';
 import type { Depth, FileCard, FormAnswer, Message } from '@/types';
 
 interface MessageViewProps {
@@ -42,6 +46,8 @@ interface MessageViewProps {
     busy: boolean;
     mine: boolean;
     speaks: boolean;
+    /** The task that made this chat. */
+    task: string | null;
     /** The person has just come here from the contents or the search. */
     found: boolean;
     onSource: (message: Message, number: number, sentence: string) => void;
@@ -57,10 +63,37 @@ export const MessageView = memo(function MessageView(props: MessageViewProps) {
 
     return (
         <View style={props.found && [styles.found, { backgroundColor: brandSoft }]}>
-            {props.message.role === 'user' ? <Question {...props} /> : <Answer {...props} />}
+            {props.message.role === 'assistant' ? (
+                <Answer {...props} />
+            ) : props.message.by_task ? (
+                <TaskLine at={props.message.created_at} task={props.task} />
+            ) : (
+                <Question {...props} />
+            )}
         </View>
     );
 });
+
+/** Stands instead of the words of the task, which are the same in every run. */
+function TaskLine({ at, task }: { at: number; task: string | null }) {
+    const colors = useColors();
+    const router = useRouter();
+
+    return (
+        <Pressable
+            accessibilityRole={task ? 'button' : undefined}
+            disabled={!task}
+            style={({ pressed }) => [styles.task, { opacity: pressed ? 0.6 : 1 }]}
+            onPress={() => go(router, `/loops/${task}`, t('Task'))}
+        >
+            <RepeatIcon size={16} color={colors.muted} />
+            <Txt size="small" tone="muted">
+                {capital(dayTime(at))}
+            </Txt>
+            {task && <ChevronRightIcon size={16} color={colors.muted} />}
+        </Pressable>
+    );
+}
 
 function Question({ message, mine, busy, onEdit, onOpenVersion, onPicture }: MessageViewProps) {
     return (
@@ -522,6 +555,7 @@ function Aloud({ path }: { path: string }) {
 }
 
 const styles = StyleSheet.create({
+    task: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },
     found: { margin: -10, padding: 10, borderRadius: 20 },
     bubble: { borderRadius: 20, borderBottomRightRadius: 6, paddingHorizontal: 16, paddingVertical: 10 },
     chip: {

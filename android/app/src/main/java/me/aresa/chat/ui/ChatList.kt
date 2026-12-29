@@ -313,7 +313,13 @@ private fun ChatRow(chat: ChatItem, isNested: Boolean, isSelected: Boolean, onMe
         Alignment.CenterVertically,
     ) {
         if (!isNested) {
-            Sign(if (chat.pinned) R.drawable.pin else R.drawable.message_square, 18.dp, colors.muted)
+            val icon =
+                when {
+                    chat.pinned -> R.drawable.pin
+                    chat.byTask -> R.drawable.repeat
+                    else -> R.drawable.message_square
+                }
+            Sign(icon, 18.dp, colors.muted)
         }
         Txt(
             chat.title.ifEmpty { t("New chat") },

@@ -12,6 +12,7 @@ import {
     LogOutIcon,
     PaletteIcon,
     PlugIcon,
+    RepeatIcon,
     SparklesIcon,
     SquareSlashIcon,
     UserIcon,
@@ -51,6 +52,7 @@ export default function Account() {
             { icon: BellIcon, title: t('Notifications'), path: '/settings/notifications' },
         ],
         [
+            { icon: RepeatIcon, title: t('Tasks'), path: '/loops' },
             { icon: SparklesIcon, title: t('Models'), path: '/settings/models' },
             ...(me.own_keys_open ? [{ icon: KeyRoundIcon, title: t('My own keys'), path: '/settings/keys' }] : []),
             { icon: SquareSlashIcon, title: t('Skills'), path: '/skills' },

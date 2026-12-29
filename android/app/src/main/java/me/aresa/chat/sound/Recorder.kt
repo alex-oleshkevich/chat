@@ -8,14 +8,25 @@ import android.media.MediaRecorder
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import me.aresa.chat.ChatApp
 import me.aresa.chat.data.Api
+import me.aresa.chat.data.Problem
+import me.aresa.chat.data.Words.t
 import java.io.File
 
 private const val LOUDEST = 32_767f
+private const val ANSWERS_WITHIN = 5_000L
+
+/**
+ * Android may answer late about its microphone, and the screen must not stand still meanwhile.
+ * There is one microphone, so the next recording waits here until the last one has let it go.
+ */
+private val microphone = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
 /** One recording of the microphone. Other sounds of the phone are silent meanwhile. */
 class Recorder(private val context: Context) {
@@ -26,16 +37,28 @@ class Recorder(private val context: Context) {
             .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build())
             .build()
+
+    @Volatile
     private var recorder: MediaRecorder? = null
 
     /** From 0 to 1, the loudest since it was asked the last time. */
     val level get() = (recorder?.maxAmplitude ?: 0) / LOUDEST
 
-    @Suppress("DEPRECATION")
-    fun start() {
+    suspend fun start() {
         audio.requestAudioFocus(focus)
+        val starting = microphone.async { record() }
+        try {
+            withTimeoutOrNull(ANSWERS_WITHIN) { starting.await() }
+                ?: throw Problem(t("The microphone does not respond. Try again."))
+        } catch (problem: Exception) {
+            drop()
+            throw problem
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun record() {
         val made = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else MediaRecorder()
-        recorder = made
         try {
             made.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
             made.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -47,31 +70,36 @@ class Recorder(private val context: Context) {
             made.prepare()
             made.start()
         } catch (problem: Exception) {
-            drop()
+            made.release()
             throw problem
         }
+        recorder = made
     }
 
     /** Ends the recording and gives its words. */
     suspend fun finish(): String {
-        val isWhole = stop()
+        audio.abandonAudioFocusRequest(focus)
         try {
+            val isWhole = microphone.async { stop() }.await()
+
             return if (isWhole) Api.hear(file) else ""
         } finally {
-            withContext(Dispatchers.IO) { file.parentFile?.deleteRecursively() }
+            microphone.launch { file.parentFile?.deleteRecursively() }
         }
     }
 
     fun drop() {
-        stop()
-        file.parentFile?.deleteRecursively()
+        audio.abandonAudioFocusRequest(focus)
+        microphone.launch {
+            stop()
+            file.parentFile?.deleteRecursively()
+        }
     }
 
     /** False when it was too short to hold any sound. */
     private fun stop(): Boolean {
         val made = recorder ?: return false
         recorder = null
-        audio.abandonAudioFocusRequest(focus)
 
         return try {
             made.stop()
@@ -87,18 +115,12 @@ class Recorder(private val context: Context) {
 private const val LONGEST = 10 * 60_000L
 
 /** Words said instead of typed. */
-class Dictation(context: Context, scope: CoroutineScope, onLimit: () -> Unit) {
-    private val recorder = Recorder(context)
+class Dictation private constructor(private val recorder: Recorder, scope: CoroutineScope, onLimit: () -> Unit) {
     private val limit =
         scope.launch {
             delay(LONGEST)
             onLimit()
         }
-
-    init {
-        Speaker.hush()
-        recorder.start()
-    }
 
     suspend fun finish(): String {
         limit.cancel()
@@ -109,6 +131,16 @@ class Dictation(context: Context, scope: CoroutineScope, onLimit: () -> Unit) {
     fun drop() {
         limit.cancel()
         recorder.drop()
+    }
+
+    companion object {
+        suspend fun begin(context: Context, scope: CoroutineScope, onLimit: () -> Unit): Dictation {
+            Speaker.hush()
+            val recorder = Recorder(context)
+            recorder.start()
+
+            return Dictation(recorder, scope, onLimit)
+        }
     }
 }
 

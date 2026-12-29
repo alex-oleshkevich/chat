@@ -49,7 +49,6 @@ private class Section(val tab: Tab, val icon: Int, val name: String, val news: S
 private fun sections() =
     listOf(
         Section(Tab.CHATS, R.drawable.message_square, t("Chats"), "/c/"),
-        Section(Tab.TASKS, R.drawable.repeat, t("Tasks"), "/loops/"),
         Section(Tab.LIBRARY, R.drawable.library, t("Library"), null),
     )
 
@@ -65,7 +64,6 @@ fun Home(me: Me) {
             when (nav.tab) {
                 // The list is already at the side of a tablet.
                 Tab.CHATS -> if (wide) NewChat(me) else Chats(me)
-                Tab.TASKS -> Tasks()
                 Tab.LIBRARY -> Library()
             }
         }
@@ -161,9 +159,6 @@ fun Sidebar(me: Me) {
                 IconButton(R.drawable.plus, t("New chat"), color = colors.onPrimary, back = colors.primary) { nav.begin() }
             }
             Column(Modifier.padding(horizontal = 8.dp).padding(bottom = 12.dp)) {
-                SidePlace(R.drawable.repeat, t("Tasks"), isHome && nav.tab == Tab.TASKS, Store.isNews("/loops/")) {
-                    nav.open(Tab.TASKS)
-                }
                 SidePlace(R.drawable.library, t("Library"), isHome && nav.tab == Tab.LIBRARY && !nav.isStarred) {
                     nav.open(Tab.LIBRARY)
                 }
@@ -201,7 +196,7 @@ fun Sidebar(me: Me) {
 }
 
 @Composable
-private fun SidePlace(icon: Int, name: String, isOn: Boolean, isNews: Boolean = false, onClick: () -> Unit) {
+private fun SidePlace(icon: Int, name: String, isOn: Boolean, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -216,7 +211,6 @@ private fun SidePlace(icon: Int, name: String, isOn: Boolean, isNews: Boolean = 
     ) {
         Sign(icon, 18.dp, colors.muted)
         Txt(name, Modifier.weight(1f), weight = if (isOn) Weight.MEDIUM else Weight.NORMAL)
-        if (isNews) NewsDot()
     }
 }
 

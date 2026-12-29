@@ -309,7 +309,8 @@ fun <T> Segments(
                     Size.SMALL,
                     Weight.MEDIUM,
                     if (isOn) colors.text else colors.muted,
-                    1,
+                    2,
+                    TextAlign.Center,
                 )
                 mark(key)
             }

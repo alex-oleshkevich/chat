@@ -8,7 +8,7 @@ import { send } from '@/lib/api';
 import { TIMEZONE } from '@/lib/cadence';
 import { drafts } from '@/lib/drafts';
 import { useKept } from '@/lib/storage';
-import type { ChatItem, Folder, Loop, Model, Role, RunStatus } from '@/types';
+import type { ChatItem, Folder, Model, Role } from '@/types';
 
 export interface Me {
     user: { id: number; name: string; email: string; locale: string; timezone: string | null };
@@ -48,13 +48,6 @@ export interface ShelfItem {
     updated_at: number;
 }
 
-export type Task = Pick<Loop, 'uid' | 'title' | 'prompt' | 'cadence' | 'timezone' | 'state' | 'next_at'> & {
-    /** How the last run ended. */
-    last: RunStatus | null;
-    /** The first words of the last result. */
-    gist: string | null;
-};
-
 interface Side {
     chats: ChatItem[];
     folders: Folder[];
@@ -72,9 +65,6 @@ export const useChats = () =>
 export const useNotices = () =>
     useQuery({ queryKey: ['inbox'], queryFn: () => send<{ items: Notice[] }>('GET', '/inbox') });
 
-export const useTasks = () =>
-    useQuery({ queryKey: ['loops'], queryFn: () => send<{ items: Task[] }>('GET', '/loops') });
-
 const pathOf = (link: string) => link.split(/[?#]/)[0];
 
 export function useNews() {
@@ -83,12 +73,12 @@ export function useNews() {
     return { pages, about: (path: string) => pages.some((page) => page.startsWith(path)) };
 }
 
-/** What is new, and so are the chats and tasks it is about. */
+/** What is new, and so are the chats it is about. */
 export function useNewsRefresh() {
     const queries = useQueryClient();
 
     return useCallback(
-        () => Promise.all(['inbox', 'chats', 'loops'].map((key) => queries.invalidateQueries({ queryKey: [key] }))),
+        () => Promise.all(['inbox', 'chats'].map((key) => queries.invalidateQueries({ queryKey: [key] }))),
         [queries],
     );
 }

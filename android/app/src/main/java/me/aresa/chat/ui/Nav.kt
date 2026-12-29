@@ -27,7 +27,7 @@ data class WebPlace(val path: String, val title: String = "")
 @Serializable
 object AccountPlace
 
-enum class Tab { CHATS, TASKS, LIBRARY }
+enum class Tab { CHATS, LIBRARY }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("There is no way to other screens here") }
 
@@ -70,7 +70,6 @@ class Nav(val controller: NavHostController) {
         when {
             chat != null -> chat(chat.uid, at = chat.message)
             link == "/" -> home()
-            link == "/loops" -> open(Tab.TASKS)
             link == "/library" -> open(Tab.LIBRARY)
             else -> page(link, title)
         }

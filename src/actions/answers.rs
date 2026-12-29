@@ -445,7 +445,8 @@ pub(super) async fn weigh(
         model.uses_tools,
         model.context_tokens,
     )
-    .await?;
+    .await?
+        + loops::to_compare(chat_id).await?.chars().count();
     let desk = Desk {
         user: user.clone(),
         seat: seat.clone(),
@@ -1378,7 +1379,8 @@ pub async fn earlier(chat_id: i64, tip: i64) -> laravel::Result<Option<String>> 
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
-         SELECT CASE m.role WHEN 'user' THEN coalesce(u.name, 'Person') ELSE 'Assistant' END AS who, m.content
+         SELECT CASE m.role WHEN 'user' THEN coalesce(u.name, 'Person') ELSE 'Assistant' END AS who,
+           iif(m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt)
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          WHERE p.depth >= (SELECT min(f.depth) FROM path f JOIN summaries s ON s.message_id = f.id) ORDER BY p.depth DESC"
     )
@@ -1470,7 +1472,8 @@ async fn turns(
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
-         SELECT m.id, m.role, m.content, coalesce(u.name, '') AS author, s.text AS summary, m.pointed
+         SELECT m.id, m.role, iif(m.prompt IS NULL OR NOT {with_skills} OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt) AS content,
+           coalesce(u.name, '') AS author, s.text AS summary, m.pointed
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN summaries s ON s.message_id = m.id ORDER BY p.depth DESC"
     )
@@ -1833,7 +1836,7 @@ impl Run {
         };
         let mut messages = history(self.chat_id, self.question_id, self.model.sees_images, window).await?;
         let asked = messages.pop().or_abort(500)?;
-        let mut question = asked.text();
+        let mut question = asked.text() + &loops::to_compare(self.chat_id).await?;
         if let Some(research) = research
             && let Some(found) = researches::found(research).await?
         {

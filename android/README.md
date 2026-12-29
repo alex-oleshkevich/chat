@@ -2,7 +2,7 @@
 
 A native app in Kotlin and Jetpack Compose for phones and tablets, from Android 8. It talks to the server through [`/api/v1`](../docs/api.md) and takes its translations from [`lang/`](../lang).
 
-Chats with their folders and cards, the bell, tasks, the library, the account and voice are screens of the app. Everything else opens as a page of the website inside the app, signed in as the same person.
+Chats with their folders and cards, the bell, the library, the account and voice are screens of the app. Everything else opens as a page of the website inside the app, signed in as the same person.
 
 ## Run it
 

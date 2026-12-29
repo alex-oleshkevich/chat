@@ -13,6 +13,10 @@ export interface ChatItem {
     mine: boolean;
     guests: number;
     forked: boolean;
+    /** A task by schedule made it. */
+    by_task: boolean;
+    /** The chat it stands under in the list. */
+    under: string | null;
 }
 
 /** A chat that was started from a message of another one. */
@@ -200,6 +204,8 @@ export interface Message {
     id: number;
     parent_id: number | null;
     client_id: string | null;
+    /** A task by schedule asked this, and the content is only its title. */
+    by_task: boolean;
     role: 'user' | 'assistant';
     content: string;
     status: MessageStatus;

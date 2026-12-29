@@ -808,6 +808,116 @@ async fn a_video_comes_into_the_fork_too(app: Application) -> laravel::Result<()
     Ok(())
 }
 
+#[laravel::test]
+async fn forks_stand_under_the_first_chat_of_their_line(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let main = start_chat(&app, &user, "First").await;
+    let old = settled(&app, &user, &main).await;
+    let fork = start(&app, &user, &main, &old[1], "forks").await;
+    let copied = settled(&app, &user, &fork).await;
+    let second = start(&app, &user, &fork, &copied[1], "forks").await;
+    let brief = start(&app, &user, &main, &old[1], "handoffs").await;
+    let patch = async |uid: &str, change: Value| {
+        app.patch(format!("/c/{uid}"))
+            .acting_as(&user)
+            .json(change)
+            .await
+            .assert_no_content();
+    };
+    let above = async |uid: &str| {
+        under(&user)
+            .await
+            .into_iter()
+            .find(|(found, _)| found == uid)
+            .unwrap()
+            .1
+    };
+
+    assert_eq!(above(&main).await, None);
+    for uid in [&fork, &second, &brief] {
+        assert_eq!(above(uid).await.as_ref(), Some(&main));
+    }
+
+    patch(&fork, json!({ "pinned": true })).await;
+    assert_eq!(above(&fork).await, None);
+    assert_eq!(above(&second).await.as_ref(), Some(&main));
+    patch(&fork, json!({ "pinned": false })).await;
+
+    patch(&main, json!({ "archived": true })).await;
+    assert_eq!(above(&fork).await, None);
+    assert_eq!(above(&second).await.as_ref(), Some(&fork));
+    assert_eq!(above(&brief).await, None);
+    patch(&main, json!({ "archived": false })).await;
+
+    // A fork leaves alone, and the first chat takes along those that are still under it.
+    let folder = db::query!(
+        "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
+         SELECT workspace_id, user_id, 'Work', '', 0 FROM chats WHERE uid = {main} RETURNING id"
+    )
+    .insert_returning_id()
+    .await?
+    .unwrap();
+    patch(&brief, json!({ "folder_id": folder })).await;
+    assert_eq!(above(&brief).await, None);
+    assert_eq!(above(&fork).await.as_ref(), Some(&main));
+    patch(&main, json!({ "folder_id": folder })).await;
+    for uid in [&fork, &second, &brief] {
+        assert_eq!(above(uid).await.as_ref(), Some(&main));
+    }
+    let outside = db::query!("SELECT count(*) FROM chats WHERE folder_id IS NULL")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(outside, Some(0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_old_chat_comes_with_its_new_fork(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let main = start_chat(&app, &user, "First").await;
+    let old = settled(&app, &user, &main).await;
+    let fork = start(&app, &user, &main, &old[1], "forks").await;
+    db::query!("UPDATE chats SET updated_at = CASE uid WHEN {main} THEN 1 ELSE 121 END")
+        .update()
+        .await?;
+    db::query!(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
+         INSERT INTO chats (uid, workspace_id, user_id, client_id, title, web, created_at, updated_at)
+         SELECT 'chat-' || i, workspace_id, user_id, 'many-' || i, 'Chat', 0, 0, 2 * i FROM n JOIN chats ON uid = {main}"
+    )
+    .insert()
+    .await?;
+
+    let listed = under(&user).await;
+    assert_eq!(listed.len(), 101);
+    let place = |uid: &str| listed.iter().position(|(found, _)| found == uid).unwrap();
+    assert_eq!(place(&fork), place(&main) + 1);
+    assert_eq!(listed[60].0, main);
+
+    // The next portion begins after the last chat, so the old one must not be the last.
+    db::query!("UPDATE chats SET updated_at = 43 WHERE uid = {fork}")
+        .update()
+        .await?;
+    let listed = under(&user).await;
+    assert_eq!(listed.last().unwrap().0, fork);
+    assert_eq!(listed[99].0, main);
+    Ok(())
+}
+
+/// The chats of the list, each with the one it stands under.
+async fn under(user: &User) -> Vec<(String, Option<String>)> {
+    let seat = Seat::of(user).await.unwrap();
+
+    chats::list(user, &seat, chats::Shelf::Open)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|chat| (chat.uid, chat.under))
+        .collect()
+}
+
 async fn found(app: &Application, user: &User, path: &str) -> Vec<String> {
     let hits: Value = app.get(path).acting_as(user).await.assert_ok().json();
 

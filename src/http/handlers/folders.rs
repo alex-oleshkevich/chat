@@ -44,7 +44,7 @@ pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
         .await?
         .or_abort(500)?;
         if let Some(chat) = &chat {
-            chats::move_to(chat, Some(id)).await?;
+            chats::move_to(user, &seat, chat, Some(id)).await?;
         }
 
         Ok(id)

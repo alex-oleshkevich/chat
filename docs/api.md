@@ -22,7 +22,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `PUT /picker/{model id}` | `{ "shown": true }` puts a model into the short list, `false` takes it out |
 | `PUT /consent` | `{ "free": true }`: free models may keep what the person writes and learn from it. Ask the person first |
 | `PUT /choices/chat` | `{ "model_id": 5 }` makes a model the main one, `null` leaves none |
-| `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
+| `GET /chats` | chats (`under` is the uid of the chat a fork stands under, `null` when it stands alone), folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 
 ## Chats
@@ -30,7 +30,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | Request | What it does |
 |---|---|
 | `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), `compare` with the ids of two or three models that answer together, and `free` (the person knows that a free model answers when the plan is used up; without it that is `402`, and chats with other people never go on for free). Gives `{ "uid" }` |
-| `GET /chats/{uid}` | title, model, role of the person |
+| `GET /chats/{uid}` | title, model, role of the person, `task` (the uid of the task by schedule whose result this is) |
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat), `compare` (empty switches the comparison off) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
 | `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `beside` with the other answers of its comparisons, `has_more`, `cursor`. With `until` it gives everything back to that message at once |

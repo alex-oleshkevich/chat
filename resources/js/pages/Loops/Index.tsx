@@ -1,95 +1,85 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { PlusIcon, RepeatIcon } from 'lucide-react';
+import { useState } from 'react';
+import { toast } from 'sonner';
 
-import { Bar } from '@/components/app-layout';
-import { NewsDot, useNews } from '@/components/bell';
+import { Sectioned } from '@/components/section-nav';
+import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
-import { Spinner } from '@/components/ui/spinner';
+import { Switch } from '@/components/ui/switch';
 import { describe } from '@/lib/cadence';
+import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import type { Loop, RunStatus } from '@/types';
+import type { Loop } from '@/types';
 import { cn } from 'cn';
 
-interface Item extends Loop {
-    /** How the last run ended. */
-    last: RunStatus | null;
-    /** The first words of the last result. */
-    gist: string | null;
-}
+type Item = Pick<Loop, 'uid' | 'title' | 'cadence' | 'state'>;
 
 export default function Loops({ items }: { items: Item[] }) {
     return (
         <>
             <Head title={t('Tasks')} />
-            <Bar>
-                <span className="flex-1" />
-                <Button size="sm" nativeButton={false} render={<Link href="/loops/new" />}>
-                    <PlusIcon />
-                    {t('New task')}
-                </Button>
-            </Bar>
-            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-10 md:px-6">
-                <div className="mx-auto max-w-[720px] pt-3 md:pt-5">
-                    <h1 className="text-2xl font-semibold tracking-tight">{t('Tasks')}</h1>
-                    {items.length === 0 ? (
-                        <Nothing />
-                    ) : (
-                        <ul className="mt-5 divide-y border-t">
-                            {items.map((item) => (
-                                <Row key={item.uid} item={item} />
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            </div>
+            <Sectioned
+                title={t('Settings')}
+                sections={useMySections()}
+                actions={
+                    <Button size="sm" nativeButton={false} render={<Link href="/loops/new" />}>
+                        <PlusIcon />
+                        {t('New task')}
+                    </Button>
+                }
+            >
+                {items.length === 0 ? (
+                    <Nothing />
+                ) : (
+                    <ul className="max-w-2xl divide-y">
+                        {items.map((item) => (
+                            <Row key={item.uid} item={item} />
+                        ))}
+                    </ul>
+                )}
+            </Sectioned>
         </>
     );
 }
 
 function Row({ item }: { item: Item }) {
-    const isNew = useNews().about(`/loops/${item.uid}`);
-    const off = item.state === 'paused';
+    const [turning, setTurning] = useState<boolean>();
+    const on = turning ?? item.state === 'on';
+    const stopped = item.state === 'stopped' && !on;
+
+    async function turn(next: boolean) {
+        setTurning(next);
+        try {
+            await send('PUT', `/loops/${item.uid}/state`, { on: next });
+        } catch (error) {
+            toast.error(reason(error));
+        }
+        router.reload({ only: ['items', 'sidebar'], onFinish: () => setTurning(undefined) });
+    }
 
     return (
-        <li>
-            <Link
-                href={`/loops/${item.uid}`}
-                className="group -mx-3 grid gap-x-6 gap-y-1 rounded-xl px-3 py-4 hover:bg-muted/60 sm:grid-cols-[1fr_auto]"
-            >
-                <h2 className={cn('min-w-0 text-[15px] font-semibold', off && 'text-muted-foreground')}>
+        <li className="flex items-center gap-4">
+            <Link href={`/loops/${item.uid}`} className="min-w-0 flex-1 py-3">
+                <span dir="auto" className={cn('block truncate font-medium', !on && 'text-muted-foreground')}>
                     {item.title}
-                    {isNew && <NewsDot className="ms-2 inline-block align-middle" />}
-                </h2>
-                <p className="text-[13.5px] leading-6 text-muted-foreground max-sm:row-start-3">
-                    {off ? t('off') : describe(item.cadence)}
-                </p>
-                <Last item={item} />
+                </span>
+                <span
+                    className={cn(
+                        'block text-[13px] first-letter:uppercase',
+                        stopped ? 'text-destructive' : 'text-muted-foreground',
+                    )}
+                >
+                    {stopped ? t('Turned off after two failures in a row') : describe(item.cadence)}
+                </span>
             </Link>
+            <Switch
+                aria-label={item.title}
+                checked={on}
+                disabled={turning !== undefined}
+                onCheckedChange={(next) => void turn(next)}
+            />
         </li>
-    );
-}
-
-function Last({ item: { state, last, gist } }: { item: Item }) {
-    if (last === 'running') {
-        return (
-            <p className="flex items-center gap-2 text-[15px]">
-                <Spinner className="size-3.5 text-brand" />
-                {t('Preparing a new result')}
-            </p>
-        );
-    }
-    if (state === 'stopped' || last === 'failed') {
-        return (
-            <p className="text-[15px] text-destructive">
-                {state === 'stopped' ? t('Turned off after two failures in a row') : t('It did not work last time')}
-            </p>
-        );
-    }
-
-    return (
-        <p dir="auto" className="line-clamp-2 min-w-0 text-[15px] text-muted-foreground">
-            {gist === null ? t('No results yet') : gist || t('Result')}
-        </p>
     );
 }
 
@@ -104,17 +94,12 @@ function Nothing() {
         <div className="mx-auto mt-[8dvh] flex max-w-lg flex-col items-center gap-3 text-center">
             <RepeatIcon className="size-8 text-muted-foreground" />
             <h2 className="text-lg font-semibold tracking-tight">{t('Let it repeat without you')}</h2>
-            <p className="text-muted-foreground">
-                {t(
-                    'Describe a task once in your own words. The result comes by schedule, and a bell tells you about it.',
-                )}
-            </p>
             <ul className="mt-3 flex w-full flex-col gap-2">
                 {ideas.map((idea) => (
                     <li key={idea}>
                         <Link
                             href={`/loops/new?text=${encodeURIComponent(idea)}`}
-                            className="block rounded-2xl border bg-card px-4 py-3 text-start hover:bg-muted"
+                            className="block rounded-2xl bg-card px-4 py-3 text-start shadow-lift hover:bg-muted"
                         >
                             {idea}
                         </Link>

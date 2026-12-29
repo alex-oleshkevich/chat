@@ -717,6 +717,14 @@ await step('fork', async () => {
     await page.goBack();
     const forks = page.getByRole('list', { name: 'Chats started from here' });
     await forks.getByRole('link', { name: 'Only cups this time' }).waitFor();
+    const list = page.getByRole('navigation', { name: 'Chats', exact: true });
+    const inList = list.getByRole('link', { name: 'Only cups this time' });
+    const toggle = list.getByRole('button', { name: 'Chats started from here' });
+    await inList.waitFor();
+    await toggle.click();
+    await inList.waitFor({ state: 'detached' });
+    await toggle.click();
+    await inList.waitFor();
     await start('New chat with a brief');
     await page.getByText('They take cups and mugs').waitFor();
     await check('brief');
@@ -1038,33 +1046,35 @@ await step('loop', async () => {
     assert.equal(await page.getByLabel('Name', { exact: true }).inputValue(), 'News about fairs');
     await check('loop-new');
     await page.getByRole('button', { name: 'Try it once' }).click();
+    await page.waitForURL(/\/c\//);
     await page.getByText('That is all for').waitFor();
+    await answersDone();
+    await check('loop-result');
+    await page
+        .getByRole('main')
+        .getByRole('link', { name: /^today/i })
+        .click();
     await page.getByRole('button', { name: 'Turn on' }).click();
-    await page.getByText('Next:').waitFor();
-    await page.getByRole('button', { name: 'Run now' }).click();
-    await page.getByText('Preparing a new result').waitFor();
-    await page.getByText('Preparing a new result').waitFor({ state: 'hidden' });
-    await page.getByText('That is all for').waitFor();
-    await check('loop');
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'History' }).click();
-    await page.getByRole('dialog', { name: 'History' }).getByRole('link').last().click();
-    await page.getByRole('link', { name: 'Show the latest' }).waitFor();
-    await page.goto(`${base}/loops`);
-    await page.getByRole('link', { name: 'News about fairs' }).waitFor();
+    await page.getByRole('switch', { name: 'News about fairs', checked: true }).waitFor();
     await check('loops');
+    await page.getByRole('main').getByRole('link', { name: 'News about fairs' }).click();
+    await check('loop');
+    await page.getByRole('tab', { name: 'History' }).click();
+    await page.getByRole('tabpanel').getByRole('link').first().waitFor();
+    await check('loop-history');
 });
 
 await step('bell', async () => {
-    // A result seen on its own page is no news, so the walk leaves before it is ready.
+    // A result seen in its own chat is no news, so the walk leaves before it is ready.
     await page.goto(`${base}/loops`);
-    await page.getByRole('link', { name: 'News about fairs' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'News about fairs' }).click();
     await page.getByRole('button', { name: 'Run now' }).click();
-    await page.getByText('Preparing a new result').waitFor();
+    await page.waitForURL(/\/c\//);
     await page.goto(base);
     await page.waitForTimeout(12_000);
     await page.goto(base);
-    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor();
+    const chats = page.getByRole('navigation', { name: 'Chats' });
+    await chats.getByRole('img', { name: 'Something new' }).waitFor();
     const bell = page.getByRole('button', { name: /^\d+ new$/ });
     await bell.click();
     const news = page.getByRole('dialog', { name: 'What is new' });
@@ -1074,8 +1084,8 @@ await step('bell', async () => {
         .getByRole('link', { name: /News about fairs/ })
         .first()
         .click();
-    await page.waitForURL(/\/loops\//);
-    await page.getByRole('link', { name: 'Tasks Something new' }).waitFor({ state: 'hidden' });
+    await page.waitForURL(/\/c\//);
+    await chats.getByRole('img', { name: 'Something new' }).waitFor({ state: 'hidden' });
 });
 
 await step('skill', async () => {
@@ -1505,6 +1515,14 @@ await step('sign-out', async () => {
     await page.waitForURL(/\/login/);
     await page.waitForTimeout(1000);
     assert.equal(await saved(), false, 'the chats of the person must leave the device');
+
+    await page.waitForFunction(() => document.documentElement.lang === 'en');
+    await page.getByLabel('Email address').fill(email);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await page.waitForFunction(() => document.documentElement.lang === 'ru');
+    await page.getByRole('link', { name: 'Библиотека' }).first().waitFor();
 });
 
 if (process.env.CLERK_SECRET_KEY) {

@@ -152,7 +152,7 @@ pub async fn tell(notice: Notice<'_>) -> laravel::Result<()> {
             body: if wishes.show_text { body } else { locked },
             link: link.to_owned(),
             unread: news(user_id).await?.len(),
-            // Nobody should say yes to words they were not shown, or to a loop, whose chat an app cannot open.
+            // Nobody should say yes to words they were not shown.
             answers: wishes.show_text && is_whole && needs && kind == Kind::Ask && link.starts_with("/c/"),
             reference,
         };
