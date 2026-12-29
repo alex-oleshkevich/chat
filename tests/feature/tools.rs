@@ -227,6 +227,9 @@ async fn only_a_model_that_can_think_is_asked_to(app: Application) -> laravel::R
 async fn thoughts_leave_room_for_words_at_the_usual_depth(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     connect_model().await;
+    db::query!("UPDATE platform SET trial_nano = 3000000000")
+        .update()
+        .await?;
     for (most, client, answer) in [
         (4_000, "short", "Hello with few thoughts world after 1 turns"),
         (32_000, "long", "Hello world after 1 turns"),
