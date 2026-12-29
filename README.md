@@ -70,7 +70,7 @@ just deploy
 just admin you@example.com You
 ```
 
-`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git.
+`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run). Settings come from `.env.production`, which is not in git.
 
 - **Keep `APP_KEY`.** Provider keys are encrypted with it; without it they have to be entered again.
 - **One server process per database.** Answers are written by the process that started them, so a second one would close them as interrupted. That is why the old version stops before the new one starts.

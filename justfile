@@ -40,7 +40,6 @@ deploy $TAG=datetime("%Y%m%d-%H%M%S"):
     cargo build --release
     docker -H ssh://root@ssh.aresa.me build -t chat:$TAG .
     {{ uc }} -c default deploy --no-build --yes
-    git push origin HEAD:master
 
 # Create an admin of the live service, or give one a new link to choose a password
 admin email name:
