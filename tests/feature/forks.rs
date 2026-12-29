@@ -73,7 +73,8 @@ async fn a_fork_remembers_that_strangers_wrote_in_the_old_chat(app: Application)
     let uid = start_chat(&app, &user, "First").await;
     let old = settled(&app, &user, &uid).await;
     let calm = start(&app, &user, &uid, &old[1]).await;
-    let answer = old[1]["id"].as_i64().unwrap();
+    // The source stays behind in the old chat, so only the fork itself can remember it.
+    let answer = ask(&app, &user, &uid, "Second").await[3]["id"].as_i64().unwrap();
     db::query!(
         "INSERT INTO sources (message_id, number, url, title, text, read_at) VALUES ({answer}, 1, 'https://a.b', 'A', 'B', 1)"
     )
