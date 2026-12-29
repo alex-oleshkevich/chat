@@ -434,6 +434,24 @@ async fn a_restart_does_not_lose_the_work(app: Application) -> laravel::Result<(
 }
 
 #[laravel::test]
+async fn a_research_is_finished_by_models_closed_on_the_way(app: Application) -> laravel::Result<()> {
+    let (user, _) = prepare("ann@example.com").await?;
+
+    for state in ["searching", "writing"] {
+        db::query!("UPDATE ai_models SET featured = 1").update().await?;
+        let uid = started(&app, &user, &format!("Kilns closed while {state}")).await;
+        cut(&ended(&app, &user, &uid).await, state, 1).await?;
+        db::query!("UPDATE ai_models SET featured = 0").update().await?;
+
+        answers::recover(app.resolve().await).await?;
+
+        let answer = ended(&app, &user, &uid).await;
+        assert_eq!(answer["content"], "Report by test-model from notes [1]", "{answer}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_research_gives_up_after_three_restarts_and_tells(app: Application) -> laravel::Result<()> {
     let (user, _) = prepare("ann@example.com").await?;
     let uid = started(&app, &user, "Kilns cut again").await;
