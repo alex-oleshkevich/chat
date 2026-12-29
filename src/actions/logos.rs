@@ -11,8 +11,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use url::Url;
 
-use crate::actions::connections::{Connection, host_of};
-use crate::actions::offers::CATALOG;
+use crate::actions::connections::{CATALOG, Connection, host_of};
 use crate::actions::web;
 
 const MOST_PAGE_BYTES: usize = 1024 * 1024;
@@ -22,9 +21,16 @@ const MOST_TRIES: usize = 4;
 
 /// The logos we keep ourselves, by the host of the service.
 static KEPT: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-    CATALOG
-        .iter()
-        .filter_map(|offer| Some((host_of(&offer.url), offer.logo.clone()?)))
+    #[derive(Deserialize)]
+    struct Offer {
+        url: String,
+        logo: Option<String>,
+    }
+    let offers: Vec<Offer> = serde_json::from_str(CATALOG).expect("the catalog is valid");
+
+    offers
+        .into_iter()
+        .filter_map(|offer| Some((host_of(&offer.url), offer.logo?)))
         .collect()
 });
 

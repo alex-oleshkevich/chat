@@ -1,5 +1,4 @@
 pub mod accounts;
-pub mod connections;
 pub mod models;
 pub mod overview;
 pub mod plans;

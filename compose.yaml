@@ -1,8 +1,6 @@
 x-app: &app
     image: chat:${TAG}
     env_file: .env.production
-    environment:
-        FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:?run it through just with-secrets}
     volumes:
         - chat-data:/app/storage/app
     x-machines: machine-ckni

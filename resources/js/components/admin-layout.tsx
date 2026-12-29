@@ -6,7 +6,6 @@ import {
     LayoutDashboardIcon,
     LogOutIcon,
     MenuIcon,
-    PlugIcon,
     ShieldIcon,
     SparklesIcon,
     TrendingUpIcon,
@@ -30,7 +29,6 @@ const sections = () => [
     { href: '/admin/spending', icon: ChartColumnIcon, name: t('Spending') },
     { href: '/admin/models', icon: SparklesIcon, name: t('Models') },
     { href: '/admin/cards', icon: LayoutDashboardIcon, name: t('Cards') },
-    { href: '/admin/connections', icon: PlugIcon, name: t('Connections') },
     { href: '/admin/services', icon: KeyRoundIcon, name: t('Service logins') },
     { href: '/admin/staff', icon: ShieldIcon, name: t('Staff') },
 ];
