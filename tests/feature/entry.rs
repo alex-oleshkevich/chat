@@ -209,10 +209,13 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
     let me: Value = app
         .get("/api/v1/me")
         .header("authorization", &of_app)
+        .header("accept-language", "ru-RU,ru;q=0.9")
         .await
         .assert_ok()
         .json();
     assert_eq!(me["user"]["email"], "ann@example.com");
+    let locale = db::query!("SELECT locale FROM users").scalar::<String>().await.unwrap();
+    assert_eq!(locale.as_deref(), Some("ru"));
     assert_eq!(me["models"][0]["name"], "Test model");
     assert_eq!(me["voice"], json!({ "hears": false, "speaks": false }));
     assert_eq!(me["internet"], false);
