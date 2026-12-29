@@ -303,7 +303,7 @@ async fn monthly_bills_hold_until_they_change(app: Application) -> laravel::Resu
 }
 
 #[laravel::test]
-async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Application) -> laravel::Result<()> {
+async fn people_get_what_the_admin_opens_from_the_list_of_the_reseller(app: Application) -> laravel::Result<()> {
     hired(&app, "rita@example.com").await;
     let session = json!({ "admin": [1, 2, i64::MAX] });
     let sold = |slug: &str, name: &str, price: &str| {
@@ -322,12 +322,9 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         .with("https://openrouter.ai/api/v1/*", json!({ "data": {} }))
         .with("https://models.dev/*", prices);
     let names = async || {
-        AiModel::for_chat(None).await.map(|models| {
-            models
-                .into_iter()
-                .map(|model| (model.name, model.featured))
-                .collect::<Vec<_>>()
-        })
+        AiModel::for_chat(None)
+            .await
+            .map(|models| models.into_iter().map(|model| model.name).collect::<Vec<_>>())
     };
 
     app.post("/admin/providers")
@@ -335,11 +332,17 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         .json(json!({ "kind": "openrouter", "key": "sk-or-test" }))
         .await
         .assert_redirect();
-    assert_eq!(
-        names().await?,
-        [("Large".to_owned(), false), ("Small".to_owned(), false)]
-    );
+    assert!(names().await?.is_empty());
     assert!(AiModel::pick(None).await.is_err());
+    let offered: Vec<(String, bool)> = AiModel::all()
+        .await?
+        .into_iter()
+        .map(|model| (model.slug, model.featured))
+        .collect();
+    assert_eq!(
+        offered,
+        [("acme/large".to_owned(), false), ("acme/small".to_owned(), false)]
+    );
     let costs = db::query!("SELECT input_pico FROM ai_models ORDER BY slug")
         .select_as::<i64>()
         .await?;
@@ -349,30 +352,41 @@ async fn everything_the_reseller_sells_by_tokens_is_open_to_people(app: Applicat
         "the one models.dev does not know keeps the price of the reseller"
     );
 
-    let form = json!({ "provider_id": 1, "slug": "acme/small", "name": "Small", "input_pico": 1_000_000, "output_pico": 1_000_000,
-        "cache_read_pico": 0, "cache_write_pico": 0, "long_multiplier": 1, "purpose": "chat", "sees_images": false, "uses_tools": true });
-    app.post("/admin/models")
-        .with_session(session.clone())
-        .json(form)
+    let [large, small]: [i64; 2] = db::query!("SELECT id FROM ai_models ORDER BY slug")
+        .select_as::<i64>()
+        .await?
+        .try_into()
+        .unwrap();
+    let switch = async |id: i64, open: bool| {
+        app.put(format!("/admin/models/{id}/open"))
+            .with_session(session.clone())
+            .json(json!({ "open": open }))
+            .await
+    };
+    switch(small, true).await.assert_redirect();
+    switch(large, true).await.assert_redirect();
+    let models = AiModel::for_chat(None).await?;
+    assert_eq!((models[0].name.as_str(), models[0].weight), ("Small", 1.0));
+    assert_eq!((models[1].maker.as_str(), models[1].weight), ("acme", 5.0));
+    assert_eq!(AiModel::pick(None).await?.id, small);
+
+    switch(small, false).await.assert_status(422);
+    switch(large, false).await.assert_redirect();
+    catalog::check_all().await?;
+    assert_eq!(names().await?, ["Small"]);
+    assert!(AiModel::pick(Some(large)).await.is_err());
+    app.put(format!("/admin/models/{large}/open"))
+        .json(json!({ "open": true }))
         .await
         .assert_redirect();
-    let models = AiModel::for_chat(None).await?;
-    assert_eq!(
-        (models[0].name.as_str(), models[0].featured, models[0].weight),
-        ("Small", true, 1.0)
-    );
-    assert_eq!(
-        (models[1].maker.as_str(), models[1].featured, models[1].weight),
-        ("acme", false, 5.0)
-    );
-    assert_eq!(AiModel::pick(Some(models[1].id)).await?.slug, "acme/large");
+    assert_eq!(names().await?, ["Small"], "a stranger opens nothing");
 
-    app.delete(format!("/admin/models/{}", models[1].id))
+    app.delete(format!("/admin/models/{large}"))
         .with_session(session)
         .await
         .assert_redirect();
     catalog::check_all().await?;
-    assert_eq!(names().await?, [("Small".to_owned(), true)]);
+    assert_eq!(AiModel::all().await?.len(), 1);
     Ok(())
 }
 

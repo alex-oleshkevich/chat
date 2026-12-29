@@ -43,8 +43,6 @@ export interface Model {
     /** Can be asked to think longer. */
     thinks: boolean;
     maker: string;
-    /** In the short list for everybody. The rest stands under "All models". */
-    featured: boolean;
     /** In the short list of this person. */
     shown: boolean;
     /** New chats of this person start with it. */
@@ -64,6 +62,8 @@ export interface ServiceModel extends Model {
     long_after_tokens: number | null;
     long_multiplier: number;
     is_default: boolean;
+    /** Open to people. */
+    featured: boolean;
     purpose: Purpose;
     unit_nano: number | null;
     checked_at: number | null;

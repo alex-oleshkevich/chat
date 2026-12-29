@@ -355,7 +355,7 @@ pub fn routes(route: &mut Router) {
         route.get("/models", admin::models::index);
         route.post("/models", admin::models::store_model);
         route.put("/models/{id}/default", admin::models::make_default);
-        route.delete("/models/{id}/featured", admin::models::unfeature);
+        route.put("/models/{id}/open", admin::models::open);
         route.delete("/models/{id}", admin::models::destroy_model);
         route.post("/providers", admin::models::store_provider);
         route.get("/providers/{id}/catalog", admin::models::show_catalog);

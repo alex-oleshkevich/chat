@@ -36,9 +36,9 @@ pub struct CatalogModel {
 const LEAST_CONTEXT_TOKENS: i64 = 32_000;
 
 impl CatalogModel {
-    /// Whether people may choose it without the operator having looked at it. The rest are variants and shortcuts of
-    /// other models, free ones with their own limits, and those whose bill would be larger than we count.
-    fn opens_to_all(&self) -> bool {
+    /// Whether the operator can open it with one press. The rest are variants and shortcuts of other models, free
+    /// ones with their own limits, and those whose bill would be larger than we count.
+    fn is_plain(&self) -> bool {
         let priced = match self.purpose {
             Purpose::Chat => {
                 self.context_tokens.is_some_and(|tokens| tokens >= LEAST_CONTEXT_TOKENS)
@@ -451,7 +451,7 @@ pub async fn check_all() -> laravel::Result<()> {
 pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
     db::transaction(async |_| {
         if kind == ProviderKind::Openrouter {
-            open_to_all(provider_id, found, now).await?;
+            offer(provider_id, found, now).await?;
         }
         let ours: Vec<(i64, String, bool)> = db::query!(
             "SELECT id, slug, featured FROM ai_models WHERE provider_id = {provider_id} AND deleted_at IS NULL"
@@ -465,7 +465,7 @@ pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel
         for (id, slug, featured) in ours {
             let offered = found
                 .iter()
-                .find(|model| model.slug == slug && (featured || model.opens_to_all()));
+                .find(|model| model.slug == slug && (featured || kind != ProviderKind::Openrouter || model.is_plain()));
             let Some(model) = offered else {
                 db::query!("UPDATE ai_models SET checked_at = {now}, problem = 'gone' WHERE id = {id}")
                     .update()
@@ -528,8 +528,8 @@ async fn price_by_receipts(provider_id: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-/// Adds what the reseller has to the list of all models. One that the operator removed does not come back by itself.
-async fn open_to_all(provider_id: i64, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
+/// Adds what the reseller has to the list of the operator, closed to people. One that was removed does not come back.
+async fn offer(provider_id: i64, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
     let known: HashSet<String> = db::query!("SELECT slug FROM ai_models WHERE provider_id = {provider_id}")
         .select()
         .await?
@@ -539,7 +539,7 @@ async fn open_to_all(provider_id: i64, found: &[CatalogModel], now: i64) -> lara
 
     for model in found
         .iter()
-        .filter(|model| model.opens_to_all() && !known.contains(&model.slug))
+        .filter(|model| model.is_plain() && !known.contains(&model.slug))
     {
         let Some(price) = &model.price else { continue };
         let CatalogModel {
@@ -724,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn only_models_with_a_plain_price_open_to_everybody() {
+    fn only_models_with_a_plain_price_are_offered() {
         let opens = |slug: &str, gives: Value, context: i64, more: Value| {
             let mut pricing = json!({ "prompt": "0.000001", "completion": "0.000005", "web_search": "0.01" });
             pricing
@@ -734,7 +734,7 @@ mod tests {
             read_model(&json!({ "id": slug, "context_length": context, "pricing": pricing,
                 "architecture": { "input_modalities": ["text"], "output_modalities": gives } }))
             .unwrap()
-            .opens_to_all()
+            .is_plain()
         };
         let text = || json!(["text"]);
 

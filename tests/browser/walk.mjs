@@ -194,6 +194,13 @@ await step('admin', async () => {
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
+    await office.getByRole('switch', { name: 'Fake Small' }).click();
+    await office.getByRole('switch', { name: 'Fake Small', checked: false }).waitFor();
+    await office.getByRole('searchbox', { name: 'Find a model' }).fill('small');
+    await office.getByRole('switch', { name: 'Fake Large' }).waitFor({ state: 'detached' });
+    await office.getByRole('switch', { name: 'Fake Small' }).click();
+    await office.getByRole('switch', { name: 'Fake Small', checked: true }).waitFor();
+    await office.getByRole('searchbox', { name: 'Find a model' }).fill('');
     await office.getByRole('combobox', { name: 'Internet search', exact: true }).click();
     await office.getByRole('option', { name: 'Fake Small' }).click();
     await check('admin-models', office);

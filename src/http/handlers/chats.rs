@@ -110,7 +110,6 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
         let models: Vec<String> = AiModel::for_chat(None)
             .await?
             .into_iter()
-            .filter(|model| model.featured)
             .map(|model| model.name)
             .collect();
         let plans = if Paddle::current().takes_payments() {
