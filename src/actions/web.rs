@@ -7,6 +7,8 @@ use laravel::stream::TryStreamExt;
 use tokio::task::spawn_blocking;
 use url::{Host, Url};
 
+use crate::actions::files;
+
 const MAX_PAGE_BYTES: usize = 5 * 1024 * 1024;
 const MAX_HOPS: usize = 5;
 
@@ -157,17 +159,15 @@ pub fn words(html: &str) -> String {
 pub async fn read_page(address: &str) -> laravel::Result<WebPage> {
     let page = fetch(address, MAX_PAGE_BYTES).await?;
 
-    spawn_blocking(move || {
-        let url = page.url.to_string();
-        let host = page.url.host_str().unwrap_or_default().to_owned();
-        if page.mime.contains("pdf") || page.bytes.starts_with(b"%PDF") {
-            let text = std::panic::catch_unwind(|| pdf_extract::extract_text_from_mem(&page.bytes).ok())
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+    let url = page.url.to_string();
+    let host = page.url.host_str().unwrap_or_default().to_owned();
+    if page.mime.contains("pdf") || page.bytes.starts_with(b"%PDF") {
+        let text = files::words_of_pdf(page.bytes).await?;
 
-            return Ok(WebPage { url, title: host, text });
-        }
+        return Ok(WebPage { url, title: host, text });
+    }
+
+    spawn_blocking(move || {
         let body = String::from_utf8_lossy(&page.bytes).into_owned();
         if !page.mime.contains("html") {
             return Ok(WebPage {

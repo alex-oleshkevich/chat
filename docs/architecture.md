@@ -57,6 +57,10 @@ When what the model reads grows over about 48,000 tokens, the small model sums u
 
 One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop with the fake provider (a word every 6 ms): 40 long answers at once all finished, the first word came after 2.7 s in the middle case and 5 s at worst, against 0.8 s for one answer alone. The next step up is a larger `FLUSH_EVERY`, because every piece of text is a transaction.
 
+## Files and exports
+
+Reading a PDF or an office file, drawing its scanned pages, making a PDF and writing Word or Excel is work on what strangers and models wrote. `support/jobs.rs` runs each such job as `chat job …`, a process of its own without secrets: 20 seconds, 256 MB, two at once, and it gives way to the server. A page has no limit of memory of its own, because its photographs need more. A file that was not read is kept and marked `no_text`. The limits come from `nice` and `prlimit`, which the image already has.
+
 ## Money
 
 - Amounts are whole nano-dollars, prices whole pico-dollars per token.

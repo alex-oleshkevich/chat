@@ -1,5 +1,7 @@
 use std::io::{Cursor, Read};
+use std::time::{Duration, Instant};
 
+use base64::prelude::{BASE64_STANDARD, Engine};
 use calamine::Reader;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;
@@ -15,6 +17,7 @@ use tokio::task::spawn_blocking;
 use crate::actions::plans;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::jobs::Job;
 
 pub const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 4_000_000;
@@ -23,6 +26,8 @@ const MAX_UNPACKED: u64 = 64 * 1024 * 1024;
 const MAX_GAP: u32 = 50;
 /// Scanned pages of one file that a model gets as pictures.
 const MOST_SCANS: usize = 10;
+/// Half of what a job has, so the pages drawn by then are not lost.
+const DRAW_IN: Duration = Duration::from_secs(10);
 const SCAN_SIDE: f32 = 1600.0;
 // The largest photo of an iPhone has 48 megapixels.
 const MOST_PIXELS: u64 = 50_000_000;
@@ -147,20 +152,23 @@ pub async fn store(
     let size = i64::try_from(bytes.len())?;
     plans::check_space(user.id, size).await?;
     let uid = str::ulid().to_string().to_lowercase();
-    storage::put(&path(&uid), bytes.clone()).await?;
+    let name: String = name.chars().take(200).collect();
+    let read = if matches!(kind, FileKind::Pdf | FileKind::Sheet | FileKind::Document) {
+        storage::put(&path(&uid), bytes).await?;
+        let mut read = read_aside(kind, &name, stored(&uid)).await?;
+        if kind == FileKind::Pdf {
+            let scans = keep_scans(&uid, read.blank.take()).await?;
+            read.note = scans.note().or(read.note);
+        }
 
-    let label = name.clone();
-    let room = match kind {
-        FileKind::Pdf => Some(UNPACKING.acquire().await?),
-        _ => None,
+        read
+    } else {
+        storage::put(&path(&uid), bytes.clone()).await?;
+        let label = name.clone();
+        spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
+            .await?
+            .unwrap_or_default()
     };
-    let read = spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
-        .await?
-        .unwrap_or_default();
-    drop(room);
-    for (place, scan) in read.scans.into_iter().enumerate() {
-        storage::put(&scan_path(&uid, place), scan).await?;
-    }
     let (width, height) = read.size.unzip();
     let (text, note, now) = (read.text, read.note, now_ms());
     let origin = match (&from.prompt, from.edited) {
@@ -169,7 +177,6 @@ pub async fn store(
         _ => "upload",
     };
     let (workspace_id, user_id) = (seat.workspace_id, user.id);
-    let name: String = name.chars().take(200).collect();
 
     let kept = db::transaction(async |_| {
         plans::check_space(user_id, size).await?;
@@ -364,7 +371,7 @@ pub async fn pictures(file: &StoredFile) -> laravel::Result<Vec<Attachment>> {
 }
 
 /// Pages of a PDF without text, by their numbers: those a model gets as pictures and those nobody read.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scans {
     pub shown: Vec<usize>,
     pub unread: Vec<usize>,
@@ -560,15 +567,74 @@ fn shrink(bytes: &[u8], copy: Copy) -> Option<Vec<u8>> {
     Some(made.into_inner())
 }
 
-#[derive(Default)]
-struct Contents {
+#[derive(Default, Serialize, Deserialize)]
+pub struct Contents {
     text: Option<String>,
     note: Option<String>,
     size: Option<(i64, i64)>,
-    scans: Vec<Vec<u8>>,
+    /// Pages of a PDF without text. Nothing means that the text could not be looked for.
+    blank: Option<Vec<usize>>,
 }
 
-fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
+#[derive(Serialize, Deserialize)]
+struct Drawn {
+    scans: Scans,
+    /// JPEG in base64.
+    pictures: Vec<String>,
+}
+
+async fn stored(uid: &str) -> laravel::Result<Vec<u8>> {
+    Ok(storage::get_with_limit(&path(uid), MAX_BYTES).await?.to_vec())
+}
+
+async fn read_aside(
+    kind: FileKind,
+    name: &str,
+    bytes: impl Future<Output = laravel::Result<Vec<u8>>>,
+) -> laravel::Result<Contents> {
+    let name = name.to_owned();
+
+    Ok(match (Job::Read { kind, name }).run(bytes).await? {
+        Some(read) => serde_json::from_slice(&read)?,
+        None => Contents {
+            note: Some("no_text".to_owned()),
+            ..Contents::default()
+        },
+    })
+}
+
+/// Draws the pages without text, so that a model reads them with its eyes. A job of its own: a heavy picture must not take
+/// the text away.
+async fn keep_scans(uid: &str, blank: Option<Vec<usize>>) -> laravel::Result<Scans> {
+    if blank.as_ref().is_some_and(Vec::is_empty) {
+        return Ok(Scans::default());
+    }
+    let pages = blank
+        .as_ref()
+        .map(|blank| blank.iter().copied().take(MOST_SCANS).collect());
+    let Some(drawn) = (Job::Scan { pages }).run(stored(uid)).await? else {
+        return Ok(Scans {
+            unread: blank.unwrap_or_default(),
+            ..Scans::default()
+        });
+    };
+
+    let Drawn { mut scans, pictures } = serde_json::from_slice(&drawn)?;
+    scans.unread.extend(blank.into_iter().flatten().skip(MOST_SCANS));
+    for (place, picture) in pictures.iter().enumerate() {
+        storage::put(&scan_path(uid, place), BASE64_STANDARD.decode(picture)?).await?;
+    }
+
+    Ok(scans)
+}
+
+pub async fn words_of_pdf(bytes: Vec<u8>) -> laravel::Result<String> {
+    let read = read_aside(FileKind::Pdf, "", async { Ok(bytes) }).await?;
+
+    Ok(read.text.unwrap_or_default())
+}
+
+pub fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
     let (text, note) = match kind {
         FileKind::Image => {
             let size = image::ImageReader::new(Cursor::new(bytes))
@@ -583,13 +649,12 @@ fn read(kind: FileKind, name: &str, bytes: &[u8]) -> Contents {
         }
         FileKind::Pdf => {
             let (text, blank) = read_pdf(bytes);
-            let (scans, note) = draw_pages(bytes, blank);
 
             return Contents {
-                note: note.or_else(|| text.is_none().then(|| "no_text".to_owned())),
+                note: text.is_none().then(|| "no_text".to_owned()),
                 text: text.map(|text| cut(text, MAX_TEXT)),
                 size: None,
-                scans,
+                blank,
             };
         }
         FileKind::Sheet => read_sheet(name, bytes),
@@ -639,30 +704,29 @@ fn read_pdf(bytes: &[u8]) -> (Option<String>, Option<Vec<usize>>) {
     (Some(text), Some(blank))
 }
 
-/// Draws the pages without text, so that a model reads them with its eyes.
-fn draw_pages(bytes: &[u8], blank: Option<Vec<usize>>) -> (Vec<Vec<u8>>, Option<String>) {
-    let Ok(pdf) = Pdf::new(bytes.to_vec()) else {
-        return (Vec::new(), None);
-    };
-    let blank = blank.unwrap_or_else(|| (1..=pdf.pages().len()).collect());
+/// The work of the job: a PDF comes in, pictures of its pages go out.
+pub fn draw_pages(bytes: Vec<u8>, pages: Option<Vec<usize>>) -> Result<Vec<u8>, String> {
+    let began = Instant::now();
+    let pdf = Pdf::new(bytes).map_err(|error| format!("{error:?}"))?;
+    let pages = pages.unwrap_or_else(|| (1..=pdf.pages().len()).collect());
     let cache = hayro::RenderCache::new();
-    let (mut drawn, mut scans) = (Vec::new(), Scans::default());
-    for number in blank {
+    let (mut pictures, mut scans) = (Vec::new(), Scans::default());
+    for number in pages {
         let picture = pdf
             .pages()
             .get(number - 1)
-            .filter(|_| drawn.len() < MOST_SCANS)
+            .filter(|_| pictures.len() < MOST_SCANS && began.elapsed() < DRAW_IN)
             .and_then(|page| draw_page(page, &cache));
         match picture {
             Some(picture) => {
-                drawn.push(picture);
+                pictures.push(BASE64_STANDARD.encode(picture));
                 scans.shown.push(number);
             }
             None => scans.unread.push(number),
         }
     }
 
-    (drawn, scans.note())
+    serde_json::to_vec(&Drawn { scans, pictures }).map_err(|error| error.to_string())
 }
 
 fn draw_page<'a>(page: &'a Page<'a>, cache: &hayro::RenderCache<'a>) -> Option<Vec<u8>> {
@@ -732,8 +796,7 @@ fn read_sheet(name: &str, bytes: &[u8]) -> (Option<String>, Option<String>) {
 
     match calamine::open_workbook_auto_from_rs(Cursor::new(bytes)) {
         Ok(calamine::Sheets::Xlsx(book)) => (Some(read_xlsx(book)), None),
-        // shortcut: old .xls files are unpacked whole, at most 65 536 rows by 256 columns; parse them in a separate
-        // process if the server runs out of memory on them.
+        // Old .xls files are unpacked whole, so two distant cells may need more memory than a job has.
         Ok(mut book) => (Some(read_old_sheets(&mut book)), None),
         Err(_) => (None, None),
     }

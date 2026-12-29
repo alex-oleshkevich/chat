@@ -1,9 +1,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::io::{Read, Write};
-use std::process::{ExitCode, Stdio};
-use std::time::Duration;
-use std::{env, fs, io};
+use std::{fs, io};
 
 use fulgur_core::{AssetBundle, Config, Margin};
 use fulgur_raikiri::{RenderOptions, render_html_with_options};
@@ -13,33 +10,18 @@ use laravel::lang;
 use lopdf::{Document, Object, Stream};
 use regex::{Captures, Regex};
 use skrifa::{FontRef, MetadataProvider};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
-use tokio::sync::Semaphore;
-use tokio::time::timeout;
-use tokio::try_join;
 use unicode_normalization::UnicodeNormalization;
 
-/// The argument that turns this program into the renderer.
-pub const COMMAND: &str = "paper";
+use crate::support::jobs::Job;
+
 const FONTS: &str = "resources/fonts";
 /// What browsers do by themselves and the renderer does not.
 const BROWSER_STYLES: &str = "[hidden] { display: none } summary { list-style: none }";
-const LONGEST: Duration = Duration::from_secs(20);
-const HEAVIEST: u64 = 50 * 1024 * 1024;
 
-static ROOM: Semaphore = Semaphore::const_new(2);
-
-/// A PDF of a page. A model wrote the page, and a wrong one can take all the memory or never end, so it is rendered in a
-/// process of its own, which knows no secrets. The page is put together when its turn comes, so those in the queue are light.
+/// A PDF of a page. The page is put together when its turn comes.
 pub async fn of(page: impl Future<Output = laravel::Result<String>>) -> laravel::Result<Vec<u8>> {
-    let _place = ROOM.acquire().await?;
-    let html = page.await?;
-
-    match timeout(LONGEST, render(html)).await {
-        Ok(Ok(paper)) => return Ok(paper),
-        Ok(Err(error)) => tracing::warn!(%error, "a page did not become a PDF"),
-        Err(_) => tracing::warn!("a page took too long to become a PDF"),
+    if let Some(paper) = Job::Page.run(async { Ok(page.await?.into_bytes()) }).await? {
+        return Ok(paper);
     }
 
     laravel::abort!(
@@ -49,57 +31,9 @@ pub async fn of(page: impl Future<Output = laravel::Result<String>>) -> laravel:
     )
 }
 
-async fn render(html: String) -> io::Result<Vec<u8>> {
-    // Tests are a program of their own, and Cargo tells them where this one is.
-    let program = env::var_os("CARGO_BIN_EXE_chat").map_or_else(env::current_exe, |path| Ok(path.into()))?;
-    let mut child = Command::new(program)
-        .arg(COMMAND)
-        .env_clear()
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(html.as_bytes()).await?;
-    }
-    drop(html);
-
-    let (mut paper, mut words) = (Vec::new(), String::new());
-    if let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) {
-        let (mut stdout, mut stderr) = (stdout.take(HEAVIEST + 1), stderr.take(10_000));
-        try_join!(stdout.read_to_end(&mut paper), stderr.read_to_string(&mut words))?;
-    }
-    if paper.len() as u64 > HEAVIEST {
-        return Err(io::Error::other("it is too heavy"));
-    }
-    let status = child.wait().await?;
-    if !status.success() {
-        return Err(io::Error::other(format!("{status}: {}", words.trim())));
-    }
-
-    Ok(paper)
-}
-
-/// The renderer itself: a page comes in, a PDF goes out.
-pub fn command() -> ExitCode {
-    // When the memory runs out, the system ends this process and not the server.
-    let _ = fs::write("/proc/self/oom_score_adj", "1000");
-
-    match draw() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
-    }
-}
-
-fn draw() -> Result<(), Box<dyn std::error::Error>> {
-    let mut html = String::new();
-    io::stdin().read_to_string(&mut html)?;
-    let html = with_styles_for_paper(&html);
+/// The work of the job: a page comes in, a PDF goes out.
+pub fn draw(html: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let html = with_styles_for_paper(html);
     let mut fonts = fonts_of(&html)?;
     fonts.add_css(BROWSER_STYLES);
     let html = without_strange_signs(&html, &fonts)?;
@@ -119,7 +53,7 @@ fn draw() -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    Ok(io::stdout().write_all(&with_light_pictures(paper))?)
+    Ok(with_light_pictures(paper))
 }
 
 /// The renderer unpacks photographs, so a page with two of them would weigh ten times more than they do.

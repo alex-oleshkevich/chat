@@ -6,6 +6,7 @@ mod comparisons;
 mod design;
 mod drafts;
 mod entry;
+mod files;
 mod folders;
 mod free;
 mod meanings;

@@ -9,13 +9,13 @@ use laravel::prelude::*;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::task::spawn_blocking;
 use typst_as_lib::TypstEngine;
 use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind};
 use crate::actions::cards;
 use crate::actions::chats::{self, MessageCard};
+use crate::support::jobs::Job;
 use crate::support::paper;
 
 const BULLETS: usize = 1;
@@ -42,7 +42,23 @@ pub fn read_sheets(content: &str) -> laravel::Result<Sheets> {
     Ok(book)
 }
 
-pub fn xlsx(content: &str) -> laravel::Result<Vec<u8>> {
+async fn made(job: Job, content: String) -> laravel::Result<Vec<u8>> {
+    if let Some(file) = job.run(async { Ok(content.into_bytes()) }).await? {
+        return Ok(file);
+    }
+
+    laravel::abort!(
+        422,
+        "{}",
+        lang::get!("This file could not be made. It may be too large.")
+    )
+}
+
+pub async fn xlsx(content: String) -> laravel::Result<Vec<u8>> {
+    made(Job::Excel, content).await
+}
+
+pub fn write_xlsx(content: &str) -> laravel::Result<Vec<u8>> {
     let bold = rust_xlsxwriter::Format::new().set_bold();
     let mut book = rust_xlsxwriter::Workbook::new();
 
@@ -111,7 +127,7 @@ pub async fn artifact(artifact: &Artifact, format: &str) -> laravel::Result<(Vec
 
     Ok(match (artifact.kind, format) {
         (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
-        (ArtifactKind::Sheet, _) => (xlsx(&content)?, "xlsx"),
+        (ArtifactKind::Sheet, _) => (xlsx(content).await?, "xlsx"),
         (ArtifactKind::Document, "docx") => (docx(content).await?, "docx"),
         (ArtifactKind::Document, "pdf") => (pdf(content).await?, "pdf"),
         (ArtifactKind::Document, _) => (content.into_bytes(), "md"),
@@ -152,21 +168,22 @@ pub async fn on_paper(artifact: &Artifact) -> laravel::Result<Vec<u8>> {
 }
 
 pub async fn pdf(markdown: String) -> laravel::Result<Vec<u8>> {
-    spawn_blocking(move || {
-        let source = format!("{PDF_STYLE}{}", typst(&markdown));
-        let engine = TypstEngine::builder()
-            .main_file(source)
-            .search_fonts_with(TypstKitFontOptions::default().include_system_fonts(false))
-            .build();
-        let paper = engine
-            .compile()
-            .output
-            .map_err(|error| laravel::abort_with(500, format!("the document does not compile: {error}")))?;
+    made(Job::Pdf, markdown).await
+}
 
-        typst_pdf::pdf(&paper, &typst_pdf::PdfOptions::default())
-            .map_err(|error| laravel::abort_with(500, format!("the document cannot be saved: {error:?}")))
-    })
-    .await?
+pub fn draw_pdf(markdown: &str) -> laravel::Result<Vec<u8>> {
+    let source = format!("{PDF_STYLE}{}", typst(markdown));
+    let engine = TypstEngine::builder()
+        .main_file(source)
+        .search_fonts_with(TypstKitFontOptions::default().include_system_fonts(false))
+        .build();
+    let paper = engine
+        .compile()
+        .output
+        .map_err(|error| laravel::abort_with(500, format!("the document does not compile: {error}")))?;
+
+    typst_pdf::pdf(&paper, &typst_pdf::PdfOptions::default())
+        .map_err(|error| laravel::abort_with(500, format!("the document cannot be saved: {error:?}")))
 }
 
 const PDF_STYLE: &str = r##"#set page(paper: "a4", margin: (x: 22mm, y: 20mm), numbering: "1")
@@ -247,10 +264,10 @@ fn typst(markdown: &str) -> String {
 }
 
 pub async fn docx(markdown: String) -> laravel::Result<Vec<u8>> {
-    spawn_blocking(move || word(&markdown)).await?
+    made(Job::Word, markdown).await
 }
 
-fn word(markdown: &str) -> laravel::Result<Vec<u8>> {
+pub fn write_docx(markdown: &str) -> laravel::Result<Vec<u8>> {
     let mut document = Docx::new()
         .default_fonts(RunFonts::new().ascii("Calibri").hi_ansi("Calibri").cs("Calibri"))
         .default_size(22)
@@ -515,7 +532,7 @@ mod tests {
     #[test]
     fn numbers_stay_numbers_and_formulas_stay_formulas() {
         let content = r#"{"sheets":[{"name":"Цены/2026","rows":[["Товар","Цена","Итог"],["Кружка",12.5,"=B2*10"]]}]}"#;
-        let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(xlsx(content).unwrap())).unwrap();
+        let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(write_xlsx(content).unwrap())).unwrap();
         let name = book.sheet_names()[0].clone();
 
         assert_eq!(name, "Цены 2026");
@@ -529,10 +546,10 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn any_text_becomes_a_pdf_and_none_of_it_runs() {
+    #[test]
+    fn any_text_becomes_a_pdf_and_none_of_it_runs() {
         let text = "# План #sys\n\nЦена **12** \\ \"да\" `#x`\n\n- раз\n  1. два\n\n| A | B |\n|---|---|\n| #panic() | 2 |\n\n```rs\nlet a = \"#1\";\n```\n\n> цитата [сайт](https://a.example)\n";
-        let bytes = pdf(text.to_owned()).await.unwrap();
+        let bytes = draw_pdf(text).unwrap();
         let read = pdf_extract::extract_text_from_mem(&bytes).unwrap();
 
         let read: String = read.split_whitespace().collect();
@@ -544,7 +561,8 @@ mod tests {
 
     #[test]
     fn a_document_keeps_its_headings_lists_and_tables() {
-        let bytes = word("# План\n\nТекст **жирный**\n\n1. раз\n2. два\n\n| A | B |\n|---|---|\n| 1 | 2 |\n").unwrap();
+        let bytes =
+            write_docx("# План\n\nТекст **жирный**\n\n1. раз\n2. два\n\n| A | B |\n|---|---|\n| 1 | 2 |\n").unwrap();
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let mut xml = String::new();
         std::io::Read::read_to_string(&mut archive.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
