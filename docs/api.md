@@ -22,7 +22,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `PUT /picker/{model id}` | `{ "shown": true }` puts a model into the short list, `false` takes it out |
 | `PUT /consent` | `{ "free": true }`: free models may keep what the person writes and learn from it. Ask the person first |
 | `PUT /choices/chat` | `{ "model_id": 5 }` makes a model the main one, `null` leaves none |
-| `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
+| `GET /chats` | chats (`under` is the uid of the chat a fork stands under, `null` when it stands alone), folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
 
 ## Chats

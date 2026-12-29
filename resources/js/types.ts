@@ -15,6 +15,8 @@ export interface ChatItem {
     forked: boolean;
     /** A task by schedule made it. */
     by_task: boolean;
+    /** The chat it stands under in the list. */
+    under: string | null;
 }
 
 /** A chat that was started from a message of another one. */

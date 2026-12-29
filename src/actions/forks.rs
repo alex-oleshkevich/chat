@@ -101,6 +101,29 @@ pub async fn of_chat(chat: &Chat, user: &User) -> laravel::Result<Vec<Fork>> {
     .await
 }
 
+/// The chats that stand under another one in the list, with the id of that chat and how far up it is. It is the first of
+/// the line in the same folder, so a fork of a fork stands beside it. A pinned chat stands alone.
+pub async fn mains(user: &User, seat: &Seat) -> laravel::Result<Vec<(i64, i64, i64)>> {
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+
+    db::query!(
+        "WITH RECURSIVE listed AS (
+           SELECT id, folder_id, pinned_at, forked_from FROM chats
+           WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND kind = 'chat' AND NOT temporary
+             AND deleted_at IS NULL AND archived_at IS NULL
+         ), up(chat_id, folder_id, above, steps) AS (
+           SELECT c.id, c.folder_id, m.chat_id, 1 FROM listed c JOIN messages m ON m.id = c.forked_from WHERE c.pinned_at IS NULL
+           UNION ALL
+           SELECT u.chat_id, u.folder_id, m.chat_id, u.steps + 1
+           FROM up u JOIN chats o ON o.id = u.above JOIN messages m ON m.id = o.forked_from
+         )
+         SELECT u.chat_id, l.id, max(u.steps) FROM up u JOIN listed l ON l.id = u.above AND l.folder_id IS u.folder_id
+         GROUP BY u.chat_id"
+    )
+    .select_as()
+    .await
+}
+
 pub async fn brief_of(chat_id: i64) -> laravel::Result<Option<String>> {
     db::query!("SELECT brief FROM chats WHERE id = {chat_id} AND brief IS NOT NULL")
         .scalar::<String>()
