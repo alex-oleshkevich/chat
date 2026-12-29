@@ -22,6 +22,12 @@ import java.io.File
 private const val LOUDEST = 32_767f
 private const val ANSWERS_WITHIN = 5_000L
 
+/**
+ * Android may answer late about its microphone, and the screen must not stand still meanwhile.
+ * There is one microphone, so the next recording waits here until the last one has let it go.
+ */
+private val microphone = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
 /** One recording of the microphone. Other sounds of the phone are silent meanwhile. */
 class Recorder(private val context: Context) {
     private val file: File = ChatApp.copies.fresh("voice.m4a")
@@ -32,9 +38,6 @@ class Recorder(private val context: Context) {
             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build())
             .build()
 
-    /** Android may answer late about its microphone, and the screen must not stand still meanwhile. */
-    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-
     @Volatile
     private var recorder: MediaRecorder? = null
 
@@ -43,7 +46,7 @@ class Recorder(private val context: Context) {
 
     suspend fun start() {
         audio.requestAudioFocus(focus)
-        val starting = work.async { record() }
+        val starting = microphone.async { record() }
         try {
             withTimeoutOrNull(ANSWERS_WITHIN) { starting.await() }
                 ?: throw Problem(t("The microphone does not respond. Try again."))
@@ -77,17 +80,17 @@ class Recorder(private val context: Context) {
     suspend fun finish(): String {
         audio.abandonAudioFocusRequest(focus)
         try {
-            val isWhole = work.async { stop() }.await()
+            val isWhole = microphone.async { stop() }.await()
 
             return if (isWhole) Api.hear(file) else ""
         } finally {
-            work.launch { file.parentFile?.deleteRecursively() }
+            microphone.launch { file.parentFile?.deleteRecursively() }
         }
     }
 
     fun drop() {
         audio.abandonAudioFocusRequest(focus)
-        work.launch {
+        microphone.launch {
             stop()
             file.parentFile?.deleteRecursively()
         }
