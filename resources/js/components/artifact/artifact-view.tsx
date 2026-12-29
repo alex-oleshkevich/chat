@@ -369,7 +369,7 @@ export function ArtifactView({
                             aria-label={name}
                             aria-pressed={mode === item}
                             className={cn(
-                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3',
+                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:px-3 pointer-coarse:h-10',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
                             onClick={() =>

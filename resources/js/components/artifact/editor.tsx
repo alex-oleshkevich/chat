@@ -544,7 +544,7 @@ function Color({ label, value, brand, onChange }: ColorProps) {
                         key={color}
                         type="button"
                         aria-label={`${label} ${color}`}
-                        className="size-6 rounded-full shadow-hairline"
+                        className="size-6 rounded-full shadow-hairline pointer-coarse:size-10"
                         style={{ backgroundColor: color }}
                         onClick={() => onChange(color)}
                     />
@@ -554,7 +554,7 @@ function Color({ label, value, brand, onChange }: ColorProps) {
                     type="color"
                     aria-label={label}
                     value={value}
-                    className="size-7 cursor-pointer appearance-none overflow-hidden rounded-md bg-transparent shadow-hairline [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+                    className="size-7 pointer-coarse:size-10 cursor-pointer appearance-none overflow-hidden rounded-md bg-transparent shadow-hairline [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
                     onChange={(event) => onChange(event.target.value)}
                 />
             </span>

@@ -587,7 +587,7 @@ function TextTools({ look, change }: ToolProps) {
                         type="button"
                         aria-label={color}
                         aria-pressed={look.textColor === color}
-                        className="size-7 rounded-full shadow-hairline outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-brand"
+                        className="size-7 rounded-full shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
                         style={{ backgroundColor: color }}
                         onClick={() => change({ textColor: color })}
                     />
@@ -596,7 +596,7 @@ function TextTools({ look, change }: ToolProps) {
                     type="color"
                     aria-label={t('Color of the letters')}
                     value={look.textColor}
-                    className="ms-auto h-7 w-10 cursor-pointer rounded-md bg-transparent"
+                    className="ms-auto h-7 w-10 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
                     onChange={(event) => change({ textColor: event.target.value })}
                 />
             </div>

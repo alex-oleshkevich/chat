@@ -205,7 +205,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                                         <button
                                             type="button"
                                             aria-pressed={isSame(version)}
-                                            className="-mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-lg px-2 py-2 text-start hover:bg-accent aria-pressed:bg-accent"
+                                            className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 py-2 text-start hover:bg-accent aria-pressed:bg-accent pointer-coarse:min-h-11"
                                             onClick={() => unlessUnsaved(() => show(version))}
                                         >
                                             <span className="w-5 font-medium tabular-nums">{version.number}</span>

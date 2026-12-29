@@ -289,7 +289,7 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                     {onOpen ? (
                         item.name
                     ) : (
-                        <a href={place} className="block truncate leading-6">
+                        <a href={place} className="block truncate leading-6 pointer-coarse:leading-10">
                             {item.name}
                         </a>
                     )}
@@ -299,7 +299,7 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                     aria-label={item.starred ? t('Remove from favorites') : t('Add to favorites')}
                     aria-pressed={item.starred}
                     className={cn(
-                        'grid size-6 place-items-center rounded-md text-muted-foreground',
+                        'grid size-6 place-items-center rounded-md text-muted-foreground pointer-coarse:size-10',
                         !item.starred &&
                             'opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 pointer-coarse:opacity-100',
                     )}
@@ -310,7 +310,7 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                 <DropdownMenu>
                     <DropdownMenuTrigger
                         aria-label={t('More about :name', { name: item.name })}
-                        className="grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
+                        className="grid size-6 place-items-center rounded-md text-muted-foreground pointer-coarse:size-10 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 data-popup-open:opacity-100 pointer-coarse:opacity-100"
                     >
                         <EllipsisIcon className="size-3.5" />
                     </DropdownMenuTrigger>

@@ -47,6 +47,7 @@ const colors = syntaxHighlighting(
 
 const look = EditorView.theme({
     '&': { height: '100%', color: 'var(--code-foreground)', fontSize: '13px' },
+    '@media (pointer: coarse)': { '&': { fontSize: '16px' } },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.65' },
     '.cm-content': { padding: '12px 0', caretColor: 'var(--foreground)' },

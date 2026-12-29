@@ -91,7 +91,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     }, [chats]);
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3.5 ps-[max(0.75rem,env(safe-area-inset-left))] pe-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex h-full min-h-0 flex-col gap-3.5 px-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between gap-2 ps-1">
                 <WorkspaceMenu />
                 <Bell />
@@ -134,7 +134,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                 className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin]"
             >
                 <section className="flex flex-col gap-px">
-                    <header className="flex h-8 items-center justify-between ps-2.5 text-[12.5px] text-muted-foreground">
+                    <header className="flex h-8 items-center justify-between ps-2.5 text-[12.5px] text-muted-foreground pointer-coarse:h-10">
                         <h2>{t('Folders')}</h2>
                         <IconButton label={t('New folder')} size="icon-xs" onClick={() => onFolder('new')}>
                             <PlusIcon />
@@ -260,7 +260,7 @@ function FolderRow({ folder, dragged, onDrag, chats, openUid, isOpenPage, onEdit
                         href={`/?folder=${folder.id}`}
                         aria-label={t('New chat in :folder', { folder: folder.name })}
                         title={t('New chat in :folder', { folder: folder.name })}
-                        className="grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground"
+                        className="grid size-6 place-items-center rounded-md text-muted-foreground hover:text-foreground pointer-coarse:size-10"
                     >
                         <PlusIcon className="size-3.5" />
                     </Link>
@@ -417,7 +417,7 @@ function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
                         type="button"
                         aria-label={t('Chats started from here')}
                         aria-expanded={open}
-                        className="-ms-2 -me-2 grid w-8 shrink-0 pointer-coarse:-ms-2.5 pointer-coarse:-me-2.5 pointer-coarse:w-9 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
+                        className="-ms-2 -me-2 grid w-8 shrink-0 pointer-coarse:-ms-2.5 pointer-coarse:-me-3.5 pointer-coarse:w-10 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
                         onClick={() => setState(open ? 'closed' : 'open')}
                     >
                         <Chevron className="size-4" />
@@ -541,7 +541,7 @@ function WorkspaceMenu() {
 
     return (
         <DropdownMenu>
-            <DropdownMenuTrigger className="flex h-9 min-w-0 items-center gap-2 rounded-lg pe-1.5 font-medium">
+            <DropdownMenuTrigger className="flex h-9 min-w-0 items-center gap-2 rounded-lg pe-1.5 font-medium pointer-coarse:h-11">
                 <Monogram name={workspace.name} />
                 <span className="truncate">{workspace.name}</span>
                 <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />

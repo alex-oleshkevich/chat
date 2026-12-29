@@ -272,6 +272,7 @@ await step('voice', async () => {
     await bar.waitFor({ state: 'hidden' });
 });
 
+let cup;
 await step('photo', async () => {
     const wide = await page.evaluate(() => {
         const canvas = document.createElement('canvas');
@@ -291,6 +292,7 @@ await step('photo', async () => {
     await page.getByRole('button', { name: 'cup.jpg' }).first().click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.waitForURL(/\/photo\//);
+    cup = new URL(page.url()).pathname;
     await page.getByRole('button', { name: /^Square/ }).click();
     await check('photo-crop');
     await page.getByRole('button', { name: 'Text', exact: true }).click();
@@ -1438,6 +1440,132 @@ await step('dark-and-phone', async () => {
     await page.getByRole('link', { name: 'New chat', exact: true }).click();
     await shot('phone-new');
 });
+
+// Safari zooms the page into a field with letters under 16, and a finger needs 40 by 40.
+await step('touch', async () => {
+    const paths = [
+        '/',
+        '/library',
+        '/archive',
+        '/connections',
+        '/plans',
+        '/team',
+        '/skills',
+        '/skills/new',
+        '/loops',
+        '/loops/new',
+    ];
+    paths.push(
+        ...['', '/access', '/plan', '/brand', '/data', '/memory', '/models', '/notifications'].map(
+            (name) => `/settings${name}`,
+        ),
+    );
+    for (const from of ['/', '/library', '/skills', '/loops']) {
+        await page.goto(base + from);
+        await page.getByRole('main').getByRole('heading').first().waitFor();
+        const links = await page.locator('a[href]').evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+        for (const kind of [/^\/c\/\w+$/, /^\/a\/\w+$/, /^\/skills\/(?!new)\w+$/, /^\/loops\/[\w/]+$/]) {
+            paths.push(...links.filter((link) => kind.test(link)).slice(0, 3));
+        }
+    }
+    paths.push(cup);
+
+    const { cookies } = await context.storageState();
+    for (const [device, width, height] of [
+        ['phone', 390, 844],
+        ['tablet', 820, 1180],
+    ]) {
+        const touch = await browser.newContext({
+            storageState: { cookies, origins: [] },
+            viewport: { width, height },
+            isMobile: true,
+            hasTouch: true,
+        });
+        const on = await touch.newPage();
+        const fits = async (name) =>
+            problems.push(...(await on.evaluate(misfits)).map((what) => `touch ${device} ${name}: ${what}`));
+        for (const path of new Set(paths)) {
+            await on.goto(base + path);
+            await on.getByRole('main').getByRole('heading').first().waitFor();
+            await shot(`touch-${device}${path.replaceAll('/', '-')}`, on);
+            await fits(path);
+        }
+        await on.goto(base);
+        await on.getByRole('main').getByRole('heading').first().waitFor();
+        await on.keyboard.press('Control+k');
+        await on.getByRole('dialog').getByRole('combobox').waitFor();
+        await shot(`touch-${device}-search`, on);
+        await fits('search');
+        await touch.close();
+    }
+
+    const notch = 59;
+    const turned = await browser.newContext({
+        storageState: { cookies, origins: [] },
+        viewport: { width: 844, height: 390 },
+        isMobile: true,
+        hasTouch: true,
+    });
+    const on = await turned.newPage();
+    const devtools = await turned.newCDPSession(on);
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
+    for (const path of ['/', '/library', cup]) {
+        await on.goto(base + path);
+        await on.getByRole('main').getByRole('heading').first().waitFor();
+        await shot(`touch-turned${path.replaceAll('/', '-')}`, on);
+        const [left, right] = await on.evaluate(() => {
+            const seen = [...document.querySelectorAll('aside, main')].map((part) => part.getBoundingClientRect());
+
+            return [
+                Math.min(...seen.filter(({ width }) => width > 0).map((part) => part.left)),
+                innerWidth - Math.max(...seen.map((part) => part.right)),
+            ];
+        });
+        assert.ok(left >= notch && right >= notch, `${path} lies under the camera: ${left}, ${right}`);
+    }
+    await turned.close();
+});
+
+async function misfits() {
+    const wrong = [];
+    if (innerWidth !== screen.width || document.documentElement.scrollWidth > innerWidth) {
+        wrong.push('wider than the screen');
+    }
+    const named = (element) => element.ariaLabel || element.innerText?.trim() || element.outerHTML.slice(0, 120);
+    const fields =
+        'textarea, select, .cm-content, input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=color])';
+    for (const field of document.querySelectorAll(fields)) {
+        const { fontSize } = getComputedStyle(field);
+        if (field.checkVisibility() && parseFloat(fontSize) < 16) {
+            wrong.push(`letters of ${fontSize} in ${named(field)}`);
+        }
+    }
+    for (const element of document.querySelectorAll('button:enabled, [role=switch], a[href]')) {
+        const inText = getComputedStyle(element).display === 'inline' || element.closest('label');
+        if (inText || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+            continue;
+        }
+        element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        const { left, top, width, height } = element.getBoundingClientRect();
+        const [x, y] = [left + width / 2, top + height / 2];
+        const isHit = (dx, dy) => element.contains(document.elementFromPoint(x + dx, y + dy));
+        const reach = 18;
+        if (
+            isHit(0, 0) &&
+            ![
+                [-reach, 0],
+                [reach, 0],
+                [0, -reach],
+                [0, reach],
+            ].every(([dx, dy]) => isHit(dx, dy))
+        ) {
+            wrong.push(`${Math.round(width)} by ${Math.round(height)} is too small: ${named(element)}`);
+        }
+    }
+
+    return wrong;
+}
 
 await step('installed', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
