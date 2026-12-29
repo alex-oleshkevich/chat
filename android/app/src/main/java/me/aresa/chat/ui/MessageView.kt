@@ -175,11 +175,12 @@ private fun Answer(
     // One function for the whole life of the answer, or every block would be drawn again with every word.
     val latest by rememberUpdatedState(message)
     val cite: Cite = remember(actions) { { number, sentence -> actions.cite(latest, number, sentence) } }
+    val links = message.links.let { remember(it) { it } }
 
     Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         Steps(message.steps, isGrowing)
         if (message.content.isNotEmpty()) {
-            Markdown(message.content, isGrowing, cite.takeIf { message.sources.isNotEmpty() })
+            Markdown(message.content, isGrowing, cite.takeIf { message.sources.isNotEmpty() }, links)
         }
         for (file in message.files) MadeFile(file, actions::show)
         for (video in message.videos) {

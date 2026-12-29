@@ -20,6 +20,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,12 +77,17 @@ import org.commonmark.node.Heading as Headline
 /** Called with the number of a source and the words that rest on it. */
 typealias Cite = (Int, String) -> Unit
 
+/** The only addresses that may be opened, or null when any may. */
+private val LocalLinks = compositionLocalOf<Set<String>?> { null }
+
 @Composable
-fun Markdown(text: String, isGrowing: Boolean = false, onCite: Cite? = null) {
+fun Markdown(text: String, isGrowing: Boolean = false, onCite: Cite? = null, links: Set<String>? = null) {
     val blocks = remember(text, isGrowing) { blocksOf(text, isGrowing) }
-    SelectionContainer {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            for (block in blocks) BlockView(block, onCite)
+    CompositionLocalProvider(LocalLinks provides links) {
+        SelectionContainer {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                for (block in blocks) BlockView(block, onCite)
+            }
         }
     }
 }
@@ -138,11 +145,18 @@ private val CITED = Regex("""\[(\d{1,3})]""")
 private fun inline(node: Node, onCite: Cite?): AnnotatedString {
     val context = LocalContext.current
     val colors = colors
+    val links = LocalLinks.current
 
-    return remember(node, onCite, colors) { Inline(context, colors, onCite, wordsOf(node)).of(node) }
+    return remember(node, onCite, colors, links) { Inline(context, colors, onCite, links, wordsOf(node)).of(node) }
 }
 
-private class Inline(val context: Context, val colors: Colors, val onCite: Cite?, val sentence: String) {
+private class Inline(
+    val context: Context,
+    val colors: Colors,
+    val onCite: Cite?,
+    val links: Set<String>?,
+    val sentence: String,
+) {
     private val linked = TextLinkStyles(SpanStyle(color = colors.brand))
     private val cited =
         TextLinkStyles(
@@ -169,8 +183,11 @@ private class Inline(val context: Context, val colors: Colors, val onCite: Cite?
         }
     }
 
-    private fun AnnotatedString.Builder.link(address: String, content: AnnotatedString.Builder.() -> Unit) =
+    /** A page may talk the model into a link that carries away what it knows, so a report links only to its sources. */
+    private fun AnnotatedString.Builder.link(address: String, content: AnnotatedString.Builder.() -> Unit) {
+        if (links != null && address !in links) return content()
         withLink(LinkAnnotation.Clickable("link", linked) { context.follow(address) }) { content() }
+    }
 
     /** Sources are marked only in answers that have them. */
     private fun AnnotatedString.Builder.words(text: String) {

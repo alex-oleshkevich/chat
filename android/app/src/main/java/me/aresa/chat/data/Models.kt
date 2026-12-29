@@ -204,7 +204,11 @@ data class Message(
     val videos: List<Video> = emptyList(),
     /** What the model knows of the chat up to this message, when it no longer reads it whole. */
     val summary: String? = null,
+    val research: Research? = null,
 ) {
+    @Serializable
+    data class Research(val state: String = "", val incomplete: Boolean = false)
+
     @Serializable
     data class Source(val number: Int, val url: String = "", val title: String = "")
 
@@ -226,6 +230,9 @@ data class Message(
 
     /** There is no answer to keep, so it can be asked for again. */
     val isBroken get() = isFailed || status == "interrupted"
+
+    /** The only addresses a report may link to. Other answers link anywhere. */
+    val links get() = if (research == null) null else sources.map { it.url }.toSet()
 }
 
 @Serializable

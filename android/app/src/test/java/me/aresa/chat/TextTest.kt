@@ -2,6 +2,7 @@ package me.aresa.chat
 
 import me.aresa.chat.data.ChatLink
 import me.aresa.chat.data.EventReader
+import me.aresa.chat.data.Message
 import me.aresa.chat.data.ServerSentEvent
 import me.aresa.chat.data.StepLink
 import me.aresa.chat.data.blocksOf
@@ -43,6 +44,15 @@ class TextTest {
         assertNull(chatOf("/loops/abc"))
         assertEquals(StepLink(12, "call:1"), stepOf("step:12:call:1"))
         assertNull(stepOf("login:3"))
+    }
+
+    @Test
+    fun `a report links only to its sources`() {
+        val answer = Message(1, role = "assistant", sources = listOf(Message.Source(1, "https://example.com/a")))
+
+        assertNull(answer.links)
+        assertEquals(setOf("https://example.com/a"), answer.copy(research = Message.Research("done")).links)
+        assertEquals(emptySet<String>(), Message(1, role = "assistant", research = Message.Research("writing")).links)
     }
 
     @Test

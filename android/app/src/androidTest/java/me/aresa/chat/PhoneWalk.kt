@@ -64,16 +64,6 @@ class PhoneWalk {
         SystemClock.sleep(6_000)
         shot("aloud")
 
-        // Only an answer somebody had to wait for comes as a notice.
-        ask("Write a story of about 1500 words about a lighthouse")
-        phone.pressHome()
-        phone.openNotification()
-        val notice = wait(By.text("There is news for you."), 2 * ANSWER)
-        shot("notice")
-        notice.click()
-        find(By.desc("Message"))
-        shot("opened")
-
         press(By.desc("Conversation by voice"))
         SystemClock.sleep(5_000)
         shot("talk")
@@ -87,6 +77,26 @@ class PhoneWalk {
 
         signOut()
         assertFalse(phone.hasObject(By.desc("New chat")))
+    }
+
+    /** Needs a server that may send notices through Firebase. */
+    @Test
+    fun notice() {
+        open()
+        signIn()
+
+        press(By.desc("New chat"))
+        // Only an answer somebody had to wait for comes as a notice.
+        ask("Write a story of about 1500 words about a lighthouse")
+        phone.pressHome()
+        phone.openNotification()
+        val notice = wait(By.text("There is news for you."), 2 * ANSWER)
+        shot("notice")
+        notice.click()
+        find(By.desc("Message"))
+        shot("opened")
+
+        signOut()
     }
 
     private fun open() {
@@ -137,7 +147,9 @@ class PhoneWalk {
     }
 
     private fun ask(words: String) {
-        find(By.desc("Message")).text = words
+        // A page that is still sliding in takes no words.
+        press(By.desc("Message"))
+        find(By.desc("Message").focused(true)).text = words
         press(By.desc("Send"))
     }
 

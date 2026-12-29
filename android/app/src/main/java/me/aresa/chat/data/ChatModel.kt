@@ -72,6 +72,7 @@ class ChatModel(val uid: String) : ViewModel() {
     private var isLoadingOlder = false
     private val waiting = mutableListOf<ChatEvent>()
     private var starting = CompletableDeferred(Unit)
+    private var linesHeard = 0
 
     fun load() {
         if (card != null) {
@@ -138,7 +139,11 @@ class ChatModel(val uid: String) : ViewModel() {
                         showSoon()
                     }
 
-                    "queue" -> take(Api.json.decodeFromString(data))
+                    "queue" -> {
+                        linesHeard++
+                        take(Api.json.decodeFromString(data))
+                    }
+
                     "reset" -> {
                         state = state.copy(lost = true)
                         throw IOException("reset")
@@ -187,6 +192,13 @@ class ChatModel(val uid: String) : ViewModel() {
             }
             awaitClose { call.cancel() }
         }
+
+    /** The answer to a request may come after a fresher event of the stream, and then the event is right. */
+    private suspend fun changeLine(request: suspend () -> Line) {
+        val before = linesHeard
+        val next = request()
+        if (linesHeard == before) take(next)
+    }
 
     private fun take(next: Line) {
         if (next.isUsedUp) {
@@ -265,7 +277,7 @@ class ChatModel(val uid: String) : ViewModel() {
 
     private suspend fun wait(question: Outgoing): Boolean =
         attempt {
-            take(Api.ask("POST", "$base/queue", *fieldsOf(question, QuestionId.of(question)), "calls_ai" to true))
+            changeLine { Api.ask("POST", "$base/queue", *fieldsOf(question, QuestionId.of(question)), "calls_ai" to true) }
             QuestionId.arrived()
         }
 
@@ -300,7 +312,7 @@ class ChatModel(val uid: String) : ViewModel() {
 
     fun goOn(forFree: Boolean = isFree) {
         viewModelScope.launch {
-            attempt { take(Api.ask("PUT", "$base/queue", "web" to web, "model_id" to modelId, "free" to forFree)) }
+            attempt { changeLine { Api.ask("PUT", "$base/queue", "web" to web, "model_id" to modelId, "free" to forFree) } }
         }
     }
 

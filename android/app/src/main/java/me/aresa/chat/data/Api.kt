@@ -1,5 +1,6 @@
 package me.aresa.chat.data
 
+import android.os.LocaleList
 import android.webkit.MimeTypeMap
 import com.clerk.api.Clerk
 import com.clerk.api.network.serialization.ClerkResult
@@ -63,6 +64,8 @@ object Api {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(120, TimeUnit.SECONDS)
             .writeTimeout(120, TimeUnit.SECONDS)
+            // A new person gets the language of the phone.
+            .addInterceptor { it.proceed(it.request().newBuilder().header("Accept-Language", LocaleList.getDefault().toLanguageTags()).build()) }
             .build()
 
     /** The stream of a chat is quiet for as long as nobody writes. */
