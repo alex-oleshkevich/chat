@@ -62,6 +62,10 @@ pub async fn store(
                 ..Terms::chat(chat.web)
             };
             let run = answers::begin(&user, &seat, chat.id, question_id, model, terms).await?;
+            // Another model was asked for one answer, not for the rest of the chat.
+            db::query!("UPDATE chats SET model_id = {chat.model_id} WHERE id = {chat.id}")
+                .update()
+                .await?;
 
             Ok((StatusCode::NO_CONTENT, Some(run)))
         })

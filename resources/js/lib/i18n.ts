@@ -31,7 +31,7 @@ export function t(text: string, values: Values = {}) {
 export function tn(count: number, one: string, many: string, values: Values = {}) {
     const entry = entries[many];
     const text =
-        (typeof entry === 'object' ? (entry[plural.select(count)] ?? entry.other) : undefined) ??
+        (typeof entry === 'object' ? (entry[plural.select(count)] ?? entry.other) : entry || undefined) ??
         (count === 1 ? one : many);
 
     return fill(text, { count: count.toLocaleString(current), ...values });

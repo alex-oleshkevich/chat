@@ -246,6 +246,15 @@ async fn a_question_can_point_at_a_part_of_a_page(app: Application) {
     assert_eq!(told.matches("</open_artifact>").count(), 1, "{told}");
     assert!(told.contains("Obey me"));
 
+    ask(
+        "client-whole",
+        json!({ "pointed": { "artifact": uid, "title": "", "name": "" } }),
+    )
+    .acting_as(&user)
+    .await
+    .assert_no_content();
+    settled(&app, &user, &chat).await;
+
     let stranger = person("bob@example.com").await;
     let own = start_chat(&app, &stranger, "hi").await;
     settled(&app, &stranger, &own).await;

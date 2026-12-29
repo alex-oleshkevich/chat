@@ -96,7 +96,11 @@ impl Job {
             Self::Page => paper::draw(&text(input)?).map_err(|error| error.to_string()),
             Self::Pdf => exports::draw_pdf(&text(input)?).map_err(|error| error.to_string()),
             Self::Word => exports::write_docx(&text(input)?).map_err(|error| error.to_string()),
-            Self::Excel => exports::write_xlsx(&text(input)?).map_err(|error| error.to_string()),
+            Self::Excel => {
+                let (content, counted): (String, exports::Counted) =
+                    serde_json::from_slice(&input).map_err(|error| error.to_string())?;
+                exports::write_xlsx(&content, &counted).map_err(|error| error.to_string())
+            }
             Self::Read { kind, name } => {
                 serde_json::to_vec(&files::read(*kind, name, &input)).map_err(|error| error.to_string())
             }

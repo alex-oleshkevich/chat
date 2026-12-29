@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { IconButton } from '@/components/icon-button';
 import { Button } from '@/components/ui/button';
 import { locale, t, tn } from '@/lib/i18n';
+import { keepFile } from '@/lib/keep-file';
 import { cn } from 'cn';
 
 import { clockText, duration, Head, mapOf, num, Ring, Shell, Stepper, Tick, useKept, useNow } from './parts';
@@ -394,11 +395,7 @@ function calendarFile({ title, start, end, place, note }: Cards['event']) {
         'END:VEVENT',
         'END:VCALENDAR',
     ];
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([lines.join('\r\n')], { type: 'text/calendar' }));
-    link.download = `${title}.ics`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    keepFile(new Blob([lines.join('\r\n')], { type: 'text/calendar' }), `${title}.ics`);
 }
 
 export function Event(event: Cards['event']) {

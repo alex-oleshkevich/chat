@@ -189,6 +189,10 @@ pub fn routes(route: &mut Router) {
             route
                 .get("/artifacts/{uid}/download", artifacts::download)
                 .middleware(Throttle::per_minute(30).bucket("downloads"));
+            route
+                .post("/artifacts/{uid}/download", artifacts::download_counted)
+                .middleware(LimitBody::megabytes(5))
+                .middleware(Throttle::per_minute(30).bucket("downloads"));
             route.patch("/artifacts/{uid}", artifacts::update);
             route
                 .post("/artifacts/{uid}/versions", artifacts::store)

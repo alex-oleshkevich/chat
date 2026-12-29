@@ -97,7 +97,7 @@ async function attempt(work: Promise<unknown>) {
 function about(connection: Connection) {
     const host = new URL(connection.url).host;
     if (connection.status === 'login') {
-        return t('Sign-in is needed: :host', { host });
+        return host;
     }
     if (connection.status === 'down') {
         return t(':host does not answer', { host });
@@ -131,26 +131,32 @@ export default function Connections({ items, open, problem, catalog, may_share }
                         </AlertDescription>
                     </Alert>
                 )}
-                {items.length > 0 && (
-                    <section className="mb-9 max-w-3xl">
-                        <h2 className="mb-1 text-base font-semibold tracking-tight">{t('Connected')}</h2>
-                        <ul className="divide-y">
-                            {items.map((item) => (
-                                <Row
-                                    key={item.uid}
-                                    item={item}
-                                    onOpen={() => {
-                                        setShown(true);
-                                        router.visit(`/connections?open=${item.uid}`, {
-                                            only: ['open'],
-                                            preserveState: true,
-                                            preserveScroll: true,
-                                        });
-                                    }}
-                                />
-                            ))}
-                        </ul>
-                    </section>
+                {[
+                    { title: t('Sign-in is needed'), rows: items.filter(({ status }) => status === 'login') },
+                    { title: t('Connected'), rows: items.filter(({ status }) => status !== 'login') },
+                ].map(
+                    ({ title, rows }) =>
+                        rows.length > 0 && (
+                            <section key={title} className="mb-9 max-w-3xl">
+                                <h2 className="mb-1 text-base font-semibold tracking-tight">{title}</h2>
+                                <ul className="divide-y">
+                                    {rows.map((item) => (
+                                        <Row
+                                            key={item.uid}
+                                            item={item}
+                                            onOpen={() => {
+                                                setShown(true);
+                                                router.visit(`/connections?open=${item.uid}`, {
+                                                    only: ['open'],
+                                                    preserveState: true,
+                                                    preserveScroll: true,
+                                                });
+                                            }}
+                                        />
+                                    ))}
+                                </ul>
+                            </section>
+                        ),
                 )}
                 <Catalog offers={catalog} connected={items} first={items.length === 0} />
             </Sectioned>
@@ -159,7 +165,7 @@ export default function Connections({ items, open, problem, catalog, may_share }
                     side={wide ? 'right' : 'bottom'}
                     className={cn(
                         'overflow-y-auto bg-canvas p-0',
-                        wide ? 'w-120 max-w-none!' : 'h-[88dvh]! rounded-t-2xl',
+                        wide ? 'w-120! max-w-none!' : 'h-[88dvh]! rounded-t-2xl',
                     )}
                 >
                     <SheetTitle className="sr-only">{t('Details')}</SheetTitle>
@@ -328,7 +334,7 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
 
     return (
         <div className="flex min-h-full flex-col gap-7 p-6">
-            <header className="flex items-start gap-3">
+            <header className="flex items-start gap-3 pe-7">
                 <ServiceLogo icon={connection.icon} logo={connection.logo} />
                 <div className="min-w-0 flex-1">
                     <h2 className="truncate text-base font-semibold tracking-tight">{connection.name}</h2>
@@ -341,7 +347,11 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
                     )}
                 </div>
                 {connection.mine && (
-                    <IconButton label={t('Check now')} onClick={() => attempt(send('POST', `${base}/check`))}>
+                    <IconButton
+                        label={t('Check now')}
+                        className="-mt-3"
+                        onClick={() => attempt(send('POST', `${base}/check`))}
+                    >
                         <RefreshCwIcon />
                     </IconButton>
                 )}

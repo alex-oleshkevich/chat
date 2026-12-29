@@ -64,10 +64,25 @@ pub struct Skill {
     pub taken: bool,
 }
 
+impl Skill {
+    fn draft(&self) -> Draft {
+        Draft {
+            title: self.title.clone(),
+            about: self.about.clone(),
+            instructions: self.instructions.clone(),
+            fields: self.fields.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, db::FromRow)]
 pub struct Version {
     pub number: i64,
     pub title: String,
+    pub about: String,
+    pub instructions: String,
+    #[db(json)]
+    pub fields: Vec<Field>,
     pub author: String,
     pub created_at: i64,
 }
@@ -144,6 +159,9 @@ pub async fn create(user: &User, seat: &Seat, draft: &Draft, strange_chat: Optio
 
 pub async fn save(user: &User, skill: &Skill, draft: &Draft) -> laravel::Result<()> {
     check(draft)?;
+    if skill.draft() == *draft {
+        return Ok(());
+    }
 
     db::transaction(async |_| write(skill.id, draft, &user.name).await).await
 }
@@ -167,7 +185,7 @@ pub async fn write(id: i64, draft: &Draft, author: &str) -> laravel::Result<()> 
 
 pub async fn versions(id: i64) -> laravel::Result<Vec<Version>> {
     db::query!(
-        "SELECT number, title, author, created_at FROM skill_versions WHERE skill_id = {id} ORDER BY number DESC"
+        "SELECT number, title, about, instructions, fields, author, created_at FROM skill_versions WHERE skill_id = {id} ORDER BY number DESC"
     )
     .select_as()
     .await

@@ -38,6 +38,7 @@ import { toast } from 'sonner';
 
 import { ArtifactBody, printOf } from '@/components/artifact/body';
 import type { CodeHandle } from '@/components/artifact/code-editor';
+import { pictureOf } from '@/components/artifact/diagram';
 import { PageEditor, type EditorHandle } from '@/components/artifact/editor';
 import { Confirm } from '@/components/confirm';
 import { CopyLink } from '@/components/copy-link';
@@ -53,8 +54,10 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Unsaved, unlessUnsaved } from '@/components/unsaved';
+import { count, hasFormulas, type Book } from '@/lib/formulas';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
+import { keepFile } from '@/lib/keep-file';
 import { tellStarred } from '@/lib/starred';
 import type { Artifact, ArtifactKind, OpenedArtifact, Pointed } from '@/types';
 import { cn } from 'cn';
@@ -94,7 +97,7 @@ const FORMATS: Record<ArtifactKind, Record<string, string>> = {
     document: { pdf: 'PDF', docx: 'Word', md: 'Markdown' },
     sheet: { xlsx: 'Excel' },
     drawing: { svg: 'SVG' },
-    diagram: { mmd: 'Mermaid' },
+    diagram: { png: 'PNG', mmd: 'Mermaid' },
     code: { txt: '' },
 };
 
@@ -126,6 +129,7 @@ export function ArtifactView({
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
     const [mode, setMode] = useState<Mode>(whole && editing ? 'edit' : 'look');
+    /** The changed text of the work, from its source or from the cells of a table. */
     const [code, setCode] = useState<string>();
     const [removing, setRemoving] = useState(false);
     const [screen, setScreen] = useState<Screen>('computer');
@@ -301,6 +305,26 @@ export function ArtifactView({
         }
     }
 
+    /** What only the page can make: the picture of a diagram and the results of formulas. */
+    async function download(event: MouseEvent, format: string) {
+        if (format !== 'png' && !(format === 'xlsx' && hasFormulas(JSON.parse(artifact.content) as Book))) {
+            return;
+        }
+        event.preventDefault();
+        try {
+            const file =
+                format === 'png'
+                    ? await pictureOf(artifact.content)
+                    : await send<Blob>('POST', `${base}/download`, {
+                          version: artifact.number,
+                          counted: await count(JSON.parse(artifact.content) as Book),
+                      });
+            keepFile(file, `${artifact.title}.${format}`);
+        } catch (error) {
+            toast.error(format === 'png' ? t('The picture did not open.') : reason(error));
+        }
+    }
+
     const ScreenIcon = SCREENS[screen].icon;
     const formats = Object.entries(FORMATS[artifact.kind]);
     const modes = [
@@ -316,7 +340,10 @@ export function ArtifactView({
     ];
 
     return (
-        <section aria-label={artifact.title} className={beside ? 'contents' : 'flex h-full min-h-0 min-w-0 flex-col'}>
+        <section
+            aria-label={artifact.title}
+            className={beside ? 'contents' : '@container flex h-full min-h-0 min-w-0 flex-col'}
+        >
             <header
                 className={cn(
                     'flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 px-3 py-2 max-md:*:order-3',
@@ -383,12 +410,15 @@ export function ArtifactView({
                             <Button
                                 variant="ghost"
                                 size="sm"
+                                title={artifact.mine ? t('Edit') : t('Comments')}
                                 onClick={() =>
                                     onWhole ? unlessUnsaved(() => onWhole(true)) : router.visit(`/a/${uid}?edit=true`)
                                 }
                             >
                                 {artifact.mine ? <PencilIcon /> : <MessageSquareIcon />}
-                                <span className="max-md:sr-only">{artifact.mine ? t('Edit') : t('Comments')}</span>
+                                <span className="max-md:sr-only @max-3xl:sr-only">
+                                    {artifact.mine ? t('Edit') : t('Comments')}
+                                </span>
                             </Button>
                         )}
                     </>
@@ -423,7 +453,11 @@ export function ArtifactView({
                         label={t('Download')}
                         nativeButton={false}
                         render={
-                            <a href={`${base}/download?format=${formats[0][0]}&version=${artifact.number}`} download />
+                            <a
+                                href={`${base}/download?format=${formats[0][0]}&version=${artifact.number}`}
+                                download
+                                onClick={(event) => download(event, formats[0][0])}
+                            />
                         }
                     >
                         <DownloadIcon />
@@ -445,6 +479,7 @@ export function ArtifactView({
                                         <a
                                             href={`${base}/download?format=${format}&version=${artifact.number}`}
                                             download
+                                            onClick={(event) => download(event, format)}
                                         />
                                     }
                                 >
@@ -559,8 +594,14 @@ export function ArtifactView({
                             raw={raw}
                             frameClass={SCREENS[screen].frame}
                             onChange={
-                                artifact.mine && !busy ? (content) => save(content, t('Edited by hand')) : undefined
+                                artifact.mine && !busy && !saving
+                                    ? (content) => {
+                                          setCode(content);
+                                          setPart(undefined);
+                                      }
+                                    : undefined
                             }
+                            onSave={unsaved ? () => save(code!, t('Edited by hand')) : undefined}
                         />
                     </div>
                 )}
@@ -655,9 +696,11 @@ function Share({ artifact, onChange }: { artifact: Artifact; onChange: (access: 
 
     return (
         <Popover>
-            <PopoverTrigger render={<Button size="sm" />}>
+            <PopoverTrigger render={<Button size="sm" title={t('Share')} />}>
                 <Share2Icon />
-                <span className="max-md:sr-only">{t('Share')}</span>
+                <span className={cn('max-md:sr-only', artifact.kind === 'page' && '@max-3xl:sr-only')}>
+                    {t('Share')}
+                </span>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-80 max-w-[calc(100vw-24px)] gap-3">
                 <div role="radiogroup" aria-label={t('Who can open it')} className="flex flex-col">

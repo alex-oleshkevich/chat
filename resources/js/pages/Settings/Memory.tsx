@@ -7,6 +7,7 @@ import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { Unsaved } from '@/components/unsaved';
 import { reason, send } from '@/lib/http';
 import { count, t } from '@/lib/i18n';
 import { cn } from 'cn';
@@ -63,6 +64,7 @@ export default function MemoryPage({ memory, on, most, most_instructions: mostIn
     return (
         <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Instructions and memory')} />
+            <Unsaved unsaved={isChanged} />
             <div className="flex max-w-2xl flex-col gap-8">
                 <section>
                     <SectionHead title={t('How to answer you')} />

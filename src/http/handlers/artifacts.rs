@@ -69,6 +69,13 @@ pub struct NewVersion {
 
 #[laravel::input]
 #[validate(authenticated)]
+pub struct CountedSheet {
+    version: i64,
+    counted: Value,
+}
+
+#[laravel::input]
+#[validate(authenticated)]
 pub struct ArtifactPatch {
     #[validate(max_length(120))]
     title: Option<String>,
@@ -184,6 +191,24 @@ pub async fn download(
     }
 
     export(found, &wanted.format).await
+}
+
+/// A table with the results its page has counted, for the programs that only show a file.
+pub async fn download_counted(
+    user: Authenticated<User>,
+    Params(uid): Params<String>,
+    Valid(form): Valid<CountedSheet>,
+) -> laravel::Result<Response> {
+    let seat = Seat::of(&user).await?;
+    let found = artifacts::find(&user, &seat, &uid, Some(form.version)).await?;
+    laravel::abort_unless(found.kind == ArtifactKind::Sheet, 422)?;
+    let counted: exports::Counted = serde_json::from_value(form.counted).ok().or_abort(422)?;
+
+    Ok(exports::attachment(
+        exports::xlsx(found.content, counted).await?,
+        &found.title,
+        "xlsx",
+    ))
 }
 
 pub async fn export(artifact: Artifact, format: &str) -> laravel::Result<Response> {

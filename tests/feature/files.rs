@@ -41,7 +41,7 @@ async fn office_files_are_read(app: Application) {
         ("kiln.docx", exports::write_docx(words).unwrap(), "A very hot oven."),
         (
             "stock.xlsx",
-            exports::write_xlsx(table).unwrap(),
+            exports::write_xlsx(table, &exports::Counted::new()).unwrap(),
             "[sheet Stock]\n1\tMugs\t64",
         ),
         ("stock.csv", b"Mugs,64".to_vec(), "[sheet stock.csv]\n1\tMugs,64"),

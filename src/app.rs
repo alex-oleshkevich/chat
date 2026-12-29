@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::client::Client;
+use laravel::http::middleware::ConvertEmptyStringsToNull;
 use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
@@ -39,6 +40,12 @@ pub fn configure() -> ApplicationBuilder {
             if !config.app.debug {
                 middleware.append(content_policy);
             }
+            // A question may be only files, and what is open beside the chat may have no chosen part.
+            middleware.replace(ConvertEmptyStringsToNull::except([
+                "content",
+                "pointed.title",
+                "pointed.name",
+            ]));
             middleware.trust_proxies(["*"]).web(|web| {
                 web.append(localize).append(inertia::middleware(HandleInertiaRequests));
             });

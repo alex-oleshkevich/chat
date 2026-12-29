@@ -18,7 +18,7 @@ export class RefusedError extends Error {
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** With `keepalive` the request outlives the page, for bodies up to 64 KB. */
+/** A file comes as a Blob. With `keepalive` the request outlives the page, for bodies up to 64 KB. */
 export async function send<T = void>(
     method: Method,
     url: string,
@@ -53,6 +53,10 @@ export async function send<T = void>(
         const problem = (await response.json().catch(() => null)) as { message?: string } | null;
         const message = problem?.message ?? t('Something went wrong. Please try again.');
         throw response.status === 402 ? new OverError(message) : new RefusedError(message, response.status);
+    }
+
+    if (response.headers.get('content-type') === 'application/octet-stream') {
+        return (await response.blob()) as T;
     }
 
     return (response.status === 204 ? undefined : await response.json()) as T;

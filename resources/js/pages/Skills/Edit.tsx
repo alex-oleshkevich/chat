@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { unlessUnsaved } from '@/components/unsaved';
 import { reason, send } from '@/lib/http';
 import { shortDate, t } from '@/lib/i18n';
 import type { Skill, SkillDraft, SkillField } from '@/types';
@@ -25,19 +26,36 @@ const MOST_FIELDS = 12;
 
 interface EditProps {
     item: Skill | null;
-    versions: { number: number; title: string; author: string; created_at: number }[];
+    versions: (SkillDraft & { number: number; author: string; created_at: number })[];
     chat_uid: string | null;
     may_change: boolean;
 }
 
+const draftOf = ({ title, about, instructions, fields }: SkillDraft): SkillDraft => ({
+    title,
+    about,
+    instructions,
+    fields,
+});
+
 export default function EditSkill({ item, versions, chat_uid, may_change }: EditProps) {
-    const [draft, setDraft] = useState<SkillDraft>(item ?? { title: '', about: '', instructions: '', fields: [] });
+    const [saved] = useState<SkillDraft>(() => draftOf(item ?? { title: '', about: '', instructions: '', fields: [] }));
+    const [draft, setDraft] = useState(saved);
     const [busy, setBusy] = useState(chat_uid !== null);
+    const [shown, setShown] = useState<number>();
     const [removing, setRemoving] = useState(false);
     const [sharing, setSharing] = useState(false);
     const base = `/skills/${item?.uid}`;
     const title = item?.title ?? t('New skill');
+    const isSame = (other: SkillDraft) => JSON.stringify(draftOf(other)) === JSON.stringify(draft);
+    const isChanged = !isSame(saved);
+    const isUnsaved = isChanged && !versions.some(isSame);
     const change = (patch: Partial<SkillDraft>) => setDraft((known) => ({ ...known, ...patch }));
+
+    function show(version: EditProps['versions'][number]) {
+        setDraft(draftOf(version));
+        setShown(version.number);
+    }
 
     async function attempt(work: Promise<unknown>) {
         setBusy(true);
@@ -51,7 +69,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
 
     const collect = useEffectEvent(() => {
         if (chat_uid) {
-            void attempt(send<SkillDraft>('POST', `/c/${chat_uid}/skill`).then(setDraft));
+            void attempt(send<SkillDraft>('POST', `/c/${chat_uid}/skill`).then((made) => setDraft(draftOf(made))));
         }
     });
     useEffect(() => collect(), []);
@@ -72,7 +90,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
         <>
             <Head title={title} />
             <Bar>
-                <Back to={{ href: '/skills', name: t('Skills') }} />
+                <Back to={{ href: '/skills', name: t('Skills') }} unsaved={isUnsaved && !busy} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
                     <span className="truncate font-semibold">{title}</span>
                     {item && <Pill>{t('Version :number', { number: item.number })}</Pill>}
@@ -147,8 +165,8 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                                     onChange={(event) => change({ instructions: event.target.value })}
                                 />
                             </Field>
-                            <Fields fields={draft.fields} onChange={(fields) => change({ fields })} />
-                            <Button type="submit" className="self-start">
+                            <Fields key={shown} fields={draft.fields} onChange={(fields) => change({ fields })} />
+                            <Button type="submit" className="self-start" disabled={item !== null && !isChanged}>
                                 {busy && <Spinner />}
                                 {item ? t('Save a new version') : t('Save')}
                             </Button>
@@ -183,12 +201,19 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                             <h2 className="mb-1 font-medium">{t('Versions')}</h2>
                             <ol className="divide-y">
                                 {versions.map((version) => (
-                                    <li key={version.number} className="flex gap-3 py-2">
-                                        <span className="w-5 font-medium tabular-nums">{version.number}</span>
-                                        <span className="min-w-0 flex-1 truncate">{version.author}</span>
-                                        <time className="text-[13px] text-muted-foreground">
-                                            {shortDate(version.created_at)}
-                                        </time>
+                                    <li key={version.number}>
+                                        <button
+                                            type="button"
+                                            aria-pressed={isSame(version)}
+                                            className="-mx-2 flex w-[calc(100%+1rem)] gap-3 rounded-lg px-2 py-2 text-start hover:bg-accent aria-pressed:bg-accent"
+                                            onClick={() => unlessUnsaved(() => show(version))}
+                                        >
+                                            <span className="w-5 font-medium tabular-nums">{version.number}</span>
+                                            <span className="min-w-0 flex-1 truncate">{version.author}</span>
+                                            <time className="text-[13px] text-muted-foreground">
+                                                {shortDate(version.created_at)}
+                                            </time>
+                                        </button>
                                     </li>
                                 ))}
                             </ol>

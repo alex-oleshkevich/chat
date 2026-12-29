@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { ImageUpIcon, XIcon } from 'lucide-react';
-import { useState, type ChangeEvent, type ReactNode } from 'react';
+import { useId, useState, type ChangeEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Choice } from '@/components/choice';
@@ -10,6 +10,7 @@ import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Unsaved } from '@/components/unsaved';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 
@@ -37,7 +38,10 @@ function read(file: File) {
     });
 }
 
-export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: Brand; can_edit: boolean }) {
+const isColor = (code: string) => /^#[0-9a-f]{6}$/.test(code);
+
+export default function BrandPage({ brand: known, can_edit: canEdit }: { brand: Brand; can_edit: boolean }) {
+    const [saved, setSaved] = useState(known);
     const [brand, setBrand] = useState(saved);
     const [saving, setSaving] = useState(false);
     const put = (part: Partial<Brand>) => setBrand((old) => ({ ...old, ...part }));
@@ -48,6 +52,8 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
         words: t('Text'),
         background: t('Background'),
     };
+
+    const fits = (Object.keys(colors) as Color[]).every((name) => brand[name] === '' || isColor(brand[name]));
 
     async function takeLogo(event: ChangeEvent<HTMLInputElement>) {
         const file = event.target.files?.[0];
@@ -60,13 +66,22 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
 
             return;
         }
-        put({ logo: await read(file) });
+        const logo = await read(file);
+        const picture = new Image();
+        picture.src = logo;
+        try {
+            await picture.decode();
+            put({ logo });
+        } catch {
+            toast.error(t('The picture did not open.'));
+        }
     }
 
     async function save() {
         setSaving(true);
         try {
             await send('PUT', '/settings/brand', brand);
+            setSaved(brand);
             toast(t('Saved.'));
         } catch (error) {
             toast.error(reason(error));
@@ -78,6 +93,7 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
     return (
         <Sectioned title={t('Settings')} sections={useMySections()}>
             <Head title={t('Brand')} />
+            <Unsaved unsaved={JSON.stringify(brand) !== JSON.stringify(saved)} />
             <div className="max-w-2xl">
                 <SectionHead title={t('Brand')} />
                 <p className="-mt-1 mb-6 text-muted-foreground">
@@ -94,7 +110,7 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
                         {brand.logo ? (
                             <div className="flex items-center gap-2">
                                 <span className="flex h-16 items-center rounded-xl bg-white p-3 shadow-hairline">
-                                    <img src={brand.logo} alt={t('Logo')} className="max-h-10 max-w-48" />
+                                    <img src={brand.logo} alt={t('Logo')} className="h-10 max-w-48 object-contain" />
                                 </span>
                                 {canEdit && (
                                     <IconButton label={t('Remove the logo')} onClick={() => put({ logo: '' })}>
@@ -163,7 +179,7 @@ export default function BrandPage({ brand: saved, can_edit: canEdit }: { brand: 
                     </Row>
                     <Preview brand={brand} />
                     {canEdit && (
-                        <Button className="self-start" disabled={saving} onClick={save}>
+                        <Button className="self-start" disabled={saving || !fits} onClick={save}>
                             {t('Save')}
                         </Button>
                     )}
@@ -189,14 +205,14 @@ function Row({ label, htmlFor, children }: { label: string; htmlFor?: string; ch
 }
 
 function ColorField({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-    const [typed, setTyped] = useState(value);
+    const id = useId();
+    const [typing, setTyping] = useState(false);
+    const isWrong = value !== '' && !isColor(value) && !typing;
 
-    function type(text: string) {
-        setTyped(text);
-        const color = text.trim().toLowerCase().replace(/^#?/, '#');
-        if (text.trim() === '' || /^#[0-9a-f]{6}$/.test(color)) {
-            onChange(text.trim() === '' ? '' : color);
-        }
+    function finish() {
+        setTyping(false);
+        const color = value.trim().toLowerCase().replace(/^#?/, '#');
+        onChange(isColor(color) ? color : value.trim());
     }
 
     return (
@@ -206,20 +222,28 @@ function ColorField({ label, value, onChange }: { label: string; value: string; 
                 <input
                     type="color"
                     aria-label={label}
-                    value={value || '#ffffff'}
+                    value={isColor(value) ? value : '#ffffff'}
                     className="h-10 w-10 shrink-0 rounded-md bg-transparent"
-                    onChange={(event) => type(event.target.value)}
+                    onChange={(event) => onChange(event.target.value)}
                 />
                 <Input
                     aria-label={t(':color as a code', { color: label })}
                     placeholder="#"
                     maxLength={7}
                     className="h-10 min-w-0 font-mono text-[13px]"
-                    value={typed}
-                    onChange={(event) => type(event.target.value)}
-                    onBlur={() => setTyped(value)}
+                    value={value}
+                    aria-invalid={isWrong || undefined}
+                    aria-describedby={isWrong ? id : undefined}
+                    onFocus={() => setTyping(true)}
+                    onChange={(event) => onChange(event.target.value)}
+                    onBlur={finish}
                 />
             </span>
+            {isWrong && (
+                <span id={id} role="alert" className="text-[13px] text-destructive">
+                    {t('A code looks like :code', { code: '#2b59f5' })}
+                </span>
+            )}
         </div>
     );
 }
@@ -244,7 +268,7 @@ function Preview({ brand }: { brand: Brand }) {
                 fontFamily: FAMILY[brand.font],
             }}
         >
-            {brand.logo && <img src={brand.logo} alt="" className="max-h-9 max-w-40" />}
+            {brand.logo && <img src={brand.logo} alt="" className="h-9 max-w-40 object-contain" />}
             <p className="text-2xl font-semibold tracking-tight">{t('This is how a heading looks')}</p>
             <p>{t('And this is a text below it, with a color for the things that matter.')}</p>
             <span className="flex gap-2">

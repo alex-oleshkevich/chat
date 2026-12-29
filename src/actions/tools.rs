@@ -913,7 +913,8 @@ async fn edit_artifact(
     Ok(json!({ "artifact": found.uid, "version": number, "shown_to_person": true }))
 }
 
-/// Keep one fact for future chats. Use it only when the person asks to remember something or agrees to it. In a folder it is
+/// Keep one fact for future chats. Use it only when the person asks to remember something or agrees to it, and not for what
+/// the memory already says. In a folder it is
 /// kept for the chats of this folder and cannot be kept for all chats from there; the person can write it into the settings,
 /// "Instructions and memory", themselves.
 #[ai::tool(sequential)]

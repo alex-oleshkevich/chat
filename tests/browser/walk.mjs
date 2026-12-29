@@ -858,6 +858,25 @@ await step('sheet', async () => {
     await page.getByText('205').first().waitFor();
     await answersDone();
     await check('sheet');
+
+    const cells = page.locator('aside tbody tr');
+    const count = cells.nth(1).locator('td').nth(2);
+    await count.dblclick();
+    await page.getByLabel('C2').fill('ten');
+    await page.getByLabel('C2').press('Enter');
+    assert.equal(await cells.nth(3).locator('td').nth(3).innerText(), '#VALUE!');
+    await page.locator('aside').getByRole('button', { name: 'Close', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+    await count.dblclick();
+    await page.getByLabel('C2').fill('1,000');
+    await page.getByLabel('C2').press('Enter');
+    await page.getByRole('button', { name: 'Save', exact: true }).click();
+    await page.getByText('12,580').waitFor();
+    const [file] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('aside').getByRole('button', { name: 'Download' }).click(),
+    ]);
+    assert.equal(file.suggestedFilename(), 'Fair prices.xlsx');
 });
 
 await step('card', async () => {

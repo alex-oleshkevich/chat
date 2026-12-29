@@ -58,6 +58,9 @@ impl Memory {
 pub async fn add(user: &User, seat: &Seat, line: &str) -> laravel::Result<()> {
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     laravel::abort_if(line.is_empty(), 422)?;
+    if holds(&Memory::of(user, seat).await?.text, &line) {
+        return Ok(());
+    }
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let most = MOST as i64;
 
@@ -75,6 +78,17 @@ pub async fn add(user: &User, seat: &Seat, line: &str) -> laravel::Result<()> {
     }
 
     Ok(())
+}
+
+/// An answer written anew remembers the same thing again.
+pub fn holds(text: &str, line: &str) -> bool {
+    let bare = |line: &str| {
+        line.trim_start_matches(|sign: char| sign.is_whitespace() || "-*•".contains(sign))
+            .trim_end_matches(|sign: char| sign.is_whitespace() || sign == '.')
+            .to_lowercase()
+    };
+
+    text.lines().any(|known| bare(known) == bare(line))
 }
 
 /// Takes these words out of the memory. They must stand there once, so that nothing else goes with them.
@@ -164,6 +178,18 @@ fn told(instructions: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_same_line_is_known_in_any_dress() {
+        let text = "- Любит зелёный чай.\n* Has a cat";
+
+        for known in ["любит зелёный чай", "Любит зелёный чай.", "- Has a cat"] {
+            assert!(holds(text, known), "{known}");
+        }
+        for new in ["Любит чай", "Has a cat, Tom"] {
+            assert!(!holds(text, new), "{new}");
+        }
+    }
 
     #[test]
     fn forgetting_takes_only_what_was_named() {

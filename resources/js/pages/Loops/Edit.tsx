@@ -50,12 +50,14 @@ function emptyDraft(skill: EditProps['skill']): Draft {
 const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item, timezone: TIMEZONE } : item);
 
 export default function EditLoop({ item, models, text, skill }: EditProps) {
-    const [draft, setDraft] = useState<Draft | undefined>(
+    const [begun] = useState<Draft | undefined>(() =>
         item ? byLocalClock(item) : skill ? emptyDraft(skill) : undefined,
     );
+    const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
     const title = item ? item.title : t('New task');
+    const isChanged = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null));
 
     async function attempt(name: string, work: () => Promise<void>) {
         setBusy(name);
@@ -95,9 +97,10 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         return uid;
     }
 
-    const turnOn = (event: FormEvent) => {
+    // A task that is off stays off, its page has the button to turn it on.
+    const submit = (event: FormEvent) => {
         event.preventDefault();
-        void attempt('save', async () => router.visit(`/loops/${await save(true)}`));
+        void attempt('save', async () => router.visit(`/loops/${await save(!item || item.state === 'on')}`));
     };
     const rehearse = () =>
         attempt('rehearse', async () => {
@@ -110,7 +113,7 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
         <>
             <Head title={title} />
             <Bar>
-                <Back to={{ href: '/loops', name: t('Tasks') }} />
+                <Back to={{ href: '/loops', name: t('Tasks') }} unsaved={isChanged && !busy} />
                 <h1 className="flex min-w-0 flex-1 items-center gap-2 text-[15px] tracking-tight">
                     <span className="truncate font-semibold">{title}</span>
                 </h1>
@@ -153,12 +156,12 @@ export default function EditLoop({ item, models, text, skill }: EditProps) {
                         </form>
                     )}
                     {draft && (
-                        <form className="flex flex-col" onSubmit={turnOn}>
+                        <form className="flex flex-col" onSubmit={submit}>
                             <Fields draft={draft} models={models} onChange={setDraft} />
                             <div className="mt-6 flex flex-wrap items-center gap-2">
                                 <Button type="submit" disabled={busy !== undefined}>
                                     {busy === 'save' && <Spinner />}
-                                    {item?.state === 'on' ? t('Save') : t('Turn on')}
+                                    {item ? t('Save') : t('Turn on')}
                                 </Button>
                                 <Button
                                     type="button"

@@ -5,6 +5,7 @@ use app::actions::{connectors, plans, web};
 use app::models::{Seat, User};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use calamine::{Data, Reader};
 use laravel::db;
 use laravel::http::client;
 use laravel::testing::TestResponse;
@@ -130,6 +131,48 @@ async fn share(app: &Application, user: &User, artifact: &str, access: &str) -> 
         .json();
 
     changed["artifact"]["token"].as_str().unwrap_or_default().to_owned()
+}
+
+#[laravel::test]
+async fn a_service_needs_no_name(app: Application) {
+    let user = person("ann@example.com").await;
+
+    let refused = app
+        .post("/connections")
+        .acting_as(&user)
+        .json(json!({ "url": "http://localhost/mcp", "name": "" }))
+        .await
+        .assert_unprocessable()
+        .json();
+
+    assert!(refused["errors"]["name"].is_null(), "{refused}");
+}
+
+#[laravel::test]
+async fn a_table_leaves_with_its_results(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let sheet = json!({ "sheets": [{ "name": "Prices", "rows": [["Mug", 2, "=B1*10"]] }] }).to_string();
+    let wish = json!({ "kind": "sheet", "title": "Prices", "content": sheet });
+    let uid = start_chat(&app, &user, &format!("please create_artifact {wish}")).await;
+    let artifact = settled(&app, &user, &uid).await[1]["artifacts"][0]["uid"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let download = async |counted: Value| {
+        app.post(format!("/artifacts/{artifact}/download"))
+            .acting_as(&user)
+            .json(json!({ "version": 1, "counted": counted }))
+            .await
+    };
+
+    let file = download(json!([[[null, null, 20]]])).await.assert_ok().bytes().to_vec();
+    let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(file)).unwrap();
+    assert_eq!(
+        book.worksheet_range("Prices").unwrap().get((0, 2)),
+        Some(&Data::Float(20.0))
+    );
+    download(json!("nothing")).await.assert_unprocessable();
 }
 
 #[laravel::test]

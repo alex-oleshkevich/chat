@@ -45,8 +45,22 @@ export default function Enter({ joining, clerk_key, signup_open }: EnterProps) {
 const flat = {
     elements: {
         rootBox: { width: '100%' },
-        cardBox: { width: '100%', overflow: 'visible', boxShadow: 'none', border: 'none', borderRadius: 0 },
-        card: { padding: 0, overflow: 'visible', boxShadow: 'none', border: 'none', borderRadius: 0 },
+        cardBox: {
+            width: '100%',
+            background: 'none',
+            overflow: 'visible',
+            boxShadow: 'none',
+            border: 'none',
+            borderRadius: 0,
+        },
+        card: {
+            padding: 0,
+            background: 'none',
+            overflow: 'visible',
+            boxShadow: 'none',
+            border: 'none',
+            borderRadius: 0,
+        },
         header: { alignItems: 'flex-start', textAlign: 'start' as const },
         headerTitle: { fontSize: '28px', lineHeight: 1.25, letterSpacing: '-0.02em' },
         footer: { background: 'none', marginTop: '1.5rem' },

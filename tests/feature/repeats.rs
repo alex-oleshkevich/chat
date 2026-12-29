@@ -412,6 +412,27 @@ async fn words_become_a_plan(app: Application) {
 }
 
 #[laravel::test]
+async fn a_skill_saved_as_it_was_makes_no_version(app: Application) {
+    let user = person("ann@example.com").await;
+    let mut skill = json!({ "title": "Letters", "about": "", "instructions": "Write briefly", "fields": [] });
+    let made: Value = app
+        .post("/skills")
+        .acting_as(&user)
+        .json(&skill)
+        .await
+        .assert_ok()
+        .json();
+    let page = format!("/skills/{}", made["uid"].as_str().unwrap());
+
+    for (instructions, number) in [("Write briefly", 1), ("Write at length", 2)] {
+        skill["instructions"] = json!(instructions);
+        app.put(&page).acting_as(&user).json(&skill).await.assert_ok();
+        let list = app.get("/skills/list").acting_as(&user).await.assert_ok().json();
+        assert_eq!(list[0]["number"], number, "{instructions}");
+    }
+}
+
+#[laravel::test]
 async fn a_skill_guides_the_answer_and_stays_out_of_the_question(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
@@ -520,6 +541,9 @@ async fn a_line_from_a_chat_is_not_lost_under_an_open_page(app: Application) -> 
         .json(json!({ "text": "Has a parrot", "instructions": "", "updated_at": open_page }))
         .await
         .assert_status(409);
+    assert_eq!(Memory::of(&user, &seat).await?.text, "Has a cat\nHas a dog");
+
+    memory::add(&user, &seat, "has a cat.").await?;
     assert_eq!(Memory::of(&user, &seat).await?.text, "Has a cat\nHas a dog");
 
     memory::forget(&user, &seat, "Has a cat").await?;

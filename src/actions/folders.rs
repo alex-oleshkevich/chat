@@ -42,6 +42,9 @@ impl FolderMemory {
 pub async fn remember(folder_id: i64, line: &str) -> laravel::Result<()> {
     let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
     laravel::abort_if(line.is_empty(), 422)?;
+    if memory::holds(&FolderMemory::of(folder_id).await?.text, &line) {
+        return Ok(());
+    }
     let (now, most) = (now_ms(), MOST as i64);
 
     let added = db::query!(

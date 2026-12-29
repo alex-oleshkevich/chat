@@ -1,19 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { t } from '@/lib/i18n';
-import type { FormulaParser } from 'fast-formula-parser';
+import { calculator, hasFormulas, isFormula, useFormulas, type Book, type Cell } from '@/lib/formulas';
+import { locale, t } from '@/lib/i18n';
 import { cn } from 'cn';
-
-type Cell = string | number | boolean | null;
-
-interface Book {
-    sheets: { name: string; rows: Cell[][] }[];
-}
 
 interface SheetProps {
     content: string;
+    /** Every change, before it is saved. */
     onChange?: (content: string) => void;
+    /** There is something to save. */
+    onSave?: () => void;
 }
 
 function letters(column: number): string {
@@ -22,81 +19,36 @@ function letters(column: number): string {
         : letters(Math.floor(column / 26) - 1) + String.fromCharCode(65 + (column % 26));
 }
 
-function useFormulas(needed: boolean) {
-    const [Parser, setParser] = useState<{ make: typeof FormulaParser }>();
-    useEffect(() => {
-        if (needed) {
-            void import('fast-formula-parser').then((module) => setParser({ make: module.default }));
-        }
-    }, [needed]);
+function shown(value: Cell | Error) {
+    if (value instanceof Error) {
+        return value.name;
+    }
 
-    return Parser?.make;
+    return typeof value === 'number' ? value.toLocaleString(locale(), { maximumFractionDigits: 6 }) : written(value);
 }
 
-const isFormula = (cell: Cell | undefined): cell is string => typeof cell === 'string' && cell.startsWith('=');
+const usesComma = () => (1.5).toLocaleString(locale()).includes(',');
 
-/** Counts formulas on demand; a cell that refers to itself shows a mark instead of hanging. */
-function calculator(book: Book, Parser: typeof FormulaParser | undefined) {
-    const done = new Map<string, Cell>();
-    const read = (sheet: string, row: number, column: number): Cell => {
-        const cell = book.sheets.find((item) => item.name === sheet)?.rows[row - 1]?.[column - 1] ?? null;
-        if (!isFormula(cell) || !Parser) {
-            return cell;
-        }
-        const key = `${sheet}!${row}:${column}`;
-        if (!done.has(key)) {
-            done.set(key, '↻');
-            try {
-                const value: unknown = parser?.parse(cell.slice(1), { sheet, row, col: column });
-                done.set(key, value instanceof Error ? value.message : (value as Cell));
-            } catch {
-                done.set(key, '#ERROR!');
-            }
-        }
-
-        return done.get(key) ?? null;
-    };
-    const parser =
-        Parser &&
-        new Parser({
-            onCell: ({ sheet, row, col }) => read(sheet, row, col),
-            onRange: ({ sheet, from, to }) => {
-                const rows = book.sheets.find((item) => item.name === sheet)?.rows.length ?? 0;
-                const values: Cell[][] = [];
-                for (let row = from.row; row <= Math.min(to.row, rows); row++) {
-                    values.push([]);
-                    for (let column = from.col; column <= Math.min(to.col, 200); column++) {
-                        values[values.length - 1].push(read(sheet, row, column));
-                    }
-                }
-
-                return values;
-            },
-        });
-
-    return read;
-}
-
-function shown(value: Cell) {
-    return typeof value === 'number' ? (Math.round(value * 1e6) / 1e6).toLocaleString() : String(value ?? '');
+/** A cell as a person writes it. */
+function written(cell: Cell) {
+    return typeof cell === 'number' && usesComma() ? String(cell).replace('.', ',') : String(cell ?? '');
 }
 
 function typed(text: string): Cell {
-    const number = Number(text.replace(',', '.'));
+    const words = text.trim();
+    const [grouped, gap] = usesComma()
+        ? [/^-?\d{1,3}(\s\d{3})+([.,]\d+)?$/, /\s/g]
+        : [/^-?\d{1,3}(,\d{3})+(\.\d+)?$/, /,/g];
+    const number = Number((grouped.test(words) ? words.replaceAll(gap, '') : words).replace(',', '.'));
 
-    return text.trim() !== '' && !Number.isNaN(number) ? number : text || null;
+    return words !== '' && !Number.isNaN(number) ? number : text || null;
 }
 
-export function Sheet({ content, onChange }: SheetProps) {
+export function Sheet({ content, onChange, onSave }: SheetProps) {
     const [book, setBook] = useState(() => JSON.parse(content) as Book);
     const [open, setOpen] = useState(0);
     const [editing, setEditing] = useState<[number, number]>();
-    const [changed, setChanged] = useState(false);
-    const hasFormulas = useMemo(
-        () => book.sheets.some((sheet) => sheet.rows.some((row) => row.some(isFormula))),
-        [book],
-    );
-    const Parser = useFormulas(hasFormulas);
+    const Parser = useFormulas(useMemo(() => hasFormulas(book), [book]));
     const read = useMemo(() => calculator(book, Parser), [book, Parser]);
 
     const sheet = book.sheets[open] ?? book.sheets[0];
@@ -104,7 +56,7 @@ export function Sheet({ content, onChange }: SheetProps) {
 
     function put(row: number, column: number, text: string) {
         setEditing(undefined);
-        if (text === String(sheet.rows[row][column] ?? '')) {
+        if (!onChange || text === written(sheet.rows[row][column] ?? null)) {
             return;
         }
         const sheets = book.sheets.map((item) =>
@@ -121,8 +73,9 @@ export function Sheet({ content, onChange }: SheetProps) {
                   }
                 : item,
         );
-        setBook({ ...book, sheets });
-        setChanged(true);
+        const next = { ...book, sheets };
+        setBook(next);
+        onChange(JSON.stringify(next));
     }
 
     return (
@@ -164,6 +117,7 @@ export function Sheet({ content, onChange }: SheetProps) {
                                             className={cn(
                                                 'h-8 max-w-80 min-w-20 truncate border-e border-b px-3',
                                                 typeof value === 'number' && 'text-end',
+                                                value instanceof Error && 'text-end text-destructive',
                                                 row === 0 && 'font-semibold',
                                                 active && 'p-0',
                                             )}
@@ -173,7 +127,7 @@ export function Sheet({ content, onChange }: SheetProps) {
                                                 <input
                                                     autoFocus
                                                     aria-label={`${letters(column)}${row + 1}`}
-                                                    defaultValue={String(cell ?? '')}
+                                                    defaultValue={written(cell)}
                                                     className="h-8 w-full min-w-28 bg-brand-soft px-3 outline-2 outline-brand"
                                                     onBlur={(event) => put(row, column, event.target.value)}
                                                     onKeyDown={(event) => {
@@ -208,20 +162,14 @@ export function Sheet({ content, onChange }: SheetProps) {
                     </Button>
                 ))}
                 <span className="flex-1" />
-                {onChange && !changed && (
+                {onChange && !onSave && (
                     <span className="px-2 text-[13px] text-muted-foreground">
                         <span className="pointer-coarse:hidden">{t('Double click changes a cell')}</span>
                         <span className="hidden pointer-coarse:inline">{t('Tap a cell twice to change it')}</span>
                     </span>
                 )}
-                {changed && (
-                    <Button
-                        size="sm"
-                        onClick={() => {
-                            onChange?.(JSON.stringify(book));
-                            setChanged(false);
-                        }}
-                    >
+                {onSave && (
+                    <Button size="sm" disabled={!onChange} onClick={onSave}>
                         {t('Save')}
                     </Button>
                 )}

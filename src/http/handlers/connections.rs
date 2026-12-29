@@ -28,13 +28,11 @@ pub struct Opened {
 #[validate(authenticated)]
 pub struct ConnectionForm {
     #[validate(max_length(60))]
-    #[serde(default)]
-    name: String,
+    name: Option<String>,
     #[validate(required, max_length(1000))]
     url: String,
     #[validate(max_length(40))]
-    #[serde(default)]
-    icon: String,
+    icon: Option<String>,
     #[validate(max_length(4000))]
     key: Option<String>,
     #[validate(max_length(100))]
@@ -141,9 +139,9 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<ConnectionForm>
         &user,
         &seat,
         NewConnection {
-            name: &form.name,
+            name: form.name.as_deref().unwrap_or_default(),
             url: &form.url,
-            icon: &form.icon,
+            icon: form.icon.as_deref().unwrap_or_default(),
             key: key.as_deref(),
             header: header.as_deref(),
         },

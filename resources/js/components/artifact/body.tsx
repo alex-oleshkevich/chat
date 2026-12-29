@@ -13,9 +13,10 @@ interface ArtifactBodyProps {
     raw: string;
     frameClass?: string;
     onChange?: (content: string) => void;
+    onSave?: () => void;
 }
 
-export function ArtifactBody({ artifact, raw, frameClass, onChange }: ArtifactBodyProps) {
+export function ArtifactBody({ artifact, raw, frameClass, onChange, onSave }: ArtifactBodyProps) {
     switch (artifact.kind) {
         case 'page':
         case 'drawing':
@@ -29,7 +30,7 @@ export function ArtifactBody({ artifact, raw, frameClass, onChange }: ArtifactBo
                 </div>
             );
         case 'sheet':
-            return <Sheet key={raw} content={artifact.content} onChange={onChange} />;
+            return <Sheet key={raw} content={artifact.content} onChange={onChange} onSave={onSave} />;
         case 'diagram':
             return (
                 <div className="grid size-full overflow-auto rounded-xl bg-card p-6 shadow-hairline *:my-auto">

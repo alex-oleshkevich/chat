@@ -8,6 +8,7 @@ use docx_rs::{
 use laravel::lang;
 use laravel::prelude::*;
 use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
+use rust_xlsxwriter::Formula;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use typst_as_lib::TypstEngine;
@@ -58,11 +59,15 @@ async fn made(job: Job, content: String) -> laravel::Result<Vec<u8>> {
     )
 }
 
-pub async fn xlsx(content: String) -> laravel::Result<Vec<u8>> {
-    made(Job::Excel, content).await
+/// What the formulas of every sheet gave, row by row, in the places of their cells.
+pub type Counted = Vec<Vec<Vec<Value>>>;
+
+pub async fn xlsx(content: String, counted: Counted) -> laravel::Result<Vec<u8>> {
+    made(Job::Excel, serde_json::to_string(&(content, counted))?).await
 }
 
-pub fn write_xlsx(content: &str) -> laravel::Result<Vec<u8>> {
+/// A formula nobody has counted stays blank until a program for tables opens the file: a preview would show a false zero.
+pub fn write_xlsx(content: &str, counted: &Counted) -> laravel::Result<Vec<u8>> {
     let bold = rust_xlsxwriter::Format::new().set_bold();
     let mut book = rust_xlsxwriter::Workbook::new();
 
@@ -90,7 +95,16 @@ pub fn write_xlsx(content: &str) -> laravel::Result<Vec<u8>> {
                         sheet.write(row, column, *value)?;
                     }
                     Value::String(text) if text.starts_with('=') => {
-                        sheet.write_formula(row, column, text.as_str())?;
+                        let result = match counted
+                            .get(index)
+                            .and_then(|rows| rows.get(row as usize)?.get(usize::from(column)))
+                        {
+                            Some(Value::String(text)) => text.clone(),
+                            Some(Value::Null) | None => String::new(),
+                            Some(Value::Bool(value)) => value.to_string().to_uppercase(),
+                            Some(value) => value.to_string(),
+                        };
+                        sheet.write_formula(row, column, Formula::new(text).set_result(result))?;
                     }
                     Value::String(text) if row == 0 => {
                         sheet.write_with_format(row, column, text, &bold)?;
@@ -131,7 +145,7 @@ pub async fn artifact(artifact: &Artifact, format: &str) -> laravel::Result<(Vec
 
     Ok(match (artifact.kind, format) {
         (ArtifactKind::Sheet, "json") => (content.into_bytes(), "json"),
-        (ArtifactKind::Sheet, _) => (xlsx(content).await?, "xlsx"),
+        (ArtifactKind::Sheet, _) => (xlsx(content, Counted::new()).await?, "xlsx"),
         (ArtifactKind::Document, "docx") => (docx(content).await?, "docx"),
         (ArtifactKind::Document, "pdf") => (pdf(content).await?, "pdf"),
         (ArtifactKind::Document, _) => (content.into_bytes(), "md"),
@@ -772,7 +786,9 @@ mod tests {
     #[test]
     fn numbers_stay_numbers_and_formulas_stay_formulas() {
         let content = r#"{"sheets":[{"name":"Цены/2026","rows":[["Товар","Цена","Итог"],["Кружка",12.5,"=B2*10"]]}]}"#;
-        let mut book = calamine::open_workbook_auto_from_rs(Cursor::new(write_xlsx(content).unwrap())).unwrap();
+        let counted = vec![vec![vec![], vec![Value::Null, Value::Null, Value::from(125)]]];
+        let mut book =
+            calamine::open_workbook_auto_from_rs(Cursor::new(write_xlsx(content, &counted).unwrap())).unwrap();
         let name = book.sheet_names()[0].clone();
 
         assert_eq!(name, "Цены 2026");
@@ -783,6 +799,10 @@ mod tests {
         assert_eq!(
             book.worksheet_formula(&name).unwrap().get_value((1, 2)).unwrap(),
             "B2*10"
+        );
+        assert_eq!(
+            book.worksheet_range(&name).unwrap().get((1, 2)),
+            Some(&Data::Float(125.0))
         );
     }
 

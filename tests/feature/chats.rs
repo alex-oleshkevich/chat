@@ -1,4 +1,4 @@
-use crate::support::{bill, connect_model, person, settled, start_chat};
+use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
 use app::actions::{answers, upkeep};
 use app::models::User;
 use app::support::clock::now_ms;
@@ -147,6 +147,58 @@ async fn an_answer_that_hits_the_limit_says_so(app: Application) {
 
     let uid = start_chat(&app, &user, "cut this").await;
     assert_eq!(settled(&app, &user, &uid).await[1]["status"], "truncated");
+}
+
+#[laravel::test]
+async fn a_question_may_be_only_a_file(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let file: Value = app
+        .post("/files")
+        .acting_as(&user)
+        .attach("file", Attachment::from_data(b"Forty cups".to_vec(), "note.txt"))
+        .await
+        .assert_ok()
+        .json();
+
+    let chat: Value = app
+        .post("/chats")
+        .acting_as(&user)
+        .json(json!({ "client_id": "client-file", "content": "", "files": [file["uid"]] }))
+        .await
+        .assert_ok()
+        .json();
+
+    let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
+    assert_eq!(messages[0]["files"][0]["name"], "note.txt");
+    assert_eq!(messages[1]["status"], "done");
+}
+
+#[laravel::test]
+async fn another_model_answers_once_and_the_chat_keeps_its_own(app: Application) {
+    let user = person("ann@example.com").await;
+    let own = connect_model().await;
+    let other = add_model("other-model", "chat").await;
+    let uid = start_chat(&app, &user, "First wording").await;
+    let answer = settled(&app, &user, &uid).await[1]["id"].clone();
+    app.patch(format!("/c/{uid}"))
+        .acting_as(&user)
+        .json(json!({ "model_id": own }))
+        .await
+        .assert_status(204);
+
+    app.post(format!("/c/{uid}/messages/{answer}/answers"))
+        .acting_as(&user)
+        .json(json!({ "model_id": other }))
+        .await
+        .assert_status(204);
+
+    assert_eq!(settled(&app, &user, &uid).await[1]["model_name"], "other-model");
+    let kept = db::query!("SELECT model_id FROM chats WHERE uid = {uid}")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(kept, Some(own));
 }
 
 #[laravel::test]
