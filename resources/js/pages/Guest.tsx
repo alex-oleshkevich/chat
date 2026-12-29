@@ -21,6 +21,8 @@ interface Shown extends Pick<
     'id' | 'role' | 'content' | 'author' | 'model_name' | 'created_at' | 'files' | 'sources' | 'artifacts'
 > {
     hidden_files: number;
+    /** A report on a research, which may link only to its sources. */
+    is_report: boolean;
     cards: Card[];
 }
 
@@ -82,7 +84,17 @@ export default function Guest({ token, chat, messages }: GuestProps) {
                         </article>
                     ) : (
                         <article key={message.id} className="flex flex-col gap-2">
-                            {message.content && <Markdown text={message.content} growing={false} />}
+                            {message.content && (
+                                <Markdown
+                                    text={message.content}
+                                    growing={false}
+                                    links={
+                                        message.is_report
+                                            ? message.sources.map((source) => source.url).join('\n')
+                                            : undefined
+                                    }
+                                />
+                            )}
                             <Files files={message.files} base={base} />
                             {message.cards.map((card, index) => (
                                 <CardView key={index} card={card} files={`${base}/files`} />

@@ -180,34 +180,6 @@ async fn only_a_model_that_can_think_is_asked_to(app: Application) -> laravel::R
     Ok(())
 }
 
-#[laravel::test]
-async fn a_research_needs_a_model_that_can_search(app: Application) -> laravel::Result<()> {
-    let user = person("ann@example.com").await;
-    let model = connect_model().await;
-    db::query!("UPDATE ai_models SET uses_tools = 0 WHERE id = {model}")
-        .update()
-        .await?;
-
-    ask(&app, &user, "Compare kilns", "research").await.assert_status(409);
-
-    db::query!("UPDATE ai_models SET uses_tools = 1 WHERE id = {model}")
-        .update()
-        .await?;
-    db::query!("INSERT INTO model_roles (role, model_id) VALUES ('search', {model})")
-        .insert()
-        .await?;
-    let chat: Value = ask(&app, &user, "Compare two kilns", "research")
-        .await
-        .assert_ok()
-        .json();
-    let messages = settled(&app, &user, chat["uid"].as_str().unwrap()).await;
-    assert_eq!(
-        (&messages[0]["depth"], &messages[1]["status"]),
-        (&json!("research"), &json!("done"))
-    );
-    Ok(())
-}
-
 /// What the computer sends back: an archive in base64 between the marks of the stream.
 fn parcel(parts: &[(&str, &[u8])]) -> String {
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));

@@ -5,7 +5,7 @@ use laravel::prelude::*;
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
     answers, api, artifacts, chats, choices, comparisons, connections, consents, differences, exports, files, folders,
-    loops, messages, notices, picks, screens, search, skills, timezones, voice,
+    loops, messages, notices, picks, researches, screens, search, skills, timezones, voice,
 };
 use crate::http::handlers::{attention, drafts, queue};
 
@@ -68,6 +68,15 @@ pub fn routes(route: &mut Router) {
                         .middleware(LimitUploads::megabytes(6));
                     route.post("/chats/{uid}/messages/{id}/voice", voice::show);
                 });
+
+            route
+                .get("/research/offer", researches::show)
+                .middleware(Throttle::per_minute(120).bucket("research"));
+            route
+                .post("/research/plan", researches::store)
+                .middleware(Timeout::after(1.minutes()))
+                .middleware(Throttle::per_minute(20).bucket("outlines"));
+            route.post("/chats/{uid}/messages/{id}/report", researches::update);
 
             route.post("/folders", api::store_folder);
             route.put("/folders/{id}", api::update_folder);

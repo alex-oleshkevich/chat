@@ -40,6 +40,7 @@ pub mod profit;
 pub mod push;
 pub mod queue;
 pub mod reports;
+pub mod researches;
 pub mod skill_links;
 pub mod skills;
 pub mod small;

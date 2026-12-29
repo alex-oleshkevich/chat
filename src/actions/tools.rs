@@ -12,7 +12,6 @@ use crate::actions::asks::{self, Ask, Row};
 use crate::actions::cadence::Cadence;
 use crate::actions::cards::{self, Drawn};
 use crate::actions::charges::Work;
-use crate::actions::chats::Depth;
 use crate::actions::choices;
 use crate::actions::connections::{self, Sessions};
 use crate::actions::exports;
@@ -21,6 +20,7 @@ use crate::actions::folders::{self, FolderMemory, Place};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
+use crate::actions::researches::Errand;
 use crate::actions::videos::{self, Scene};
 use crate::actions::{code, computers, files, forms, memory, skills, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
@@ -39,7 +39,8 @@ pub struct Desk {
     pub chat_id: i64,
     pub answer_id: i64,
     pub web: bool,
-    pub depth: Depth,
+    /// The search for a research. It has its own few tools and sees less.
+    pub errand: Option<Arc<Errand>>,
     /// The chat leaves no trace, so the memory, other chats and tasks are out of reach.
     pub temporary: bool,
     pub rehearsal: bool,
@@ -72,6 +73,15 @@ impl Desk {
     }
 
     pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
+        // Pages of strangers are read here, so nothing that knows the person or can act is within reach.
+        if self.errand.is_some() {
+            let mut tools = ai::tools![web_search, read_page, read_file, keep_finding];
+            if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
+                tools = tools.with(read_earlier::tool());
+            }
+
+            return Ok((tools, Labels::new()));
+        }
         if self.reads_only {
             return self.with_services(self.lookups().await?).await;
         }
@@ -89,9 +99,6 @@ impl Desk {
         // A task whose words name a schedule would plan itself again on every run.
         if !self.unattended && keeps {
             tools = tools.with(plan_loop::tool());
-        }
-        if self.depth == Depth::Research {
-            tools = tools.with(keep_finding::tool());
         }
         if !self.rehearsal && computers::available(self.user.id).await? {
             tools = tools.with(run_code::tool());
@@ -210,7 +217,7 @@ impl Desk {
                 (_, Some(uid), Some(id)) => format!("{site}/c/{uid}?at={id}"),
                 _ => continue,
             };
-            let number = note_source(self.answer_id, &url, &find.title, &find.text).await?;
+            let number = note_source(self.answer_id, &url, &find.title, &find.text, false).await?;
             places.push(json!({ "source": number, "name": find.title, "file": find.file_uid, "text": find.text }));
         }
 
@@ -262,7 +269,7 @@ impl Desk {
     /// only addresses that were written somewhere are opened. A file of its own program is not such a place, and neither
     /// are the words of a taken skill that came into a question or a task: from a set of them the model could spell.
     async fn may_open(&self, url: &str) -> laravel::Result<bool> {
-        if !self.has_strange_words().await? {
+        if self.errand.is_none() && !self.has_strange_words().await? {
             return Ok(true);
         }
         let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
@@ -348,8 +355,9 @@ fn piece(text: &str, from: usize) -> (String, Option<usize>) {
     (part, (text.chars().count() > next).then_some(next))
 }
 
-async fn note_source(message_id: i64, url: &str, title: &str, text: &str) -> laravel::Result<i64> {
+async fn note_source(message_id: i64, url: &str, title: &str, text: &str, opened: bool) -> laravel::Result<i64> {
     let now = now_ms();
+    let opened_at = opened.then_some(now);
 
     db::transaction(async |_| {
         let known = db::query!("SELECT number FROM sources WHERE message_id = {message_id} AND url = {url}")
@@ -362,6 +370,12 @@ async fn note_source(message_id: i64, url: &str, title: &str, text: &str) -> lar
             )
             .update()
             .await?;
+            db::query!(
+                "UPDATE sources SET opened_at = {opened_at}
+                 WHERE message_id = {message_id} AND number = {number} AND {opened_at} IS NOT NULL"
+            )
+            .update()
+            .await?;
 
             return Ok(number);
         }
@@ -371,8 +385,8 @@ async fn note_source(message_id: i64, url: &str, title: &str, text: &str) -> lar
             .await?
             .unwrap_or(1);
         db::query!(
-            "INSERT INTO sources (message_id, number, url, title, text, read_at)
-             VALUES ({message_id}, {number}, {url}, {title}, {text}, {now})"
+            "INSERT INTO sources (message_id, number, url, title, text, read_at, opened_at)
+             VALUES ({message_id}, {number}, {url}, {title}, {text}, {now}, {opened_at})"
         )
         .insert()
         .await?;
@@ -416,10 +430,16 @@ async fn web_search(
     #[validate(max_length(400))]
     query: String,
 ) -> laravel::Result<Value> {
+    if agent.desk.errand.as_ref().is_some_and(|errand| !errand.takes_search()) {
+        laravel::abort!(
+            422,
+            "No searches are left. Note what you know with keep_finding and finish."
+        );
+    }
     let found = media::search(&agent.desk.work("search"), &query).await?;
     let mut pages = Vec::new();
     for page in found.iter().filter(|page| !page.text.trim().is_empty()) {
-        let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text).await?;
+        let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text, false).await?;
         let text: String = page.text.chars().take(4_000).collect();
         pages.push(json!({ "source": number, "title": page.title, "url": page.url, "text": text }));
     }
@@ -448,7 +468,7 @@ async fn read_page(
         );
     }
     let page = web::read_page(&url).await?;
-    let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text).await?;
+    let number = note_source(agent.desk.answer_id, &page.url, &page.title, &page.text, true).await?;
     let (text, next) = piece(&page.text, from.unwrap_or(0) as usize);
 
     Ok(json!({ "source": number, "title": page.title, "url": page.url, "text": text, "continue_from": next }))
@@ -457,6 +477,10 @@ async fn read_page(
 /// Keep what one part of the research has shown. Pages read long ago are taken away from you, and these notes stay.
 #[ai::tool]
 async fn keep_finding(
+    agent: &ChatAgent,
+    /// The number of the part, starting with 1.
+    #[validate(min = 1, max = 20)]
+    part: Option<u32>,
     /// The part of the question, in a few words, in the person's language.
     #[validate(max_length(120))]
     title: String,
@@ -464,7 +488,11 @@ async fn keep_finding(
     #[validate(max_length(6000))]
     finding: String,
 ) -> laravel::Result<Value> {
-    Ok(json!({ "kept": title, "letters": finding.chars().count() }))
+    if let Some(errand) = &agent.desk.errand {
+        errand.keep(part.map(i64::from), &title, &finding).await?;
+    }
+
+    Ok(json!({ "kept": title }))
 }
 
 /// Run a Python program to count, analyse files of this chat and make files: tables, charts, documents. Prefer it to
@@ -547,6 +575,9 @@ async fn read_file(
     /// The character to start from.
     from: Option<u32>,
 ) -> laravel::Result<Value> {
+    if agent.desk.errand.is_some() && !files::is_in_chat(agent.desk.chat_id, &file).await? {
+        laravel::abort!(404, "There is no such file in this chat.");
+    }
     let file = agent.desk.file(&file).await?;
     let Some(text) = &file.text else {
         let id = file.id;

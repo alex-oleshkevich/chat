@@ -126,21 +126,39 @@ pub async fn for_prompt(chat_id: i64) -> laravel::Result<String> {
     .await?;
     let (instructions, text) = found.unwrap_or_default();
 
+    Ok(told(&instructions, &text))
+}
+
+/// The same for a chat that is about to begin.
+pub async fn for_new_chat(user: &User, seat: &Seat) -> laravel::Result<String> {
+    let (user_id, workspace_id) = (user.id, seat.workspace_id);
+    let found = db::query!(
+        "SELECT m.instructions, CASE WHEN u.memory_on THEN m.text ELSE '' END AS text
+         FROM memories m JOIN users u ON u.id = m.user_id WHERE m.user_id = {user_id} AND m.workspace_id = {workspace_id}"
+    )
+    .select_one_as::<(String, String)>()
+    .await?;
+    let (instructions, text) = found.unwrap_or_default();
+
+    Ok(told(&instructions, &text))
+}
+
+fn told(instructions: &str, text: &str) -> String {
     let mut prompt = String::new();
     if !instructions.trim().is_empty() {
         prompt.push_str(
             "\n\nHow the person wants to be answered in every chat. The rules of the folder and what they say in this chat go first:\n",
         );
-        prompt.push_str(&instructions);
+        prompt.push_str(instructions);
     }
     if !text.trim().is_empty() {
         prompt.push_str(
             "\n\nWhat the person keeps in the memory for all chats. Use it when it matters and do not repeat it back:\n",
         );
-        prompt.push_str(&text);
+        prompt.push_str(text);
     }
 
-    Ok(prompt)
+    prompt
 }
 
 #[cfg(test)]

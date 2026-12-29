@@ -1,9 +1,15 @@
+import type { Message } from '@/types';
+
 export interface Source {
     url: string;
     title: string;
     text: string;
     read_at: number;
 }
+
+/** The only addresses a report may link to, one in a line. Other answers link anywhere. */
+export const linksIn = ({ research, sources }: Message) =>
+    research ? sources.map(({ url }) => url).join('\n') : undefined;
 
 const wordsOf = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu));
 

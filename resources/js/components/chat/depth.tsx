@@ -22,15 +22,11 @@ function nameOf(depth: Depth) {
     return { usual: t('Usual answer'), think: t('Think longer'), research: t('Deep research') }[depth];
 }
 
-/** The depths this model can do. One is no choice. */
+/** The depths one can ask this model for. A research has a model of its own to search. One is no choice. */
 export function useDepths(model: Model | undefined): Depth[] {
     const { internet } = usePage().props;
 
-    return [
-        'usual',
-        ...(model?.thinks ? (['think'] as const) : []),
-        ...(model?.uses_tools && internet ? (['research'] as const) : []),
-    ];
+    return ['usual', ...(model?.thinks ? (['think'] as const) : []), ...(internet ? (['research'] as const) : [])];
 }
 
 interface DepthProps {

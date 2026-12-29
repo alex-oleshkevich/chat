@@ -165,6 +165,11 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
     .scalar::<i64>()
     .await?
     .unwrap_or(0);
+    // Other chats must not take the money a research was promised.
+    let promised = db::query!("SELECT coalesce(sum(left_nano), 0) FROM research_reserves WHERE user_id = {user_id}")
+        .scalar::<i64>()
+        .await?
+        .unwrap_or(0);
     let settled = db::query!(
         "SELECT coalesce(sum(cost_nano * markup_permille / 1000), 0) FROM usage_calls
          WHERE user_id = {user_id} AND funding = 'platform_key' AND status = 'settled' AND created_at >= {since}"
@@ -195,7 +200,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         subscription,
         own_keys,
         inside_nano: inside + extra,
-        spent_nano: spent,
+        spent_nano: spent + promised,
         settled_nano: settled,
         since,
         files_bytes,

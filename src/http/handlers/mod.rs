@@ -36,6 +36,7 @@ pub mod photos;
 pub mod picks;
 pub mod plans;
 pub mod queue;
+pub mod researches;
 pub mod screens;
 pub mod search;
 pub mod sessions;

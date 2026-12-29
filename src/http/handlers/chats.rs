@@ -13,6 +13,7 @@ use tokio::time::{Instant, timeout_at};
 use crate::actions::answers::{self, Terms};
 use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
+use crate::actions::researches::{self, Wish};
 use crate::actions::skills::{Draft, Skill};
 use crate::actions::{accounts, choices, comparisons, files, notices, plans, skills};
 use crate::config::company::Company;
@@ -55,6 +56,8 @@ pub struct NewChat {
     model_id: Option<i64>,
     #[serde(default)]
     depth: Depth,
+    /// What was chosen in the window before a research.
+    research: Option<Wish>,
     /// The models that answer together. Empty when there is one answer.
     #[validate(max_items(3))]
     #[serde(default)]
@@ -169,7 +172,7 @@ pub async fn store(
 
     let uid = answers::launch(async move {
         db::transaction(async |_| {
-            let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, compare, temporary } = &form;
+            let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, research, compare, temporary } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
             let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
@@ -216,7 +219,12 @@ pub async fn store(
 
                 return Ok((uid, runs));
             }
-            let terms = Terms { aloud: *aloud, free: *free, ..Terms::chat(web) };
+            let research = researches::Asked {
+                wish: research.clone().unwrap_or_default(),
+                client_id: Some(client_id.clone()),
+                continues: None,
+            };
+            let terms = Terms { aloud: *aloud, free: *free, research, ..Terms::chat(web) };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
 
             Ok((uid, vec![run]))

@@ -22,11 +22,25 @@ const openLink = (href: string) =>
         ? `<a href="${escape(href)}">`
         : `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer nofollow">`;
 
-md.renderer.rules.link_open = (tokens, index) => openLink(String(tokens[index].attrGet('href') ?? ''));
+/** A page may talk the model into a link that carries away what it knows, so a report links only to its sources. */
+const isStrange = (href: string, { links }: Env) => links !== undefined && !links.has(href);
+
+md.renderer.rules.link_open = (tokens, index, _, context) => {
+    const env = context as Env;
+    const href = String(tokens[index].attrGet('href') ?? '');
+    env.closes = !isStrange(href, env);
+
+    return env.closes ? openLink(href) : '';
+};
+md.renderer.rules.link_close = (_tokens, _index, _options, env) => ((env as Env).closes ? '</a>' : '');
 // A remote picture would tell its server that this answer was opened, so it stays a link.
 md.renderer.rules.image = (tokens, index, options, env, self) => {
     const source = String(tokens[index].attrGet('src') ?? '');
     const text = self.renderInlineAsText(tokens[index].children ?? [], options, env);
+
+    if (isStrange(source, env as Env)) {
+        return escape(text);
+    }
 
     return `${openLink(source)}${escape(text || source)}</a>`;
 };
@@ -72,14 +86,22 @@ md.core.ruler.after('inline', 'tasks', ({ tokens, Token }) => {
     });
 });
 
-type Env = { cites: boolean };
+type Env = {
+    cites: boolean;
+    links?: ReadonlySet<string>;
+    /** The open link has to be closed. */
+    closes?: boolean;
+};
+
+const linksOf = (links?: string) =>
+    links === undefined ? undefined : new Set(links.split('\n').flatMap((url) => [url, md.normalizeLink(url)]));
 
 function languageOf(token: Token) {
     return token.info.trim().split(/\s+/)[0] ?? '';
 }
 
-function split(source: string, cites: boolean) {
-    const env: Env = { cites };
+function split(source: string, cites: boolean, links?: ReadonlySet<string>) {
+    const env: Env = { cites, links };
     const tokens = md.parse(source, env);
     const parts: { block: Block; line: number }[] = [];
     let start = 0;
@@ -111,8 +133,8 @@ function offsetOfLine(text: string, line: number) {
     return offset;
 }
 
-export function render(text: string, cites: boolean): Block[] {
-    return split(text, cites).map((part) => part.block);
+export function render(text: string, cites: boolean, links?: string): Block[] {
+    return split(text, cites, linksOf(links)).map((part) => part.block);
 }
 
 /** Parses a growing answer: finished blocks are kept, only the last one is read again. */
@@ -121,7 +143,14 @@ export class GrowingMarkdown {
     private finished: Block[] = [];
     private offset = 0;
 
-    constructor(private readonly cites: boolean) {}
+    private readonly links?: ReadonlySet<string>;
+
+    constructor(
+        private readonly cites: boolean,
+        links?: string,
+    ) {
+        this.links = linksOf(links);
+    }
 
     update(raw: string): Block[] {
         const text = raw.replaceAll('\r\n', '\n');
@@ -132,7 +161,7 @@ export class GrowingMarkdown {
         this.seen = text;
 
         const tail = text.slice(this.offset);
-        const parts = split(remend(tail, { linkMode: 'text-only' }), this.cites);
+        const parts = split(remend(tail, { linkMode: 'text-only' }), this.cites, this.links);
         const last = parts.pop();
         if (!last) {
             return this.finished;

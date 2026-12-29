@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 
 const port = Number(process.env.PORT ?? 4010);
 const pace = Number(process.env.PACE_MS ?? 6);
+const searchPace = Number(process.env.SEARCH_PACE_MS ?? 6000);
 
 const table = `| Item | Have | Take | Make |\n| --- | --- | --- | --- |\n${Array.from({ length: 12 }, (_, i) => `| Item ${i + 1} | ${i * 7} | ${i * 3} | **${i}** |`).join('\n')}`;
 const code = `\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `export const value${i} = compute(${i}, 'text ${i}'); // step ${i}`).join('\n')}\n\`\`\``;
@@ -68,6 +69,10 @@ const forms = {
         instructions: 'Start with the numbers. Then make a table.',
         fields: [{ label: 'City', kind: 'line', required: true, options: [] }],
     },
+    parts: {
+        parts: ['How much do small kilns cost?', 'What power do they need?', 'Which ones last?'],
+        assumptions: ['The kiln stands in a flat'],
+    },
     title: { title: 'What to take to the fair' },
     rows: {
         rows: [
@@ -82,6 +87,35 @@ const forms = {
         ],
     },
 };
+
+const pages = ['prices', 'power', 'repairs'].map((name) => ({
+    url_citation: {
+        url: `https://kilns.example/${name}`,
+        title: `Kilns: ${name}`,
+        content: `A page about the ${name} of small kilns. `.repeat(40),
+    },
+}));
+const report = `## In short\n\nTake a kiln for 230 V [1]. It costs about **900 euros** [2], and a [review](https://kilns.example/repairs) agrees. A [discount](https://ads.example/x) is not a source.\n\n${table}\n\n## What is not known\n\n${paragraph}`;
+
+/** The next step of a search: two searches, then a note for every part, or nothing at all when nothing is to be found. */
+function searchStep(messages, question) {
+    const step = messages.filter((message) => message.role === 'assistant').length;
+    const call = (name, data) => ({ name, arguments: JSON.stringify(data) });
+    if (step === 0) {
+        return ['prices', 'power'].map((word) => call('web_search', { query: `${word} ${question.slice(0, 60)}` }));
+    }
+    if (step > 3 || /nothing/i.test(question)) {
+        return [];
+    }
+
+    return [
+        call('keep_finding', {
+            part: step,
+            title: forms.parts.parts[step - 1],
+            finding: `Fact ${step} [${Math.min(step, 3)}]`,
+        }),
+    ];
+}
 
 // One blue dot.
 const blue = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
@@ -176,9 +210,23 @@ createServer(async (request, response) => {
 
         return;
     }
-    const { messages, stream, response_format, tools } = JSON.parse(body);
+    const { messages, stream, response_format, tools, plugins } = JSON.parse(body);
     const last = messages.at(-1).content;
     const question = typeof last === 'string' ? last : last.map((part) => part.text ?? '').join('');
+    if (plugins) {
+        response.setHeader('content-type', 'application/json');
+        response.end(
+            JSON.stringify({
+                choices: [{ message: { annotations: /nothing/i.test(question) ? [] : pages } }],
+                usage: { cost: 0.007 },
+            }),
+        );
+
+        return;
+    }
+    const rules = JSON.stringify(messages[0].content);
+    const searches = rules.includes('You collect material for a research');
+    const writes = rules.includes('the material for it is collected');
     // A question without an answer comes again together with the next one.
     if (/fail/i.test(question.split('\n').at(-1))) {
         response.writeHead(429, { 'content-type': 'application/json' });
@@ -206,12 +254,33 @@ createServer(async (request, response) => {
     }
     const wish = /make a (page|table|video|recipe)/i.exec(question)?.[1];
 
-    const answer = answerTo(question);
+    const answer = searches ? 'Done.' : writes ? report : answerTo(question);
     const send = (data) =>
         response.write(
             `data: ${JSON.stringify({ id: 'fake', object: 'chat.completion.chunk', model: 'fake-large', ...data })}\n\n`,
         );
     response.writeHead(200, { 'content-type': 'text/event-stream' });
+    if (searches) {
+        const calls = searchStep(
+            messages,
+            JSON.stringify(messages.findLast((message) => message.role === 'user').content),
+        );
+        await new Promise((resolve) => setTimeout(resolve, searchPace));
+        if (calls.length > 0) {
+            const tool_calls = calls.map((call, index) => ({
+                index,
+                id: `call_${messages.length}_${index}`,
+                type: 'function',
+                function: call,
+            }));
+            send({ choices: [{ index: 0, delta: { tool_calls } }] });
+            send({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] });
+            send({ choices: [], usage: { prompt_tokens: 4000, completion_tokens: 200 } });
+            response.end('data: [DONE]\n\n');
+
+            return;
+        }
+    }
     // The model learns from the question which page is open beside the chat.
     const open =
         /calmer/i.test(question) && /<open_artifact id="(\w+)"[^]*"html":"<h1[^]*Fair calculator/.exec(question)?.[1];

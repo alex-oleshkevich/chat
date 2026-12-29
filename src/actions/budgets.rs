@@ -1,5 +1,6 @@
 use laravel::{db, lang};
 
+use crate::actions::plans::Plan;
 use crate::actions::{own_keys, plans};
 use crate::models::{AiModel, User};
 use crate::support::clock::{DAY_MS, now_ms};
@@ -39,15 +40,72 @@ impl Room {
 
 /// What the service may still spend today on everything that goes to its own keys.
 pub async fn left_today() -> laravel::Result<i64> {
-    let since = now_ms() - DAY_MS;
+    let (since, promised) = (now_ms() - DAY_MS, at_cost(promised(None).await?).await?);
 
     Ok(db::query!(
-        "SELECT day_limit_nano - (SELECT coalesce(sum(nano), 0) FROM spending
+        "SELECT day_limit_nano - {promised} - (SELECT coalesce(sum(nano), 0) FROM spending
            WHERE funding <> 'own_key' AND created_at >= {since}) FROM platform"
     )
     .scalar::<i64>()
     .await?
     .unwrap_or(0))
+}
+
+/// What running researches may still spend, in our prices.
+async fn promised(only_trials_at: Option<i64>) -> laravel::Result<i64> {
+    let grace = plans::GRACE_MS;
+
+    Ok(db::query!(
+        "SELECT coalesce(sum(r.left_nano), 0) FROM research_reserves r WHERE {only_trials_at} IS NULL
+           OR NOT EXISTS (SELECT 1 FROM subscriptions p WHERE p.user_id = r.user_id AND p.state <> 'ended'
+             AND (p.source = 'gift' OR p.period_end + CASE WHEN p.ends THEN 0 ELSE {grace} END > {only_trials_at}))"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0))
+}
+
+/// The most our price can cost us: nobody knows yet what a promise will be spent on.
+async fn at_cost(nano: i64) -> laravel::Result<i64> {
+    Ok(nano * 1000 / least_markup().await?)
+}
+
+async fn least_markup() -> laravel::Result<i64> {
+    Ok(
+        db::query!("SELECT max(min(permille), 1) FROM markups WHERE kind IN ('text', 'search')")
+            .scalar::<i64>()
+            .await?
+            .unwrap_or(1000),
+    )
+}
+
+/// Researches share half of the day, so they cannot stop the usual chats.
+async fn left_for_researches() -> laravel::Result<i64> {
+    let (since, promised) = (now_ms() - DAY_MS, at_cost(promised(None).await?).await?);
+
+    Ok(db::query!(
+        "SELECT day_limit_nano / 2 - {promised} - (SELECT coalesce(sum(CASE status WHEN 'settled' THEN cost_nano
+             WHEN 'void' THEN 0 ELSE hold_nano END), 0) FROM usage_calls
+           WHERE is_research AND funding <> 'own_key' AND created_at >= {since}) FROM platform"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0))
+}
+
+/// What this person may still spend on a research, in our prices, and the whole volume of their plan.
+pub async fn research_room(user: &User) -> laravel::Result<(Room, i64)> {
+    let standing = plans::standing(user.id).await?;
+    let mut day = left_today().await?.min(left_for_researches().await?);
+    if standing.plan.is_none() {
+        day = day.min(left_for_trials().await?);
+    }
+    let day = i64::try_from(i128::from(day) * i128::from(least_markup().await?) / 1000)?;
+
+    Ok((
+        narrowest(standing.inside_nano - standing.spent_nano, day, standing.plan),
+        standing.inside_nano,
+    ))
 }
 
 /// What the service may still spend today on understanding texts, which nobody asked for: a tenth of the day.
@@ -67,10 +125,10 @@ pub async fn left_for_house() -> laravel::Result<i64> {
 /// People without a plan share half of the day, so they cannot take it all from those who pay.
 async fn left_for_trials() -> laravel::Result<i64> {
     let (now, grace) = (now_ms(), plans::GRACE_MS);
-    let since = now - DAY_MS;
+    let (since, promised) = (now - DAY_MS, at_cost(promised(Some(now)).await?).await?);
 
     Ok(db::query!(
-        "SELECT day_limit_nano / 2 - (SELECT coalesce(sum(s.nano), 0) FROM spending s
+        "SELECT day_limit_nano / 2 - {promised} - (SELECT coalesce(sum(s.nano), 0) FROM spending s
            WHERE s.funding = 'platform_key' AND s.created_at >= {since}
              AND NOT EXISTS (SELECT 1 FROM subscriptions p WHERE p.user_id = s.user_id AND p.state <> 'ended'
                AND (p.source = 'gift' OR p.period_end + CASE WHEN p.ends THEN 0 ELSE {grace} END > {now}))) FROM platform"
@@ -120,20 +178,25 @@ pub async fn room_in_plan(user_id: i64, markup: i64) -> laravel::Result<Room> {
     } else {
         (standing.inside_nano - standing.spent_nano) * 1000 / markup
     };
+
+    Ok(narrowest(left, day, standing.plan))
+}
+
+fn narrowest(left: i64, day: i64, plan: Option<Plan>) -> Room {
     if left > day.max(0) {
-        return Ok(Room {
+        return Room {
             nano: day,
             status: 409,
             refusal: lang::get!("The service is at capacity today. Please try again later.").to_string(),
-        });
+        };
     }
 
-    Ok(Room {
+    Room {
         nano: left,
         status: 402,
-        refusal: match standing.plan {
+        refusal: match plan {
             Some(plan) => lang::get!("Your :plan plan is used up", plan = plan.name).to_string(),
             None => lang::get!("Your trial is used up").to_string(),
         },
-    })
+    }
 }

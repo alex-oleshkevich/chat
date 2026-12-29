@@ -3,6 +3,7 @@ use laravel::db;
 use laravel::prelude::*;
 
 use crate::actions::answers::{self, Terms};
+use crate::actions::researches::{self, Asked, Wish};
 use crate::actions::{chats, comparisons};
 use crate::models::{AiModel, Seat, User};
 use crate::support::live::Live;
@@ -11,6 +12,12 @@ use crate::support::live::Live;
 #[validate(authenticated)]
 pub struct Retry {
     model_id: Option<i64>,
+    /// Only for another answer to a research, so pressing twice does not start it twice.
+    #[validate(min_length(8), max_length(64))]
+    client_id: Option<String>,
+    research: Option<Wish>,
+    /// The report to go on from.
+    continues: Option<i64>,
     /// The person knows that a free model answers because their plan is used up.
     #[serde(default)]
     free: bool,
@@ -25,6 +32,11 @@ pub async fn store(
 
     answers::launch(async move {
         db::transaction(async |_| {
+            if let Some(client_id) = &form.client_id
+                && researches::is_known(user.id, client_id).await?
+            {
+                return Ok((StatusCode::NO_CONTENT, None));
+            }
             let chat = chats::to_write(&user, &seat, &uid).await?;
             let seat = chats::payer(&user, &chat).await?;
             let message = chats::message(chat.id, id).await?;
@@ -42,6 +54,11 @@ pub async fn store(
             let model = AiModel::pick(form.model_id.or(compared).or(chat.model_id)).await?;
             let terms = Terms {
                 free: form.free,
+                research: Asked {
+                    wish: form.research.clone().unwrap_or_default(),
+                    client_id: form.client_id.clone(),
+                    continues: form.continues,
+                },
                 ..Terms::chat(chat.web)
             };
             let run = answers::begin(&user, &seat, chat.id, question_id, model, terms).await?;

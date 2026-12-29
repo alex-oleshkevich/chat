@@ -14,6 +14,7 @@ mod photos;
 mod plans;
 mod queue;
 mod repeats;
+mod researches;
 mod sharing;
 mod skill_links;
 mod support;

@@ -1,7 +1,7 @@
 use laravel::prelude::*;
 use laravel::{db, lang};
 
-use crate::actions::{budgets, loops};
+use crate::actions::{budgets, loops, researches};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -49,6 +49,15 @@ pub async fn check(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resu
 }
 
 async fn fits(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Result<()> {
+    // A research has its money set aside already, and the plan counts it as spent.
+    if let Some(answer_id) = work.message_id
+        && let Some(free) = researches::free(answer_id).await?
+    {
+        if free * 1000 / markup(work.kind, model).await? < nano {
+            laravel::abort!(409, "{}", lang::get!("The money for this research is used up."));
+        }
+        return Ok(());
+    }
     let room = budgets::room(work.user, model, markup(work.kind, model).await?).await?;
     if room.nano < nano {
         laravel::abort!(room.status, "{}", room.refusal_of(nano));
@@ -85,9 +94,10 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
 
         db::query!(
             "INSERT INTO usage_calls (workspace_id, user_id, chat_id, message_id, origin, funding, kind, provider_kind,
-               provider_name, model_slug, model_name, status, hold_nano, markup_permille, created_at)
+               provider_name, model_slug, model_name, status, hold_nano, markup_permille, is_research, created_at)
              VALUES ({workspace_id}, {user_id}, {chat_id}, {message_id}, {origin}, {funding}, {kind}, {model.kind},
-               {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {markup}, {now}) RETURNING id"
+               {model.provider_name}, {model.slug}, {model.name}, 'sent', {nano}, {markup},
+               EXISTS (SELECT 1 FROM researches WHERE answer_id = {message_id}), {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?
@@ -187,6 +197,7 @@ pub async fn release_abandoned() -> laravel::Result<()> {
            cost_source = CASE funding WHEN 'own_key' THEN NULL ELSE 'estimated' END,
            funding = CASE funding WHEN 'platform_key' THEN 'house' ELSE funding END
          WHERE status = 'sent' AND origin <> 'chat' AND created_at < {before}
+           AND NOT (origin = 'research' AND EXISTS (SELECT 1 FROM research_reserves r WHERE r.answer_id = usage_calls.message_id))
            AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.call_id = usage_calls.id AND v.status = 'making')"
     )
     .update()

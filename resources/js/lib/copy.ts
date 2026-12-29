@@ -1,11 +1,13 @@
 import { render } from '@/lib/markdown';
+import { linksIn } from '@/lib/sources';
 import type { Message } from '@/types';
 
 const BORDER = '1px solid #999';
 
 /** The answer as a page of its own: without our buttons and classes, which mean nothing to Word or a letter. */
-function pageOf(text: string, sources: Message['sources']) {
-    const blocks = render(text, sources.length > 0).map(({ html, code }) => {
+function pageOf(message: Message) {
+    const { content, sources } = message;
+    const blocks = render(content, sources.length > 0, linksIn(message)).map(({ html, code }) => {
         if (!code) {
             return html;
         }
@@ -50,16 +52,32 @@ function pageOf(text: string, sources: Message['sources']) {
     return body.innerHTML;
 }
 
+async function wordsAt(url: string) {
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(response.statusText);
+    }
+
+    return response.text();
+}
+
 /** A plain field gets the Markdown, an editor of documents gets headings, lists and tables. */
-export async function copyAnswer(text: string, sources: Message['sources']) {
+export async function copyAnswer(message: Message, url: string) {
+    // The server takes strange links out of a report. A messenger would open them by itself to show a preview.
+    const text = message.research ? wordsAt(`${url}/download?format=md`) : Promise.resolve(message.content);
     try {
-        const kinds = { 'text/plain': text, 'text/html': pageOf(text, sources) };
+        const kinds = { 'text/plain': text, 'text/html': pageOf(message) };
         await navigator.clipboard.write([
             new ClipboardItem(
-                Object.fromEntries(Object.entries(kinds).map(([type, value]) => [type, new Blob([value], { type })])),
+                Object.fromEntries(
+                    Object.entries(kinds).map(([type, value]) => [
+                        type,
+                        Promise.resolve(value).then((words) => new Blob([words], { type })),
+                    ]),
+                ),
             ),
         ]);
     } catch {
-        await navigator.clipboard.writeText(text);
+        await navigator.clipboard.writeText(await text);
     }
 }

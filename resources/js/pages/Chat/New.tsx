@@ -123,6 +123,7 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
                 model_id: model?.id,
                 aloud: question.aloud,
                 depth: question.depth,
+                research: question.research,
                 compare: question.compare,
                 temporary,
             });
@@ -208,6 +209,7 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
                             <PlanOver />
                             <Composer
                                 ref={composer}
+                                temporary={temporary}
                                 draftKey={temporary ? 'temporary:new' : `new:${folder_id ?? 0}`}
                                 models={models}
                                 modelId={model?.id ?? null}

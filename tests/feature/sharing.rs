@@ -1,5 +1,4 @@
 use crate::support::{connect_model, person, settled, start_chat};
-use app::actions::chats::Depth;
 use app::actions::tools::Desk;
 use app::actions::{chats, connections};
 use app::models::{Seat, User};
@@ -226,7 +225,7 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     .unwrap();
     let at_hand = async |user: &User, seat: &Seat, room: bool| {
         let desk = Desk {
-            depth: Depth::Usual,
+            errand: None,
             temporary: false,
             user: user.clone(),
             seat: seat.clone(),

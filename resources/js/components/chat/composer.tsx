@@ -37,6 +37,7 @@ import { CompareButton, CompareDialog } from '@/components/chat/compare';
 import { ConnectionItems, ConnectionsButton } from '@/components/chat/connections-button';
 import { DepthButton, DepthSection, useDepths } from '@/components/chat/depth';
 import { ModelPicker } from '@/components/chat/model-picker';
+import { ResearchStart, type Asked } from '@/components/chat/research-start';
 import {
     missing,
     SkillForm,
@@ -60,7 +61,7 @@ import { questionId } from '@/lib/use-chat';
 import type { Waiting } from '@/lib/line';
 import { useFree } from '@/lib/plan';
 import { usePreference } from '@/lib/storage';
-import type { Depth, FileCard, Model, Outgoing, Pointed, Skill } from '@/types';
+import type { Depth, FileCard, Model, Outgoing, Pointed, Skill, Wish } from '@/types';
 import { cn } from 'cn';
 
 export interface ComposerHandle {
@@ -74,6 +75,9 @@ export interface ComposerHandle {
 
 interface ComposerProps {
     draftKey: string;
+    /** Nothing when the question begins a new chat. */
+    chatUid?: string;
+    temporary?: boolean;
     models: Model[];
     modelId: number | null;
     onModelChange: (id: number) => void;
@@ -144,6 +148,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const [skill, setSkill] = useState(props.skill ?? null);
     const [filled, setFilled] = useState<Filled>({});
     const [called, setCalled] = useState<string>();
+    const [starting, setStarting] = useState<Asked>();
     const list = useRef<SkillListHandle>(null);
     const typedAt = useRef(0);
     const [callsAi, setCallsAi] = useState(() => CALL.test(saved));
@@ -227,21 +232,36 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     }));
 
     const handle = {
-        submit: () => {
+        submit: (research?: Wish) => {
             const field = input.current;
             const text = field?.value.trim() ?? '';
             if (!field || !canSend) {
                 return;
             }
+            const words = skill ? [toWords(skill.fields, filled), text].filter(Boolean).join('\n\n') : text;
+            const forAi = !props.room || skill !== null || CALL.test(text);
+            // The words stay in the field until the person agrees to the price.
+            if (depth === 'research' && forAi && !research) {
+                setStarting({
+                    text: words || skill?.title || '',
+                    files: attached.files,
+                    chatUid: props.chatUid,
+                    temporary: props.temporary,
+                    modelId,
+                });
+
+                return;
+            }
+            setStarting(undefined);
             field.value = '';
             noteChange();
-            const words = skill ? [toWords(skill.fields, filled), text].filter(Boolean).join('\n\n') : text;
             const question = {
                 text: words || skill?.title || '',
                 files: attached.files,
                 depth,
+                research,
                 compare: comparing ? together.map((candidate) => candidate.id) : [],
-                callsAi: !props.room || skill !== null || CALL.test(text),
+                callsAi: forAi,
                 pointed: props.pointed,
                 ...(skill ? { skill: { uid: skill.uid, title: skill.title } } : {}),
             };
@@ -337,6 +357,9 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                     onPick={handle.pick}
                     onClose={() => setCalled(undefined)}
                 />
+            )}
+            {starting && (
+                <ResearchStart asked={starting} onStart={handle.submit} onClose={() => setStarting(undefined)} />
             )}
             <DropArea onDrop={attached.add} />
             <FilePicker ref={picker} onPick={attached.add} />

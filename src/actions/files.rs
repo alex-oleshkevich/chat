@@ -272,6 +272,21 @@ fn jpeg_name(name: &str) -> String {
     format!("{stem}.jpg")
 }
 
+/// How much of a file goes to the model at once. It asks for the rest.
+pub const SHOWN_CHARS: usize = 60_000;
+
+/// True when a person has put this file into the chat itself.
+pub async fn is_in_chat(chat_id: i64, uid: &str) -> laravel::Result<bool> {
+    let found = db::query!(
+        "SELECT EXISTS (SELECT 1 FROM files f JOIN message_files mf ON mf.file_id = f.id
+           JOIN messages m ON m.id = mf.message_id WHERE f.uid = {uid} AND m.chat_id = {chat_id} AND m.role = 'user')"
+    )
+    .scalar::<bool>()
+    .await?;
+
+    Ok(found == Some(true))
+}
+
 /// A file is open to its owner and to everyone in a chat it was used in.
 pub async fn find(user: &User, uid: &str) -> laravel::Result<StoredFile> {
     let user_id = user.id;

@@ -11,6 +11,7 @@ import { chatMenu } from '@/components/chat/chat-menu';
 import { Comparison } from '@/components/chat/comparison';
 import { Contents } from '@/components/chat/contents';
 import { DepthNote } from '@/components/chat/depth';
+import { ResearchStart, type Asked } from '@/components/chat/research-start';
 import { TemporaryActions, TemporaryNote } from '@/components/chat/temporary';
 import { Composer, Queue, type ComposerHandle } from '@/components/chat/composer';
 import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
@@ -51,9 +52,9 @@ import { offered } from '@/lib/models';
 import { forgetOver, useFree } from '@/lib/plan';
 import { savePage } from '@/lib/installed';
 import { useLine } from '@/lib/line';
-import { useChat, type Company } from '@/lib/use-chat';
+import { newId, useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
-import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing, Pointed } from '@/types';
+import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing, Pointed, Wish } from '@/types';
 import { cn } from 'cn';
 
 const NAVIGATION_FROM = 3;
@@ -112,6 +113,7 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
     const [alone, setAlone] = useState(false);
     const [pointed, setPointed] = useState<Pointed>();
     const [unsaved, setUnsaved] = useState(false);
+    const [starting, setStarting] = useState<Asked & { onStart: (wish: Wish) => unknown }>();
     const work = useRef<ArtifactHandle>(null);
     const composer = useRef<ComposerHandle>(null);
 
@@ -159,7 +161,8 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
     }
 
     async function submit(question: Outgoing) {
-        const waits = answering || (line.questions.length > 0 && !line.paused);
+        // A research is agreed for the chat as it is now, so it never waits in line.
+        const waits = question.depth !== 'research' && (answering || (line.questions.length > 0 && !line.paused));
         const taken = await (waits && question.callsAi !== false ? line.add : ask)(question, web, model?.id ?? null);
         if (!taken) {
             putBack(question);
@@ -186,6 +189,24 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
     async function chooseConnections(uids: string[]) {
         setConnections(uids);
         await patchChat(chat, { connections: uids });
+    }
+
+    /** With `goesOn` a research takes what it has found before. */
+    function retryWith(id: number, author: number | null, goesOn = false) {
+        const answer = path.find((message) => message.id === id);
+        const question = path.find((message) => message.id === answer?.parent_id);
+        if (!answer || question?.depth !== 'research') {
+            return void retry(id, author);
+        }
+        const continues = goesOn && answer.research && answer.sources.length > 0 ? id : undefined;
+        const client_id = newId();
+        setStarting({
+            text: question.content,
+            files: question.files,
+            chatUid: chat.uid,
+            modelId: author,
+            onStart: (research) => retry(id, author, { client_id, research, continues }),
+        });
     }
 
     async function chooseCompare(ids: number[]) {
@@ -231,14 +252,27 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
         talk: async () => setTalking(await beginTalk()),
         openVersion,
         loadUntil: talk.loadUntil,
-        retry: (id: number) => retry(id, model?.id ?? null),
-        retryWith: retry,
+        retry: (id: number) => retryWith(id, model?.id ?? null, true),
+        retryWith,
         retrySame: (id: number) => retry(id, null),
-        edit: async (id: number, text: string) => {
+        edit: (id: number, text: string) => {
             const old = path.find((message) => message.id === id);
-            const question = { text, files: old?.files ?? [], depth: old?.depth, compare: free ? [] : compare };
-            if (!(await ask(question, web, model?.id ?? null, id))) {
-                composer.current?.put(question);
+            const researches = old?.depth === 'research';
+            const question = {
+                text,
+                files: old?.files ?? [],
+                depth: old?.depth,
+                compare: free || researches ? [] : compare,
+            };
+            const send = async (research?: Wish) => {
+                if (!(await ask({ ...question, research }, web, model?.id ?? null, id))) {
+                    composer.current?.put(question);
+                }
+            };
+            if (researches) {
+                setStarting({ ...question, chatUid: chat.uid, modelId: model?.id ?? null, onStart: send });
+            } else {
+                void send();
             }
         },
     });
@@ -445,6 +479,8 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                                 />
                                 <Composer
                                     ref={composer}
+                                    chatUid={chat.uid}
+                                    temporary={chat.temporary}
                                     draftKey={chat.temporary ? `temporary:${chat.uid}` : chat.uid}
                                     models={models}
                                     modelId={model?.id ?? null}
@@ -501,6 +537,16 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                 />
             )}
             <RetryMenu models={models} free={free?.ready ? free.model.name : undefined} onPick={handle.retryWith} />
+            {starting && (
+                <ResearchStart
+                    asked={starting}
+                    onStart={(wish) => {
+                        setStarting(undefined);
+                        void starting.onStart(wish);
+                    }}
+                    onClose={() => setStarting(undefined)}
+                />
+            )}
             {sharing && <ShareDialog uid={chat.uid} me={chat.me} onClose={handle.shared} />}
             {at !== null && (
                 <OpenAt id={path.find(({ id }) => together.get(id)?.some((answer) => answer.id === at))?.id ?? at} />

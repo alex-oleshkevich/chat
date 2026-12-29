@@ -95,6 +95,8 @@ export function problemWords(message: Message, alone = false) {
             return t('This model could not take the request. The chat may be too long for it.');
         case 'used_up':
             return t('This answer took all it may spend, so it stopped here.');
+        case 'nothing_found':
+            return t('Nothing was found on the internet.');
         case 'no_credit':
             return t('Models do not answer because of a problem on our side. Your question is kept, try again later.');
         case 'provider_down':

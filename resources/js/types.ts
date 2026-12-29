@@ -220,6 +220,15 @@ export interface Message {
     videos: { id: number; title: string; failed: boolean }[];
     /** What the model knows of the chat up to this message, when it no longer reads it whole. */
     summary: string | null;
+    research: {
+        state: 'searching' | 'writing' | 'done' | 'stopped' | 'failed';
+        size: ResearchSize;
+        /** The search ended early, so it can go on. */
+        incomplete: boolean;
+        /** The last part with a note. */
+        part: number | null;
+        parts: number | null;
+    } | null;
 }
 
 /** The artifact open beside the chat and the part of it the question is about. */
@@ -236,11 +245,34 @@ export interface Pointed {
 /** How much work the person wants from an answer. */
 export type Depth = 'usual' | 'think' | 'research';
 
+export type ResearchSize = 'short' | 'usual' | 'detailed';
+
+export type ResearchLevel = 'less' | 'usual' | 'more';
+
+/** The parts of a research and what is taken for granted in it. */
+export interface Outline {
+    parts: string[];
+    assumptions: string[];
+}
+
+/** What the person chose before a research. */
+export interface Wish {
+    size: ResearchSize;
+    money: ResearchLevel;
+    time: ResearchLevel;
+    /** The model that searches. */
+    model_id?: number;
+    /** The ceiling the person saw, in thousandths of the plan. */
+    share: number;
+    plan?: Outline;
+}
+
 export interface Outgoing {
     id?: string;
     text: string;
     files: FileCard[];
     depth?: Depth;
+    research?: Wish;
     /** The models that answer together. */
     compare?: number[];
     pointed?: Pointed;

@@ -11,9 +11,11 @@ import {
     RefreshCwIcon,
     SparklesIcon,
     SquareSlashIcon,
+    TelescopeIcon,
     TriangleAlertIcon,
 } from 'lucide-react';
 import { lazy, memo, Suspense, useCallback, useState, type KeyboardEvent } from 'react';
+import { toast } from 'sonner';
 
 import { StepCards } from '@/components/cards';
 import { AskCard } from '@/components/chat/ask-card';
@@ -36,6 +38,8 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { copyAnswer } from '@/lib/copy';
 import { shortDate, t, tn } from '@/lib/i18n';
+import { reason, send } from '@/lib/http';
+import { linksIn } from '@/lib/sources';
 import { problemWords } from '@/lib/steps';
 import { useFree } from '@/lib/plan';
 import type { ArtifactLink, FormAnswer, Message, Outgoing } from '@/types';
@@ -215,11 +219,15 @@ export function Answer(props: MessageViewProps) {
     return (
         <div className="flex flex-col gap-2.5">
             {!plain && <Steps steps={message.steps} growing={growing} />}
+            {growing && message.research?.state === 'searching' && !plain && (
+                <Search research={message.research} url={reader ? undefined : `${base}/report`} />
+            )}
             {message.content !== '' && (
                 <Markdown
                     text={message.content}
                     growing={growing}
                     onCite={message.sources.length > 0 ? cite : undefined}
+                    links={linksIn(message)}
                 />
             )}
             <Pictures files={message.files} />
@@ -260,6 +268,18 @@ export function Answer(props: MessageViewProps) {
                     onForm={last ? onForm : undefined}
                 />
             )}
+            {!growing && !reader && message.research?.incomplete && message.research.state !== 'failed' && (
+                <Button
+                    variant="outline"
+                    size="sm"
+                    className="self-start"
+                    disabled={busy}
+                    onClick={() => onRetry(message.id)}
+                >
+                    <TelescopeIcon />
+                    {t('Continue')}
+                </Button>
+            )}
             {!growing && (
                 <div className="flex flex-wrap items-center gap-x-4">
                     {!plain && !beside && (
@@ -287,9 +307,7 @@ export function Answer(props: MessageViewProps) {
                     )}
                     <div className="ms-auto flex items-center text-muted-foreground">
                         {!beside && <Versions message={message} busy={busy} onOpen={onOpenVersion} />}
-                        {message.content !== '' && (
-                            <CopyButton onCopy={() => copyAnswer(message.content, message.sources)} />
-                        )}
+                        {message.content !== '' && <CopyButton onCopy={() => copyAnswer(message, base)} />}
                         {!beside && message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {!beside && message.content !== '' && <SaveMenu base={`${base}/download`} />}
                         {!reader && !beside && (
@@ -318,6 +336,35 @@ export function Answer(props: MessageViewProps) {
                         <Markdown text={message.summary} growing={false} />
                     </div>
                 </details>
+            )}
+        </div>
+    );
+}
+
+/** How far a research is, and a way to have its report now. */
+function Search({ research, url }: { research: NonNullable<Message['research']>; url?: string }) {
+    const [asked, setAsked] = useState(false);
+    const { part, parts } = research;
+
+    async function write() {
+        setAsked(true);
+        try {
+            await send('POST', url!);
+        } catch (error) {
+            setAsked(false);
+            toast.error(reason(error));
+        }
+    }
+
+    return (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px] text-muted-foreground">
+            {parts !== null && parts > 0 && (
+                <span>{t('Part :part of :parts', { part: Math.min((part ?? 0) + 1, parts), parts })}</span>
+            )}
+            {url && (
+                <Button variant="outline" size="sm" disabled={asked} onClick={write}>
+                    {t('Enough, write the report')}
+                </Button>
             )}
         </div>
     );

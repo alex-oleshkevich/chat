@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::actions::artifacts::ArtifactKind;
 use crate::actions::files::{self, FileCard};
+use crate::actions::researches::Size;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -110,6 +111,21 @@ pub struct MessageCard {
     pub videos: Vec<VideoLink>,
     /// What the model knows of the chat up to this message, when it no longer reads it whole.
     pub summary: Option<String>,
+    /// How the research for this answer goes.
+    #[db(json)]
+    pub research: Option<ResearchCard>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResearchCard {
+    /// searching, writing, done, stopped or failed.
+    pub state: String,
+    pub size: Size,
+    /// Money, time or a stop ended the search early, so it can go on.
+    pub incomplete: bool,
+    /// The last part with a note, and how many parts the plan has.
+    pub part: Option<i64>,
+    pub parts: Option<i64>,
 }
 
 impl MessageCard {
@@ -651,6 +667,45 @@ pub async fn active_answers(chat_id: i64) -> laravel::Result<Vec<i64>> {
     db::query!("SELECT id FROM messages WHERE chat_id = {chat_id} AND status = 'streaming' ORDER BY place")
         .select_as::<i64>()
         .await
+}
+
+/// How many letters of this chat go to a model with the next question.
+pub async fn letters(chat: &Chat) -> laravel::Result<usize> {
+    let (tip, chat_id, shown) = (chat.head_id, chat.id, files::SHOWN_CHARS as i64);
+    let letters = db::query!(
+        "WITH RECURSIVE path(id, parent_id, depth) AS (
+           SELECT id, parent_id, 0 FROM messages WHERE id = {tip} AND chat_id = {chat_id}
+           UNION ALL
+           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
+         ), known(depth) AS (SELECT min(p.depth) FROM path p JOIN summaries s ON s.message_id = p.id)
+         SELECT coalesce(sum(length(m.content) + (SELECT coalesce(sum(min(length(coalesce(f.text, '')), {shown})), 0)
+           FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = m.id AND m.role = 'user')), 0)
+         FROM path p JOIN messages m ON m.id = p.id WHERE p.depth < coalesce((SELECT depth FROM known), {MAX_PATH})"
+    )
+    .scalar::<i64>()
+    .await?;
+
+    Ok(usize::try_from(letters.unwrap_or(0))?)
+}
+
+/// What was said last in the open branch.
+pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
+    let (tip, chat_id) = (chat.head_id, chat.id);
+    let said: Vec<(String, String)> = db::query!(
+        "WITH RECURSIVE path(id, parent_id, depth) AS (
+           SELECT id, parent_id, 0 FROM messages WHERE id = {tip} AND chat_id = {chat_id}
+           UNION ALL
+           SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < 5
+         )
+         SELECT m.role, substr(m.content, 1, 2000) FROM path p JOIN messages m ON m.id = p.id ORDER BY p.depth DESC"
+    )
+    .select_as()
+    .await?;
+    let said: Vec<String> = said.iter().map(|(role, words)| format!("{role}: {words}")).collect();
+    let said = said.join("\n\n");
+    let skipped = said.chars().count().saturating_sub(most);
+
+    Ok(said.chars().skip(skipped).collect())
 }
 
 pub async fn open_version(chat_id: i64, message_id: i64) -> laravel::Result<()> {

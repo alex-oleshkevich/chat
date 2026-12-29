@@ -194,6 +194,8 @@ await step('admin', async () => {
         await office.getByRole('button', { name: 'Add', exact: true }).click();
         await office.getByRole('dialog').waitFor({ state: 'hidden' });
     }
+    await office.getByRole('combobox', { name: 'Internet search', exact: true }).click();
+    await office.getByRole('option', { name: 'Fake Small' }).click();
     await check('admin-models', office);
 });
 
@@ -621,6 +623,49 @@ await step('depth', async () => {
     await page.setViewportSize({ width: 1440, height: 900 });
 });
 
+async function trial(dollars) {
+    await office.goto(`${base}/admin/plans`);
+    await office.getByLabel('Quota, $, once').fill(dollars);
+    await office.getByRole('button', { name: 'Save', exact: true }).click();
+    await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
+}
+
+await step('research', async () => {
+    await trial('1');
+    await page.goto(base);
+    await page.getByRole('button', { name: /^How to answer/ }).click();
+    await page.getByRole('menuitemradio', { name: /^Deep research/ }).click();
+    await composer.fill('Which kiln fits a flat?');
+    await composer.press('Enter');
+    const start = page.getByRole('dialog');
+    await start.getByRole('combobox', { name: 'Cost' }).waitFor();
+    await check('research-start');
+    await start.getByRole('button', { name: 'Outline' }).click();
+    await start.getByRole('textbox', { name: 'Part 1' }).fill('What does a kiln cost?');
+    await check('research-plan');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await shot('research-plan-phone');
+    await start.getByRole('button', { name: 'Back' }).click();
+    await shot('research-start-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await start.getByRole('button', { name: 'Begin' }).click();
+    await page.waitForURL(/\/c\//);
+    await page.getByText('Part 2 of 3').waitFor();
+    await check('research-search');
+    await page.getByRole('button', { name: 'Enough, write the report' }).click();
+    await page.getByRole('heading', { name: 'In short' }).waitFor();
+    await answersDone();
+    await check('research-report');
+    const main = page.getByRole('main');
+    assert.equal(await main.getByRole('link', { name: 'review' }).count(), 1);
+    assert.equal(await main.getByRole('link', { name: 'discount' }).count(), 0);
+    await main.getByRole('button', { name: 'Continue', exact: true }).click();
+    await start.getByRole('button', { name: 'Begin' }).click();
+    await page.getByText('2 of 2').waitFor();
+    await answersDone();
+    assert.equal(await main.getByRole('button', { name: 'Continue', exact: true }).count(), 0);
+});
+
 await step('compare', async () => {
     await page.goto(base);
     await page.getByRole('button', { name: 'How to answer: Usual answer' }).click();
@@ -838,7 +883,7 @@ await step('video', async () => {
     await composer.fill('make a video of cups');
     await composer.press('Enter');
     await page.waitForURL(/\/c\//);
-    await page.getByText('about 20 % of your plan').waitFor();
+    await page.getByText('about 10 % of your plan').waitFor();
     await shot('video-price');
     await page.getByRole('button', { name: 'Yes, do it' }).click();
     await page.getByText('The video is being made').waitFor();
@@ -1215,12 +1260,6 @@ await step('pages', async () => {
 });
 
 await step('plan', async () => {
-    async function trial(dollars) {
-        await office.goto(`${base}/admin/plans`);
-        await office.getByLabel('Quota, $, once').fill(dollars);
-        await office.getByRole('button', { name: 'Save', exact: true }).click();
-        await office.getByRole('button', { name: 'Cancel', exact: true }).waitFor({ state: 'hidden' });
-    }
     for (const name of ['settings/plan', 'plans']) {
         await page.goto(`${base}/${name}`);
         await page.getByRole('heading', { level: 2 }).first().waitFor();

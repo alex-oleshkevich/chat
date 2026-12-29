@@ -81,7 +81,7 @@ pub async fn begin(
     let mut weighed = Vec::new();
     for id in model_ids {
         let model = AiModel::pick(Some(*id)).await?;
-        weighed.push(answers::weigh(user, seat, chat_id, question_id, model, terms, parts).await?);
+        weighed.push(answers::weigh(user, seat, chat_id, question_id, model, terms.clone(), parts).await?);
     }
 
     let comparison_id =
@@ -135,8 +135,9 @@ pub async fn again(
         comparison_id,
         number: link.place,
     };
+    let kind = terms.kind;
     let run = answers::weigh(user, seat, chat_id, question_id, model, terms, 1).await?;
-    let run = answers::open(run, terms.kind, Some(place)).await?;
+    let run = answers::open(run, kind, Some(place)).await?;
     let answer_id = run.answer_id();
     let picked = link.picked_id == Some(old.id);
     if picked {

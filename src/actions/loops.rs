@@ -348,14 +348,10 @@ async fn begin(run_id: i64) -> laravel::Result<()> {
             // The other half of the run is for pictures, searches and further requests.
             let share = if model.uses_tools { 2 } else { 1 };
             let terms = Terms {
-                web: item.web,
                 most_nano: Some(item.run_limit_nano.min(left) / share),
                 kind: "loop",
-                aloud: false,
                 rehearsal,
-                reads_only: false,
-                free: false,
-                stands_for: None,
+                ..Terms::chat(item.web)
             };
             let run = answers::begin(&user, &seat, chat_id, question_id, model, terms).await?;
             let answer_id = run.answer_id();

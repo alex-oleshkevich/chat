@@ -5,8 +5,8 @@ use laravel::prelude::*;
 use crate::http::handlers::{
     admin, answers, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections, consents,
     differences, elements, exports, files, folders, guests, imports, installed, invitations, legal, library, locales,
-    loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, screens, search, sessions,
-    settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
+    loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches, screens, search,
+    sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
 };
 use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
@@ -88,6 +88,14 @@ pub fn routes(route: &mut Router) {
                     route.post("/c/{uid}/messages/{id}/voice", voice::show);
                     route.post("/settings/voice/sample", voice::sample);
                 });
+            route
+                .get("/research/offer", researches::show)
+                .middleware(Throttle::per_minute(120).bucket("research"));
+            route
+                .post("/research/plan", researches::store)
+                .middleware(Timeout::after(1.minutes()))
+                .middleware(Throttle::per_minute(20).bucket("outlines"));
+            route.post("/c/{uid}/messages/{id}/report", researches::update);
             route.get("/c/{uid}", chats::show);
             route.patch("/c/{uid}", chats::update);
             route.delete("/c/{uid}", chats::destroy);

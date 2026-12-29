@@ -4,6 +4,8 @@ import { Spinner } from '@/components/ui/spinner';
 
 interface DiagramProps {
     source: string;
+    /** Its shapes open nothing. */
+    still?: boolean;
     /** Shown when the text is not a diagram. */
     children: ReactNode;
 }
@@ -48,7 +50,7 @@ function look() {
     };
 }
 
-export function Diagram({ source, children }: DiagramProps) {
+export function Diagram({ source, still, children }: DiagramProps) {
     const id = `diagram-${useId().replaceAll(/\W/g, '')}`;
     const [drawn, setDrawn] = useState<{ source: string; svg?: string }>();
 
@@ -85,7 +87,9 @@ export function Diagram({ source, children }: DiagramProps) {
                 className="[&>svg]:mx-auto [&>svg]:h-auto"
                 // Words in a wide diagram would be too small on a phone, so it scrolls sideways there.
                 style={{ minWidth: Math.min(width, LEAST_WIDTH) }}
-                dangerouslySetInnerHTML={{ __html: drawn.svg }}
+                dangerouslySetInnerHTML={{
+                    __html: still ? drawn.svg.replace(/<(\/?)a(?=[\s>])/gi, '<$1g') : drawn.svg,
+                }}
             />
         </div>
     );

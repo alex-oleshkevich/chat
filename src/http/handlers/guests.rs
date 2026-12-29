@@ -35,6 +35,8 @@ struct Shown {
     /// Files the owner did not open for guests.
     hidden_files: usize,
     sources: Vec<SourceLink>,
+    /// A report on a research, which may link only to its sources.
+    is_report: bool,
     artifacts: Vec<ArtifactLink>,
     cards: Vec<serde_json::Value>,
 }
@@ -95,6 +97,7 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
                 files,
                 hidden_files: hidden,
                 sources: message.sources,
+                is_report: message.research.is_some(),
                 artifacts: message.artifacts,
                 cards: cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())),
             }

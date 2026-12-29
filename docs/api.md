@@ -45,6 +45,22 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
 | `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md` |
 
+### Deep research
+
+A question with `"depth": "research"` starts a long search: one model searches, the model of the chat writes the report. One person has one research at a time, and it never waits in line.
+
+| Request | What it does |
+|---|---|
+| `GET /research/offer?chat=<uid>&letters=<length>&files=<uid,uid>&model_id=<writes>&researcher_id=<searches>` | what the window before the start shows: `sizes` (`short`, `usual`, `detailed`) with three `shares` in thousandths of the plan, three `minutes`, the number of `parts` and a `refusal` when the money is short; the `size` to begin with; `model_id` and `models` that can search; `busy` when nothing can start now |
+| `POST /research/plan` | `{ "chat", "content", "temporary" }`. Gives `{ "parts", "assumptions" }` to change before the start. Not required |
+| `POST /chats/{uid}/messages/{id}/report` | ends the search and asks for the report now |
+
+The question, or another answer to it, carries what was chosen: `"research": { "size", "money", "time", "model_id", "share", "plan" }`. `money` and `time` are `less`, `usual` or `more`, and `share` is the number the person saw. It is a ceiling: the research never takes more. `409` with a message means that the price has grown meanwhile, so show the window again.
+
+Another answer to a research also takes `client_id`, so pressing twice begins once, and `continues` with the id of an earlier report to go on from what it had found.
+
+An answer to such a question has `research`: `state` (`searching`, `writing`, `done`, `stopped`, `failed`), `size`, `incomplete` when the search ended early, `part` that was finished last and the number of `parts`. A link in the report may be opened only when its address is among the `sources`; show any other as plain text, a bare address and a link inside a diagram too.
+
 ### Questions in line
 
 While an answer is being written, further questions wait on the server and go out one by one, with every app closed.

@@ -1,11 +1,12 @@
-use laravel::db;
 use laravel::prelude::*;
+use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::artifacts::Pointed;
 use crate::actions::chats::{self, Depth};
 use crate::actions::queue::{self, Queued};
+use crate::actions::researches::{self, Wish};
 use crate::actions::{comparisons, skills};
 use crate::models::{AiModel, Seat, User};
 
@@ -36,6 +37,8 @@ pub struct NewMessage {
     model_id: Option<i64>,
     #[serde(default)]
     depth: Depth,
+    /// What was chosen in the window before a research.
+    research: Option<Wish>,
     /// The models that answer together. Empty when there is one answer.
     #[validate(max_items(3))]
     #[serde(default)]
@@ -57,6 +60,10 @@ impl NewMessage {
     /// The message as it waits in the line. An edited message cannot wait: what it replaces may change meanwhile.
     pub async fn waiting(mut self, user: &User, seat: &Seat) -> laravel::Result<serde_json::Value> {
         laravel::abort_if(self.replaces.is_some(), 422)?;
+        // Its price was agreed for the chat as it is now.
+        if self.depth == Depth::Research {
+            laravel::abort!(409, "{}", lang::get!("Wait until the answer in this chat is ready."));
+        }
         if let Some(pointed) = self.pointed {
             self.pointed = Some(pointed.checked(user, seat).await?);
         }
@@ -144,6 +151,7 @@ pub async fn ask(
                 pointed,
                 aloud,
                 depth,
+                research,
                 compare,
             } = &form;
             let calls_ai = calls_ai.unwrap_or(true) || !chats::is_room(chat.id).await?;
@@ -224,6 +232,11 @@ pub async fn ask(
             }
             let terms = Terms {
                 aloud: *aloud,
+                research: researches::Asked {
+                    wish: research.clone().unwrap_or_default(),
+                    client_id: Some(client_id.clone()),
+                    continues: None,
+                },
                 free: *free,
                 ..Terms::chat(web)
             };

@@ -55,7 +55,7 @@ pub async fn all(user: &User) -> laravel::Result<Vec<Choice>> {
     Ok(choices)
 }
 
-async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
+pub async fn offers(job: Job, inside: i64) -> laravel::Result<Vec<Offer>> {
     let (purpose, edits, research) = (job.purpose(), job == Job::ImageEdit, job == Job::Research);
     let units = if job == Job::Video { SCENE_SECONDS } else { 1 };
 
@@ -99,13 +99,7 @@ pub async fn choose(user_id: i64, job: Job, model_id: Option<i64>) -> laravel::R
 
         return Ok(());
     };
-    if !offers(job, 0).await?.iter().any(|offer| offer.id == model_id) {
-        laravel::abort!(
-            422,
-            "{}",
-            lang::get!("This model is no longer available. Choose another one.")
-        );
-    }
+    offered(job, model_id).await?;
     db::query!(
         "INSERT INTO model_choices (user_id, role, model_id) VALUES ({user_id}, {job}, {model_id})
          ON CONFLICT (user_id, role) DO UPDATE SET model_id = excluded.model_id"
@@ -129,6 +123,27 @@ pub async fn show(user_id: i64, model_id: i64, shown: bool) -> laravel::Result<(
     laravel::abort_if(done == 0, 404)
 }
 
+/// A model that can do this job, chosen for one time.
+pub async fn offered(job: Job, id: i64) -> laravel::Result<AiModel> {
+    if !offers(job, 0).await?.iter().any(|offer| offer.id == id) {
+        laravel::abort!(
+            422,
+            "{}",
+            lang::get!("This model is no longer available. Choose another one.")
+        );
+    }
+
+    available(id).await
+}
+
+/// This very model, as long as it is connected.
+pub async fn available(id: i64) -> laravel::Result<AiModel> {
+    db::query!("SELECT * FROM available_models WHERE id = {id}")
+        .select_one_as()
+        .await?
+        .or_abort(422)
+}
+
 /// The model a person asked for in their own words, like "Veo" or "google veo 3.1".
 pub async fn named(job: Job, words: &str) -> laravel::Result<AiModel> {
     let words = words.to_lowercase();
@@ -145,8 +160,5 @@ pub async fn named(job: Job, words: &str) -> laravel::Result<AiModel> {
         laravel::abort!(422, "There is no such model here. There are: {}.", names.join(", "));
     };
 
-    db::query!("SELECT * FROM available_models WHERE id = {id}")
-        .select_one_as()
-        .await?
-        .or_abort(422)
+    available(id).await
 }

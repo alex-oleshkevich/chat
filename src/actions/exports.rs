@@ -1,4 +1,5 @@
 use std::io::Cursor;
+use std::ops::Range;
 
 use docx_rs::{
     AbstractNumbering, Docx, IndentLevel, Level, LevelJc, LevelText, NumberFormat, Numbering, NumberingId, Paragraph,
@@ -6,7 +7,7 @@ use docx_rs::{
 };
 use laravel::lang;
 use laravel::prelude::*;
-use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{Event, HeadingLevel, Options, Parser, Tag, TagEnd, TextMergeWithOffset};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use typst_as_lib::TypstEngine;
@@ -14,12 +15,15 @@ use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind};
 use crate::actions::cards;
-use crate::actions::chats::{self, MessageCard};
+use crate::actions::chats::{self, MessageCard, SourceLink};
 use crate::support::jobs::Job;
 use crate::support::paper;
 
 const BULLETS: usize = 1;
 const NUMBERS: usize = 2;
+const MARKDOWN: Options = Options::ENABLE_TABLES
+    .union(Options::ENABLE_STRIKETHROUGH)
+    .union(Options::ENABLE_TASKLISTS);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Sheet {
@@ -203,11 +207,10 @@ fn typst(markdown: &str) -> String {
             text.replace('\\', "\\\\").replace('"', "\\\"").replace('\n', "\\n")
         )
     };
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut out = String::new();
     let mut code: Option<String> = None;
 
-    for event in Parser::new_ext(markdown, options) {
+    for event in Parser::new_ext(markdown, MARKDOWN) {
         match event {
             Event::Text(text) if code.is_some() => {
                 if let Some(code) = &mut code {
@@ -299,8 +302,7 @@ pub fn write_docx(markdown: &str) -> laravel::Result<Vec<u8>> {
         in_table: false,
         link: None,
     };
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
-    for event in Parser::new_ext(markdown, options) {
+    for event in Parser::new_ext(markdown, MARKDOWN) {
         writer.take(event);
     }
     writer.finish_paragraph();
@@ -495,10 +497,179 @@ impl Writer {
     }
 }
 
-/// The open branch of a chat as one text.
+/// HTML that models put into tables and formulas. It cannot load or open anything.
+const PLAIN_TAGS: [&str; 7] = ["<br>", "<br/>", "<br />", "<sub>", "</sub>", "<sup>", "</sup>"];
+
+/// A page may talk the model into a link that carries away what it knows, so a report links only to its sources.
+/// The result is parsed again by us and by programs we do not know, so with one strange address in it every word is
+/// escaped: nothing that was a text may become a link next to what was taken away.
+fn only_links_to(markdown: &str, sources: &[SourceLink]) -> String {
+    let is_known = |url: &str| sources.iter().any(|source| source.url == url);
+    let parser = Parser::new_ext(markdown, MARKDOWN);
+    let mut notes: Vec<Range<usize>> = parser
+        .reference_definitions()
+        .iter()
+        .filter(|(_, note)| !is_known(&note.dest))
+        .map(|(_, note)| note.span.clone())
+        .collect();
+    notes.sort_by_key(|note| note.start);
+    let events: Vec<_> = TextMergeWithOffset::new(parser.into_offset_iter()).collect();
+
+    let mut in_code = false;
+    let is_clean = events.iter().all(|(event, _)| match event {
+        Event::Start(Tag::CodeBlock(_)) | Event::End(TagEnd::CodeBlock) => {
+            in_code = !in_code;
+            true
+        }
+        Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) => is_known(dest_url),
+        Event::Text(text) => in_code || strange_address(text, sources).is_none(),
+        Event::Html(tag) | Event::InlineHtml(tag) => PLAIN_TAGS.contains(&tag.trim()),
+        _ => true,
+    });
+    if is_clean && notes.is_empty() {
+        return markdown.to_owned();
+    }
+
+    let mut words = String::with_capacity(markdown.len());
+    let (mut copied, mut strange, mut in_code) = (0, None, false);
+    for (event, range) in events {
+        let is_text = matches!(event, Event::Text(_));
+        let said = match event {
+            Event::Start(Tag::CodeBlock(_)) | Event::End(TagEnd::CodeBlock) => {
+                in_code = !in_code;
+                continue;
+            }
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. })
+                if strange.is_none() && !is_known(&dest_url) =>
+            {
+                strange = Some(range.end);
+                String::new()
+            }
+            Event::End(TagEnd::Link | TagEnd::Image) if strange == Some(range.end) => {
+                strange = None;
+                continue;
+            }
+            Event::Text(text) if !in_code => literal(&text, sources),
+            Event::Html(tag) | Event::InlineHtml(tag) if !PLAIN_TAGS.contains(&tag.trim()) => literal(&tag, sources),
+            Event::Code(text) if strange.is_some() => literal(&text, sources),
+            Event::SoftBreak | Event::HardBreak if strange.is_some() => " ".to_owned(),
+            _ => continue,
+        };
+        // Words inside a link that is taken away are behind this place already.
+        if range.start >= copied {
+            let between = without(markdown, copied..range.start, &notes);
+            // The mark that made the first letter a plain one is not a part of the text.
+            add(
+                &mut words,
+                if is_text {
+                    between.trim_end_matches('\\')
+                } else {
+                    &between
+                },
+            );
+            copied = range.end;
+        }
+        add(&mut words, &said);
+    }
+    add(&mut words, &without(markdown, copied..markdown.len(), &notes));
+
+    words
+}
+
+/// Two pieces of code side by side would become something else.
+fn add(words: &mut String, more: &str) {
+    if words.ends_with('`') && more.starts_with('`') {
+        words.push(' ');
+    }
+    words.push_str(more);
+}
+
+fn without(markdown: &str, part: Range<usize>, notes: &[Range<usize>]) -> String {
+    let mut kept = String::new();
+    let mut from = part.start;
+    for note in notes
+        .iter()
+        .filter(|note| note.start >= part.start && note.end <= part.end)
+    {
+        kept.push_str(&markdown[from..note.start]);
+        from = note.end;
+    }
+    kept.push_str(&markdown[from..part.end]);
+
+    kept
+}
+
+/// Markdown that shows exactly this text. Many programs make a link of a bare address, but not of code.
+fn literal(text: &str, sources: &[SourceLink]) -> String {
+    let (mut words, mut rest) = (String::with_capacity(text.len()), text);
+    while let Some(address) = strange_address(rest, sources) {
+        add(&mut words, &escape(&rest[..address.start]));
+        let shown = rest[address.clone()].replace('`', "%60").replace('|', "%7C");
+        add(&mut words, &format!("`{shown}`"));
+        rest = &rest[address.end..];
+    }
+    add(&mut words, &escape(rest));
+
+    words
+}
+
+fn escape(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    let mut begins = true;
+    for letter in text.chars() {
+        if matches!(letter, '\\' | '`' | '*' | '_' | '[' | ']' | '<' | '&' | '|' | '~')
+            || (begins && matches!(letter, '(' | ':' | '#' | '+' | '-' | '=' | '>'))
+        {
+            escaped.push('\\');
+        }
+        escaped.push(letter);
+        begins = letter == '\n';
+    }
+
+    escaped
+}
+
+/// The first address in a text that is not one of the sources.
+fn strange_address(text: &str, sources: &[SourceLink]) -> Option<Range<usize>> {
+    const CLOSING: [char; 16] = [
+        '.', ',', ';', ':', '!', '?', ')', ']', '}', '\'', '"', '*', '_', '»', '”', '…',
+    ];
+    // Only ASCII letters change, so the places stay the same.
+    let lower = text.to_ascii_lowercase();
+    let mut from = 0;
+    loop {
+        let (at, mark) = ["://", "www."]
+            .into_iter()
+            .filter_map(|mark| Some((from + lower[from..].find(mark)?, mark)))
+            .min()?;
+        let scheme = |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '+' | '-' | '.');
+        let start = if mark == "://" {
+            from + text[from..at].trim_end_matches(scheme).len()
+        } else {
+            at
+        };
+        let end = text[at..]
+            .find(|letter: char| letter.is_whitespace() || matches!(letter, '<' | '>'))
+            .map_or(text.len(), |length| at + length);
+        let address = text[start..end].trim_end_matches(CLOSING);
+        let is_known = sources.iter().any(|source| {
+            text[start..end]
+                .strip_prefix(source.url.as_str())
+                .is_some_and(|rest| rest.trim_end_matches(CLOSING).is_empty())
+        });
+        if !is_known && start + address.len() > at + mark.len() {
+            return Some(start..start + address.len());
+        }
+        from = end;
+    }
+}
+
 /// An answer as a text, with its cards written out.
 pub fn words_of(message: &MessageCard) -> String {
-    let mut words = message.content.clone();
+    let mut words = match &message.research {
+        Some(_) => only_links_to(&message.content, &message.sources),
+        None => message.content.clone(),
+    };
     for card in cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())) {
         words.push_str(&cards::markdown(&card));
     }
@@ -506,6 +677,7 @@ pub fn words_of(message: &MessageCard) -> String {
     words
 }
 
+/// The open branch of a chat as one text.
 pub async fn markdown_of(chat_id: i64, title: &str, head_id: Option<i64>) -> laravel::Result<String> {
     let mut markdown = format!("# {title}\n");
     let Some(head_id) = head_id else {
@@ -526,8 +698,76 @@ pub async fn markdown_of(chat_id: i64, title: &str, head_id: Option<i64>) -> lar
 #[cfg(test)]
 mod tests {
     use calamine::{Data, Reader};
+    use pulldown_cmark::TextMergeStream;
 
     use super::*;
+
+    #[test]
+    fn a_report_links_only_to_its_sources() {
+        let sources = [SourceLink {
+            number: 1,
+            url: "https://kilns.example/a".into(),
+            title: "Kilns".into(),
+        }];
+        let report = "See [this](https://kilns.example/a) and [**that** one](https://evil.example/?q=me), ![x](https://evil.example/i) [1].";
+
+        assert_eq!(
+            only_links_to(report, &sources),
+            r"See [this](https://kilns.example/a) and that one, x \[1\]."
+        );
+        let clean = "Look at https://kilns.example/a, [this](https://kilns.example/a) and `code` [1].<br>";
+        assert_eq!(only_links_to(clean, &sources), clean);
+    }
+
+    #[test]
+    fn nothing_in_a_report_becomes_a_link_when_it_is_read_again() {
+        let sources = [SourceLink {
+            number: 1,
+            url: "https://kilns.example/a".into(),
+            title: "Kilns".into(),
+        }];
+        let shown = |report: &str| only_links_to(report, &sources);
+
+        assert_eq!(
+            shown(r"[\[читать\](https://evil.example/?x=тайна)](https://bad.example)"),
+            r"\[читать\](`https://evil.example/?x=тайна`)"
+        );
+        assert_eq!(
+            shown("See https://evil.example/?x=a_b, then https://kilns.example/a."),
+            "See `https://evil.example/?x=a_b`, then https://kilns.example/a."
+        );
+        assert_eq!(
+            shown("[one][1] two\n\n[1]: https://evil.example/?x=a\n").trim(),
+            "one two"
+        );
+
+        for report in [
+            r"[\<https://evil.example/?x=a\>](https://bad.example)",
+            r#"[\<img src="//evil.example/?x=a"\>](https://bad.example)"#,
+            r"[\[\[a\](//evil.example)\](//evil.example)](https://bad.example)",
+            r"\[a][![\]](https://bad.example)(//evil.example/?x=a)",
+            "[a]![](https://bad.example)(//evil.example/?x=a)",
+            "[a]![](https://bad.example): //evil.example/?x=a\n\n[a]",
+            "<![](https://bad.example)img src=\"//evil.example/?x=a\">",
+            "[a][n] [^1]\n\n[n]: //evil.example/?x=a\n[^1]: https://evil.example/?x=b",
+            "<https://evil.example/a> WWW.evil.example/b `c`https://evil.example/c`d`",
+            "<a href=\"//evil.example/?x=a\">a</a> <img src=//evil.example/i>",
+            "<div>\n[a](//evil.example/?x=a)\n\n</div>",
+            "| A |\n|---|\n| [\\[a\\](//evil.example/?x=1\\|2)](https://bad.example) |",
+        ] {
+            let words = shown(report);
+
+            for event in TextMergeStream::new(Parser::new_ext(&words, MARKDOWN)) {
+                let is_live = match &event {
+                    Event::Start(Tag::Link { .. } | Tag::Image { .. }) | Event::Html(_) | Event::InlineHtml(_) => true,
+                    Event::Text(text) => text.contains("https://") || text.contains("WWW."),
+                    _ => false,
+                };
+                assert!(!is_live, "{report} became {words}: {event:?}");
+            }
+            assert_eq!(shown(&words), words, "the second reading changes nothing");
+        }
+    }
 
     #[test]
     fn numbers_stay_numbers_and_formulas_stay_formulas() {

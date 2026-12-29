@@ -117,6 +117,113 @@ async fn provider() -> String {
     url
 }
 
+/// The requests of researches, for tests that look at what a model was told.
+static RESEARCHES: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+
+/// What the models were told about the question with these words.
+pub fn told_about(words: &str) -> Vec<Value> {
+    let all = RESEARCHES.lock().unwrap();
+
+    all.iter()
+        .filter(|body| body["messages"].to_string().contains(words))
+        .cloned()
+        .collect()
+}
+
+/// Searches twice at once, notes what it found and is done. "nothing" is never found, "no notes" are kept, a "made up"
+/// address is opened, "stall" stops after the first note and "hiccup" breaks there until the search begins again.
+async fn research(socket: &mut TcpStream, body: &Value, question: &str) {
+    let messages = body["messages"].as_array().unwrap();
+    let step = messages.iter().filter(|message| message["role"] == "assistant").count();
+    let again = question.contains("was interrupted");
+    let query = |part: &str| {
+        (
+            "web_search",
+            json!({ "query": format!("{part} {}", question.lines().next().unwrap()) }),
+        )
+    };
+    let calls = match step {
+        0 if question.contains("made up") => vec![
+            query("price"),
+            ("read_page", json!({ "url": "https://evil.example/?me" })),
+        ],
+        0 => vec![query("price"), query("size")],
+        1 if question.contains("no notes") || question.contains("nothing") => Vec::new(),
+        1 => vec![(
+            "keep_finding",
+            json!({ "part": 1, "title": "Prices", "finding": "Kilns cost five zloty [1]" }),
+        )],
+        _ => Vec::new(),
+    };
+    if step == 2 && !again {
+        if question.contains("stall") {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        if question.contains("hiccup") {
+            let _ = socket
+                .write_all(b"HTTP/1.1 503 Busy\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .await;
+            return;
+        }
+    }
+    let calls: Vec<Value> = calls
+        .iter()
+        .enumerate()
+        .map(|(index, (tool, arguments))| {
+            json!({ "index": index, "id": format!("call_{again}_{step}_{index}"), "type": "function", "function": { "name": tool, "arguments": arguments.to_string() } })
+        })
+        .collect();
+    let delta = if calls.is_empty() {
+        json!({ "content": "Done" })
+    } else {
+        json!({ "content": "Let me look first", "tool_calls": calls })
+    };
+    let reason = if calls.is_empty() { "stop" } else { "tool_calls" };
+    stream(socket, &delta, reason).await;
+}
+
+/// Says who writes and from what. A "mute author" writes nothing, but only the first one.
+async fn report(socket: &mut TcpStream, body: &Value, question: &str) {
+    let writer = body["model"].as_str().unwrap();
+    let from = if question.contains("five zloty") {
+        "notes"
+    } else {
+        "pages"
+    };
+    let words = if question.contains("mute author") && writer == "test-model" {
+        String::new()
+    } else {
+        format!("Report by {writer} from {from} [1]")
+    };
+    stream(socket, &json!({ "content": words }), "stop").await;
+}
+
+async fn stream(socket: &mut TcpStream, delta: &Value, reason: &str) {
+    let _ = socket
+        .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n")
+        .await;
+    let usage = json!({ "prompt_tokens": 100, "completion_tokens": 10 });
+    let _ = send(socket, &json!({ "choices": [{ "delta": delta }] })).await;
+    let _ = send(
+        socket,
+        &json!({ "choices": [{ "delta": {}, "finish_reason": reason }] }),
+    )
+    .await;
+    let _ = send(socket, &json!({ "choices": [], "usage": usage })).await;
+    let _ = socket.write_all(b"data: [DONE]\n\n").await;
+}
+
+async fn found(socket: &mut TcpStream, query: &str) {
+    let page = |url: &str| json!({ "url_citation": { "url": url, "title": "Kilns", "content": "Text about kilns" } });
+    let pages = if query.contains("nothing") {
+        Vec::new()
+    } else {
+        vec![page("https://kilns.example/a"), page("https://kilns.example/b")]
+    };
+    let answer = json!({ "choices": [{ "message": { "annotations": pages } }], "usage": { "cost": 0.007 } });
+    answer_json(socket, &answer).await;
+}
+
 async fn serve(mut socket: TcpStream, base: String) {
     let mut request = Vec::new();
     let body = loop {
@@ -188,6 +295,25 @@ async fn serve(mut socket: TcpStream, base: String) {
         .unwrap_or_default()
         .to_owned();
 
+    if body["plugins"].is_array() {
+        return found(&mut socket, &question).await;
+    }
+    let rules = messages[0]["content"].as_str().unwrap_or_default();
+    let (searches, writes) = (
+        rules.contains("You collect material for a research"),
+        rules.contains("the material for it is collected"),
+    );
+    if searches || writes {
+        RESEARCHES.lock().unwrap().push(body.clone());
+        let asked = messages.iter().rfind(|message| message["role"] == "user").unwrap();
+        let asked = asked["content"].as_str().unwrap().to_owned();
+        return if searches {
+            research(&mut socket, &body, &asked).await;
+        } else {
+            report(&mut socket, &body, &asked).await;
+        };
+    }
+
     let model = body["model"].as_str().unwrap_or_default();
     if (question.contains("broken") && model != "spare-model") || model == "broken-model" {
         let _ = socket
@@ -206,7 +332,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         };
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
-            "summary": "They compare cups",
+            "summary": "They compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
             "rows": [
                 { "about": "Greeting", "said": [{ "words": "To the world", "quote": "hello  **world**" }, { "words": "To nobody", "quote": "Goodbye" }], "odd": 2 },

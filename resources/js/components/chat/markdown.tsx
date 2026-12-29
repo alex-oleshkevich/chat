@@ -11,6 +11,8 @@ interface MarkdownProps {
     growing: boolean;
     /** Numbers in square brackets open the sources of the answer. */
     onCite?: (number: number, sentence: string) => void;
+    /** The only addresses that may be links, one in a line. */
+    links?: string;
 }
 
 function sentenceAround(button: HTMLElement) {
@@ -39,13 +41,13 @@ async function copyCode(event: MouseEvent<HTMLDivElement>) {
     setTimeout(() => (button.textContent = t('Copy')), 1500);
 }
 
-export const Markdown = memo(function Markdown({ text, growing, onCite }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, growing, onCite, links }: MarkdownProps) {
     const cites = onCite !== undefined;
     const formulas = useSyncExternalStore(math.subscribe, math.ready);
     // Finished blocks are kept inside, so the parser starts again only when they would look different.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    const parser = useMemo(() => new GrowingMarkdown(cites), [cites, formulas]);
-    const blocks = growing ? parser.update(text) : render(text, cites);
+    const parser = useMemo(() => new GrowingMarkdown(cites, links), [cites, links, formulas]);
+    const blocks = growing ? parser.update(text) : render(text, cites, links);
 
     function click(event: MouseEvent<HTMLDivElement>) {
         const cite = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-source]');
@@ -62,7 +64,7 @@ export const Markdown = memo(function Markdown({ text, growing, onCite }: Markdo
                 block.code ? (
                     block.code.language === 'mermaid' && !(growing && index === blocks.length - 1) ? (
                         <div key={index} className="rounded-2xl p-4 shadow-hairline">
-                            <Diagram source={block.code.text}>
+                            <Diagram source={block.code.text} still={links !== undefined}>
                                 <Code {...block.code} open={false} />
                             </Diagram>
                         </div>

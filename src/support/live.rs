@@ -16,6 +16,8 @@ pub const TYPING: Duration = Duration::from_secs(4);
 pub struct Live {
     chats: Mutex<HashMap<i64, watch::Sender<()>>>,
     answers: Mutex<HashMap<i64, CancellationToken>>,
+    /// Searches of researches that a person may end to get the report.
+    searches: Mutex<HashMap<i64, CancellationToken>>,
     asks: Mutex<HashMap<(i64, String), Asked>>,
     company: Arc<Mutex<HashMap<i64, Vec<Visit>>>>,
     visits: AtomicU64,
@@ -112,6 +114,25 @@ impl Live {
 
     pub fn finished(&self, answer_id: i64) {
         self.answers.lock().unwrap().remove(&answer_id);
+        self.searched(answer_id);
+    }
+
+    pub fn searching(&self, answer_id: i64) -> CancellationToken {
+        self.searches.lock().unwrap().entry(answer_id).or_default().clone()
+    }
+
+    /// The person has heard enough and wants the report. False when nothing is searched for this answer.
+    pub fn write_up(&self, answer_id: i64) -> bool {
+        let search = self.searches.lock().unwrap().remove(&answer_id);
+        if let Some(search) = &search {
+            search.cancel();
+        }
+
+        search.is_some()
+    }
+
+    pub fn searched(&self, answer_id: i64) {
+        self.searches.lock().unwrap().remove(&answer_id);
     }
 
     pub fn stop(&self, answer_id: i64) {

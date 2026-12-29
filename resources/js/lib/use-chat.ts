@@ -5,7 +5,7 @@ import { branch, compared, open, reduce, type Numbered, type ServerEvent } from 
 import { send, sendQuestion } from '@/lib/http';
 import { forgetOver, report } from '@/lib/plan';
 import type { Line } from '@/lib/line';
-import type { MessagePage, Outgoing } from '@/types';
+import type { MessagePage, Outgoing, Wish } from '@/types';
 
 const HIDDEN_TAB_DELAY = 250;
 const RECONNECT_DELAY = 3000;
@@ -20,6 +20,14 @@ export function newId() {
     return Array.from(crypto.getRandomValues(new Uint8Array(12)), (byte) => byte.toString(16).padStart(2, '0')).join(
         '',
     );
+}
+
+/** How another research on the same question begins. */
+interface Terms {
+    client_id: string;
+    research: Wish;
+    /** The report whose material is used. */
+    continues?: number;
 }
 
 let lost: { id: string; question: string } | undefined;
@@ -179,7 +187,18 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
     }
 
     async function ask(outgoing: Outgoing, web: boolean, modelId: number | null, replaces?: number) {
-        const { text: content, files, skill, form, pointed, callsAi = true, aloud, depth, compare } = outgoing;
+        const {
+            text: content,
+            files,
+            skill,
+            form,
+            pointed,
+            callsAi = true,
+            aloud,
+            depth,
+            research,
+            compare,
+        } = outgoing;
         const parentId = replaces === undefined ? state.head : (state.known.get(replaces)?.parent_id ?? null);
         const uids = files.map((file) => file.uid);
         const question = {
@@ -209,6 +228,7 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
                 pointed,
                 aloud,
                 depth,
+                research,
                 compare,
                 calls_ai: callsAi,
             }),
@@ -264,8 +284,8 @@ export function useChat(uid: string, page: MessagePage, onLine: (line: Line) => 
         ask,
         loadOlder,
         loadUntil,
-        retry: (id: number, modelId: number | null) =>
-            start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId, free })),
+        retry: (id: number, modelId: number | null, terms?: Terms) =>
+            start(send('POST', `${base}/messages/${id}/answers`, { model_id: modelId, free, ...terms })),
         pick: (comparisonId: number, answerId: number) =>
             attempt(send('PUT', `${base}/comparisons/${comparisonId}`, { answer_id: answerId })),
         openVersion: (id: number) => attempt(send('PUT', `${base}/messages/${id}/open`)),
