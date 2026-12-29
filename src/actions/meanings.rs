@@ -229,7 +229,7 @@ async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>
         );
     }
     let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or(0);
-    let cost = media::nano(&answer["usage"]).unwrap_or_else(|| tokens.saturating_mul(model.input_pico) / 1000);
+    let cost = media::nano(&answer["usage"]).unwrap_or(tokens.saturating_mul(model.input_pico) / 1000);
 
     Ok((vectors, cost))
 }
