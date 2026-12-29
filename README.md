@@ -47,6 +47,22 @@ node tests/browser/frames.mjs <email>   # the main thread stays within 8.3 ms pe
 
 The server reads the Vite manifest and the language files once, at start. Restart it after `npm run build` or a change in `lang/`.
 
+## Release it
+
+A pushed tag builds the server for Linux x86_64 and macOS arm64, starts each build once, and publishes both as a GitHub release:
+
+```shell
+git tag v20261230.1 && git push origin v20261230.1
+```
+
+On macOS the work with files has no limit of memory, so run a server for strangers on Linux.
+
+Each archive carries an attestation of the commit and workflow that built it:
+
+```shell
+gh attestation verify chat-v20261230.1-linux-x86_64.tar.gz --repo alex-oleshkevich/chat
+```
+
 ## Deploy it
 
 ```shell
@@ -54,7 +70,7 @@ just deploy
 just admin you@example.com You
 ```
 
-`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run). Settings come from `.env.production`, which is not in git.
+`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git.
 
 The Firebase key that sends notices to phones is in git, encrypted with [sops](https://github.com/getsops/sops) and [age](https://github.com/FiloSottile/age): `.secrets/firebase-service-account.json`. `just deploy` opens it itself; any other `uc deploy` goes through `just with-secrets`. The machine needs a private key named in `.sops.yaml`: the one of the deploy in `~/.config/chat/age-deploy.txt`, or your own in `SOPS_AGE_KEY_FILE`.
 
