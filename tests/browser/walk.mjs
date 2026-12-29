@@ -553,7 +553,8 @@ await step('folder-memory', async () => {
     const moved = page.getByText('Chat moved.');
     await moved.waitFor();
     await place.waitFor({ state: 'hidden' });
-    // The message comes in slowly.
+    // The message comes in slowly, and stays while the mouse is on it.
+    await moved.hover();
     await page.waitForTimeout(500);
     await check('folder-moved');
     await page.getByRole('button', { name: 'Undo' }).click();
@@ -688,6 +689,36 @@ await step('compare', async () => {
     await page.getByRole('button', { name: 'Choose', exact: true }).click();
     await page.getByRole('button', { name: '1 more answer' }).waitFor();
     await page.getByRole('button', { name: 'Turn off the comparison' }).click();
+});
+
+await step('fork', async () => {
+    await page.goto(fair);
+    const start = async (kind) => {
+        const left = page.url();
+        const answer = page.locator('[data-message-id]').filter({ hasText: 'That is all for' }).last();
+        await answer.getByRole('button', { name: 'A new chat from here' }).click();
+        await shot('fork-menu');
+        await page.getByRole('menuitem', { name: kind }).click();
+        await page.waitForURL((url) => url.pathname.startsWith('/c/') && url.href !== left);
+    };
+    await start('Continue in a new chat');
+    await composer.fill('Only cups this time');
+    await composer.press('Enter');
+    await page.getByText('That is all for “Only cups this time”').waitFor();
+    await answersDone();
+    await check('fork');
+    await page.goBack();
+    const forks = page.getByRole('list', { name: 'Chats started from here' });
+    await forks.getByRole('link', { name: 'Only cups this time' }).waitFor();
+    await start('New chat with a brief');
+    await page.getByText('They take cups and mugs').waitFor();
+    await check('brief');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await check('brief-phone');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('link', { name: /^Back to/ }).click();
+    await page.waitForURL((url) => url.pathname === new URL(fair).pathname);
 });
 
 await step('temporary', async () => {
@@ -1179,8 +1210,10 @@ await step('models', async () => {
 
     // A model chosen among all of them comes back to the list.
     await page.getByRole('option', { name: 'All models' }).click();
+    const kept = page.waitForResponse(/\/settings\/picker\//);
     await page.getByRole('option', { name: /^Fake Large/ }).click();
     await page.getByRole('button', { name: 'Model: Fake Large' }).waitFor();
+    await kept;
     await page.goto(`${base}/settings/models`);
     await page.getByRole('switch', { name: 'Fake Large', checked: true }).waitFor();
     await starred.click();

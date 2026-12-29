@@ -153,7 +153,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
     const typedAt = useRef(0);
     const [callsAi, setCallsAi] = useState(() => CALL.test(saved));
 
-    const free = useFree(props.room);
+    const free = useFree();
     const chosen = models.find((candidate) => candidate.id === modelId);
     const model = free?.ready ? free.model : chosen;
     const depths = useDepths(free ? undefined : chosen);

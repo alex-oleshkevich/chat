@@ -15,7 +15,7 @@ use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
 use crate::actions::researches::{self, Wish};
 use crate::actions::skills::{Draft, Skill};
-use crate::actions::{accounts, choices, comparisons, files, notices, plans, skills};
+use crate::actions::{accounts, choices, comparisons, files, forks, notices, plans, skills};
 use crate::config::company::Company;
 use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Job, Seat, User};
@@ -267,6 +267,8 @@ pub async fn show(
         "Chat/Show",
         props! {
             chat => card(&chat, &user).await?,
+            origin => forks::origin(&chat, &user).await?,
+            forks => forks::of_chat(&chat, &user).await?,
             page,
             at => query.at,
             share => query.share,
@@ -507,6 +509,7 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
         "public": public, "compare": compare, "temporary": chat.temporary,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
+        "others_wrote": chats::has_words_of_others(chat.id).await?,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
     }))
 }

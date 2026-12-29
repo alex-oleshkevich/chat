@@ -22,6 +22,7 @@ import { AskCard } from '@/components/chat/ask-card';
 import { DepthNote } from '@/components/chat/depth';
 import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { Answers, DrawnForm } from '@/components/chat/drawn-form';
+import { ForkMenu, Forks, type ForkKind } from '@/components/chat/fork';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
@@ -42,7 +43,7 @@ import { reason, send } from '@/lib/http';
 import { linksIn } from '@/lib/sources';
 import { problemWords } from '@/lib/steps';
 import { useFree } from '@/lib/plan';
-import type { ArtifactLink, FormAnswer, Message, Outgoing } from '@/types';
+import type { ArtifactLink, Fork, FormAnswer, Message, Outgoing } from '@/types';
 
 const ServiceScreen = lazy(() => import('@/components/chat/service-screen'));
 
@@ -63,10 +64,12 @@ export interface MessageViewProps {
     onEdit: (id: number, text: string) => void;
     onRetry: (id: number) => void;
     onForm?: (question: Outgoing) => void;
+    onFork?: (id: number, kind: ForkKind) => Promise<void>;
+    /** The chats that were started from this message. */
+    forks?: Fork[];
     /** Nothing was said after this message. */
     last?: boolean;
     sent?: FormAnswer[];
-    room?: boolean;
     mine?: boolean;
     reader?: boolean;
     /** Only the result: without the way to it and the name of the model. */
@@ -95,7 +98,7 @@ export function PointedPart({ pointed }: { pointed?: Message['pointed'] }) {
     );
 }
 
-function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, reader }: MessageViewProps) {
+function UserMessage({ message, busy, onOpenVersion, onEdit, mine = true, reader }: MessageViewProps) {
     const [draft, setDraft] = useState<string>();
 
     if (draft !== undefined) {
@@ -139,7 +142,7 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, room, mine = true, 
         );
     }
 
-    if (room && !mine) {
+    if (!mine) {
         return (
             <div className="flex items-start gap-3">
                 <Monogram name={message.author ?? '?'} round />
@@ -201,6 +204,8 @@ export function Answer(props: MessageViewProps) {
         onSource,
         onArtifact,
         onForm,
+        onFork,
+        forks,
         sent,
         reader,
         plain,
@@ -262,7 +267,6 @@ export function Answer(props: MessageViewProps) {
                     message={message}
                     busy={busy}
                     reader={reader}
-                    room={props.room}
                     beside={beside}
                     onRetry={onRetry}
                     onForm={last ? onForm : undefined}
@@ -310,6 +314,7 @@ export function Answer(props: MessageViewProps) {
                         {message.content !== '' && <CopyButton onCopy={() => copyAnswer(message, base)} />}
                         {!beside && message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {!beside && message.content !== '' && <SaveMenu base={`${base}/download`} />}
+                        {!beside && onFork && <ForkMenu onFork={(kind) => onFork(message.id, kind)} />}
                         {!reader && !beside && (
                             <Menu.Trigger
                                 handle={retryMenu}
@@ -326,6 +331,7 @@ export function Answer(props: MessageViewProps) {
                 </div>
             )}
             {!growing && <SpeechBar url={`${base}/voice`} />}
+            {!beside && forks && <Forks forks={forks} />}
             {message.summary && (
                 <details className="group/summary mt-3 border-t pt-1 text-[13px] text-muted-foreground">
                     <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 hover:text-foreground pointer-coarse:min-h-11">
@@ -393,10 +399,10 @@ export function SaveMenu({ base }: { base: string }) {
     );
 }
 
-type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'room' | 'beside' | 'onRetry' | 'onForm'>;
+type EndingProps = Pick<MessageViewProps, 'message' | 'busy' | 'reader' | 'beside' | 'onRetry' | 'onForm'>;
 
-function Ending({ message, busy, reader, room, beside, onRetry, onForm }: EndingProps) {
-    const alone = useFree(room)?.ready;
+function Ending({ message, busy, reader, beside, onRetry, onForm }: EndingProps) {
+    const alone = useFree()?.ready;
     const text = problemWords(message, alone);
     if (!text) {
         return null;

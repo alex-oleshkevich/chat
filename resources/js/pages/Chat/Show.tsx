@@ -18,6 +18,7 @@ import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { loadCards } from '@/components/cards';
 import { MessageView, PointedPart, retryMenu } from '@/components/chat/message-view';
 import { Answers } from '@/components/chat/drawn-form';
+import { Brief, OriginLink, type ForkKind, type Origin } from '@/components/chat/fork';
 import { Faces, names } from '@/components/chat/room-panel';
 import { beginTalk, isTalking, Talk } from '@/components/chat/talk';
 import { ShareDialog } from '@/components/chat/share-dialog';
@@ -49,12 +50,12 @@ import { partsOf } from '@/lib/draft';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { offered } from '@/lib/models';
-import { forgetOver, useFree } from '@/lib/plan';
+import { forgetOver, report, useFree } from '@/lib/plan';
 import { savePage } from '@/lib/installed';
 import { useLine } from '@/lib/line';
 import { newId, useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
-import type { ArtifactLink, FormAnswer, Message, MessagePage, Model, Outgoing, Pointed, Wish } from '@/types';
+import type { ArtifactLink, Fork, FormAnswer, Message, MessagePage, Model, Outgoing, Pointed, Wish } from '@/types';
 import { cn } from 'cn';
 
 const NAVIGATION_FROM = 3;
@@ -68,6 +69,8 @@ interface ShowProps {
         web: boolean;
         role: 'owner' | 'writer' | 'reader';
         room: boolean;
+        /** Also when they are gone or the chat is a fork of theirs. */
+        others_wrote: boolean;
         /** Anybody with the link sees every new message. */
         public: boolean;
         /** In no list, and goes away by itself. */
@@ -77,6 +80,9 @@ interface ShowProps {
         /** The models that answer together here. */
         compare: number[];
     };
+    /** Where this chat was forked from. */
+    origin: Origin | null;
+    forks: Fork[];
     page: MessagePage;
     at: number | null;
     share: boolean;
@@ -88,8 +94,8 @@ type Aside =
     | { type: 'source'; messageId: number; number: number; sentence: string }
     | { type: 'artifact'; uid: string };
 
-export default function Show({ chat, page, at, share, models, answer_percent }: ShowProps) {
-    const free = useFree(chat.room);
+export default function Show({ chat, origin, forks, page, at, share, models, answer_percent }: ShowProps) {
+    const free = useFree();
     const line = useLine(chat.uid, free?.ready);
     const talk = useChat(chat.uid, page, line.set, free?.ready);
     const { path, together, asking, answering, ask, retry, openVersion } = talk;
@@ -178,6 +184,14 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
     // Another chat may be short enough for what is left.
     useEffect(() => () => void forgetOver(), []);
 
+    // The Back button brings this page as it was, without the new names of its forks.
+    const forked = forks.length > 0;
+    useEffect(() => {
+        if (forked) {
+            router.reload({ only: ['forks', 'sidebar'] });
+        }
+    }, [forked]);
+
     async function chooseModel(id: number) {
         setModelId(id);
         localStorage.setItem('model', String(id));
@@ -255,6 +269,31 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
         retry: (id: number) => retryWith(id, model?.id ?? null, true),
         retryWith,
         retrySame: (id: number) => retry(id, null),
+        fork: async (id: number, kind: ForkKind) => {
+            // The same request goes again after a lost connection, so nothing is made or paid for twice.
+            const key = `${kind}:${id}`;
+            const clientId = sessionStorage.getItem(key) ?? newId();
+            sessionStorage.setItem(key, clientId);
+            const here = location.pathname;
+            try {
+                const { uid } = await send<{ uid: string }>('POST', `/c/${chat.uid}/messages/${id}/${kind}`, {
+                    client_id: clientId,
+                });
+                sessionStorage.removeItem(key);
+                if (location.pathname !== here) {
+                    router.reload({ only: ['sidebar'] });
+                    return;
+                }
+                // The Back button brings this page as it is now.
+                router.appendToProp(
+                    'forks',
+                    { message_id: id, uid, title: chat.title },
+                    { onFinish: () => router.visit(`/c/${uid}`) },
+                );
+            } catch (error) {
+                report(error);
+            }
+        },
         edit: (id: number, text: string) => {
             const old = path.find((message) => message.id === id);
             const researches = old?.depth === 'research';
@@ -281,6 +320,8 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
         () => new Map(path.flatMap(({ form }) => (form ? [[form.call_id, form.answers] as const] : []))),
         [path],
     );
+
+    const forksOf = useMemo(() => Map.groupBy(forks, (fork) => fork.message_id), [forks]);
 
     const { draft } = talk;
     const [unwatched, setUnwatched] = useState<string>();
@@ -349,7 +390,7 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
 
     return (
         <MessageScrollerProvider autoScroll defaultScrollPosition="last-anchor" scrollPreviousItemPeek={48}>
-            <Head title={chat.title} />
+            <ChatTitle chat={chat} />
             <div
                 className={cn(
                     'min-h-0 flex-1',
@@ -367,6 +408,7 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                     {!studio && (
                         <ChatBar
                             chat={chat}
+                            origin={origin}
                             onFind={navigable ? handle.loadUntil : undefined}
                             company={talk.company}
                             onShare={handle.share}
@@ -377,6 +419,7 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                             <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
                                 {chat.temporary && !talk.hasMore && <TemporaryNote />}
                                 {talk.hasMore && <Older onVisible={talk.loadOlder} />}
+                                {origin?.brief && !talk.hasMore && <Brief text={origin.brief} />}
                                 {path.map((message) => {
                                     const view = {
                                         chatUid: chat.uid,
@@ -387,6 +430,8 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                                         onEdit: handle.edit,
                                         onRetry: handle.retry,
                                         reader,
+                                        onFork: chat.role === 'owner' && !chat.temporary ? handle.fork : undefined,
+                                        forks: forksOf.get(message.id),
                                     };
                                     const compared = together.get(message.id) ?? [];
 
@@ -416,7 +461,6 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                                                     onForm={reader ? undefined : handle.submit}
                                                     last={message === last && line.questions.length === 0}
                                                     sent={answersTo(message, answers)}
-                                                    room={chat.room}
                                                     mine={message.user_id === null || message.user_id === chat.me}
                                                 />
                                             )}
@@ -474,7 +518,6 @@ export default function Show({ chat, page, at, share, models, answer_percent }: 
                         ) : (
                             <>
                                 <PlanOver
-                                    room={chat.room}
                                     onAgree={() => line.paused && void line.resume(web, model?.id ?? null, true)}
                                 />
                                 <Composer
@@ -608,16 +651,27 @@ function useAside(uid: string, asked: string | null) {
 
 interface ChatBarProps {
     chat: ShowProps['chat'];
+    origin: Origin | null;
     /** Loads the place that was found. Nothing while the chat is short. */
     onFind?: (id: number) => Promise<boolean>;
     company: Company[];
     onShare: () => void;
 }
 
-const ChatBar = memo(function ChatBar({ chat, onFind, company, onShare }: ChatBarProps) {
+/** The list learns a new name first: from the first question of a fork, or from the menu. */
+function useListed(chat: ShowProps['chat']) {
     const { sidebar } = usePage().props;
     const listed = sidebar?.chats.find((candidate) => candidate.uid === chat.uid);
-    const title = listed?.title ?? chat.title;
+
+    return { sidebar, listed, title: listed?.title ?? chat.title };
+}
+
+function ChatTitle({ chat }: { chat: ShowProps['chat'] }) {
+    return <Head title={useListed(chat).title} />;
+}
+
+const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }: ChatBarProps) {
+    const { sidebar, listed, title } = useListed(chat);
     const folder = sidebar?.folders.find((candidate) => candidate.id === (listed?.folder_id ?? chat.folder_id));
 
     return (
@@ -637,6 +691,7 @@ const ChatBar = memo(function ChatBar({ chat, onFind, company, onShare }: ChatBa
                     </>
                 )}
                 <span className="truncate font-semibold">{title}</span>
+                {origin && <OriginLink origin={origin} />}
             </h1>
             {onFind && <Contents uid={chat.uid} onFind={onFind} />}
             {chat.room && <Faces company={company} me={chat.me} onShare={onShare} />}

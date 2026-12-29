@@ -2,7 +2,7 @@ use std::path::Path;
 
 use laravel::db;
 
-use crate::actions::{files, notices, voice};
+use crate::actions::{files, forks, notices, voice};
 use crate::support::clock::{DAY_MS, now_ms};
 
 const JOURNAL_MS: i64 = 10 * 60 * 1000;
@@ -45,6 +45,7 @@ pub async fn empty_trash() -> laravel::Result<()> {
         )
         .update()
         .await?;
+        forks::pass_on(before).await?;
         db::query!("DELETE FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted_at < {before})")
             .delete()
             .await?;

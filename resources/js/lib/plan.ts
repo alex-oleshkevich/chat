@@ -35,11 +35,11 @@ export function useOver() {
     );
 }
 
-/** Nothing while the plan lasts, in a chat with other people and when there is no free model. */
-export function useFree(room = false) {
+/** Nothing while the plan lasts, in a chat with words of other people and when there is no free model. */
+export function useFree() {
     const refused = useOver() !== undefined;
-    const { plan } = usePage().props;
-    if (room || !plan?.free || plan.own_keys || !(plan.over || refused)) {
+    const { plan, chat } = usePage<{ chat?: { others_wrote: boolean } }>().props;
+    if (chat?.others_wrote || !plan?.free || plan.own_keys || !(plan.over || refused)) {
         return undefined;
     }
 

@@ -66,7 +66,7 @@ impl Opened {
 
 pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
     let opened = find(&token).await?;
-    let room = chats::is_room(opened.chat_id).await?;
+    let several = chats::has_several_authors(opened.chat_id).await?;
     let messages: Vec<Shown> = opened
         .messages()
         .await?
@@ -91,7 +91,7 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
                 id: message.id,
                 role: message.role,
                 content: message.content,
-                author: message.author.filter(|_| room),
+                author: message.author.filter(|_| several),
                 model_name: message.model_name,
                 created_at: message.created_at,
                 files,

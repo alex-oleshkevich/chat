@@ -18,6 +18,7 @@ import {
     RepeatIcon,
     SearchIcon,
     SettingsIcon,
+    SplitIcon,
     StarIcon,
     UsersIcon,
 } from 'lucide-react';
@@ -364,7 +365,7 @@ const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: Ch
             }}
             onDragEnd={() => onDrag(undefined)}
         >
-            {!nested && (chat.pinned ? <PinIcon /> : <MessageSquareIcon />)}
+            {!nested && (chat.pinned ? <PinIcon /> : chat.forked ? <SplitIcon /> : <MessageSquareIcon />)}
             <Link
                 href={`/c/${chat.uid}`}
                 prefetch

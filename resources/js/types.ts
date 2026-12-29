@@ -12,6 +12,14 @@ export interface ChatItem {
     updated_at: number;
     mine: boolean;
     guests: number;
+    forked: boolean;
+}
+
+/** A chat that was started from a message of another one. */
+export interface Fork {
+    message_id: number;
+    uid: string;
+    title: string;
 }
 
 export interface Folder {
