@@ -6,6 +6,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 
 /** What a person has chosen and ticked on this device. It is still there after the app is opened again. */
@@ -24,6 +26,12 @@ object Kept {
     fun write(key: String, value: String) {
         values[key] = value
         place?.edit { putString(key, value) }
+    }
+
+    /** Is on the disk when it comes back, even if the app is killed right after. */
+    suspend fun keep(key: String, value: String) {
+        values[key] = value
+        withContext(Dispatchers.IO) { place?.edit(commit = true) { putString(key, value) } }
     }
 
     fun forget(key: String) {

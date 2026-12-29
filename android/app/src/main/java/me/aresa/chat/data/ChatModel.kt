@@ -410,7 +410,7 @@ class ChatModel(val uid: String) : ViewModel() {
     private suspend fun make(answer: Message, kind: ForkKind): String? {
         // The same number goes again after a lost connection, so nothing is made or paid for twice.
         val key = "${kind.path}:${answer.id}"
-        val clientId = Kept.read(key) ?: UUID.randomUUID().toString().also { Kept.write(key, it) }
+        val clientId = Kept.read(key) ?: UUID.randomUUID().toString().also { Kept.keep(key, it) }
         var made: Begun? = null
         attempt { made = Api.ask("POST", "$base/messages/${answer.id}/${kind.path}", "client_id" to clientId) }
         val uid = made?.uid ?: return null
@@ -450,7 +450,8 @@ class ChatModel(val uid: String) : ViewModel() {
     suspend fun loadUntil(id: Long): Long? {
         val oldest = state.path.firstOrNull() ?: return null
         if (state.seenAt(id) == null) {
-            attempt { state = state.older(Api.get("$base/messages?before=${oldest.id}&until=$id")) }
+            val isLoaded = attempt { state = state.older(Api.get("$base/messages?before=${oldest.id}&until=$id")) }
+            if (!isLoaded) return null
         }
         // It stands in a version that is closed now.
         if (state.seenAt(id) == null && card?.role != "reader" && !state.isAnswering) {

@@ -20,7 +20,7 @@ struct Priced {
 pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
     let standing = plans::standing(user.id).await?;
-    let share = comparisons::share(&user).await?;
+    let share = comparisons::share(&standing).await?;
     let models: Vec<Priced> = AiModel::for_chat(Some(user.id))
         .await?
         .into_iter()

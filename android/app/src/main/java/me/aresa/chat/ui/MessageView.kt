@@ -440,9 +440,15 @@ private fun Takeaway(chat: String, message: Message, actions: MessageActions) {
                     actions.fork(message, kind)
                 }
                 Card {
-                    ListRow(t("Continue in a new chat"), icon = R.drawable.messages_square) { fork(ForkKind.MESSAGES) }
+                    val isFree = actions.forking == null
+                    val color = if (isFree) colors.text else colors.muted
+                    ListRow(t("Continue in a new chat"), icon = R.drawable.messages_square, color = color, enabled = isFree) {
+                        fork(ForkKind.MESSAGES)
+                    }
                     Rule(48.dp)
-                    ListRow(t("New chat with a brief"), icon = R.drawable.scissors_line_dashed) { fork(ForkKind.BRIEF) }
+                    ListRow(t("New chat with a brief"), icon = R.drawable.scissors_line_dashed, color = color, enabled = isFree) {
+                        fork(ForkKind.BRIEF)
+                    }
                     if (hasWords) {
                         Rule(48.dp)
                         ListRow(t("Save as a file"), icon = R.drawable.file_down, end = { Onward() }) { choice = Leaving.FORMAT }
