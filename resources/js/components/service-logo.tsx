@@ -19,9 +19,9 @@ export function ServiceLogo({ icon, logo, small = false }: ServiceLogoProps) {
         <span
             className={cn(
                 'grid shrink-0 place-items-center overflow-hidden',
-                small ? 'size-6 rounded-md' : 'size-9.5 rounded-xl',
-                // Many logos are black, so they need white behind them in the dark theme too.
-                drawn ? 'bg-white shadow-hairline' : 'bg-accent',
+                small ? 'size-5 rounded-[5px]' : 'size-8 rounded-[9px]',
+                // Many logos are black, so in the dark theme they need white behind them.
+                drawn ? 'dark:bg-white' : 'bg-accent',
             )}
         >
             {drawn ? (
@@ -30,11 +30,11 @@ export function ServiceLogo({ icon, logo, small = false }: ServiceLogoProps) {
                     alt=""
                     loading="lazy"
                     decoding="async"
-                    className={cn('object-contain', small ? 'size-4 rounded-[3px]' : 'size-6.5 rounded-md')}
+                    className={cn('object-contain', small ? 'size-4.5 rounded-[4px]' : 'size-7 rounded-[7px]')}
                     onError={() => setMissing(true)}
                 />
             ) : (
-                <Icon className={small ? 'size-4 text-muted-foreground' : 'size-4.5'} />
+                <Icon className={small ? 'size-3.5 text-muted-foreground' : 'size-4.5'} />
             )}
         </span>
     );

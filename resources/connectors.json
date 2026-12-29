@@ -323,5 +323,252 @@
         "about": "Errors in your apps",
         "group": "more",
         "logo": "/services/mcp.sentry.dev.png"
+    },
+    {
+        "name": "Битрикс24",
+        "url": "https://mcp.bitrix24.com/mcp/",
+        "icon": "people",
+        "about": "Deals, tasks and CRM",
+        "group": "work",
+        "logo": "/services/mcp.bitrix24.com.png",
+        "on": false,
+        "countries": ["BY", "RU"]
+    },
+    {
+        "name": "YouGile",
+        "url": "https://ru.yougile.com/data/ai/mcp",
+        "icon": "tasks",
+        "about": "Tasks and team chats",
+        "group": "work",
+        "logo": "/services/ru.yougile.com.png",
+        "on": false,
+        "countries": ["BY", "RU"]
+    },
+    {
+        "name": "HireHi",
+        "url": "https://hirehi.ru/mcp",
+        "icon": "people",
+        "about": "Jobs and applications",
+        "group": "work",
+        "logo": "/services/hirehi.ru.png",
+        "on": false,
+        "countries": ["BY", "RU"]
+    },
+    {
+        "name": "Cal.com",
+        "url": "https://mcp.cal.com/mcp",
+        "icon": "calendar",
+        "about": "Meetings and free time",
+        "group": "work",
+        "logo": "/services/mcp.cal.com.png",
+        "on": false
+    },
+    {
+        "name": "Evernote",
+        "url": "https://mcp.evernote.com/mcp",
+        "icon": "notes",
+        "about": "Notes",
+        "group": "work",
+        "logo": "/services/mcp.evernote.com.png",
+        "on": false
+    },
+    {
+        "name": "TickTick",
+        "url": "https://mcp.ticktick.com",
+        "icon": "tasks",
+        "about": "Tasks and habits",
+        "group": "work",
+        "logo": "/services/mcp.ticktick.com.png",
+        "on": false
+    },
+    {
+        "name": "Coda",
+        "url": "https://coda.io/apis/mcp",
+        "icon": "table",
+        "about": "Docs and tables",
+        "group": "work",
+        "logo": "/services/coda.io.png",
+        "on": false
+    },
+    {
+        "name": "Lucid",
+        "url": "https://mcp.lucid.app/mcp",
+        "icon": "design",
+        "about": "Boards and diagrams",
+        "group": "work",
+        "logo": "/services/mcp.lucid.app.png",
+        "on": false
+    },
+    {
+        "name": "Otter",
+        "url": "https://mcp.otter.ai/mcp",
+        "icon": "voice",
+        "about": "Meeting transcripts",
+        "group": "work",
+        "logo": "/services/mcp.otter.ai.png",
+        "on": false
+    },
+    {
+        "name": "Typeform",
+        "url": "https://api.typeform.com/mcp",
+        "icon": "form",
+        "about": "Forms and answers",
+        "group": "work",
+        "logo": "/services/api.typeform.com.png",
+        "on": false
+    },
+    {
+        "name": "TikTok",
+        "url": "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-organic-social",
+        "icon": "chat",
+        "about": "Videos and comments",
+        "group": "social",
+        "logo": "/services/business-api.tiktok.com.png",
+        "on": false
+    },
+    {
+        "name": "TikTok Ads",
+        "url": "https://business-api.tiktok.com/open_mcp/tt-ads-mcp-layer",
+        "icon": "money",
+        "about": "Ad campaigns",
+        "group": "social",
+        "logo": "/services/business-api.tiktok.com.png",
+        "on": false
+    },
+    {
+        "name": "Metricool",
+        "url": "https://ai.metricool.com/mcp",
+        "icon": "chat",
+        "about": "Posts and statistics",
+        "group": "social",
+        "logo": "/services/ai.metricool.com.png",
+        "on": false
+    },
+    {
+        "name": "Hootsuite",
+        "url": "https://mcp.hootsuite.com/mcp",
+        "icon": "chat",
+        "about": "Posts and schedule",
+        "group": "social",
+        "logo": "/services/mcp.hootsuite.com.png",
+        "on": false
+    },
+    {
+        "name": "Unisender",
+        "url": "https://mcp.unisender.com/mcp",
+        "icon": "mail",
+        "about": "Newsletters",
+        "group": "sales",
+        "logo": "/services/mcp.unisender.com.png",
+        "on": false,
+        "countries": ["BY", "RU"]
+    },
+    {
+        "name": "Stripe",
+        "url": "https://mcp.stripe.com",
+        "icon": "money",
+        "about": "Payments and subscriptions",
+        "group": "sales",
+        "logo": "/services/mcp.stripe.com.png",
+        "on": false
+    },
+    {
+        "name": "Mailchimp",
+        "url": "https://mcp.mailchimp.com/mcp",
+        "icon": "mail",
+        "about": "Newsletters",
+        "group": "sales",
+        "logo": "/services/mcp.mailchimp.com.png",
+        "on": false
+    },
+    {
+        "name": "Apollo",
+        "url": "https://mcp.apollo.io/mcp",
+        "icon": "people",
+        "about": "Find new customers",
+        "group": "sales",
+        "logo": "/services/mcp.apollo.io.png",
+        "on": false
+    },
+    {
+        "name": "WordPress.com",
+        "url": "https://public-api.wordpress.com/wpcom/v2/mcp/v1",
+        "icon": "shop",
+        "about": "Your site and its content",
+        "group": "sites",
+        "logo": "/services/public-api.wordpress.com.png",
+        "on": false
+    },
+    {
+        "name": "Framer",
+        "url": "https://mcp.framer.com/mcp",
+        "icon": "design",
+        "about": "Your site and its content",
+        "group": "sites",
+        "logo": "/services/mcp.framer.com.png",
+        "on": false
+    },
+    {
+        "name": "Netlify",
+        "url": "https://mcp.netlify.com/mcp",
+        "icon": "code",
+        "about": "Projects and deployments",
+        "group": "sites",
+        "logo": "/services/mcp.netlify.com.png",
+        "on": false
+    },
+    {
+        "name": "GitLab",
+        "url": "https://gitlab.com/api/v4/mcp",
+        "icon": "code",
+        "about": "Code and issues",
+        "group": "sites",
+        "logo": "/services/gitlab.com.png",
+        "on": false
+    },
+    {
+        "name": "Ahrefs",
+        "url": "https://api.ahrefs.com/mcp/mcp",
+        "icon": "table",
+        "about": "Places in search",
+        "group": "sites",
+        "logo": "/services/api.ahrefs.com.png",
+        "on": false
+    },
+    {
+        "name": "Similarweb",
+        "url": "https://mcp.similarweb.com",
+        "icon": "table",
+        "about": "Visits of any site",
+        "group": "sites",
+        "logo": "/services/mcp.similarweb.com.png",
+        "on": false
+    },
+    {
+        "name": "PostHog",
+        "url": "https://mcp.posthog.com/mcp",
+        "icon": "table",
+        "about": "Product analytics",
+        "group": "sites",
+        "logo": "/services/mcp.posthog.com.png",
+        "on": false
+    },
+    {
+        "name": "Mixpanel",
+        "url": "https://mcp.mixpanel.com/mcp",
+        "icon": "table",
+        "about": "Product analytics",
+        "group": "sites",
+        "logo": "/services/mcp.mixpanel.com.png",
+        "on": false
+    },
+    {
+        "name": "Amplitude",
+        "url": "https://mcp.amplitude.com/mcp",
+        "icon": "table",
+        "about": "Product analytics",
+        "group": "sites",
+        "logo": "/services/mcp.amplitude.com.png",
+        "on": false
     }
 ]

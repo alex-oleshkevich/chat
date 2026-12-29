@@ -30,6 +30,7 @@ pub mod meanings;
 pub mod media;
 pub mod memory;
 pub mod notices;
+pub mod offers;
 pub mod own_keys;
 pub mod paddle;
 pub mod pages;
