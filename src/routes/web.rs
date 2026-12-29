@@ -4,10 +4,9 @@ use laravel::prelude::*;
 
 use crate::http::handlers::{
     admin, answers, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections, consents,
-    differences, elements, exports, files, folders, forks, guests, handoffs, imports, installed, invitations, legal,
-    library, locales, loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches,
-    screens, search, sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks,
-    workspaces,
+    differences, elements, exports, files, folders, forks, guests, imports, installed, invitations, legal, library,
+    locales, loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches, screens,
+    search, sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
 };
 use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
@@ -151,6 +150,7 @@ pub fn routes(route: &mut Router) {
                     route.post("/connections", connections::store);
                     route.post("/connections/{uid}/login", connections::login);
                     route.post("/connections/{uid}/check", connections::check);
+                    route.put("/connections/{uid}/key", connections::replace_key);
                 });
             route.patch("/connections/{uid}", connections::update);
             route.put("/connections/{uid}/actions", connections::permit);
@@ -228,10 +228,8 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(10).bucket("forks"))
-                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route.post("/c/{uid}/messages/{id}/forks", forks::store);
-                    route.post("/c/{uid}/messages/{id}/handoffs", handoffs::store);
                 });
 
             route.get("/skills", skills::index);
@@ -367,6 +365,9 @@ pub fn routes(route: &mut Router) {
             .middleware(Timeout::after(3.minutes()));
 
         route.get("/cards", cards::index);
+
+        route.get("/connections", admin::connections::index);
+        route.put("/connections", admin::connections::update);
 
         route.get("/services", admin::services::index);
         route.post("/services", admin::services::store);

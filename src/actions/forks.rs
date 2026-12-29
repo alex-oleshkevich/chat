@@ -1,11 +1,9 @@
 use std::collections::HashMap;
 
 use laravel::prelude::*;
-use laravel::{cache, db, lang, str};
+use laravel::{db, lang, str};
 use serde::Serialize;
 
-use crate::actions::answers;
-use crate::actions::charges::Work;
 use crate::actions::chats::{self, Chat, ChatEvent};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
@@ -16,8 +14,6 @@ pub struct Origin {
     pub uid: Option<String>,
     pub title: Option<String>,
     pub message_id: Option<i64>,
-    /// What the model knows of the old chat instead of its messages.
-    pub brief: Option<String>,
     /// The last message that was copied from the old chat.
     pub copied_until: Option<i64>,
 }
@@ -37,8 +33,7 @@ pub async fn copy(user: &User, chat: &Chat, message_id: i64, client_id: &str) ->
         }
         let path = path_to(chat, message_id).await?;
 
-        let brief = brief_of(chat.id).await?;
-        let (fork_id, uid) = open(user, chat, &path, client_id, brief.as_deref()).await?;
+        let (fork_id, uid) = open(user, chat, &path, client_id).await?;
         copy_messages(user, chat, &path, fork_id).await?;
 
         Ok(uid)
@@ -46,45 +41,14 @@ pub async fn copy(user: &User, chat: &Chat, message_id: i64, client_id: &str) ->
     .await
 }
 
-/// Opens a new chat that knows only a brief of what was said up to this message.
-pub async fn hand_over(
-    user: &User,
-    seat: &Seat,
-    chat: &Chat,
-    message_id: i64,
-    client_id: &str,
-) -> laravel::Result<String> {
-    // The same request comes again when the connection is lost, and a brief is paid for once.
-    cache::lock(&format!("handoff:{}:{client_id}", user.id), 5.minutes())?
-        .block(150.seconds())
-        .get(async || {
-            if let Some(uid) = known(user, client_id).await? {
-                return Ok(uid);
-            }
-            let path = path_to(chat, message_id).await?;
-            let work = Work {
-                user,
-                seat,
-                chat_id: Some(chat.id),
-                message_id: None,
-                origin: "handoff",
-                kind: "text",
-            };
-            let brief = answers::brief(&work, chat.id, message_id).await?;
-
-            db::transaction(async |_| Ok(open(user, chat, &path, client_id, Some(&brief)).await?.1)).await
-        })
-        .await
-}
-
 pub async fn origin(chat: &Chat, user: &User) -> laravel::Result<Option<Origin>> {
     let (chat_id, user_id) = (chat.id, user.id);
 
     db::query!(
-        "SELECT o.uid, o.title, CASE WHEN o.id IS NOT NULL THEN m.id END AS message_id, c.brief, c.copied_until FROM chats c
-         LEFT JOIN messages m ON m.id = c.forked_from
+        "SELECT o.uid, o.title, CASE WHEN o.id IS NOT NULL THEN m.id END AS message_id, c.copied_until FROM chats c
+         JOIN messages m ON m.id = c.forked_from
          LEFT JOIN chats o ON o.id = m.chat_id AND EXISTS (SELECT 1 FROM chat_access a WHERE a.chat_id = o.id AND a.user_id = {user_id})
-         WHERE c.id = {chat_id} AND (c.copied_until IS NOT NULL OR c.brief IS NOT NULL)"
+         WHERE c.id = {chat_id}"
     )
     .select_one_as()
     .await
@@ -126,12 +90,6 @@ pub async fn mains(user: &User, seat: &Seat) -> laravel::Result<Vec<(i64, i64, i
     .await
 }
 
-pub async fn brief_of(chat_id: i64) -> laravel::Result<Option<String>> {
-    db::query!("SELECT brief FROM chats WHERE id = {chat_id} AND brief IS NOT NULL")
-        .scalar::<String>()
-        .await
-}
-
 /// A fork carries the title of the old chat until its first own question gives it the first words.
 pub async fn name_by(chat_id: i64, question_id: i64, question: &str) -> laravel::Result<()> {
     if question.trim().is_empty() {
@@ -139,9 +97,9 @@ pub async fn name_by(chat_id: i64, question_id: i64, question: &str) -> laravel:
     }
     let title = chats::title_from(question);
     let named = db::query!(
-        "UPDATE chats SET title = {title} WHERE id = {chat_id} AND named = 0 AND (copied_until IS NOT NULL OR brief IS NOT NULL)
+        "UPDATE chats SET title = {title} WHERE id = {chat_id} AND named = 0 AND copied_until IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = {chat_id} AND m.role = 'user' AND m.id <> {question_id}
-             AND m.id > coalesce(chats.copied_until, 0))"
+             AND m.id > chats.copied_until)"
     )
     .update()
     .await?;
@@ -223,23 +181,16 @@ async fn path_to(chat: &Chat, message_id: i64) -> laravel::Result<Vec<i64>> {
     Ok(path.into_iter().map(|(id, _)| id).collect())
 }
 
-async fn open(
-    user: &User,
-    chat: &Chat,
-    path: &[i64],
-    client_id: &str,
-    brief: Option<&str>,
-) -> laravel::Result<(i64, String)> {
+async fn open(user: &User, chat: &Chat, path: &[i64], client_id: &str) -> laravel::Result<(i64, String)> {
     let (uid, user_id, now) = (str::ulid().to_string().to_lowercase(), user.id, now_ms());
     let (old_id, forked_from) = (chat.id, path.last());
     let heard_strangers = chats::has_strange_words(old_id).await? || others_spoke(user, path).await?;
 
-    // The brief takes a while, and the old chat may have moved or gone meanwhile.
     let id = db::query!(
         "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, model_id, web, connections, named,
-           forked_from, brief, strange, heard_strangers, apart, created_at, updated_at)
+           forked_from, strange, heard_strangers, apart, created_at, updated_at)
          SELECT {uid}, workspace_id, {user_id}, {client_id}, folder_id, title, model_id, web, connections, 0,
-           {forked_from}, {brief}, strange, {heard_strangers}, apart, {now}, {now} FROM chats WHERE id = {old_id} RETURNING id"
+           {forked_from}, strange, {heard_strangers}, apart, {now}, {now} FROM chats WHERE id = {old_id} RETURNING id"
     )
     .insert_returning_id()
     .await?

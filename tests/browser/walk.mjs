@@ -700,15 +700,13 @@ await step('compare', async () => {
 
 await step('fork', async () => {
     await page.goto(fair);
-    const start = async (kind) => {
+    const start = async () => {
         const left = page.url();
         const answer = page.locator('[data-message-id]').filter({ hasText: 'That is all for' }).last();
-        await answer.getByRole('button', { name: 'A new chat from here' }).click();
-        await shot('fork-menu');
-        await page.getByRole('menuitem', { name: kind }).click();
+        await answer.getByRole('button', { name: 'Continue in a new chat' }).click();
         await page.waitForURL((url) => url.pathname.startsWith('/c/') && url.href !== left);
     };
-    await start('Continue in a new chat');
+    await start();
     await composer.fill('Only cups this time');
     await composer.press('Enter');
     await page.getByText('That is all for “Only cups this time”').waitFor();
@@ -725,11 +723,9 @@ await step('fork', async () => {
     await inList.waitFor({ state: 'detached' });
     await toggle.click();
     await inList.waitFor();
-    await start('New chat with a brief');
-    await page.getByText('They take cups and mugs').waitFor();
-    await check('brief');
+    await start();
     await page.setViewportSize({ width: 390, height: 844 });
-    await check('brief-phone');
+    await check('fork-phone');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByRole('link', { name: /^Back to/ }).click();

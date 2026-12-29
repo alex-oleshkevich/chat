@@ -514,7 +514,7 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
         "public": public, "compare": compare, "temporary": chat.temporary, "task": task,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
-        "others_wrote": chats::has_words_of_others(chat.id).await?,
+        "others_wrote": chats::has_several_authors(chat.id).await?,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
     }))
 }

@@ -101,8 +101,7 @@ pub async fn told() -> String {
 /// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
 /// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
-/// a request for more effort is answered "with effort". The brief of a chat is about kettles when its topic is, and empty
-/// for "no brief". A request without a stream wants a form and gets a plan.
+/// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
 /// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -331,16 +330,9 @@ async fn serve(mut socket: TcpStream, base: String) {
         } else {
             (json!(1), json!([]))
         };
-        let topic = question.rsplit_once("The last question and its answer:");
-        let summary = match topic {
-            Some((_, topic)) if topic.contains("no brief") => "",
-            Some((_, topic)) if topic.contains("kettle") => "They compare kettles",
-            _ => "They compare cups",
-        };
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
-            "summary": summary,
-            "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
+            "summary": "They compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
             "rows": [
                 { "about": "Greeting", "said": [{ "words": "To the world", "quote": "hello  **world**" }, { "words": "To nobody", "quote": "Goodbye" }], "odd": 2 },
@@ -497,9 +489,6 @@ async fn serve(mut socket: TcpStream, base: String) {
         .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
-    }
-    if question.contains("<brief") && question.contains("They compare cups") {
-        let _ = send(&mut socket, &delta(" knows the brief")).await;
     }
     if pictures > 0 {
         let _ = send(&mut socket, &delta(&format!(" sees {pictures} pictures"))).await;
