@@ -18,6 +18,7 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 
 ## Commands
 
+- Everything CI checks: `just check`
 - Run tests: `cargo test` (filter by name, e.g. `cargo test posts`)
 - Run app commands: `laravel <command>` (e.g. `laravel route:list`, `laravel list`, `laravel migrate`), or `cargo run -- <command>` if the `laravel` CLI is not installed
 - Lint Rust: `cargo clippy --all-targets`
@@ -26,6 +27,14 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 - Lint/format frontend: `npm run check` / `npm run check:fix`
 - Build frontend assets: `npm run build` (or `npm run build:ssr` for SSR)
 - Add or update a third-party skill: pin it in `apm.yml`, then `just install-skills`; never copy it in by hand
+
+## Tracker, branches and releases
+
+- Denrei project `CHT`, apps `Site` and `Android`. `.beads/` is the old tracker: read it, add nothing to it.
+- The main branch is `master`. A branch is `t3/<topic>`; a `check-<name>` branch with a draft pull request builds and tests on GitHub when a local `cargo` build would wait.
+- Release versions are `YYYYMMDD.PATCH`. One session runs the releases and creates them; the others put their issues into them.
+- Ship the site in this order: merge the pull request, then `just deploy` from an up-to-date `master` (it pushes `HEAD` to `master`, so any other commit lands there unreviewed), then tag `v<version>` on that commit and push the tag. The tag publishes the GitHub release and marks the Denrei release as shipped.
+- The repository is public: commit no private plans, keys or customer data.
 
 ## Conventions
 
@@ -38,6 +47,8 @@ This is a full-stack Laravel for Rust application with an Inertia + React + Type
 ## Skills
 
 Load the relevant skill under `.agents/skills/` when working on these areas:
+
+- `live-testing` — Running the app for a walk in a browser beside other sessions: own ports, database and stand-in model provider.
 
 - `writing-laravel-rust-apps` — Locating version-matched framework docs, application structure, resource handlers, action functions, and Rust style.
 - `database-and-models` — Models, typed queries, relationships, forward-only migrations, schema builder, and factories.
