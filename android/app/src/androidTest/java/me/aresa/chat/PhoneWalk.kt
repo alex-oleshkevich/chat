@@ -6,6 +6,7 @@ import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -49,7 +50,7 @@ class PhoneWalk {
     @Before
     fun allow() {
         val wanted = listOfNotNull(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS.takeIf { Build.VERSION.SDK_INT >= 33 })
-        for (permission in wanted) tools.uiAutomation.grantRuntimePermission(app.packageName, permission)
+        for (permission in wanted) phone.executeShellCommand("pm grant ${app.packageName} $permission")
         phone.wakeUp()
         phone.pressHome()
     }
@@ -69,7 +70,10 @@ class PhoneWalk {
         SystemClock.sleep(2_000)
         shot("dictation")
         press(By.desc(t("Finish and write it down")))
-        wait(By.desc(t("Say it by voice")), ANSWER)
+        phone.wait(Until.hasObject(By.desc(t("Send"))), SOON)
+        // A phone that heard a noise has words in the field, and they hide the conversation by voice.
+        shot("dictated")
+        find(By.clazz(FIELD)).text = ""
 
         press(By.desc(t("Read aloud")))
         SystemClock.sleep(6_000)
@@ -178,6 +182,8 @@ class PhoneWalk {
         while (!phone.wait(Until.hasObject(By.desc(t("New chat"))), 3_000)) {
             check(SystemClock.uptimeMillis() < until) { "Still not signed in after: $stage" }
             val field = phone.findObject(By.clazz(FIELD)) ?: continue
+            // The list of chats has a field too.
+            if (phone.hasObject(By.desc(t("New chat")))) break
             val next =
                 when {
                     phone.hasObject(By.text(Pattern.compile("(?i).*(verification code|check your email|проверьте|код).*"))) -> CODE
@@ -269,6 +275,9 @@ class PhoneWalk {
 
     private fun wait(what: BySelector, long: Long): UiObject2 =
         phone.wait(Until.findObject(what), long) ?: run {
+            // A frozen app gives no screen, only what it waits for.
+            val frozen = Looper.getMainLooper().thread.stackTrace.joinToString("\n")
+            File(app.getExternalFilesDir(null), "shots/main-thread.txt").writeText(frozen)
             shot("missing")
             error("Not on the screen: $what")
         }

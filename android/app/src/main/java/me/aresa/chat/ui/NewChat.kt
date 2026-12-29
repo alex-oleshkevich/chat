@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -48,6 +49,7 @@ import me.aresa.chat.data.reason
 import me.aresa.chat.data.tried
 
 private const val NEWCOMER_CHATS = 3
+private val GREETING_HEIGHT = 96.dp
 
 @Serializable
 private data class Begun(val uid: String)
@@ -130,28 +132,33 @@ fun NewChat(
                     }
                 },
         )
-        Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(24.dp),
-            Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
-            Alignment.CenterHorizontally,
-        ) {
-            // Without a real name the sign-in leaves us the beginning of the address, and nobody is called that.
-            val name = me.user.name.substringBefore(' ').takeUnless { me.user.email.startsWith("${me.user.name}@") }
-            Heading(
-                when {
-                    me.models.isEmpty() -> t("The models are on their way")
-                    isTemporary -> t("Temporary chat")
-                    name.isNullOrEmpty() -> t("What shall we do?")
-                    else -> t("What shall we do, :name?", "name" to name)
-                },
-                size = Size.DISPLAY,
-                lines = 4,
-                align = TextAlign.Center,
-            )
-            if (isTemporary) {
-                Txt(t("It is deleted a day after the last message."), color = colors.muted, align = TextAlign.Center)
-            } else if (!side?.folders.isNullOrEmpty()) {
-                FolderChoice(side.folders, folder) { folder = it }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // A keyboard on a small phone leaves room only for the field.
+            if (maxHeight >= GREETING_HEIGHT) {
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+                    Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+                    Alignment.CenterHorizontally,
+                ) {
+                    // Without a real name the sign-in leaves us the beginning of the address, and nobody is called that.
+                    val name = me.user.name.substringBefore(' ').takeUnless { me.user.email.startsWith("${me.user.name}@") }
+                    Heading(
+                        when {
+                            me.models.isEmpty() -> t("The models are on their way")
+                            isTemporary -> t("Temporary chat")
+                            name.isNullOrEmpty() -> t("What shall we do?")
+                            else -> t("What shall we do, :name?", "name" to name)
+                        },
+                        size = Size.DISPLAY,
+                        lines = 4,
+                        align = TextAlign.Center,
+                    )
+                    if (isTemporary) {
+                        Txt(t("It is deleted a day after the last message."), color = colors.muted, align = TextAlign.Center)
+                    } else if (!side?.folders.isNullOrEmpty()) {
+                        FolderChoice(side.folders, folder) { folder = it }
+                    }
+                }
             }
         }
         if (me.models.isNotEmpty()) {
