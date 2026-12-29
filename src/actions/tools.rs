@@ -22,7 +22,7 @@ use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
 use crate::actions::researches::Errand;
 use crate::actions::videos::{self, Scene};
-use crate::actions::{code, computers, files, forms, memory, skills, voice, web};
+use crate::actions::{chats, code, computers, files, forms, memory, skills, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 
@@ -224,24 +224,6 @@ impl Desk {
         Ok(json!({ "places": places, "how_to_cite": HOW_TO_CITE }))
     }
 
-    /// True once the chat holds words written by strangers: skills, pages, files or answers of connected services. They
-    /// must not be able to change the memory or spend much, so then the person is asked first.
-    async fn has_strange_words(&self) -> laravel::Result<bool> {
-        if skills::is_strange(self.chat_id).await? {
-            return Ok(true);
-        }
-        let chat_id = self.chat_id;
-        let found = db::query!(
-            "SELECT EXISTS (SELECT 1 FROM sources s JOIN messages m ON m.id = s.message_id WHERE m.chat_id = {chat_id})
-               OR EXISTS (SELECT 1 FROM files WHERE chat_id = {chat_id} AND origin = 'upload')
-               OR EXISTS (SELECT 1 FROM connection_calls WHERE chat_id = {chat_id})"
-        )
-        .scalar::<bool>()
-        .await?;
-
-        Ok(found.unwrap_or(false))
-    }
-
     async fn confirm(
         &self,
         ctx: &ToolContext,
@@ -266,10 +248,11 @@ impl Desk {
     }
 
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
-    /// only addresses that were written somewhere are opened. A file of its own program is not such a place, and neither
-    /// are the words of a taken skill that came into a question or a task: from a set of them the model could spell.
+    /// only addresses that were written somewhere are opened. The chats this one was started from are such places. A file
+    /// of its own program is not, and neither are the words of a taken skill that came into a question or a task: from a
+    /// set of them the model could spell.
     async fn may_open(&self, url: &str) -> laravel::Result<bool> {
-        if self.errand.is_none() && !self.has_strange_words().await? {
+        if self.errand.is_none() && !chats::has_strange_words(self.chat_id).await? {
             return Ok(true);
         }
         let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
@@ -284,16 +267,22 @@ impl Desk {
         .await?
         .unwrap_or(false);
         let places = db::query!(
-            "SELECT m.content AS text FROM messages m JOIN chats c ON c.id = m.chat_id
-             WHERE m.chat_id = {chat_id} AND m.role = 'user' AND instr(m.content, {url}) > 0 AND NOT ({of_stranger}
-               AND (c.kind = 'loop' OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
+            "WITH RECURSIVE line(id) AS (
+               VALUES ({chat_id})
+               UNION
+               SELECT m.chat_id FROM line l JOIN chats c ON c.id = l.id JOIN messages m ON m.id = c.forked_from
+             )
+             SELECT m.content AS text FROM messages m JOIN chats c ON c.id = m.chat_id
+             WHERE m.chat_id IN line AND m.role = 'user' AND instr(m.content, {url}) > 0 AND NOT ({of_stranger}
+               AND (m.from_skill OR c.kind = 'loop' OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
              UNION ALL
              SELECT prompt FROM loops WHERE chat_id = {chat_id} AND instr(prompt, {url}) > 0 AND NOT {of_stranger}
              UNION ALL
              SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
-             WHERE m.chat_id = {chat_id} AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
+             WHERE m.chat_id IN line AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
              UNION ALL
-             SELECT text FROM files WHERE chat_id = {chat_id} AND origin = 'upload' AND instr(text, {url}) > 0"
+             SELECT f.text FROM files f WHERE f.origin = 'upload' AND instr(f.text, {url}) > 0 AND (f.chat_id IN line
+               OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id WHERE m.chat_id IN line))"
         )
         .select()
         .await?;
@@ -739,7 +728,7 @@ async fn make_video(
         Some(uid) => Some(desk.file(&uid).await?),
         None => None,
     };
-    if share >= MUCH_PERCENT || desk.has_strange_words().await? {
+    if share >= MUCH_PERCENT || chats::has_strange_words(desk.chat_id).await? {
         let what = Row {
             label: lang::get!("What").to_string(),
             value: prompt.clone(),
@@ -927,7 +916,7 @@ async fn remember(
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
     let place = desk.place().await?;
-    if desk.has_strange_words().await? {
+    if chats::has_strange_words(desk.chat_id).await? {
         let what = Row {
             label: lang::get!("What").to_string(),
             value: text.clone(),
@@ -982,7 +971,7 @@ async fn forget(
         Place::Folder { id, .. } => drop(memory::without(&FolderMemory::of(*id).await?.text, &text)?),
         Place::Nowhere => laravel::abort!(422, "{}", NO_MEMORY),
     }
-    if desk.has_strange_words().await? {
+    if chats::has_strange_words(desk.chat_id).await? {
         let what = Row {
             label: lang::get!("What").to_string(),
             value: text.clone(),

@@ -12,6 +12,14 @@ export interface ChatItem {
     updated_at: number;
     mine: boolean;
     guests: number;
+    forked: boolean;
+}
+
+/** A chat that was started from a message of another one. */
+export interface Fork {
+    message_id: number;
+    uid: string;
+    title: string;
 }
 
 export interface Folder {
@@ -35,8 +43,6 @@ export interface Model {
     /** Can be asked to think longer. */
     thinks: boolean;
     maker: string;
-    /** In the short list for everybody. The rest stands under "All models". */
-    featured: boolean;
     /** In the short list of this person. */
     shown: boolean;
     /** New chats of this person start with it. */
@@ -56,6 +62,8 @@ export interface ServiceModel extends Model {
     long_after_tokens: number | null;
     long_multiplier: number;
     is_default: boolean;
+    /** Open to people. */
+    featured: boolean;
     purpose: Purpose;
     unit_nano: number | null;
     checked_at: number | null;

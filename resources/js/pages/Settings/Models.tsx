@@ -7,7 +7,7 @@ import { IconButton } from '@/components/icon-button';
 import { SectionHead, Sectioned } from '@/components/section-nav';
 import { useMySections } from '@/components/sections';
 import { Button } from '@/components/ui/button';
-import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -24,7 +24,6 @@ interface Offer {
     id: number;
     name: string;
     maker: string;
-    featured: boolean;
     percent: number | null;
 }
 
@@ -105,68 +104,30 @@ export default function Models({ models, choices, trial }: ModelsProps) {
 }
 
 function ShortList({ models }: { models: Model[] }) {
-    // A model that was just switched off stays in its place, so it can be switched on again.
-    const [met, setMet] = useState(() => new Set(models.filter((model) => model.shown).map((model) => model.id)));
-
-    function show(model: Model, shown: boolean) {
-        setMet(new Set(met).add(model.id));
-        void showModel(model.id, shown);
-    }
-
     return (
         <section>
-            <SectionHead title={t('In the chat')}>
-                <Popover>
-                    <PopoverTrigger render={<Button variant="outline" size="sm" />}>{t('All models')}</PopoverTrigger>
-                    <PopoverContent
-                        align="end"
-                        className="w-80 max-w-[calc(100vw-24px)] p-0"
-                        aria-label={t('All models')}
-                    >
-                        <Command>
-                            <CommandInput placeholder={t('Find a model')} />
-                            <CommandList className="max-h-[min(24rem,calc(var(--available-height)-3.5rem))] p-1">
-                                <CommandEmpty>{t('Nothing found')}</CommandEmpty>
-                                {models.map((model) => (
-                                    <CommandItem
-                                        key={model.id}
-                                        value={String(model.id)}
-                                        keywords={[model.name, model.maker]}
-                                        data-checked={model.shown}
-                                        disabled={model.main}
-                                        onSelect={() => show(model, !model.shown)}
-                                    >
-                                        <Name name={model.name} about={model.maker} />
-                                    </CommandItem>
-                                ))}
-                            </CommandList>
-                        </Command>
-                    </PopoverContent>
-                </Popover>
-            </SectionHead>
+            <SectionHead title={t('In the chat')} />
             <ul className="divide-y border-y">
-                {models
-                    .filter((model) => model.featured || model.shown || met.has(model.id))
-                    .map((model) => (
-                        <li key={model.id} className="flex min-h-13 items-center gap-3">
-                            <span className={cn('min-w-0 grow truncate', !model.shown && 'text-muted-foreground')}>
-                                {model.name}
-                            </span>
-                            <IconButton
-                                label={t('Start new chats with :name', { name: model.name })}
-                                aria-pressed={model.main}
-                                onClick={() => void chooseModel('chat', model.main ? null : model.id)}
-                            >
-                                <StarIcon className={model.main ? 'fill-brand text-brand' : 'text-muted-foreground'} />
-                            </IconButton>
-                            <Switch
-                                aria-label={model.name}
-                                checked={model.shown}
-                                disabled={model.main}
-                                onCheckedChange={(shown) => show(model, shown)}
-                            />
-                        </li>
-                    ))}
+                {models.map((model) => (
+                    <li key={model.id} className="flex min-h-13 items-center gap-3">
+                        <span className={cn('min-w-0 grow truncate', !model.shown && 'text-muted-foreground')}>
+                            {model.name}
+                        </span>
+                        <IconButton
+                            label={t('Start new chats with :name', { name: model.name })}
+                            aria-pressed={model.main}
+                            onClick={() => void chooseModel('chat', model.main ? null : model.id)}
+                        >
+                            <StarIcon className={model.main ? 'fill-brand text-brand' : 'text-muted-foreground'} />
+                        </IconButton>
+                        <Switch
+                            aria-label={model.name}
+                            checked={model.shown}
+                            disabled={model.main}
+                            onCheckedChange={(shown) => void showModel(model.id, shown)}
+                        />
+                    </li>
+                ))}
             </ul>
         </section>
     );
@@ -184,10 +145,6 @@ function Row({ choice, trial, onChoose }: RowProps) {
     const current = choice.offers.find((offer) => offer.id === choice.chosen);
     const now = current?.name ?? t('Auto · :name', { name: choice.auto });
     const auto = choice.offers.find((offer) => offer.name === choice.auto);
-    const groups = [
-        { title: t('We recommend'), offers: choice.offers.filter((offer) => offer.featured) },
-        { title: t('All models'), offers: choice.offers.filter((offer) => !offer.featured) },
-    ].filter((group) => group.offers.length > 0);
 
     function pick(id: number | null) {
         setOpen(false);
@@ -227,23 +184,19 @@ function Row({ choice, trial, onChoose }: RowProps) {
                             >
                                 <Name name={t('Auto')} about={t('Now it is :name', { name: choice.auto })} />
                             </CommandItem>
-                            {groups.map(({ title, offers }) => (
-                                <CommandGroup key={title} heading={title} className="p-0">
-                                    {offers.map((offer) => (
-                                        <CommandItem
-                                            key={offer.id}
-                                            value={String(offer.id)}
-                                            keywords={[offer.name, offer.maker]}
-                                            data-checked={offer.id === choice.chosen}
-                                            onSelect={() => pick(offer.id)}
-                                        >
-                                            <Name name={offer.name} about={offer.maker} />
-                                            <span className="shrink-0 grow text-end text-xs text-muted-foreground">
-                                                {share(offer.percent)}
-                                            </span>
-                                        </CommandItem>
-                                    ))}
-                                </CommandGroup>
+                            {choice.offers.map((offer) => (
+                                <CommandItem
+                                    key={offer.id}
+                                    value={String(offer.id)}
+                                    keywords={[offer.name, offer.maker]}
+                                    data-checked={offer.id === choice.chosen}
+                                    onSelect={() => pick(offer.id)}
+                                >
+                                    <Name name={offer.name} about={offer.maker} />
+                                    <span className="shrink-0 grow text-end text-xs text-muted-foreground">
+                                        {share(offer.percent)}
+                                    </span>
+                                </CommandItem>
                             ))}
                         </CommandList>
                     </Command>

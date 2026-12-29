@@ -76,6 +76,12 @@ pub struct RoleForm {
     spare_id: Option<i64>,
 }
 
+#[laravel::input]
+#[validate(anyone)]
+pub struct OpenForm {
+    open: bool,
+}
+
 pub async fn index() -> laravel::Result<Page> {
     let providers: Vec<Provider> =
         db::query!("SELECT id, kind, name, base_url, key_hint, checked_at, problem, balance_nano FROM providers WHERE deleted_at IS NULL ORDER BY id")
@@ -87,7 +93,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Models",
-        props! { providers, roles, models => AiModel::featured().await? },
+        props! { providers, roles, models => AiModel::all().await? },
     ))
 }
 
@@ -205,7 +211,7 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
     let purpose = role.purpose();
     for id in [model_id, spare_id].into_iter().flatten() {
         let fits = db::query!(
-            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
+            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose} AND featured
                AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))"
         )
         .scalar::<i64>()
@@ -247,16 +253,24 @@ pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> 
     Ok(Redirect::back())
 }
 
-/// Takes the model out of the short list. People still find it under "All models".
-pub async fn unfeature(Params(id): Params<i64>) -> laravel::Result<Redirect> {
-    let done = db::query!(
-        "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL
-           AND kind NOT IN ('transcription', 'embedding')
-           AND id NOT IN (SELECT value FROM model_roles, json_each(json_array(model_id, spare_id)) WHERE value IS NOT NULL)"
-    )
-    .update()
-    .await?;
-    laravel::abort_if(done == 0, 409)?;
+/// Opens the model to people or closes it. What the service itself works with stays open.
+pub async fn open(Params(id): Params<i64>, Valid(form): Valid<OpenForm>) -> laravel::Result<Redirect> {
+    let change = if form.open {
+        db::query!(
+            "UPDATE ai_models SET featured = 1,
+               is_default = is_default OR (kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL))
+             WHERE id = {id} AND deleted_at IS NULL"
+        )
+    } else {
+        db::query!(
+            "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL
+               AND kind NOT IN ('transcription', 'embedding')
+               AND id NOT IN (SELECT value FROM model_roles, json_each(json_array(model_id, spare_id)) WHERE value IS NOT NULL)"
+        )
+    };
+    if change.update().await? == 0 {
+        invalid!(open => "The model is in use or already removed.");
+    }
 
     Ok(Redirect::back())
 }

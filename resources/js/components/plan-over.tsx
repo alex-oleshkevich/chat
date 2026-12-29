@@ -8,13 +8,12 @@ import { shortDate, t } from '@/lib/i18n';
 import { useFree, useOver } from '@/lib/plan';
 
 interface PlanOverProps {
-    room?: boolean;
     onAgree?: () => void;
 }
 
-export function PlanOver({ room, onAgree }: PlanOverProps) {
+export function PlanOver({ onAgree }: PlanOverProps) {
     const over = useOver();
-    const free = useFree(room);
+    const free = useFree();
     const { plan, own_keys_open } = usePage().props;
 
     if (free?.ready) {

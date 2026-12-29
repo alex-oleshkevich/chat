@@ -109,7 +109,9 @@ async fn waiting(over: &str) -> laravel::Result<Vec<Waiting>> {
     db::query!(
         "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
            FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
-           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND m.status <> 'streaming' AND c.deleted_at IS NULL AND NOT c.temporary AND u.blocked_at IS NULL ORDER BY m.id LIMIT 32)
+           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND m.copied_from IS NULL AND m.status <> 'streaming' AND NOT c.temporary AND u.blocked_at IS NULL
+             AND (c.deleted_at IS NULL OR EXISTS (SELECT 1 FROM messages k JOIN chats l ON l.id = k.chat_id
+               WHERE k.copied_from = m.id AND l.deleted_at IS NULL)) ORDER BY m.id LIMIT 32)
          UNION ALL
          SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
            JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT value FROM json_each({over})) AND f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL
@@ -229,7 +231,7 @@ async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>
         );
     }
     let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or(0);
-    let cost = media::nano(&answer["usage"]).unwrap_or_else(|| tokens.saturating_mul(model.input_pico) / 1000);
+    let cost = media::nano(&answer["usage"]).unwrap_or(tokens.saturating_mul(model.input_pico) / 1000);
 
     Ok((vectors, cost))
 }
@@ -334,9 +336,11 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
     let known: Vec<Known> = match shelf {
         Shelf::Everything { workspace_id } => {
             db::query!(
-                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
-                   JOIN chats c ON c.id = m.chat_id JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
+                "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c
+                   JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id} JOIN messages m ON m.chat_id = c.id
+                   JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
                  WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
+                 GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                  WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
@@ -347,10 +351,12 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
         }
         Shelf::Common { workspace_id } => {
             db::query!(
-                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
-                   JOIN chats c ON c.id = m.chat_id JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id}
+                "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c
+                   JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id} JOIN messages m ON m.chat_id = c.id
+                   JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
                  WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
                    AND c.folder_id IS NULL AND NOT c.apart
+                 GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                  WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
@@ -361,9 +367,10 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
         }
         Shelf::Inside(folder_id) => {
             db::query!(
-                "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN messages m ON m.id = s.message_id
-                   JOIN chats c ON c.id = m.chat_id
+                "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c JOIN messages m ON m.chat_id = c.id
+                   JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
                  WHERE c.folder_id = {folder_id} AND c.user_id = {user_id} AND c.deleted_at IS NULL AND c.kind = 'chat'
+                 GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                  WHERE f.user_id = {user_id} AND f.deleted_at IS NULL

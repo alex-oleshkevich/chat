@@ -49,9 +49,13 @@ function emptyDraft(skill: EditProps['skill']): Draft {
 /** A chat that did not know the time zone wrote UTC, and nobody can choose UTC by hand. */
 const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item, timezone: TIMEZONE } : item);
 
+/** A closed model is not on the form, so it must not be saved again. */
+const byOpenModel = (item: Loop, models: Model[]): Loop =>
+    models.some((model) => model.id === item.model_id) ? item : { ...item, model_id: null };
+
 export default function EditLoop({ item, models, text, skill }: EditProps) {
     const [begun] = useState<Draft | undefined>(() =>
-        item ? byLocalClock(item) : skill ? emptyDraft(skill) : undefined,
+        item ? byOpenModel(byLocalClock(item), models) : skill ? emptyDraft(skill) : undefined,
     );
     const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
