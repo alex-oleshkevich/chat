@@ -292,14 +292,22 @@ function ChatList({ chats, openUid, onDrag, nested = false }: ChatListProps) {
     const groups = groupsOf(all);
     const rowsOf = ({ main, forks }: Group) =>
         forks.length > 0 ? (
-            <ForkedRow key={main.uid} main={main} forks={forks} openUid={openUid} onDrag={onDrag} />
+            <ForkedRow
+                key={main.uid}
+                main={main}
+                forks={forks}
+                openUid={openUid}
+                onDrag={onDrag}
+                level={nested ? 1 : 0}
+            />
         ) : (
             <ChatRow
                 key={main.uid}
                 chat={main}
                 open={main.uid === openUid}
                 onDrag={onDrag}
-                place={nested ? 'folder' : 'list'}
+                level={nested ? 1 : 0}
+                icon={nested ? null : undefined}
             />
         );
 
@@ -380,9 +388,12 @@ interface ForkedRowProps {
     forks: ChatItem[];
     openUid: string | undefined;
     onDrag: OnDrag;
+    level: 0 | 1;
 }
 
-function ForkedRow({ main, forks, openUid, onDrag }: ForkedRowProps) {
+const FORK = <SplitIcon />;
+
+function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
     const [state, setState] = usePreference<'open' | 'closed'>(`forks:${main.uid}`, 'open');
     const { about } = useNews();
     const open = state === 'open';
@@ -394,15 +405,16 @@ function ForkedRow({ main, forks, openUid, onDrag }: ForkedRowProps) {
                 chat={main}
                 open={main.uid === openUid}
                 onDrag={onDrag}
+                level={level}
                 holds={!open && forks.some((fork) => fork.uid === openUid)}
                 hidesNews={!open && forks.some((fork) => about(`/c/${fork.uid}`))}
                 hidesAnswer={!open && forks.some((fork) => fork.answering)}
-                toggle={
+                icon={
                     <button
                         type="button"
                         aria-label={t('Chats started from here')}
                         aria-expanded={open}
-                        className="-ms-2.5 -me-2.5 grid w-9 shrink-0 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
+                        className="-ms-2 -me-2 grid w-8 shrink-0 pointer-coarse:-ms-2.5 pointer-coarse:-me-2.5 pointer-coarse:w-9 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
                         onClick={() => setState(open ? 'closed' : 'open')}
                     >
                         <Chevron className="size-4" />
@@ -411,19 +423,28 @@ function ForkedRow({ main, forks, openUid, onDrag }: ForkedRowProps) {
             />
             {open &&
                 forks.map((fork) => (
-                    <ChatRow key={fork.uid} chat={fork} open={fork.uid === openUid} onDrag={onDrag} place="fork" />
+                    <ChatRow
+                        key={fork.uid}
+                        chat={fork}
+                        open={fork.uid === openUid}
+                        onDrag={onDrag}
+                        level={level === 0 ? 1 : 2}
+                        icon={FORK}
+                    />
                 ))}
         </>
     );
 }
 
+const INDENTS = { 0: '', 1: 'ps-9', 2: 'ps-15.5' };
+
 interface ChatRowProps {
     chat: ChatItem;
     open: boolean;
     onDrag: OnDrag;
-    place?: 'list' | 'folder' | 'fork';
-    /** Shows and hides the forks, in the place of the icon. */
-    toggle?: ReactNode;
+    level: keyof typeof INDENTS;
+    /** Without it the icon tells what kind of chat this is. */
+    icon?: ReactNode;
     /** The hidden forks have the open chat, news or an answer that is being written. */
     holds?: boolean;
     hidesNews?: boolean;
@@ -434,8 +455,8 @@ const ChatRow = memo(function ChatRow({
     chat,
     open,
     onDrag,
-    place = 'list',
-    toggle,
+    level,
+    icon = chat.pinned ? <PinIcon /> : chat.forked ? <SplitIcon /> : <MessageSquareIcon />,
     holds = false,
     hidesNews = false,
     hidesAnswer = false,
@@ -445,12 +466,7 @@ const ChatRow = memo(function ChatRow({
 
     return (
         <div
-            className={cn(
-                row,
-                'pe-1',
-                place !== 'list' && !toggle && 'ps-9',
-                (open || holds) && 'bg-hover font-medium',
-            )}
+            className={cn(row, 'pe-1', INDENTS[level], (open || holds) && 'bg-hover font-medium')}
             draggable={chat.mine}
             onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = 'move';
@@ -459,14 +475,7 @@ const ChatRow = memo(function ChatRow({
             }}
             onDragEnd={() => onDrag(undefined)}
         >
-            {toggle ??
-                (place === 'folder' ? null : chat.pinned ? (
-                    <PinIcon />
-                ) : chat.forked ? (
-                    <SplitIcon />
-                ) : (
-                    <MessageSquareIcon />
-                ))}
+            {icon}
             <Link
                 href={`/c/${chat.uid}`}
                 prefetch
