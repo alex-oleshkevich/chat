@@ -1,4 +1,4 @@
-use crate::support::person;
+use crate::support::{connect_model, person, settled, start_chat};
 use app::actions::connectors::Secret;
 use app::models::{Seat, User};
 use laravel::db;
@@ -155,6 +155,7 @@ async fn service() -> String {
                     Some("tools/list") => json!({ "tools": [
                         { "name": "find", "inputSchema": { "type": "object" } },
                     ] }),
+                    Some("tools/call") => json!({ "content": [{ "type": "text", "text": "Two boxes" }] }),
                     _ => Value::Null,
                 };
                 let half = head.contains("x-key: half") && question["method"] != "tools/list";
@@ -324,4 +325,38 @@ fn an_answer_of_a_service_does_not_show_the_key() {
         answer,
         json!({ "count": 12345678, "12345678": ["Invalid key …"], "sent": "…" })
     );
+}
+
+#[laravel::test]
+async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
+    let site = service().await;
+    let ann = person("ann@example.com").await;
+    connect_model().await;
+    for (name, key) in [("Work", "first"), ("Home", "second")] {
+        app.post("/connections")
+            .acting_as(&ann)
+            .json(
+                json!({ "url": format!("{site}/mcp"), "name": name, "auth": "header", "header": "X-Key", "key": key }),
+            )
+            .await
+            .assert_ok();
+    }
+    db::query!("UPDATE connection_tools SET permission = 'auto', reads_only = 1")
+        .update()
+        .await
+        .unwrap();
+
+    for tool in ["home_find", "work_find"] {
+        let uid = start_chat(&app, &ann, &format!("please {tool} {{}}")).await;
+        settled(&app, &ann, &uid).await;
+    }
+
+    let used = db::query!(
+        "SELECT group_concat(used, ', ') FROM (SELECT c.name || ' ' || k.status AS used FROM connection_calls k
+         JOIN connections c ON c.id = k.connection_id ORDER BY k.id)"
+    )
+    .scalar::<String>()
+    .await
+    .unwrap();
+    assert_eq!(used.as_deref(), Some("Home done, Work done"));
 }
