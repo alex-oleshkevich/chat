@@ -248,7 +248,9 @@ private fun Tile(item: ShelfItem, onOpen: () -> Unit, onStar: () -> Unit) {
             item.kind == "audio" -> R.drawable.volume_2
             else -> R.drawable.file_text
         }
-    Column(Modifier.clip(shape).clickable(role = Role.Button, onClick = onOpen), Arrangement.spacedBy(5.dp)) {
+    // Rounder corners below would cut the first letters of the date.
+    val around = RoundedCornerShape(18.dp, 18.dp, 6.dp, 6.dp)
+    Column(Modifier.clip(around).clickable(role = Role.Button, onClick = onOpen), Arrangement.spacedBy(5.dp)) {
         val square = Modifier.fillMaxWidth().aspectRatio(1f).clip(shape)
         if (item.kind == "image" && !item.isArtifact) {
             Picture(item.uid, square, isSmall = true)
