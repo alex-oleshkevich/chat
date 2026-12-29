@@ -29,13 +29,15 @@ async fn run_task(app: &Application, user: &User, skill: &str, prompt: &str, mod
         .assert_ok()
         .json();
     let uid = made["uid"].as_str().unwrap();
-    app.post(format!("/loops/{uid}/runs"))
+    let started: Value = app
+        .post(format!("/loops/{uid}/runs"))
         .acting_as(user)
         .json(json!({ "rehearsal": false }))
         .await
-        .assert_ok();
+        .assert_ok()
+        .json();
 
-    settled(app, user, uid).await
+    settled(app, user, started["chat"].as_str().unwrap()).await
 }
 
 async fn skill(app: &Application, user: &User, instructions: &str) -> String {
