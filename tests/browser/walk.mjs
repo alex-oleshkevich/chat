@@ -717,6 +717,14 @@ await step('fork', async () => {
     await page.goBack();
     const forks = page.getByRole('list', { name: 'Chats started from here' });
     await forks.getByRole('link', { name: 'Only cups this time' }).waitFor();
+    const list = page.getByRole('navigation', { name: 'Chats', exact: true });
+    const inList = list.getByRole('link', { name: 'Only cups this time' });
+    const toggle = list.getByRole('button', { name: 'Chats started from here' });
+    await inList.waitFor();
+    await toggle.click();
+    await inList.waitFor({ state: 'detached' });
+    await toggle.click();
+    await inList.waitFor();
     await start('New chat with a brief');
     await page.getByText('They take cups and mugs').waitFor();
     await check('brief');

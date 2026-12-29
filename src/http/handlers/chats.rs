@@ -306,7 +306,7 @@ pub async fn update(
             if folder_id != 0 {
                 chats::check_folder(&user, &seat, folder_id).await?;
             }
-            chats::move_to(&chat, (folder_id != 0).then_some(folder_id)).await?;
+            chats::move_to(&user, &seat, &chat, (folder_id != 0).then_some(folder_id)).await?;
         }
         if patch.temporary == Some(false) {
             db::query!("UPDATE chats SET temporary = 0, named = 0 WHERE id = {chat_id} AND temporary = 1")

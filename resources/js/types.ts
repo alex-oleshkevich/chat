@@ -13,6 +13,8 @@ export interface ChatItem {
     mine: boolean;
     guests: number;
     forked: boolean;
+    /** The chat it stands under in the list. */
+    under: string | null;
 }
 
 /** A chat that was started from a message of another one. */

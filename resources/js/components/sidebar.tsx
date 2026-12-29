@@ -4,6 +4,7 @@ import {
     ArchiveIcon,
     CheckIcon,
     ChevronDownIcon,
+    ChevronRightIcon,
     EllipsisIcon,
     FolderIcon,
     FolderOpenIcon,
@@ -288,9 +289,19 @@ function ChatList({ chats, openUid, onDrag, nested = false }: ChatListProps) {
     const all = [...chats, ...older.filter((chat) => !shown.has(chat.uid))];
     const last = older.at(-1) ?? chats.at(-1);
     const hasOlder = chats.length >= PORTION && !over && last !== undefined;
-    const rowOf = (chat: ChatItem) => (
-        <ChatRow key={chat.uid} chat={chat} open={chat.uid === openUid} onDrag={onDrag} nested={nested} />
-    );
+    const groups = groupsOf(all);
+    const rowsOf = ({ main, forks }: Group) =>
+        forks.length > 0 ? (
+            <ForkedRow key={main.uid} main={main} forks={forks} openUid={openUid} onDrag={onDrag} />
+        ) : (
+            <ChatRow
+                key={main.uid}
+                chat={main}
+                open={main.uid === openUid}
+                onDrag={onDrag}
+                place={nested ? 'folder' : 'list'}
+            />
+        );
 
     async function read({ folder_id: folder, updated_at: before }: ChatItem) {
         try {
@@ -308,11 +319,11 @@ function ChatList({ chats, openUid, onDrag, nested = false }: ChatListProps) {
     return (
         <>
             {nested
-                ? all.map(rowOf)
-                : byAge(all).map(([age, some]) => (
+                ? groups.map(rowsOf)
+                : byAge(groups).map(([age, some]) => (
                       <div key={age} role="group" aria-label={age} className="not-first:mt-2">
                           <h3 className="flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground">{age}</h3>
-                          {some.map(rowOf)}
+                          {some.map(rowsOf)}
                       </div>
                   ))}
             {hasOlder && (
@@ -328,35 +339,118 @@ function ChatList({ chats, openUid, onDrag, nested = false }: ChatListProps) {
     );
 }
 
-/** Pinned chats first, then by the days a person remembers. */
-function byAge(chats: ChatItem[]) {
+/** A chat with the forks that stand under it. */
+interface Group {
+    main: ChatItem;
+    forks: ChatItem[];
+}
+
+function groupsOf(chats: ChatItem[]) {
+    const known = new Set(chats.map((chat) => chat.uid));
+    const groups = Map.groupBy(chats, ({ uid, under }) => (under && known.has(under) ? under : uid));
+
+    return [...groups].map(([uid, some]): Group => {
+        // An older chat may have been read before the one above it moved.
+        const main = some.find((chat) => chat.uid === uid) ?? some[0];
+
+        return { main, forks: some.filter((chat) => chat !== main) };
+    });
+}
+
+/** Pinned chats first, then by the days a person remembers. A group is as new as the newest chat in it. */
+function byAge(all: Group[]) {
     const today = new Date().setHours(0, 0, 0, 0);
     const before = (days: number) => new Date(today).setDate(new Date(today).getDate() - days);
-    const ages: [string, (chat: ChatItem) => boolean][] = [
-        [t('Pinned'), (chat) => chat.pinned],
-        [t('Today'), (chat) => chat.updated_at >= today],
-        [t('Yesterday'), (chat) => chat.updated_at >= before(1)],
-        [t('Last 7 days'), (chat) => chat.updated_at >= before(7)],
+    const since = (time: number) => (group: Group) =>
+        [group.main, ...group.forks].some((chat) => chat.updated_at >= time);
+    const ages: [string, (group: Group) => boolean][] = [
+        [t('Pinned'), ({ main }) => main.pinned],
+        [t('Today'), since(today)],
+        [t('Yesterday'), since(before(1))],
+        [t('Last 7 days'), since(before(7))],
         [t('Earlier'), () => true],
     ];
-    const groups = Map.groupBy(chats, (chat) => ages.find(([, fits]) => fits(chat))![0]);
+    const groups = Map.groupBy(all, (group) => ages.find(([, fits]) => fits(group))![0]);
 
     return ages.flatMap(([age]) => (groups.has(age) ? [[age, groups.get(age)!] as const] : []));
+}
+
+interface ForkedRowProps {
+    main: ChatItem;
+    forks: ChatItem[];
+    openUid: string | undefined;
+    onDrag: OnDrag;
+}
+
+function ForkedRow({ main, forks, openUid, onDrag }: ForkedRowProps) {
+    const [state, setState] = usePreference<'open' | 'closed'>(`forks:${main.uid}`, 'open');
+    const { about } = useNews();
+    const open = state === 'open';
+    const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
+
+    return (
+        <>
+            <ChatRow
+                chat={main}
+                open={main.uid === openUid}
+                onDrag={onDrag}
+                holds={!open && forks.some((fork) => fork.uid === openUid)}
+                hidesNews={!open && forks.some((fork) => about(`/c/${fork.uid}`))}
+                hidesAnswer={!open && forks.some((fork) => fork.answering)}
+                toggle={
+                    <button
+                        type="button"
+                        aria-label={t('Chats started from here')}
+                        aria-expanded={open}
+                        className="-ms-2.5 -me-2.5 grid w-9 shrink-0 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
+                        onClick={() => setState(open ? 'closed' : 'open')}
+                    >
+                        <Chevron className="size-4" />
+                    </button>
+                }
+            />
+            {open &&
+                forks.map((fork) => (
+                    <ChatRow key={fork.uid} chat={fork} open={fork.uid === openUid} onDrag={onDrag} place="fork" />
+                ))}
+        </>
+    );
 }
 
 interface ChatRowProps {
     chat: ChatItem;
     open: boolean;
     onDrag: OnDrag;
-    nested?: boolean;
+    place?: 'list' | 'folder' | 'fork';
+    /** Shows and hides the forks, in the place of the icon. */
+    toggle?: ReactNode;
+    /** The hidden forks have the open chat, news or an answer that is being written. */
+    holds?: boolean;
+    hidesNews?: boolean;
+    hidesAnswer?: boolean;
 }
 
-const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: ChatRowProps) {
-    const isNew = useNews().about(`/c/${chat.uid}`);
+const ChatRow = memo(function ChatRow({
+    chat,
+    open,
+    onDrag,
+    place = 'list',
+    toggle,
+    holds = false,
+    hidesNews = false,
+    hidesAnswer = false,
+}: ChatRowProps) {
+    const isNew = useNews().about(`/c/${chat.uid}`) || hidesNews;
+    const answering = chat.answering || hidesAnswer;
 
     return (
         <div
-            className={cn(row, 'pe-1', nested && 'ps-9', open && 'bg-hover font-medium')}
+            className={cn(
+                row,
+                'pe-1',
+                place !== 'list' && !toggle && 'ps-9',
+                (open || holds) && 'bg-hover font-medium',
+            )}
             draggable={chat.mine}
             onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = 'move';
@@ -365,7 +459,14 @@ const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: Ch
             }}
             onDragEnd={() => onDrag(undefined)}
         >
-            {!nested && (chat.pinned ? <PinIcon /> : chat.forked ? <SplitIcon /> : <MessageSquareIcon />)}
+            {toggle ??
+                (place === 'folder' ? null : chat.pinned ? (
+                    <PinIcon />
+                ) : chat.forked ? (
+                    <SplitIcon />
+                ) : (
+                    <MessageSquareIcon />
+                ))}
             <Link
                 href={`/c/${chat.uid}`}
                 prefetch
@@ -386,8 +487,8 @@ const ChatRow = memo(function ChatRow({ chat, open, onDrag, nested = false }: Ch
                     {chat.guests + 1}
                 </span>
             )}
-            {isNew && !chat.answering && <NewsDot className="mx-1" />}
-            {chat.answering && <Spinner className="size-3.5! text-brand!" aria-label={t('The answer is coming')} />}
+            {isNew && !answering && <NewsDot className="mx-1" />}
+            {answering && <Spinner className="size-3.5! text-brand!" aria-label={t('The answer is coming')} />}
             <Menu.Trigger
                 handle={chatMenu}
                 payload={chat}
