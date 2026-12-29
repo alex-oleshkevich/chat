@@ -1473,8 +1473,9 @@ async fn pages_behind(answer_id: i64) -> laravel::Result<String> {
     }
 
     Ok(format!(
-        "<pages_behind_your_last_answer note=\"from the app: you searched the internet for that answer and its numbers in \
-         brackets are these pages\">\n{}\n</pages_behind_your_last_answer>\n\n",
+        "<pages_behind_your_last_answer note=\"from the app: you searched the internet for that answer and wrote it with the \
+         text of these pages before you; its numbers in brackets are these pages. Their text is not kept here, which does not \
+         make the answer unchecked or written from memory\">\n{}\n</pages_behind_your_last_answer>\n\n",
         pages.join("\n")
     ))
 }
