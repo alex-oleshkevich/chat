@@ -306,7 +306,7 @@ function Working({ uid, message }: { uid: string; message: Message | null }) {
                     thinking={false}
                     busy
                     onOpenVersion={() => {}}
-                    onEdit={() => {}}
+                    onEdit={() => false}
                     onRetry={() => {}}
                     onSource={() => {}}
                     onArtifact={({ uid: artifact }) => router.visit(`/a/${artifact}`)}
@@ -353,7 +353,7 @@ function Result({ uid, run, message }: { uid: string; run: Ran; message: Message
                 thinking={false}
                 busy
                 onOpenVersion={() => {}}
-                onEdit={() => {}}
+                onEdit={() => false}
                 onRetry={() => {}}
                 onSource={(_, number, sentence) => setSource({ number, sentence })}
                 onArtifact={({ uid: artifact }) => router.visit(`/a/${artifact}`)}

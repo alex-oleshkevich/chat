@@ -63,10 +63,12 @@ export const Markdown = memo(function Markdown({ text, growing, onCite, links }:
             {blocks.map((block, index) =>
                 block.code ? (
                     block.code.language === 'mermaid' && !(growing && index === blocks.length - 1) ? (
-                        <div key={index} className="rounded-2xl p-4 shadow-hairline">
-                            <Diagram source={block.code.text} still={links !== undefined}>
-                                <Code {...block.code} open={false} />
-                            </Diagram>
+                        <div key={index}>
+                            <div className="rounded-2xl p-4 shadow-hairline">
+                                <Diagram source={block.code.text} still={links !== undefined}>
+                                    <Code {...block.code} open={false} />
+                                </Diagram>
+                            </div>
                         </div>
                     ) : (
                         <Code key={index} {...block.code} open={growing && index === blocks.length - 1} />

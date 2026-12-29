@@ -61,7 +61,8 @@ export interface MessageViewProps {
     thinking: boolean;
     busy: boolean;
     onOpenVersion: (id: number) => void;
-    onEdit: (id: number, text: string) => void;
+    /** True when the question waits for a choice and its field stays open. */
+    onEdit: (id: number, text: string) => boolean;
     onRetry: (id: number) => void;
     onForm?: (question: Outgoing) => void;
     onFork?: (id: number, kind: ForkKind) => Promise<void>;
@@ -105,8 +106,9 @@ function UserMessage({ message, busy, onOpenVersion, onEdit, mine = true, reader
         const handle = {
             submit: () => {
                 if (draft.trim() && !busy) {
-                    onEdit(message.id, draft.trim());
-                    setDraft(undefined);
+                    if (!onEdit(message.id, draft.trim())) {
+                        setDraft(undefined);
+                    }
                 }
             },
             keyDown: (event: KeyboardEvent) => {

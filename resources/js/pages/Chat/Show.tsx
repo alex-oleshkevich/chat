@@ -313,6 +313,8 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
             } else {
                 void send();
             }
+
+            return researches;
         },
     });
     const navigable = talk.hasMore || path.filter(({ role }) => role === 'user').length >= NAVIGATION_FROM;
