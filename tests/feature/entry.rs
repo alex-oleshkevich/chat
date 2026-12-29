@@ -1,6 +1,6 @@
 use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
 use app::actions::push::{self, Message};
-use app::actions::{comparisons, phones};
+use app::actions::{comparisons, phones, plans};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -428,7 +428,7 @@ async fn an_app_knows_what_an_answer_of_each_model_takes_from_the_plan(app: Appl
 
     let known = me().await;
     let id = known["user"]["id"].as_i64().unwrap();
-    let share = comparisons::share(&User::find_or_fail(id).await?).await?.unwrap();
+    let share = comparisons::share(&plans::standing(id).await?).await?.unwrap();
     let taken = |number: usize| known["models"][number]["answer_percent"].as_f64().unwrap();
     assert!(share > 0.0);
     assert!((taken(0) - share).abs() < 1e-9 && (taken(1) - 3.0 * share).abs() < 1e-9);
