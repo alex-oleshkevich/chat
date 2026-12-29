@@ -18,8 +18,9 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | Gives |
 |---|---|
-| `GET /me` | person, workspace, plan with the used percent, models for the chat (`shown` stands in the short list of the person, `main` is the one new chats start with), whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
+| `GET /me` | person, workspace, plan with the used percent, `over` (nothing more can be paid from it) and `free` (`model`, `agreed`, `left` today: a free model may go on instead, `null` when there is none), models for the chat (`shown` stands in the short list of the person, `main` is the one new chats start with), whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
 | `PUT /picker/{model id}` | `{ "shown": true }` puts a model into the short list, `false` takes it out |
+| `PUT /consent` | `{ "free": true }`: free models may keep what the person writes and learn from it. Ask the person first |
 | `PUT /choices/chat` | `{ "model_id": 5 }` makes a model the main one, `null` leaves none |
 | `GET /chats` | chats, folders, `news`: the links of notices nobody has opened yet |
 | `GET /chats/older?before=<ms>&folder=<id>` | the next chats of a list |
@@ -28,14 +29,14 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | What it does |
 |---|---|
-| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), and `compare` with the ids of two or three models that answer together. Gives `{ "uid" }` |
+| `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), `compare` with the ids of two or three models that answer together, and `free` (the person knows that a free model answers when the plan is used up; without it that is `402`, and chats with other people never go on for free). Gives `{ "uid" }` |
 | `GET /chats/{uid}` | title, model, role of the person |
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat), `compare` (empty switches the comparison off) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
 | `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `beside` with the other answers of its comparisons, `has_more`, `cursor`. With `until` it gives everything back to that message at once |
 | `GET /chats/{uid}/search?q=<words>` | the places of the open branch with these words: `id`, `text`, `created_at`. The words in `text` stand between `\u0002` and `\u0003`. Without `q` it gives every question |
 | `POST /chats/{uid}/messages` | asks: the same fields, `replaces` with the id of an edited question, and `pointed` with what the person has open: `{ "artifact", "name", "place", "html", "words" }`, where an empty `name` means the whole artifact |
-| `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question. Without a `model_id` a compared answer is written again in its place |
+| `POST /chats/{uid}/messages/{id}/answers` | another answer to the same question: `model_id`, `free`. Without a `model_id` a compared answer is written again in its place |
 | `PUT /chats/{uid}/messages/{id}/open` | opens another version |
 | `DELETE /chats/{uid}/answer` | stops the answer. `?id=` stops one of several |
 | `PUT /chats/{uid}/comparisons/{id}` | the person chose `answer_id`, and the chat goes on with it |
@@ -52,7 +53,7 @@ While an answer is being written, further questions wait on the server and go ou
 |---|---|
 | `GET /chats/{uid}/queue` | the questions of this person that wait here |
 | `POST /chats/{uid}/queue` | adds one: the same fields as a question, except `replaces`. When nothing is being answered it goes out at once. `?paused=true` keeps it until the person goes on |
-| `PUT /chats/{uid}/queue` | goes on after a pause. `model_id` and `web`, when given, are used for all that wait |
+| `PUT /chats/{uid}/queue` | goes on after a pause. `model_id`, `web` and `free`, when given, are used for all that wait |
 | `DELETE /chats/{uid}/queue/{client_id}` | takes one out. `404` means it has gone to the chat already, so to edit a question take it out first and then add it again |
 
 `GET`, `POST` and `PUT` give the line:
@@ -122,7 +123,7 @@ A step with the `tool` `show_card` and the `status` `done` holds a card in `deta
 
 ## The rest
 
-`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all, or with `?about=/c/{uid}` only what is about one page), `PUT /inbox/{id}` (done), `GET` and `PUT /wishes` (which notices come to the devices: `answer`, `ask`, `loop`, `money`, `team`, then `show_text`, `quiet_from`, `quiet_to`, `timezone`), `POST` and `DELETE /phones` (`token`, the push token of Expo), `POST /folders` (`name`, `instructions`, `chat`; gives `{ "id" }`), `PUT` and `DELETE /folders/{id}`, `GET /folders/{id}/memory`, `GET /folders/{id}/files`, `PUT` and `DELETE /folders/{id}/files/{uid}`.
+`PUT /timezone` (`{ "timezone": "Europe/Warsaw" }`, so tasks made in a chat run by the clock of the person), `GET /search?q=`, `GET /skills`, `GET /connections` (`logo` is the address of a picture: `/services/…` is on the website, `/connections/{uid}/logo` is here and may answer 404), `GET /loops`, `PUT /loops/{uid}/state`, `GET /inbox`, `PUT /inbox` (read all, or with `?about=/c/{uid}` only what is about one page), `PUT /inbox/{id}` (done), `GET` and `PUT /wishes` (which notices come to the devices: `answer`, `ask`, `loop`, `money`, `team`, then `show_text`, `quiet_from`, `quiet_to`, `timezone`), `POST` and `DELETE /phones` (`token`, the registration token of Firebase), `POST /folders` (`name`, `instructions`, `chat`; gives `{ "id" }`), `PUT` and `DELETE /folders/{id}`, `GET /folders/{id}/memory`, `GET /folders/{id}/files`, `PUT` and `DELETE /folders/{id}/files/{uid}`.
 
 The memory of a folder is `{ "text", "sees_common", "updated_at" }`, where `sees_common` lets its chats also know the memory for all chats. To change it, send `memory`, `sees_common` and `memory_at` (the `updated_at` you have read) with `PUT /folders/{id}`. Without `memory_at` the memory stays as it is. If a chat has added a line since then, the answer is 422 with an error in `memory`.
 

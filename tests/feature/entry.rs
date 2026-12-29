@@ -1,4 +1,4 @@
-use crate::support::{connect_model, person, start_chat};
+use crate::support::{connect_model, free_model, person, start_chat};
 use app::actions::phones;
 use app::actions::push::{self, Message};
 use app::models::User;
@@ -312,13 +312,77 @@ async fn an_app_makes_changes_and_removes_a_folder(app: Application) {
 }
 
 #[laravel::test]
-async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Result<()> {
-    let service = clerk("ann@example.com", "verified").with(
-        "https://exp.host/*",
-        json!({ "data": [{ "status": "error", "details": { "error": "DeviceNotRegistered" } }] }),
-    );
+async fn an_app_goes_on_for_free_after_a_yes(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified");
+    let (chosen, gemma) = (connect_model().await, free_model("gemma").await);
+    db::query!("INSERT INTO model_roles (role, model_id) VALUES ('fast', {chosen}), ('free', {gemma})")
+        .insert()
+        .await?;
+    db::query!("UPDATE platform SET trial_nano = 0").update().await?;
     let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
-    for (token, status) in [("ExponentPushToken[abc-1]", 204), ("https://evil.example", 422)] {
+
+    for agreed in [false, true] {
+        let me: Value = app
+            .get("/api/v1/me")
+            .header("authorization", &of_app)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(me["plan"]["over"], true);
+        assert_eq!(me["plan"]["free"]["model"]["name"], "gemma");
+        assert_eq!(me["plan"]["free"]["agreed"], agreed);
+        app.put("/api/v1/consent")
+            .header("authorization", &of_app)
+            .json(json!({ "free": true }))
+            .await
+            .assert_no_content();
+    }
+
+    app.post("/api/v1/chats")
+        .header("authorization", &of_app)
+        .json(json!({ "client_id": "client-app", "content": "Hi", "free": true }))
+        .await
+        .assert_ok();
+    Ok(())
+}
+
+const PHONE: &str = "dGVzdF9waG9uZV8x:APA91b_first-phone";
+const SECOND_PHONE: &str = "dGVzdF9waG9uZV8y:APA91b_second-phone";
+
+fn with_firebase() -> Application {
+    let key = STANDARD.encode(include_bytes!("keys/clerk.der"));
+    let lines: Vec<_> = key.as_bytes().chunks(64).map(String::from_utf8_lossy).collect();
+    let account = json!({
+        "project_id": "chat-test", "client_email": "server@chat-test.test",
+        "private_key": format!("-----BEGIN RSA PRIVATE KEY-----\n{}\n-----END RSA PRIVATE KEY-----\n", lines.join("\n")),
+    });
+
+    app::testing::configure()
+        .with_env("FIREBASE_SERVICE_ACCOUNT", STANDARD.encode(account.to_string()))
+        .create()
+}
+
+#[laravel::test(app = with_firebase)]
+async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Result<()> {
+    let unknown = json!({ "error": { "details": [{ "fieldViolations": [{ "field": "message.token" }] }] } });
+    let gone = json!({ "error": { "details": [{ "errorCode": "UNREGISTERED" }] } });
+    let service = clerk("ann@example.com", "verified")
+        .with(
+            "https://oauth2.googleapis.com/token",
+            json!({ "access_token": "let-me-in", "expires_in": 3599, "token_type": "Bearer" }),
+        )
+        .with(
+            "https://fcm.googleapis.com/*",
+            client::sequence()
+                .push(client::response().status(400).json(unknown))
+                .push(client::response().status(404).json(gone)),
+        );
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    for (token, status) in [
+        (PHONE, 204),
+        (SECOND_PHONE, 204),
+        ("https://evil.example/a-long-address", 422),
+    ] {
         app.post("/api/v1/phones")
             .header("authorization", &of_app)
             .json(json!({ "token": token }))
@@ -326,31 +390,38 @@ async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Res
             .assert_status(status);
     }
     let user_id = User::all().await?[0].id;
-    let message = |answers| Message {
+    let message = Message {
         title: "May I?".to_owned(),
         body: "To: Olena".to_owned(),
         link: "/c/abc?at=5".to_owned(),
         unread: 3,
         reference: Some("step:5:call".to_owned()),
-        answers,
+        answers: true,
     };
 
     db::query!("UPDATE users SET blocked_at = CURRENT_TIMESTAMP")
         .update()
         .await?;
-    push::send(user_id, &message(true)).await?;
-    service.assert_not_sent(|request| request.url().starts_with("https://exp.host/"));
+    push::send(user_id, &message).await?;
+    service.assert_not_sent(|request| request.url().starts_with("https://fcm.googleapis.com/"));
     db::query!("UPDATE users SET blocked_at = NULL").update().await?;
 
-    phones::send(user_id, &message(true)).await?;
-    phones::send(user_id, &message(true)).await?;
+    phones::send(user_id, &message).await?;
+    phones::send(user_id, &message).await?;
 
     service.assert_sent(|request| {
-        request.url().starts_with("https://exp.host/")
+        request.url() == "https://fcm.googleapis.com/v1/projects/chat-test/messages:send"
+            && request.header("authorization") == Some("Bearer let-me-in")
             && request.json::<Value>().is_ok_and(|sent| {
-                sent[0]["to"] == "ExponentPushToken[abc-1]"
-                    && sent[0]["categoryId"] == "ask"
-                    && sent[0]["data"] == json!({ "link": "/c/abc?at=5", "reference": "step:5:call" })
+                sent["message"]
+                    == json!({
+                        "token": PHONE,
+                        "data": {
+                            "title": "May I?", "body": "To: Olena", "link": "/c/abc?at=5", "reference": "step:5:call",
+                            "unread": "3", "answers": "true",
+                        },
+                        "android": { "priority": "HIGH" },
+                    })
             })
     });
     let left = db::query!("SELECT count(*) FROM phones").scalar::<i64>().await?;
@@ -361,7 +432,7 @@ async fn a_phone_gets_notices_until_it_is_gone(app: Application) -> laravel::Res
 #[laravel::test]
 async fn a_phone_is_let_go_with_its_sign_in(app: Application) -> laravel::Result<()> {
     let _clerk = clerk("ann@example.com", "verified");
-    for (sid, phone) in [("sess_1", "ExponentPushToken[one]"), ("sess_2", "ExpoPushToken[two]")] {
+    for (sid, phone) in [("sess_1", PHONE), ("sess_2", SECOND_PHONE)] {
         app.post("/api/v1/phones")
             .header(
                 "authorization",
@@ -379,6 +450,6 @@ async fn a_phone_is_let_go_with_its_sign_in(app: Application) -> laravel::Result
     let left = db::query!("SELECT group_concat(token) FROM phones")
         .scalar::<String>()
         .await?;
-    assert_eq!(left.as_deref(), Some("ExpoPushToken[two]"));
+    assert_eq!(left.as_deref(), Some(SECOND_PHONE));
     Ok(())
 }

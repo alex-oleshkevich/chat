@@ -64,7 +64,7 @@ pub struct GoneDevice {
 #[laravel::input]
 #[validate(authenticated)]
 pub struct Phone {
-    #[validate(required, max_length(200))]
+    #[validate(required, max_length(500))]
     token: String,
 }
 

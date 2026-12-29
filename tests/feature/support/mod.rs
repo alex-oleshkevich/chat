@@ -51,6 +51,18 @@ pub async fn add_model(slug: &str, purpose: &str) -> i64 {
     .unwrap()
 }
 
+pub async fn free_model(slug: &str) -> i64 {
+    let id = add_model(slug, "chat").await;
+    db::query!(
+        "UPDATE ai_models SET input_pico = 0, output_pico = 0, cache_read_pico = 0, cache_write_pico = 0 WHERE id = {id}"
+    )
+    .update()
+    .await
+    .unwrap();
+
+    id
+}
+
 pub async fn connect_model() -> i64 {
     let base_url = provider().await;
     let provider = db::query!(

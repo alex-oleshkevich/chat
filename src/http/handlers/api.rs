@@ -2,7 +2,7 @@ use laravel::prelude::*;
 use serde_json::{Value, json};
 
 use crate::actions::notices::Wishes;
-use crate::actions::{own_keys, plans, voice};
+use crate::actions::{free, own_keys, plans, voice};
 use crate::http::handlers::folders::{self, FolderForm};
 use crate::http::handlers::{chats, library, loops};
 use crate::models::{AiModel, Job, Seat, User};
@@ -20,6 +20,8 @@ pub async fn me(user: Authenticated<User>) -> laravel::Result<Json<Value>> {
             "percent": standing.percent(),
             "until": standing.until,
             "own_keys": standing.own_keys,
+            "over": standing.is_over(),
+            "free": free::offer(user.id).await?,
         },
         "own_keys_open": own_keys::open().await?,
         "models": AiModel::for_chat(Some(user.id)).await?,

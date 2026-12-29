@@ -1,0 +1,10 @@
+# The server. A phone sees this computer only by its address in the network, a virtual device as http://10.0.2.2:8000.
+api.url=https://chat.aresa.me
+# The same Clerk instance the server uses, with the Native API turned on.
+clerk.key=
+
+# Notices. The values are in google-services.json of the Firebase project; without them the app builds and has no notices.
+firebase.project=
+firebase.app=
+firebase.key=
+firebase.sender=

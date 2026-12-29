@@ -4,8 +4,8 @@ use laravel::prelude::*;
 
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    answers, api, artifacts, chats, choices, comparisons, connections, differences, exports, files, folders, loops,
-    messages, notices, picks, screens, search, skills, timezones, voice,
+    answers, api, artifacts, chats, choices, comparisons, connections, consents, differences, exports, files, folders,
+    loops, messages, notices, picks, screens, search, skills, timezones, voice,
 };
 use crate::http::handlers::{attention, drafts, queue};
 
@@ -17,6 +17,7 @@ pub fn routes(route: &mut Router) {
             route.get("/me", api::me);
             route.put("/picker/{id}", picks::update);
             route.put("/choices/{role}", choices::update);
+            route.put("/consent", consents::update);
             route.put("/timezone", timezones::update);
 
             route.get("/chats", api::chats);

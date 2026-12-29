@@ -1,4 +1,4 @@
-use crate::support::{add_model, connect_model, person, settled, start_chat};
+use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
 use app::actions::{budgets, charges, free, meanings};
 use app::models::{AiModel, User};
 use laravel::db;
@@ -28,18 +28,6 @@ async fn guest_of_gemma() -> (User, i64) {
     trial(0).await;
 
     (user, gemma)
-}
-
-async fn free_model(slug: &str) -> i64 {
-    let id = add_model(slug, "chat").await;
-    db::query!(
-        "UPDATE ai_models SET input_pico = 0, output_pico = 0, cache_read_pico = 0, cache_write_pico = 0 WHERE id = {id}"
-    )
-    .update()
-    .await
-    .unwrap();
-
-    id
 }
 
 async fn begin(app: &Application, user: &User, text: &str) -> String {

@@ -6,7 +6,15 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 export default defineConfig(({ isSsrBuild }) => ({
     lint: {
-        ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**', 'docs/**', 'mobile/**'],
+        ignorePatterns: [
+            'public/**',
+            'bootstrap/ssr/**',
+            'storage/**',
+            'target/**',
+            'docs/**',
+            'mobile/**',
+            'android/**',
+        ],
         options: { denyWarnings: true, typeAware: true, typeCheck: true },
     },
     fmt: {
@@ -21,6 +29,7 @@ export default defineConfig(({ isSsrBuild }) => ({
             'lang/**',
             'mobile/android/**',
             'mobile/ios/**',
+            'android/**',
         ],
     },
     plugins: lazyPlugins(() => [

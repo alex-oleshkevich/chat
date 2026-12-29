@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="icon">#18181C</color>
+    <color name="canvas">#F3F3F5</color>
+    <color name="splash">#18181C</color>
+    <color name="brand">#2B59F5</color>
+</resources>
