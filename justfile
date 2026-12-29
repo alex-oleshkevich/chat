@@ -41,6 +41,7 @@ deploy $TAG=datetime("%Y%m%d-%H%M%S"):
     cargo build --release
     docker -H ssh://root@ssh.aresa.me build -t chat:$TAG .
     just with-secrets {{ uc }} -c default deploy --no-build --yes
+    git push origin HEAD:master
 
 # Run a command with the secrets of the live service from .secrets/ in its environment
 with-secrets *command:
