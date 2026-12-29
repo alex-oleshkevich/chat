@@ -35,19 +35,21 @@ fn token(changes: &Value) -> String {
     .unwrap()
 }
 
+fn clerk_keys() -> HttpFake {
+    client::fake().with(
+        "https://clerk.test/.well-known/jwks.json",
+        json!({ "keys": [{ "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "key_1", "n": MODULUS, "e": "AQAB" }] }),
+    )
+}
+
 fn clerk(email: &str, status: &str) -> HttpFake {
-    client::fake()
-        .with(
-            "https://clerk.test/.well-known/jwks.json",
-            json!({ "keys": [{ "kty": "RSA", "use": "sig", "alg": "RS256", "kid": "key_1", "n": MODULUS, "e": "AQAB" }] }),
-        )
-        .with(
-            "https://api.clerk.com/v1/users/*",
-            json!({
-                "id": "user_1", "first_name": "Ann", "last_name": "Lee", "primary_email_address_id": "mail_1",
-                "email_addresses": [{ "id": "mail_1", "email_address": email, "verification": { "status": status } }],
-            }),
-        )
+    clerk_keys().with(
+        "https://api.clerk.com/v1/users/*",
+        json!({
+            "id": "user_1", "first_name": "Ann", "last_name": "Lee", "primary_email_address_id": "mail_1",
+            "email_addresses": [{ "id": "mail_1", "email_address": email, "verification": { "status": status } }],
+        }),
+    )
 }
 
 async fn enter(app: &Application, token: String) -> TestResponse {
@@ -192,6 +194,16 @@ async fn the_rules_name_who_runs_the_service(app: Application) {
         assert!(!text.contains(":company"), "{page}");
     }
     app.get("/legal/other").await.assert_not_found();
+}
+
+#[laravel::test]
+async fn a_live_token_of_a_deleted_person_opens_nothing(app: Application) {
+    let _clerk = clerk_keys().with("https://api.clerk.com/v1/users/*", 404);
+
+    app.get("/api/v1/me")
+        .header("authorization", format!("Bearer {}", token(&json!({ "azp": null }))))
+        .await
+        .assert_unauthorized();
 }
 
 #[laravel::test]
