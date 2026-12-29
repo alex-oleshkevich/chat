@@ -1412,7 +1412,10 @@ await step('dark-and-phone', async () => {
     await page.getByRole('combobox', { name: 'Look' }).click();
     await page.getByRole('option', { name: 'Dark' }).click();
     await page.getByRole('button', { name: 'Spring fair', exact: true }).click();
-    await page.locator(`a[href="${new URL(fair).pathname}"]`).first().click();
+    await page
+        .locator(`a[href="${new URL(fair).pathname}"]`)
+        .first()
+        .click();
     await page.waitForURL(fair);
     await check('chat-dark');
     await page.setViewportSize({ width: 390, height: 844 });
