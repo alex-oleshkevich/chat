@@ -246,9 +246,8 @@ private fun ProblemCard(
     actions: MessageActions,
 ) {
     Column(
-        Modifier
-            .background(if (message.isFailed) colors.badSoft else colors.fill, RoundedCornerShape(16.dp))
-            .padding(14.dp),
+        // A plain button would be lost on a gray card, so only a failure has one.
+        if (message.isFailed) Modifier.background(colors.badSoft, RoundedCornerShape(16.dp)).padding(14.dp) else Modifier,
         Arrangement.spacedBy(10.dp),
     ) {
         Txt(words, size = Size.SMALL, color = if (message.isFailed) colors.bad else colors.muted)
