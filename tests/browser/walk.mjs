@@ -520,6 +520,13 @@ await step('failure', async () => {
     await shot('failure-models');
     await page.getByRole('menuitem', { name: 'Fake Small' }).click();
     await page.getByText('2 of 2').waitFor();
+    // The next step moves the chat, which is refused while the second answer is still being tried. The Stop button
+    // can be asked before it shows, so the server is asked.
+    await page.waitForFunction(async () => {
+        const { messages } = await (await fetch(`${location.pathname}/messages`)).json();
+
+        return messages.every((message) => message.status !== 'streaming');
+    });
     await page.getByRole('alert').waitFor();
 });
 
