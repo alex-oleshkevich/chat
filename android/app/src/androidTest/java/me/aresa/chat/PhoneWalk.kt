@@ -7,11 +7,18 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
@@ -23,15 +30,23 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.runBlocking
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Kept
+import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.push.Push
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 import java.io.File
+import java.time.LocalTime
 import java.util.Locale
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
@@ -45,13 +60,15 @@ private const val CODE = "424242"
 
 /** Walks through the app on a real phone, signed in to a real server as a new person. */
 @RunWith(AndroidJUnit4::class)
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 class PhoneWalk {
     private val tools = InstrumentationRegistry.getInstrumentation()
     private val app = tools.targetContext
     private val phone = UiDevice.getInstance(tools)
     private val email =
         InstrumentationRegistry.getArguments().getString("email") ?: "phone-${System.currentTimeMillis()}+clerk_test@example.com"
-    private var shots = 0
+    private val folder = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
+    private var shots = folder.list { _, name -> name.endsWith(".png") }.orEmpty().size
 
     @Before
     fun allow() {
@@ -66,40 +83,69 @@ class PhoneWalk {
         open()
         signIn()
 
-        press(By.desc(t("New chat")))
+        newChat()
         ask("Say only the word ready")
         wait(By.desc(t("Read aloud")), ANSWER)
         shot("answer")
-
-        press(By.desc(t("Say it by voice")))
-        find(By.desc(t("Finish and write it down")))
-        SystemClock.sleep(2_000)
-        shot("dictation")
-        press(By.desc(t("Finish and write it down")))
-        phone.wait(Until.hasObject(By.desc(t("Send"))), SOON)
-        // A phone that heard a noise has words in the field, and they hide the conversation by voice.
-        shot("dictated")
-        find(By.clazz(FIELD)).text = ""
-
-        press(By.desc(t("Read aloud")))
-        SystemClock.sleep(6_000)
-        shot("aloud")
-
-        press(By.desc(t("Conversation by voice")))
-        SystemClock.sleep(5_000)
-        shot("talk")
-        phone.pressBack()
 
         signOut()
         assertFalse(phone.hasObject(By.desc(t("New chat"))))
     }
 
+    /** Costs nothing: what the microphone records is thrown away, and a conversation closed in silence sends nothing. */
+    @Test
+    fun microphone() {
+        open()
+        signIn()
+        press(By.desc(t("New chat")))
+
+        listen("dictation")
+        // The conversation takes the microphone from a dictation that still goes on.
+        talk("talk-instead")
+        talk("talk-again")
+        listen("dictation-again")
+        toList()
+        signOut()
+    }
+
+    private fun listen(name: String) {
+        press(By.desc(t("Say it by voice")))
+        find(By.desc(t("Finish and write it down")))
+        SystemClock.sleep(2_000)
+        shot(name)
+    }
+
+    private fun talk(name: String) {
+        press(By.desc(t("Conversation by voice")))
+        find(By.text(t("End the conversation")))
+        // A microphone that does not respond ends the conversation after five seconds.
+        SystemClock.sleep(7_000)
+        shot(name)
+        wait(By.text(t("Listening")), SOON)
+        press(By.text(t("End the conversation")))
+        find(By.clazz(FIELD))
+    }
+
+    @Test
+    fun aloud() {
+        paid()
+        open()
+        signIn()
+        newChat()
+        ask("Say only the word ready")
+        wait(By.desc(t("Read aloud")), ANSWER).click()
+        SystemClock.sleep(6_000)
+        shot("aloud")
+        signOut()
+    }
+
     @Test
     fun photo() {
+        paid()
         open()
         signIn()
 
-        press(By.desc(t("New chat")))
+        newChat()
         press(By.desc(t("Add")))
         press(By.text(t("Camera")))
         // The first start of a camera asks about places and shows its news.
@@ -125,11 +171,12 @@ class PhoneWalk {
     /** The microphone of the phone hears its loudspeaker. */
     @Test
     fun voice() {
+        paid()
         open()
         signIn()
 
         val (first, second) = record("What is the capital of France?") to record("And what is the capital of Poland?")
-        press(By.desc(t("New chat")))
+        newChat()
         press(By.desc(t("Say it by voice")))
         find(By.desc(t("Finish and write it down")))
         first.say()
@@ -160,9 +207,9 @@ class PhoneWalk {
         open()
         signIn()
 
-        press(By.desc(t("New chat")))
-        // Only an answer somebody had to wait for comes as a notice.
-        ask("Write a story of about 2500 words about a lighthouse")
+        // Only an answer that took half a minute comes as a notice, and the cheapest model is too quick for that.
+        newChat("GPT-6 Luna")
+        ask("Write a story of about 7000 words about a lighthouse")
         phone.pressHome()
         val asked = SystemClock.uptimeMillis()
         phone.openNotification()
@@ -177,7 +224,7 @@ class PhoneWalk {
         find(By.clazz(FIELD))
         shot("opened")
 
-        ask("Write a story of about 2500 words about a mill")
+        ask("Write a story of about 7000 words about a mill")
         signOut()
         phone.pressHome()
         phone.openNotification()
@@ -195,6 +242,279 @@ class PhoneWalk {
             "allowed ${Push.isAllowed(app)}\nknown $known\naddress $address\ninbox $inbox\n\n$line",
         )
     }
+
+    /** Never presses "Run now" or "Try it once": on the real site they cost money. */
+    @Test
+    fun tasks() {
+        // A new task goes off at nine by the clock of the phone.
+        check(LocalTime.now().hour !in 8..9) { "It is too close to nine, the task would really run" }
+        val name = "Walk $person"
+        open()
+        signIn()
+        assertFalse("The tasks are still in the bar", phone.hasObject(By.text(t("Tasks"))))
+        shot("no-tasks-in-bar")
+
+        press(By.desc(t("Settings")))
+        press(lower(By.text(t("Tasks"))))
+        pressOnPage(t("New task"))
+        pressOnPage(t("I will fill it in myself"))
+        find(lower(onPage(By.res("title")))).text = name
+        find(lower(onPage(By.res("prompt")))).text = "Say hello"
+        shot("new-task")
+        pressOnPage(t("Turn on"))
+
+        // The list has one task, so it has one switch.
+        val switch = onPage(By.checkable(true))
+        wait(onPage(By.checkable(true).checked(true)), ANSWER)
+        shot("tasks")
+        press(switch)
+        find(onPage(By.checkable(true).checked(false)))
+        SystemClock.sleep(2_000)
+        shot("task-stopped")
+        press(switch)
+        find(onPage(By.checkable(true).checked(true)))
+        SystemClock.sleep(2_000)
+        shot("task-started")
+
+        pressOnPage(name)
+        find(onPage(By.text(t("History"))))
+        shot("task")
+        pressOnPage(t("More"))
+        pressOnPage(t("Delete"))
+        SystemClock.sleep(1_000)
+        pressOnPage(t("Delete"))
+        check(phone.wait(Until.gone(onPage(By.checkable(true))), SOON)) { "The page of the task has not closed" }
+        SystemClock.sleep(3_000)
+        shot("task-deleted")
+        check(named(name).isEmpty()) { "The task is still there" }
+        signOut()
+    }
+
+    /** The browser gives the name of a thing now as its text and now as its description. */
+    private fun named(name: String) = phone.findObjects(onPage(By.text(name))) + phone.findObjects(onPage(By.desc(name)))
+
+    private fun pressOnPage(name: String) {
+        repeat(20) {
+            val found = named(name)
+            if (found.isNotEmpty()) {
+                // The switch of a task has the same name as its line and stands after it.
+                return found.minBy { it.visibleBounds.left }.click()
+            }
+            SystemClock.sleep(1_000)
+            if (it >= 8) phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 4, 20)
+        }
+        shot("missing")
+        error("Not on the page: $name")
+    }
+
+    /** "Run now" and the history of a task lead to a chat the way Inertia goes there, without loading a page. */
+    @Test
+    fun chatFromPage() {
+        open()
+        signIn()
+        newChat()
+        ask("Say only the word ready")
+        wait(By.desc(t("Read aloud")), ANSWER)
+        val uid = checkNotNull(Store.side.data?.chats?.firstOrNull()?.uid) { "The list has no chat" }
+        toList()
+
+        for ((name, script) in listOf("push" to "history.pushState({}, '', '/c/$uid')", "load" to "location.href = '/c/$uid'")) {
+            press(By.desc(t("Settings")))
+            press(lower(By.text(t("Tasks"))))
+            check((1..60).any { SystemClock.sleep(1_000); named(t("New task")).isNotEmpty() }) { "The page of the tasks has not opened" }
+            SystemClock.sleep(3_000)
+            shot("$name-before")
+            onWebView { it.evaluateJavascript(script, null) }
+            find(By.desc(t("Read aloud")))
+            find(By.clazz(FIELD))
+            SystemClock.sleep(2_000)
+            shot("$name-chat")
+            assertFalse("The chat has opened inside the page of the site", phone.hasObject(By.clazz("android.webkit.WebView")))
+            phone.pressBack()
+            SystemClock.sleep(2_000)
+            shot("$name-back")
+            assertTrue("Back does not lead to the list of chats", phone.hasObject(By.desc(t("New chat"))))
+        }
+        signOut()
+    }
+
+    private fun toList() {
+        repeat(4) {
+            if (!phone.wait(Until.hasObject(By.desc(t("Settings"))), 3_000)) phone.pressBack()
+        }
+    }
+
+    private fun onWebView(work: (WebView) -> Unit) =
+        tools.runOnMainSync {
+            val windows = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).map { it.window.decorView }
+            work(windows.firstNotNullOf { root -> root.pages().firstOrNull() })
+        }
+
+    private fun onPage(what: BySelector): BySelector = what.hasAncestor(By.clazz("android.webkit.WebView"))
+
+    /** Scrolls down until it is on the screen. */
+    private fun lower(what: BySelector): BySelector {
+        if (!phone.wait(Until.hasObject(what), SOON / 2)) {
+            repeat(6) {
+                if (!phone.wait(Until.hasObject(what), 1_000)) {
+                    phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 4, 20)
+                }
+            }
+        }
+
+        return what
+    }
+
+    /** The first half: the chats started from another one are folded away. It needs the orchestrator, for the process dies here. */
+    @Test
+    fun forksLeft() {
+        open()
+        signIn()
+        newChat()
+        ask("Say only the word ready")
+        wait(By.desc(t("Read aloud")), ANSWER)
+        phone.waitForIdle()
+        // The header of the chat has such a button too.
+        phone.findObjects(By.desc(t("More"))).maxBy { it.visibleBounds.top }.click()
+        press(By.text(t("Continue in a new chat")))
+        phone.wait(Until.gone(By.text(t("Continue in a new chat"))), SOON)
+        SystemClock.sleep(5_000)
+        shot("fork")
+        toList()
+
+        val fold = By.desc(t("Chats started from here"))
+        check(find(fold).isChecked) { "The forks are hidden before anybody has folded them" }
+        shot("unfolded")
+        press(fold)
+        find(By.desc(t("Chats started from here")).checked(false))
+        SystemClock.sleep(2_000)
+        shot("folded")
+        Process.killProcess(Process.myPid())
+    }
+
+    /** The second half: they are still folded after a new start. */
+    @Test
+    fun forksNext() {
+        open()
+        val fold = find(By.desc(t("Chats started from here")))
+        shot("folded-after-start")
+        assertFalse("The forks have unfolded", fold.isChecked)
+        signOut()
+    }
+
+    /** The first half: Android closes the app while a page of the site is open. It needs the orchestrator, for the process dies here. */
+    @Test
+    fun pageLeft() {
+        open()
+        signIn()
+        openPage()
+        val (shown, answered) = personsOfPage()
+        check(shown == person && answered == person) { "The page knows $shown and $answered, not $person" }
+        first.writeText(person)
+        shot("page-of-first")
+        CookieManager.getInstance().flush()
+        Process.killProcess(Process.myPid())
+    }
+
+    /** The second half: the next person on this phone finds nothing of the one before. */
+    @Test
+    fun pageNext() {
+        val before = first.readText()
+        open()
+        find(By.desc(t("New chat")))
+        assertNotNull("The page has left nothing, so there is nothing to check", cookies())
+        signOut()
+        SystemClock.sleep(3_000)
+        assertNull("The browser still remembers the first person", cookies())
+        assertFalse("The app does not know that its browser is clean", File(app.noBackupFilesDir, "browser").exists())
+
+        signIn()
+        openPage()
+        val (shown, answered) = personsOfPage()
+        shot("page-of-second")
+        check(before != person && shown == person && answered == person) { "After $before the page knows $shown and $answered, not $person" }
+        signOut()
+    }
+
+    /** The email and the password are changed on a screen of the app, not on a page. */
+    @Test
+    fun access() {
+        open()
+        signIn()
+        press(By.desc(t("Settings")))
+        press(lower(By.text(t("Sign-in and security"))))
+        find(By.textContains(person))
+        SystemClock.sleep(3_000)
+        shot("access")
+        assertFalse("It is a page", phone.hasObject(By.clazz("android.webkit.WebView")))
+        phone.pressBack()
+        signOut()
+    }
+
+    /** Whoever signs out on a page is signed out of the app too. */
+    @Test
+    fun pageOut() {
+        open()
+        signIn()
+        openPage()
+        shot("page")
+        onWebView {
+            it.evaluateJavascript(
+                """
+                (() => {
+                  const token = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || ['', ''])[1]);
+                  fetch('/logout', { method: 'POST', headers: { 'X-XSRF-TOKEN': token } }).then(() => { location.href = '/settings'; });
+                })()
+                """,
+                null,
+            )
+        }
+        check(phone.wait(Until.gone(By.clazz("android.webkit.WebView")), ANSWER)) { "The page is still there" }
+        find(By.clazz(FIELD))
+        SystemClock.sleep(2_000)
+        shot("signed-out-by-page")
+        assertFalse("The app is still signed in", phone.hasObject(By.desc(t("New chat"))))
+    }
+
+    private val person get() = email.substringBefore('+')
+    private val first get() = File(app.getExternalFilesDir(null), "first.txt")
+
+    private fun cookies(): String? = CookieManager.getInstance().getCookie(Api.SITE)?.ifEmpty { null }
+
+    private fun openPage() {
+        press(By.desc(t("New chat")))
+        press(By.text(t("Hand over what repeats")))
+        wait(By.clazz(FIELD).hasAncestor(By.clazz("android.webkit.WebView")), ANSWER)
+        SystemClock.sleep(3_000)
+    }
+
+    /** Who the page was made for, and who the site takes its session for now. */
+    private fun personsOfPage(): Pair<String?, String?> {
+        val found = CompletableFuture<String>()
+        onWebView { page ->
+            page.evaluateJavascript(
+                """
+                (() => {
+                  const person = (text) => (text.match(/phone-\d{13}/) || [''])[0];
+                  const request = new XMLHttpRequest();
+                  request.open('GET', '/loops/new', false);
+                  request.send();
+                  return person(document.documentElement.innerHTML) + ' ' + person(request.responseText);
+                })()
+                """,
+            ) { found.complete(it) }
+        }
+        val (shown, answered) = found.get(30, TimeUnit.SECONDS).trim('"').split(' ')
+
+        return shown to answered
+    }
+
+    private fun View.pages(): Sequence<WebView> =
+        when (this) {
+            is WebView -> sequenceOf(this)
+            is ViewGroup -> (0 until childCount).asSequence().flatMap { getChildAt(it).pages() }
+            else -> emptySequence()
+        }
 
     private fun open() {
         app.startActivity(launch().addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))
@@ -278,6 +598,22 @@ class PhoneWalk {
         shot("signed-out")
     }
 
+    /** Sound and pictures go to paid models, so these tests run only when the owner of the site has said yes. */
+    private fun paid() = assumeTrue(InstrumentationRegistry.getArguments().getString("paid") == "yes")
+
+    /** Opens a new chat with the cheapest model, or with the named one. The app keeps the choice for the next chats. */
+    private fun newChat(name: String? = null) {
+        press(By.desc(t("New chat")))
+        press(By.desc(t("Add")))
+        val models = checkNotNull(Store.me.data).models
+        val model = models.find { it.name == name } ?: models.minBy { it.weight }
+        press(lower(By.text(t("Model"))))
+        press(lower(By.text(model.name)))
+        phone.wait(Until.gone(By.text(t("All models"))), SOON)
+        check(Kept.get("model", 0L) == model.id) { "${model.name} is not chosen" }
+        shot("model")
+    }
+
     private fun ask(words: String) {
         // A page that is still sliding in takes no words.
         phone.waitForIdle()
@@ -313,7 +649,6 @@ class PhoneWalk {
     private fun shot(name: String) {
         // The tree of the screen is ahead of its picture.
         SystemClock.sleep(500)
-        val folder = File(app.getExternalFilesDir(null), "shots").apply { mkdirs() }
         val file = File(folder, "%02d-%s.png".format(++shots, name))
         phone.takeScreenshot(file)
         phone.dumpWindowHierarchy(File(folder, "${file.nameWithoutExtension}.xml"))

@@ -1,11 +1,13 @@
-name: Check build
+name: Check on a phone
 on:
     push:
         branches: [check-app-pages]
 permissions:
     contents: read
+env:
+    CLERK_PUBLISHABLE_KEY: pk_test_YXJ0aXN0aWMtYW50ZWF0ZXItNTcyMi5jbGVyay5hY2NvdW50cy5kZXYk
 jobs:
-    build:
+    server:
         runs-on: ubuntu-latest
         env:
             CARGO_INCREMENTAL: 0
@@ -13,18 +15,75 @@ jobs:
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
         steps:
             - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
+              with: { persist-credentials: false }
             - uses: dtolnay/rust-toolchain@stable
+            - uses: Swatinem/rust-cache@v2
             - uses: actions/setup-node@v7
-              with:
-                  node-version: 24
+              with: { node-version: 24 }
             - run: npm ci && npm run build && cargo build --locked
-            - run: |
-                  mkdir -p chat/resources && cp target/debug/chat chat/ && cp -R public lang chat/ && cp -R resources/views resources/fonts chat/resources/
-                  tar -czf chat.tar.gz chat
             - uses: actions/upload-artifact@v7
               with:
-                  name: chat
-                  path: chat.tar.gz
+                  name: server
                   retention-days: 1
+                  path: |
+                      target/debug/chat
+                      public
+    app:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with: { persist-credentials: false }
+            - uses: actions/setup-java@v5
+              with: { distribution: temurin, java-version: 21, cache: gradle }
+            - run: |
+                  cd android
+                  printf 'api.url=http://localhost:8000\nclerk.key=%s\n' "$CLERK_PUBLISHABLE_KEY" > app.properties
+                  ./gradlew assembleDebug assembleDebugAndroidTest --no-daemon
+            - uses: actions/upload-artifact@v7
+              with: { name: apk, path: android/app/build/outputs/apk, retention-days: 1 }
+    phone:
+        needs: [server, app]
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        env:
+            APP_URL: http://localhost:8000
+            APP_DEBUG: 'false'
+            CLERK_SECRET_KEY: none
+            COMPANY_NAME: Cups Ltd
+            COMPANY_ADDRESS: 1 Clay street
+            COMPANY_EMAIL: help@cups.test
+            DATABASE_URL: sqlite://walk.sqlite?mode=rwc&journal_mode=wal&busy_timeout=5000
+        steps:
+            - uses: actions/checkout@v7
+              with: { persist-credentials: false }
+            - uses: actions/setup-node@v7
+              with: { node-version: 24 }
+            - uses: actions/download-artifact@v7
+              with: { name: server, path: . }
+            - uses: actions/download-artifact@v7
+              with: { name: apk, path: apk }
+            - run: |
+                  npm ci && npx playwright install --with-deps chromium
+                  ls; cp target/debug/chat chat; chmod +x chat; cp .env.example .env
+                  ./chat key:generate && ./chat migrate --force
+                  PORT=4010 nohup node tests/browser/provider.mjs > provider.log 2>&1 &
+                  sleep 1; cd "$GITHUB_WORKSPACE"; nohup ./chat serve --port 8000 > server.log 2>&1 &
+                  sleep 8; cd "$GITHUB_WORKSPACE"; node tests/browser/seed.mjs
+                  sqlite3 walk.sqlite "update platform set trial_nano=900000000000, day_limit_nano=900000000000"
+            - run: |
+                  echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+                  sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+            - uses: reactivecircus/android-emulator-runner@v2
+              with:
+                  api-level: 36
+                  target: google_apis
+                  arch: x86_64
+                  profile: medium_phone
+                  ram-size: 4096M
+                  disable-animations: true
+                  script: bash .github/run-phone.sh
+            - if: always()
+              run: cp server.log provider.log out/ || true
+            - if: always()
+              uses: actions/upload-artifact@v7
+              with: { name: out, path: out, retention-days: 2 }
