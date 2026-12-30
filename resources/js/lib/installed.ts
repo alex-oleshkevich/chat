@@ -38,11 +38,11 @@ function byHand(): Way | undefined {
 }
 
 function way(): Way | undefined {
-    if (standalone.matches || ('standalone' in navigator && navigator.standalone === true)) {
-        return undefined;
-    }
     if (/Android/.test(navigator.userAgent)) {
         return isInsideApp ? undefined : 'android';
+    }
+    if (standalone.matches || ('standalone' in navigator && navigator.standalone === true)) {
+        return undefined;
     }
 
     return asking ? 'ask' : byHand();

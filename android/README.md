@@ -43,7 +43,7 @@ People take the app from the menu of the website, "Install the app", on a phone 
 1. Put the version of the release into `release` in `app/build.gradle.kts`.
 2. `just publish-android` builds the app with the live server, checks its key and puts it on the server.
 
-The key and the values of the live app are in `~/.config/chat/android.properties` on the computer that publishes. Keep a copy: without this key nobody can update the app, only install it anew.
+The computer that publishes has the values of the live app in `~/.config/chat/android.properties` and the key in `~/.config/chat/android.jks`. Keep a copy of both files: without them nobody can update the app, only install it anew.
 
 ## Where things are
 

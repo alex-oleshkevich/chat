@@ -8,7 +8,7 @@ plugins {
 
 val settings =
     Properties().apply {
-        val file = rootProject.file("app.properties")
+        val file = rootProject.file(providers.gradleProperty("settings").getOrElse("app.properties"))
         if (file.exists()) file.inputStream().use(::load)
     }
 
@@ -16,6 +16,8 @@ fun setting(name: String, otherwise: String = "") = settings.getProperty(name)?.
 
 // The day of the release and its number on that day, as in Denrei.
 val release = "20261230.6"
+val (day, number) = release.split(".").map(String::toInt)
+require(number in 1..99) { "The version code has two digits for the number of the release" }
 
 android {
     namespace = "me.aresa.chat"
@@ -27,7 +29,7 @@ android {
         applicationId = "me.aresa.chat"
         minSdk = 26
         targetSdk = 37
-        versionCode = release.split(".").let { (day, number) -> day.toInt() * 100 + number.toInt() }
+        versionCode = day * 100 + number
         versionName = release
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
