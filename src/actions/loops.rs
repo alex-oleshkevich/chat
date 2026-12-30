@@ -630,7 +630,7 @@ async fn close_runs(of: Option<i64>) -> laravel::Result<()> {
             }
             // The person knows what they did, and it says nothing about the task.
             "stopped" => {
-                close(id, "failed", &lang::get!("Stopped by hand.")).await?;
+                close(id, "failed", &lang::get!("Stopped by hand."), false).await?;
             }
             _ => {
                 let code = run.error_code.unwrap_or_default();
@@ -676,8 +676,9 @@ struct Closed {
     gone: bool,
 }
 
-/// Writes down how a run ended and shows its chat, or takes it away when there is nothing to read in it.
-async fn close(run_id: i64, status: &str, reason: &str) -> laravel::Result<Option<Closed>> {
+/// Writes down how a run ended and shows its chat, or takes it away when there is nothing to read in it. A counted end
+/// goes to the failures of the task in the same step, so no run starts after the failure that stops it. True when it did.
+async fn close(run_id: i64, status: &str, reason: &str, counted: bool) -> laravel::Result<Option<(Closed, bool)>> {
     let now = now_ms();
 
     db::transaction(async |_| {
@@ -699,8 +700,21 @@ async fn close(run_id: i64, status: &str, reason: &str) -> laravel::Result<Optio
         .select_one_as()
         .await?
         .or_abort(500)?;
+        let mut stopped = false;
+        if counted && !run.rehearsal && !run.gone {
+            let (loop_id, failed) = (run.loop_id, status == "failed");
+            db::query!("UPDATE loops SET failures = CASE WHEN {failed} THEN failures + 1 ELSE 0 END WHERE id = {loop_id}")
+                .update()
+                .await?;
+            stopped = db::query!(
+                "UPDATE loops SET state = 'stopped', next_at = NULL WHERE id = {loop_id} AND failures >= {MOST_FAILURES} AND state = 'on'"
+            )
+            .update()
+            .await?
+                > 0;
+        }
         let Some(chat_id) = run.chat_id else {
-            return Ok(Some(run));
+            return Ok(Some((run, stopped)));
         };
 
         if status == "done" && !run.gone {
@@ -720,7 +734,7 @@ async fn close(run_id: i64, status: &str, reason: &str) -> laravel::Result<Optio
             }
         }
 
-        Ok(Some(run))
+        Ok(Some((run, stopped)))
     })
     .await
 }
@@ -762,22 +776,13 @@ async fn say_nothing_changed(chat_id: i64, message_id: i64, said: &str) -> larav
 }
 
 async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {
-    let Some(run) = close(run_id, status, reason).await? else {
+    let Some((run, stopped)) = close(run_id, status, reason, true).await? else {
         return Ok(());
     };
     if run.rehearsal || run.gone {
         return Ok(());
     }
     let (loop_id, failed) = (run.loop_id, status == "failed");
-    db::query!("UPDATE loops SET failures = CASE WHEN {failed} THEN failures + 1 ELSE 0 END WHERE id = {loop_id}")
-        .update()
-        .await?;
-    let stopped = db::query!(
-        "UPDATE loops SET state = 'stopped', next_at = NULL WHERE id = {loop_id} AND failures >= {MOST_FAILURES} AND state = 'on'"
-    )
-    .update()
-    .await?
-        > 0;
     if status == "same" {
         return Ok(());
     }
