@@ -1,6 +1,7 @@
 package me.aresa.chat.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
@@ -40,6 +41,7 @@ import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
+import java.io.File
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -82,7 +84,7 @@ fun WebPage(path: String, title: String) {
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
-                    WebView(context).apply {
+                    browser(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
@@ -152,8 +154,43 @@ fun WebPage(path: String, title: String) {
     }
 }
 
+/** Stands on the disk from the first page until everything a person left in the browser is gone. */
+private fun traceOf(context: Context) = File(context.noBackupFilesDir, "browser")
+
+private var opened = 0
+
+fun browser(context: Context) =
+    WebView(context).also {
+        opened += 1
+        traceOf(context).createNewFile()
+    }
+
 /** Nothing of this person stays in the browser of the app after the page. */
-private fun forgetPages() {
-    CookieManager.getInstance().removeAllCookies(null)
+private fun forgetPages(onDone: () -> Unit = {}) {
     WebStorage.getInstance().deleteAllData()
+    CookieManager.getInstance().run {
+        removeAllCookies {
+            // Otherwise the session is still on the disk when Android closes the app right now.
+            flush()
+            onDone()
+        }
+    }
+}
+
+/** A page that was open when Android closed the app has left its session here, and what was seen on pages is kept too. */
+fun forgetBrowser(context: Context) {
+    val trace = traceOf(context)
+    // The browser starts slowly, so it stays asleep when there is nothing to forget.
+    if (trace.exists()) {
+        // There is no browser while Android updates it. The trace stays, so the next start tries again.
+        runCatching {
+            WebView(context).run {
+                clearCache(true)
+                destroy()
+            }
+            // The next person may already have a page open.
+            val before = opened
+            forgetPages { if (opened == before) trace.delete() }
+        }
+    }
 }

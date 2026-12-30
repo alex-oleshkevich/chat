@@ -20,7 +20,6 @@ pub mod files;
 pub mod folders;
 pub mod forks;
 pub mod guests;
-pub mod handoffs;
 pub mod imports;
 pub mod installed;
 pub mod invitations;

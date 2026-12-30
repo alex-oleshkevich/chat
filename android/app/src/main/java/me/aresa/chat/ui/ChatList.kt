@@ -3,15 +3,21 @@ package me.aresa.chat.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -41,11 +47,13 @@ import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.ChatItem
 import me.aresa.chat.data.Folder
+import me.aresa.chat.data.Group
 import me.aresa.chat.data.Hit
 import me.aresa.chat.data.Side
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.Words.tn
+import me.aresa.chat.data.groupsOf
 import me.aresa.chat.data.kept
 import me.aresa.chat.data.reason
 import me.aresa.chat.data.tried
@@ -69,8 +77,17 @@ private sealed interface Entry {
         override val key = "folder-${folder.id}"
     }
 
-    class Chat(val chat: ChatItem, val isNested: Boolean) : Entry {
+    /** With forks it opens and closes them. Closed, it shows what happens in them. */
+    class Chat(
+        val chat: ChatItem,
+        val level: Int,
+        val isFork: Boolean = false,
+        val forks: List<ChatItem> = emptyList(),
+        val isOpen: Boolean = true,
+    ) : Entry {
         override val key = chat.uid
+
+        fun holds(fits: (ChatItem) -> Boolean) = fits(chat) || (!isOpen && forks.any(fits))
     }
 
     class More(val last: ChatItem) : Entry {
@@ -78,16 +95,23 @@ private sealed interface Entry {
     }
 }
 
+private fun rowsOf(group: Group, level: Int, closed: Set<String>): List<Entry> {
+    val isOpen = group.main.uid !in closed
+    val main = Entry.Chat(group.main, level, forks = group.forks, isOpen = isOpen)
+
+    return if (isOpen) listOf(main) + group.forks.map { Entry.Chat(it, level + 1, isFork = true) } else listOf(main)
+}
+
 /** Pinned chats first, then by the days a person remembers. */
-private fun byAge(chats: List<ChatItem>): List<Entry> {
+private fun byAge(groups: List<Group>, closed: Set<String>): List<Entry> {
     fun before(days: Long) =
         LocalDate.now().minusDays(days).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     val (today, yesterday, week) = listOf(before(0), before(1), before(7))
     val ages =
-        chats.groupBy {
+        groups.groupBy {
             when {
-                it.pinned -> 0
+                it.main.pinned -> 0
                 it.updatedAt >= today -> 1
                 it.updatedAt >= yesterday -> 2
                 it.updatedAt >= week -> 3
@@ -97,7 +121,7 @@ private fun byAge(chats: List<ChatItem>): List<Entry> {
     val names = listOf(t("Pinned"), t("Today"), t("Yesterday"), t("Last 7 days"), t("Earlier"))
 
     return names.flatMapIndexed { age, name ->
-        ages[age]?.let { some -> listOf(Entry.Title(name)) + some.map { Entry.Chat(it, false) } }.orEmpty()
+        ages[age]?.let { some -> listOf(Entry.Title(name)) + some.flatMap { rowsOf(it, 0, closed) } }.orEmpty()
     }
 }
 
@@ -161,6 +185,7 @@ private fun Shelves(current: String?, bottom: Dp) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val (opened, setOpened) = kept("folders", emptyList<Long>())
+    val (closed, setClosed) = kept("forks", emptySet<String>())
     val older = remember { mutableStateMapOf<Long?, Older>() }
     var isPulled by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<ChatItem?>(null) }
@@ -191,7 +216,7 @@ private fun Shelves(current: String?, bottom: Dp) {
                     }
                 }
             } else {
-                items(entriesOf(side, older, opened, current), { it.key }, { it::class }) { entry ->
+                items(entriesOf(side, older, opened, closed, current), { it.key }, { it::class }) { entry ->
                     when (entry) {
                         is Entry.Title -> AgeRow(entry) { isAdding = true }
                         is Entry.Shelf ->
@@ -203,9 +228,12 @@ private fun Shelves(current: String?, bottom: Dp) {
                             )
 
                         is Entry.Chat ->
-                            ChatRow(entry.chat, entry.isNested, entry.chat.uid == current, { chosen = entry.chat }) {
-                                nav.chat(entry.chat.uid)
-                            }
+                            ChatRow(
+                                entry,
+                                isSelected = entry.holds { it.uid == current },
+                                onToggle = { setClosed(if (entry.isOpen) closed + entry.chat.uid else closed - entry.chat.uid) },
+                                onMenu = { chosen = entry.chat },
+                            ) { nav.chat(entry.chat.uid) }
 
                         is Entry.More ->
                             Row(
@@ -231,13 +259,24 @@ private fun Shelves(current: String?, bottom: Dp) {
 private suspend fun readOlder(last: ChatItem, older: MutableMap<Long?, Older>) {
     val folder = last.folderId?.let { "&folder=$it" }.orEmpty()
     val next = Api.get<List<ChatItem>>("/chats/older?before=${last.updatedAt}$folder")
+    // A chat that has moved since then stands in one list only.
+    val moved = next.map { it.uid }.toSet()
+    for ((place, list) in older.toMap()) older[place] = Older(list.chats.filter { it.uid !in moved }, list.isOver)
     older[last.folderId] = Older(older[last.folderId]?.chats.orEmpty() + next, next.size < PORTION)
 }
 
-private fun entriesOf(side: Side, older: Map<Long?, Older>, opened: List<Long>, current: String?): List<Entry> {
+private fun entriesOf(
+    side: Side,
+    older: Map<Long?, Older>,
+    opened: List<Long>,
+    closed: Set<String>,
+    current: String?,
+): List<Entry> {
     val shelves = side.chats.groupBy { it.folderId }
 
-    fun chatsOf(folder: Long?) = (shelves[folder].orEmpty() + older[folder]?.chats.orEmpty()).distinctBy { it.uid }
+    val fresh = side.chats.map { it.uid }.toSet()
+
+    fun chatsOf(folder: Long?) = shelves[folder].orEmpty() + older[folder]?.chats.orEmpty().filter { it.uid !in fresh }
 
     fun moreOf(folder: Long?): List<Entry> {
         val known = shelves[folder].orEmpty()
@@ -253,11 +292,11 @@ private fun entriesOf(side: Side, older: Map<Long?, Older>, opened: List<Long>, 
             val isOpen = folder.id in opened || chats.any { it.uid == current }
             add(Entry.Shelf(folder, isOpen, !isOpen && chats.any { Store.isNews("/c/${it.uid}") }))
             if (isOpen) {
-                addAll(chats.map { Entry.Chat(it, true) })
+                addAll(groupsOf(chats).flatMap { rowsOf(it, 1, closed) })
                 addAll(moreOf(folder.id))
             }
         }
-        addAll(byAge(chatsOf(null)))
+        addAll(byAge(groupsOf(chatsOf(null)), closed))
         addAll(moreOf(null))
     }
 }
@@ -298,51 +337,76 @@ private fun FolderRow(entry: Entry.Shelf, onToggle: () -> Unit, onEdit: () -> Un
 }
 
 @Composable
-private fun ChatRow(chat: ChatItem, isNested: Boolean, isSelected: Boolean, onMenu: () -> Unit, onClick: () -> Unit) {
-    val isNew = Store.isNews("/c/${chat.uid}")
+private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit, onMenu: () -> Unit, onClick: () -> Unit) {
+    val chat = entry.chat
+    val isNew = entry.holds { Store.isNews("/c/${it.uid}") }
+    val hasForks = entry.forks.isNotEmpty()
+    val indent = (12 + 30 * entry.level).dp
     Row(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) colors.fill else Color.Transparent)
-            .pressed(onMenu, t("More"), onClick)
-            .semantics { selected = isSelected }
-            .heightIn(min = 46.dp)
-            .padding(start = if (isNested) 42.dp else 12.dp, end = 12.dp),
-        Arrangement.spacedBy(12.dp),
-        Alignment.CenterVertically,
+            .height(IntrinsicSize.Min),
     ) {
-        if (!isNested) {
-            val icon =
-                when {
-                    chat.pinned -> R.drawable.pin
-                    chat.byTask -> R.drawable.repeat
-                    else -> R.drawable.message_square
-                }
-            Sign(icon, 18.dp, colors.muted)
+        if (hasForks) {
+            val label = t("Chats started from here")
+            Box(
+                Modifier
+                    .padding(start = indent - 12.dp)
+                    .width(42.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .toggleable(entry.isOpen, role = Role.Button) { onToggle() }
+                    .semantics { contentDescription = label },
+                Alignment.Center,
+            ) { Sign(if (entry.isOpen) R.drawable.chevron_down else R.drawable.chevron_right, 18.dp, colors.muted) }
         }
-        Txt(
-            chat.title.ifEmpty { t("New chat") },
-            Modifier.weight(1f),
-            weight = if (isSelected || isNew) Weight.MEDIUM else Weight.NORMAL,
-            lines = 1,
-        )
-        if (chat.guests > 0 || !chat.mine) {
-            val label = t("Shared chat")
-            Row(
-                Modifier.semantics { contentDescription = label },
-                Arrangement.spacedBy(4.dp),
-                Alignment.CenterVertically,
-            ) {
-                Sign(R.drawable.users, 14.dp, colors.muted)
-                Txt("${chat.guests + 1}", size = Size.TINY, color = colors.muted)
+        Row(
+            Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
+                .pressed(onMenu, t("More"), onClick)
+                .semantics { selected = isSelected }
+                .heightIn(min = 46.dp)
+                .padding(start = if (hasForks) 0.dp else indent, end = 12.dp),
+            Arrangement.spacedBy(12.dp),
+            Alignment.CenterVertically,
+        ) {
+            if (!hasForks && (entry.level == 0 || entry.isFork)) {
+                val icon =
+                    when {
+                        entry.isFork -> R.drawable.split
+                        chat.pinned -> R.drawable.pin
+                        chat.byTask -> R.drawable.repeat
+                        chat.forked -> R.drawable.split
+                        else -> R.drawable.message_square
+                    }
+                Sign(icon, 18.dp, colors.muted)
             }
-        }
-        if (chat.answering) {
-            val label = t("The answer is coming")
-            Spinner(16.dp, colors.brand, Modifier.semantics { contentDescription = label })
-        } else if (isNew) {
-            NewsDot()
+            Txt(
+                chat.title.ifEmpty { t("New chat") },
+                Modifier.weight(1f),
+                weight = if (isSelected || isNew) Weight.MEDIUM else Weight.NORMAL,
+                lines = 1,
+            )
+            if (chat.guests > 0 || !chat.mine) {
+                val label = t("Shared chat")
+                Row(
+                    Modifier.semantics { contentDescription = label },
+                    Arrangement.spacedBy(4.dp),
+                    Alignment.CenterVertically,
+                ) {
+                    Sign(R.drawable.users, 14.dp, colors.muted)
+                    Txt("${chat.guests + 1}", size = Size.TINY, color = colors.muted)
+                }
+            }
+            if (entry.holds { it.answering }) {
+                val label = t("The answer is coming")
+                Spinner(16.dp, colors.brand, Modifier.semantics { contentDescription = label })
+            } else if (isNew) {
+                NewsDot()
+            }
         }
     }
 }

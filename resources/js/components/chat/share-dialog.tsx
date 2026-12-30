@@ -290,7 +290,7 @@ function GuestView({ shared, base, onDone, onClose }: PartProps & { onClose: () 
                         </Seen>
                         <Seen yes>{t('Pictures and pages the models made')}</Seen>
                         <Seen yes={link.with_files}>
-                            <label className="flex items-center justify-between gap-3">
+                            <label className="flex flex-1 items-center justify-between gap-3 pointer-coarse:-my-3 pointer-coarse:min-h-11">
                                 {t('Files you attached')}
                                 <Switch
                                     checked={link.with_files}

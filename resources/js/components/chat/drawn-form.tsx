@@ -185,7 +185,7 @@ function Part({ part, parts, values, draw, onSet }: PartProps) {
             return <Total part={part} parts={parts} values={values} />;
         case 'CheckBox':
             return (
-                <label className="flex min-h-9 items-center gap-3">
+                <label className="flex min-h-9 items-center gap-3 pointer-coarse:min-h-11">
                     <input
                         type="checkbox"
                         className="size-4.5 shrink-0 accent-brand"

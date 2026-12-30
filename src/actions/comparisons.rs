@@ -239,11 +239,10 @@ pub async fn seen_at(message_id: i64) -> laravel::Result<i64> {
 }
 
 /// The part of the plan an ordinary answer of the first model takes, in percent. None when their own key pays.
-pub async fn share(user: &User) -> laravel::Result<Option<f64>> {
+pub async fn share(standing: &plans::Standing) -> laravel::Result<Option<f64>> {
     let Ok(model) = AiModel::pick(None).await else {
         return Ok(None);
     };
-    let standing = plans::standing(user.id).await?;
     if standing.own_keys || standing.inside_nano <= 0 {
         return Ok(None);
     }

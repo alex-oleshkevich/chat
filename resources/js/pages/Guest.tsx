@@ -127,7 +127,7 @@ export default function Guest({ token, chat, messages }: GuestProps) {
             </footer>
             {opened && (
                 <Dialog open onOpenChange={(next) => !next && setOpened(undefined)}>
-                    <DialogContent className="flex h-[92dvh] flex-col gap-3 p-3 sm:max-w-[min(94vw,1200px)]">
+                    <DialogContent className="flex h-[92dvh] flex-col gap-3 p-3 sm:max-w-(--widest)">
                         <header className="flex items-center gap-3 pe-10">
                             <DialogTitle className="min-w-0 flex-1 truncate ps-2 text-sm">{opened.title}</DialogTitle>
                             <Button

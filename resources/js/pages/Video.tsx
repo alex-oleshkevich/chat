@@ -409,7 +409,7 @@ function Editor({ video, others }: VideoProps) {
                     </Part>
                     {isSound && (
                         <Part title={t('Whole recording')}>
-                            <label className="flex min-h-8 items-center justify-between gap-3">
+                            <label className="flex min-h-8 items-center justify-between gap-3 pointer-coarse:min-h-11">
                                 {t('Begin and end quietly')}
                                 <Switch
                                     checked={smooth}

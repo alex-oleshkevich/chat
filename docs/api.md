@@ -18,7 +18,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 
 | Request | Gives |
 |---|---|
-| `GET /me` | person, workspace, plan with the used percent, `over` (nothing more can be paid from it) and `free` (`model`, `agreed`, `left` today: a free model may go on instead, `null` when there is none), models for the chat (`shown` stands in the short list of the person, `main` is the one new chats start with), whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
+| `GET /me` | person, workspace, plan with the used percent, `over` (nothing more can be paid from it) and `free` (`model`, `agreed`, `left` today: a free model may go on instead, `null` when there is none), models for the chat (`shown` stands in the short list of the person, `main` is the one new chats start with, `answer_percent` is the part of the plan an ordinary answer takes, `null` when their own key pays), whether the voice works, `internet`: research is possible, `own_keys_open`: people may add their own keys |
 | `PUT /picker/{model id}` | `{ "shown": true }` puts a model into the short list, `false` takes it out |
 | `PUT /consent` | `{ "free": true }`: free models may keep what the person writes and learn from it. Ask the person first |
 | `PUT /choices/chat` | `{ "model_id": 5 }` makes a model the main one, `null` leaves none |
@@ -30,7 +30,7 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | Request | What it does |
 |---|---|
 | `POST /chats` | begins a chat: `client_id`, `content`, `files`, `model_id`, `web`, `folder_id`, `skill`, `aloud`, `depth` (`usual`, `think` or `research`), `temporary` (stays out of every list and goes a day after the last message), `compare` with the ids of two or three models that answer together, and `free` (the person knows that a free model answers when the plan is used up; without it that is `402`, and chats with other people never go on for free). Gives `{ "uid" }` |
-| `GET /chats/{uid}` | title, model, role of the person, `task` (the uid of the task by schedule whose result this is) |
+| `GET /chats/{uid}` | title, model, role of the person, `task` (the uid of the task by schedule whose result this is), `origin` and `forks`, see [New chats from an answer](#new-chats-from-an-answer) |
 | `PATCH /chats/{uid}` | `title`, `pinned`, `archived`, `folder_id` (0 takes it out), `model_id`, `connections`, `temporary` (`false` keeps the chat), `compare` (empty switches the comparison off) |
 | `DELETE /chats/{uid}`, `POST /chats/{uid}/restore` | to the trash and back, a temporary chat is gone for good |
 | `GET /chats/{uid}/messages?before=<id>&until=<id>` | messages of the open branch, `beside` with the other answers of its comparisons, `has_more`, `cursor`. With `until` it gives everything back to that message at once |
@@ -44,6 +44,24 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
 | `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md`, with the sources it names at the end |
+
+### Several models at once
+
+A question with `compare` is answered by two or three models together. It takes the sum of their `answer_percent` from the plan, so show that before it is sent: `< 1` for less than one percent, and nothing when it is `null`.
+
+A compared answer has `comparison`: `{ "id", "place", "picked_id", "decided" }`. Until the person decides, the chat goes on with `picked_id`, which is the first answer. When `free` is sent and the plan is used up, one free model answers instead of all of them.
+
+### New chats from an answer
+
+The owner of a chat can go on from any answer that is not being written in a new chat. A temporary chat is refused with `422`, and `409` means that the answer is not ready yet.
+
+| Request | What it does |
+|---|---|
+| `POST /chats/{uid}/messages/{id}/forks` | copies the messages up to this one into a new chat |
+
+It needs a `client_id` and gives `{ "uid" }`. The same `client_id` gives the same chat, so keep it until the reply has come and send it again after a lost connection: no second chat is made.
+
+The new chat has `origin`: `{ "uid", "title", "message_id", "copied_until" }`, `null` in other chats. `uid`, `title` and `message_id` lead to the answer it came from and are `null` when the old chat is gone. `copied_until` is the last copied message. It is `null` in an old chat that began without them. The old chat has `forks`: a list of `{ "message_id", "uid", "title" }` with the chats this person started from its answers. In `GET /chats` such a chat is `forked`.
 
 ### Deep research
 
@@ -90,8 +108,6 @@ What is typed and not sent is the same on every device.
 | `PUT /drafts/{place}` | `{ "content", "version" }` with the version the words were written over. An empty text removes the draft, and the spaces around a text are dropped |
 
 `PUT` always gives the draft as it stands. When its `content` is not what was sent, spaces around it aside, another device was first and nothing was saved: put the two texts together and send the result with the new `version`. Send it a second or two after the last letter and not on every one.
-
-A compared answer has `comparison`: `{ "id", "place", "picked_id", "decided" }`. Until the person decides, the chat goes on with `picked_id`, which is the first answer. When `free` is sent and the plan is used up, one free model answers instead of all of them.
 
 `GET /drafts/{place}/questions/{client_id}` gives `{ "taken" }`: whether a question sent from this place has arrived. An app that was closed while it was sending asks this before it shows the words again.
 

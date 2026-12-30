@@ -153,7 +153,7 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
         "Chat/New",
         props! {
             models => AiModel::for_chat(Some(user.id)).await?,
-            answer_percent => comparisons::share(&user).await?,
+            answer_percent => comparisons::share(&plans::standing(user.id).await?).await?,
             folder_id => query.folder,
             files,
             skill,
@@ -272,7 +272,7 @@ pub async fn show(
             at => query.at,
             share => query.share,
             models => AiModel::for_chat(Some(user.id)).await?,
-            answer_percent => comparisons::share(&user).await?,
+            answer_percent => comparisons::share(&plans::standing(user.id).await?).await?,
         },
     ))
 }
@@ -514,7 +514,7 @@ pub async fn card(chat: &chats::Chat, user: &User) -> laravel::Result<serde_json
         "public": public, "compare": compare, "temporary": chat.temporary, "task": task,
         "uid": chat.uid, "title": chat.title, "folder_id": chat.folder_id, "model_id": chat.model_id, "web": chat.web,
         "role": chat.role, "room": chats::is_room(chat.id).await?, "me": user.id,
-        "others_wrote": chats::has_words_of_others(chat.id).await?,
+        "others_wrote": chats::has_several_authors(chat.id).await?,
         "connections": chat.connections.as_deref().and_then(|list| serde_json::from_str::<Vec<String>>(list).ok()),
     }))
 }

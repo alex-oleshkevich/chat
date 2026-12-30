@@ -45,6 +45,8 @@ jobs:
 
             - name: Test
               run: cargo test
+              env:
+                  DATABASE_URL: sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal&busy_timeout=60000
 
     frontend:
         name: Frontend

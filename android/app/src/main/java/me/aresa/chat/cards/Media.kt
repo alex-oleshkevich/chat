@@ -2,7 +2,6 @@ package me.aresa.chat.cards
 
 import android.annotation.SuppressLint
 import android.net.Uri
-import android.webkit.WebView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -73,6 +72,7 @@ import me.aresa.chat.ui.Size
 import me.aresa.chat.ui.Txt
 import me.aresa.chat.ui.Weight
 import me.aresa.chat.ui.attempt
+import me.aresa.chat.ui.browser
 import me.aresa.chat.ui.colors
 
 private val INK = Color(0xFF18181C)
@@ -113,7 +113,7 @@ fun Video(data: VideoData) {
                 key(start) {
                     AndroidView(
                         { context ->
-                            WebView(context).apply {
+                            browser(context).apply {
                                 settings.javaScriptEnabled = true
                                 settings.mediaPlaybackRequiresUserGesture = false
                                 setBackgroundColor(android.graphics.Color.BLACK)

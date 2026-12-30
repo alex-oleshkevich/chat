@@ -1,6 +1,6 @@
-use crate::support::{connect_model, free_model, person, start_chat};
-use app::actions::phones;
+use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
 use app::actions::push::{self, Message};
+use app::actions::{comparisons, phones, plans};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -358,6 +358,91 @@ async fn an_app_goes_on_for_free_after_a_yes(app: Application) -> laravel::Resul
         .json(json!({ "client_id": "client-app", "content": "Hi", "free": true }))
         .await
         .assert_ok();
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_app_starts_a_new_chat_from_an_answer(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified").allow_stray_requests(["http://127.0.0.1*"]);
+    connect_model().await;
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    let read = async |path: String| -> Value {
+        app.get(format!("/api/v1/{path}"))
+            .header("authorization", &of_app)
+            .await
+            .assert_ok()
+            .json()
+    };
+    let me = read("me".to_owned()).await;
+    let user = User::find_or_fail(me["user"]["id"].as_i64().unwrap()).await?;
+    let uid = start_chat(&app, &user, "First").await;
+    let old = settled(&app, &user, &uid).await;
+    let answer = &old[1]["id"];
+    let mut started = Vec::new();
+    // The first reply was lost, so the app asks again.
+    for _ in 0..2 {
+        let made: Value = app
+            .post(format!("/api/v1/chats/{uid}/messages/{answer}/forks"))
+            .header("authorization", &of_app)
+            .json(json!({ "client_id": "client-fork" }))
+            .await
+            .assert_ok()
+            .json();
+        started.push(made["uid"].as_str().unwrap().to_owned());
+    }
+    assert_eq!(started[0], started[1]);
+    let chats = db::query!("SELECT count(*) FROM chats").scalar::<i64>().await?;
+    assert_eq!(chats, Some(2));
+
+    let fork = read(format!("chats/{}", started[0])).await;
+    let copied = settled(&app, &user, &started[0]).await;
+    assert_eq!(
+        fork["origin"],
+        json!({ "uid": uid, "title": "First", "message_id": answer, "copied_until": copied[1]["id"] })
+    );
+    let chat = read(format!("chats/{uid}")).await;
+    assert_eq!(chat["origin"], Value::Null);
+    assert_eq!(
+        chat["forks"],
+        json!([{ "message_id": answer, "uid": started[0], "title": "First" }])
+    );
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_app_knows_what_an_answer_of_each_model_takes_from_the_plan(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified");
+    connect_model().await;
+    let dear = add_model("dear", "chat").await;
+    db::query!("UPDATE ai_models SET input_pico = 3 * input_pico, output_pico = 3 * output_pico WHERE id = {dear}")
+        .update()
+        .await?;
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    let me = async || -> Value {
+        app.get("/api/v1/me")
+            .header("authorization", &of_app)
+            .await
+            .assert_ok()
+            .json()
+    };
+
+    let known = me().await;
+    let id = known["user"]["id"].as_i64().unwrap();
+    let share = comparisons::share(&plans::standing(id).await?).await?.unwrap();
+    let taken = |number: usize| known["models"][number]["answer_percent"].as_f64().unwrap();
+    assert!(share > 0.0);
+    assert!((taken(0) - share).abs() < 1e-9 && (taken(1) - 3.0 * share).abs() < 1e-9);
+
+    let key = laravel::crypt::encrypt_string("sk-own-0123456789")?;
+    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
+    db::query!(
+        "INSERT INTO own_keys (user_id, kind, key_cipher, key_hint, created_at) VALUES ({id}, 'compatible', {key}, '6789', 1)"
+    )
+    .insert()
+    .await?;
+    let known = me().await;
+    assert_eq!(known["plan"]["own_keys"], true);
+    assert_eq!(known["models"][1]["answer_percent"], Value::Null);
     Ok(())
 }
 
