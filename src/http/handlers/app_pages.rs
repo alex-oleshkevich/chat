@@ -18,8 +18,8 @@ pub struct Wanted {
 pub async fn show(
     auth: Auth<User>,
     session: Session,
-    request: Request,
     Query(wanted): Query<Wanted>,
+    request: Request,
 ) -> laravel::Result<Redirect> {
     let user = auth.user().await?.or_abort(401)?;
     let claims = request.extension::<Claims>().or_abort(401)?;
