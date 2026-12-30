@@ -119,7 +119,7 @@ function searchStep(messages, question) {
 
 // One blue dot.
 const blue = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC';
-const tone = Buffer.alloc(44 + 24_000);
+const tone = Buffer.alloc(44 + 960_000);
 tone.write('RIFF', 0);
 tone.writeUInt32LE(tone.length - 8, 4);
 tone.write('WAVEfmt ', 8);
@@ -131,7 +131,7 @@ tone.writeUInt32LE(16_000, 28);
 tone.writeUInt16LE(2, 32);
 tone.writeUInt16LE(16, 34);
 tone.write('data', 36);
-tone.writeUInt32LE(24_000, 40);
+tone.writeUInt32LE(960_000, 40);
 
 createServer(async (request, response) => {
     if (request.url.endsWith('/models')) {

@@ -66,7 +66,7 @@ jobs:
                   npm ci && npx playwright install --with-deps chromium
                   ls; cp target/debug/chat chat; chmod +x chat; cp .env.example .env
                   ./chat key:generate && ./chat migrate --force
-                  PORT=4010 nohup node tests/browser/provider.mjs > provider.log 2>&1 &
+                  SEARCH_PACE_MS=500 PORT=4010 nohup node tests/browser/provider.mjs > provider.log 2>&1 &
                   sleep 1; cd "$GITHUB_WORKSPACE"; nohup ./chat serve --port 8000 > server.log 2>&1 &
                   sleep 8; cd "$GITHUB_WORKSPACE"; node tests/browser/seed.mjs
                   sqlite3 walk.sqlite "update platform set trial_nano=900000000000, day_limit_nano=900000000000"

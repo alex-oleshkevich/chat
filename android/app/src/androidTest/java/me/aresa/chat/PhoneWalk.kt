@@ -35,6 +35,7 @@ import me.aresa.chat.data.Kept
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.push.Push
+import me.aresa.chat.sound.Speaker
 import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -328,6 +329,88 @@ class PhoneWalk {
         touch(t("Delete"), "button")
         until("The task is still there") { js("return location.pathname + ' ' + document.querySelectorAll('[role=switch]').length") == "/loops 0" }
         shot("task-deleted")
+        signOut()
+    }
+
+    /** The voice here is a minute of silence of a stand-in, so it costs nothing: what is checked is the player. */
+    @Test
+    fun listen() {
+        open()
+        signIn()
+        newChat()
+        ask(ASKED)
+        wait(By.desc(t("Read aloud")), ANSWER).click()
+        find(By.desc(t("Pause")))
+        until("It does not play") { now() > 1 }
+        shot("plays")
+
+        press(By.desc(t("Pause")))
+        val held = now()
+        SystemClock.sleep(3_000)
+        check(now() - held < 0.5) { "It goes on after a pause: $held, ${now()}" }
+        shot("paused")
+        press(By.desc(t("Play")))
+        until("It does not play on") { now() > held + 1 }
+
+        var before = now()
+        press(By.desc(t("Forward :count seconds", "count" to Speaker.STEP)))
+        SystemClock.sleep(500)
+        check(now() - before in 14.0..20.0) { "Forward went from $before to ${now()}" }
+        before = now()
+        press(By.desc(t("Back :count seconds", "count" to Speaker.STEP)))
+        SystemClock.sleep(500)
+        check(before - now() in 9.0..15.5) { "Back went from $before to ${now()}" }
+
+        repeat(4) { press(By.descStartsWith(t("Speed :speed", "speed" to "").trim())) }
+        check(Speaker.speed == 2f) { "The speed is ${Speaker.speed}" }
+        before = now()
+        SystemClock.sleep(5_000)
+        val gone = now() - before
+        check(gone in 8.0..12.5) { "At double speed 5 seconds are $gone" }
+        shot("twice-as-fast")
+        press(By.desc(t("Close")))
+        check(phone.wait(Until.gone(By.desc(t("Pause"))), SOON)) { "The player is still there" }
+        signOut()
+    }
+
+    private fun now(): Double {
+        var now = -1.0
+        tools.runOnMainSync { now = Speaker.speech?.now ?: -1.0 }
+
+        return now
+    }
+
+    /** A page may talk the model into a link of its own, so a report links only to its sources. */
+    @Test
+    fun report() {
+        open()
+        signIn()
+        newChat("Fake Large")
+        press(By.desc(t("Add")))
+        press(lower(By.text(t("Deep research"))))
+        phone.wait(Until.gone(By.text(t("Usual answer"))), 5_000)
+        if (phone.hasObject(By.text(t("Usual answer")))) phone.pressBack()
+        ask("Which small kiln shall I buy")
+        shot("terms")
+        wait(By.text(t("Begin")), ANSWER)
+        // It takes no press until the terms are known.
+        until("The research has not begun") {
+            phone.findObject(By.text(t("Begin")))?.click()
+            phone.wait(Until.gone(By.text(t("Begin"))), 1_000)
+        }
+        val text = wait(By.textContains("Take a kiln"), 4 * ANSWER)
+        SystemClock.sleep(2_000)
+        shot("report")
+        val links = wait(By.textContains("Take a kiln"), SOON).findObjects(By.clickable(true)).sortedWith(compareBy({ it.visibleBounds.top }, { it.visibleBounds.left }))
+        File(folder, "links.txt").writeText(links.joinToString("\n") { "${it.visibleBounds} ${it.text} ${it.contentDescription}" })
+        // Two numbers of sources and the review; the discount is not a source.
+        check(links.size == 3) { "The report has ${links.size} links in ${text.text}" }
+        links.last().click()
+        check(phone.wait(Until.gone(By.pkg(app.packageName)), SOON)) { "The source has not opened" }
+        SystemClock.sleep(2_000)
+        shot("source")
+        app.startActivity(launch())
+        find(By.pkg(app.packageName))
         signOut()
     }
 
