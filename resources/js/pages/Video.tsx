@@ -428,7 +428,7 @@ function Editor({ video, others }: VideoProps) {
             }
             dock={
                 <>
-                    <div className="flex h-12 items-center gap-1 overflow-x-auto px-3 *:shrink-0">
+                    <div className="flex h-12 items-center gap-1 overflow-x-auto low:h-10 px-3 *:shrink-0">
                         <IconButton label={t('To the beginning')} onClick={() => handle.seek(0)}>
                             <SkipBackIcon />
                         </IconButton>
@@ -508,9 +508,9 @@ function Editor({ video, others }: VideoProps) {
             }
         >
             <Head title={video.name} />
-            <div className="absolute inset-0 grid place-items-center p-6">
+            <div className="absolute inset-0 grid place-items-center">
                 {isSound ? (
-                    <div className="absolute inset-6 m-auto max-h-36 max-w-4xl">
+                    <div className="absolute inset-6 m-auto max-h-36 low:inset-1 max-w-4xl">
                         <Waveform key={shown.uid} clip={shown} />
                         <audio key={shown.uid} {...media} />
                     </div>
@@ -520,13 +520,13 @@ function Editor({ video, others }: VideoProps) {
                             key={shown.uid}
                             {...media}
                             playsInline
-                            className="absolute inset-0 size-full object-contain p-6"
+                            className="absolute inset-0 size-full object-contain p-6 low:p-1"
                             onClick={handle.toggle}
                         />
                         <IconButton
                             label={t('On the whole screen')}
                             variant="outline"
-                            className="absolute end-3 bottom-3"
+                            className="absolute end-3 bottom-3 low:bottom-1"
                             onClick={() => openWhole(player.current!)}
                         >
                             <MaximizeIcon />

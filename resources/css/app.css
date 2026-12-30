@@ -43,6 +43,9 @@
     }
 }
 
+/* A small phone on its side, less the bars of its browser. */
+@custom-variant low (@media (height < 20rem));
+
 @theme inline {
     --font-sans: 'Geist Variable', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;
     --font-heading: var(--font-sans);

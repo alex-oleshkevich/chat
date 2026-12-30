@@ -1518,9 +1518,10 @@ await step('touch', async () => {
         }
 
         await on.goto(base + cup);
-        await on.getByRole('button', { name: 'Text', exact: true }).click();
-        await on.getByRole('group', { name: 'Color of the letters' }).waitFor();
-        await fits('photo-text');
+        for (const tool of await on.getByRole('group', { name: 'Tools' }).getByRole('button').all()) {
+            await tool.click();
+            await fits(`photo-${await tool.innerText()}`);
+        }
 
         await on.goto(base + calculator);
         await on.getByRole('button', { name: 'Source text' }).click();
@@ -1560,6 +1561,14 @@ await step('touch', async () => {
             assert.ok(Math.abs(after.x - before.x - by) < 3, `${name} went ${after.x - before.x} after ${by}`);
             assert.ok(Number(await field.inputValue()) > known);
         }
+        const held = await on.locator('li:first-child [data-end=from]').boundingBox();
+        await on.mouse.move(held.x + 10, held.y + 30);
+        await on.mouse.down();
+        await on.keyboard.press('Delete');
+        await clips.getByRole('listitem').nth(1).waitFor({ state: 'detached' });
+        await on.mouse.move(held.x + 30, held.y + 30);
+        await on.mouse.up();
+        assert.equal(await clips.getByRole('listitem').count(), 1);
 
         await on.goto(base);
         if (device === 'phone') {
@@ -1643,20 +1652,30 @@ await step('turned', async () => {
         [{ width: 844, height: 390 }, 'photo', cup],
         [{ width: 568, height: 320 }, 'photo', cup],
         [{ width: 568, height: 320 }, 'photo-new', `/photo/${uid}`],
+        [{ width: 568, height: 240 }, 'photo-low', cup],
     ]) {
         await on.setViewportSize(size);
         await on.goto(base + path);
         await on.waitForFunction(() => {
             const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
 
-            return picture?.height > 48 && picture.width > 72;
+            return picture?.height > 40 && picture.width > 60;
         });
         await clear(`${name}-${size.width}`);
     }
-    for (const [name, path] of [
-        ['video', film],
-        ['sound', greeting],
+    await on.setViewportSize({ width: 568, height: 320 });
+    await on.goto(base + cup);
+    for (const tool of await on.getByRole('group', { name: 'Tools' }).getByRole('button').all()) {
+        await tool.click();
+        await clear(`photo-${await tool.innerText()}`);
+    }
+    for (const [name, path, height] of [
+        ['video', film, 320],
+        ['sound', greeting, 320],
+        ['video-low', film, 240],
+        ['sound-low', greeting, 240],
     ]) {
+        await on.setViewportSize({ width: 568, height });
         await on.goto(base + path);
         await on.waitForFunction(() => Number(document.querySelectorAll('input[type=number]')[1]?.value) > 0);
         await clear(name);
@@ -1701,6 +1720,7 @@ async function onTouch(width, height, who = context) {
     });
     const on = await touch.newPage();
     on.setDefaultTimeout(60_000);
+    on.on('pageerror', (error) => problems.push(`${on.url()} ${error.stack}`));
 
     return on;
 }
@@ -1844,6 +1864,23 @@ await step('language', async () => {
     await page.waitForFunction(() => document.documentElement.lang === 'ru');
     await page.goto(base);
     await shot('russian');
+
+    // Longer words on a narrow phone.
+    const on = await onTouch(360, 780);
+    for (const path of ['/', '/library', '/settings', ...opened]) {
+        const answer = await on.goto(base + path);
+        if (answer.status() === 404) {
+            continue;
+        }
+        await on.getByRole('main').getByRole('heading').first().waitFor();
+        if (path.startsWith('/photo/')) {
+            await on.locator('aside [role=group] button').nth(1).click();
+        }
+        await shot(`russian${path.replaceAll('/', '-')}`, on);
+        const found = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
+        problems.push(...found.map((what) => `russian ${path}: ${what}`));
+    }
+    await on.context().close();
 });
 
 await step('sign-out', async () => {

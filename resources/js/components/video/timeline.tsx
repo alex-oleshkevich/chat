@@ -44,7 +44,9 @@ interface Grip {
 export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut, onMove }: TimelineProps) {
     const box = useRef<HTMLDivElement>(null);
     const [room, setRoom] = useState(0);
-    const [grip, setGrip] = useState<Grip>();
+    const [taken, setGrip] = useState<Grip>();
+    // The clip may be deleted with a key while it is held.
+    const grip = taken && clips[taken.index]?.key === taken.clip.key ? taken : undefined;
     /** The end of a drag is a click for the browser, and it must not move the line. */
     const moved = useRef(false);
     const whole = lengthOf(clips);

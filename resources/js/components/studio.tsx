@@ -23,7 +23,7 @@ interface StudioProps {
 export function Studio({ title, lead, tools, actions, rail, panel, dock, children }: StudioProps) {
     return (
         <>
-            <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3">
+            <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 max-sm:gap-1 max-sm:overflow-x-auto max-sm:px-2 max-sm:*:min-w-fit low:min-h-12">
                 <div className="flex min-w-0 flex-1 items-center gap-2">
                     {lead}
                     <h1 className="truncate text-[15px] font-semibold tracking-tight max-sm:sr-only">{title}</h1>

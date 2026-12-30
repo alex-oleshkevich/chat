@@ -11,6 +11,7 @@ import {
     MaximizeIcon,
     MinusIcon,
     PlusIcon,
+    RotateCcwIcon,
     RotateCwIcon,
     ScanIcon,
     SlidersHorizontalIcon,
@@ -157,7 +158,8 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                         disabled={!touched || busy}
                         onClick={() => history.change(() => UNTOUCHED)}
                     >
-                        {t('Reset')}
+                        <RotateCcwIcon className="sm:hidden" />
+                        <span className="max-sm:sr-only">{t('Reset')}</span>
                     </Button>
                 </>
             }
@@ -420,7 +422,7 @@ function ColorTools({ image, look, change }: ToolProps & { image: HTMLImageEleme
     return (
         <>
             <Part title={t('Looks')}>
-                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2">
+                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2 beside:max-sm:grid-cols-3">
                     {styles.map((style) => (
                         <button
                             key={style.name}
@@ -821,7 +823,7 @@ function Brush({ strokes, size, onStroke, style }: BrushProps) {
 
 function Versions({ versions, open }: { versions: PhotoProps['versions']; open: string }) {
     return (
-        <div className="flex items-start gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:thin]">
+        <div className="flex items-start gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:thin] low:py-1">
             {versions.map((version, index) => {
                 const title = index === 0 ? t('Original') : t('version :number', { number: index + 1 });
 
@@ -832,23 +834,25 @@ function Versions({ versions, open }: { versions: PhotoProps['versions']; open: 
                         preserveScroll
                         aria-current={version.uid === open}
                         title={version.prompt ?? undefined}
-                        className="w-22 shrink-0 text-xs text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+                        className="relative w-22 shrink-0 text-xs text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
                     >
                         <img
                             src={`/files/${version.uid}?small=true`}
                             alt=""
                             className={cn(
-                                'mb-1 h-13 w-full rounded-lg bg-muted object-cover',
+                                'mb-1 h-13 w-full rounded-lg bg-muted object-cover low:mb-0 low:h-10',
                                 version.uid === open && 'outline-2 outline-offset-2 outline-brand',
                             )}
                         />
-                        <span className="block truncate">{title}</span>
-                        {version.prompt && <span className="block truncate font-normal">{version.prompt}</span>}
+                        <span className="block truncate low:sr-only">{title}</span>
+                        {version.prompt && (
+                            <span className="block truncate font-normal low:sr-only">{version.prompt}</span>
+                        )}
                     </Link>
                 );
             })}
             {versions.length === 1 && (
-                <p className="max-w-80 min-w-64 self-center text-[13px] text-muted-foreground">
+                <p className="max-w-80 min-w-64 self-center text-[13px] text-muted-foreground low:hidden">
                     {t('The original never changes. Every edit makes a new version, and you can go back to any.')}
                 </p>
             )}
