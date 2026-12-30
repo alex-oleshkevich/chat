@@ -917,7 +917,7 @@ async fn letter_skill(app: &Application, user: &User, fields: &[Value]) -> Strin
     made["uid"].as_str().unwrap().to_owned()
 }
 
-fn task_of(skill: &str, filled: Value, files: &[&str]) -> Value {
+fn task_of(skill: &str, filled: Value, files: Value) -> Value {
     json!({
         "title": "Letters", "prompt": "write the letter", "web": false, "timezone": "Europe/Warsaw", "only_changes": false,
         "cadence": { "every": "day", "time": "09:00", "weekdays": [], "month_day": 1 },
@@ -944,14 +944,16 @@ async fn a_task_of_a_skill_asks_for_its_fields_and_gives_them_to_every_run(app: 
         .json();
     let sample = sample["uid"].as_str().unwrap();
 
+    let chosen = json!({ "Sample": [sample] });
     for (filled, files) in [
-        (json!({}), vec![sample]),
-        (json!({ "Tone": "  " }), vec![sample]),
-        (json!({ "Tone": "warm" }), vec![]),
+        (json!({}), chosen.clone()),
+        (json!({ "Tone": "  " }), chosen.clone()),
+        (json!({ "Tone": "warm" }), json!({})),
+        (json!({ "Tone": "warm" }), json!({ "Sample": ["nobody's"] })),
     ] {
         app.post("/loops")
             .acting_as(&user)
-            .json(task_of(&skill, filled, &files))
+            .json(task_of(&skill, filled, files))
             .await
             .assert_status(422);
     }
@@ -961,7 +963,7 @@ async fn a_task_of_a_skill_asks_for_its_fields_and_gives_them_to_every_run(app: 
         .json(task_of(
             &skill,
             json!({ "Tone": "warm", "Extra": "never asked" }),
-            &[sample],
+            chosen,
         ))
         .await
         .assert_ok()
@@ -974,7 +976,13 @@ async fn a_task_of_a_skill_asks_for_its_fields_and_gives_them_to_every_run(app: 
 
     assert_eq!(runs(uid).await, ["done", "done"]);
     let heard = support::told().await;
-    assert_eq!(heard.matches("write the letter\\n\\nTone: warm").count(), 2, "{heard}");
+    assert_eq!(
+        heard
+            .matches("write the letter\\n\\nSample: sample.txt\\nTone: warm")
+            .count(),
+        2,
+        "{heard}"
+    );
     assert!(heard.contains("Dear customer"), "{heard}");
     assert!(!heard.contains("never asked"), "{heard}");
     let owned = db::query!("SELECT count(*) FROM files WHERE chat_id IS NOT NULL")
@@ -997,7 +1005,7 @@ async fn a_field_required_later_stops_the_task_until_it_is_filled(app: Applicati
     let made: Value = app
         .post("/loops")
         .acting_as(&user)
-        .json(task_of(&skill, json!({}), &[]))
+        .json(task_of(&skill, json!({}), json!({})))
         .await
         .assert_ok()
         .json();
@@ -1020,14 +1028,57 @@ async fn a_field_required_later_stops_the_task_until_it_is_filled(app: Applicati
     assert!(menu(&user).await.is_empty());
     app.put(format!("/loops/{uid}"))
         .acting_as(&user)
-        .json(task_of(&skill, json!({}), &[]))
+        .json(task_of(&skill, json!({}), json!({})))
         .await
         .assert_status(422);
     app.put(format!("/loops/{uid}"))
         .acting_as(&user)
-        .json(task_of(&skill, json!({ "Tone": "warm" }), &[]))
+        .json(task_of(&skill, json!({ "Tone": "warm" }), json!({})))
         .await
         .assert_ok();
     run_due(uid).await;
     assert_eq!(runs(uid).await, ["failed", "done"]);
+}
+
+#[laravel::test]
+async fn a_file_of_one_field_does_not_answer_for_another(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let skill = letter_skill(&app, &user, &[field("Invoice", "file", true)]).await;
+    let invoice: Value = app
+        .post("/files")
+        .acting_as(&user)
+        .attach("file", Attachment::from_data(b"Pay 10".to_vec(), "invoice.txt"))
+        .await
+        .assert_ok()
+        .json();
+    let task = task_of(&skill, json!({}), json!({ "Invoice": [invoice["uid"]] }));
+    let made: Value = app
+        .post("/loops")
+        .acting_as(&user)
+        .json(task.clone())
+        .await
+        .assert_ok()
+        .json();
+    let uid = made["uid"].as_str().unwrap();
+    let both = [field("Invoice", "file", true), field("Contract", "file", true)];
+    app.put(format!("/skills/{skill}"))
+        .acting_as(&user)
+        .json(letter(&both))
+        .await
+        .assert_ok();
+
+    app.put(format!("/loops/{uid}"))
+        .acting_as(&user)
+        .json(task)
+        .await
+        .assert_status(422);
+    app.put(format!("/skills/{skill}"))
+        .acting_as(&user)
+        .json(letter(&[
+            field("Invoice", "file", true),
+            field("Invoice", "line", true),
+        ]))
+        .await
+        .assert_status(422);
 }

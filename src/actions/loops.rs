@@ -52,13 +52,15 @@ pub struct Loop {
     /// The skill it was made from, whose fields it fills in.
     #[serde(skip)]
     pub skill_id: Option<i64>,
-    /// Every field the person saw, by its label, also the skipped ones.
     #[db(json)]
     pub filled: BTreeMap<String, String>,
     #[serde(skip)]
     #[db(json)]
-    pub files: Vec<String>,
+    pub files: Files,
 }
+
+/// The files of a task, by the label of the field each was chosen for.
+pub type Files = BTreeMap<String, Vec<String>>;
 
 /// What a loop may cost when it goes wrong. The person's own limit is usually smaller.
 const RUN_LIMIT_NANO: i64 = 300_000_000;
@@ -80,16 +82,15 @@ pub struct Plan {
     /// Set when the task is made and never changed.
     pub skill_id: Option<i64>,
     pub filled: BTreeMap<String, String>,
-    pub files: Vec<String>,
+    pub files: Files,
 }
 
 /// The first required field of a skill that the task cannot fill.
-pub fn lacking<'a>(fields: &'a [Field], filled: &BTreeMap<String, String>, has_files: bool) -> Option<&'a Field> {
+pub fn lacking<'a>(fields: &'a [Field], filled: &BTreeMap<String, String>, files: &Files) -> Option<&'a Field> {
     fields.iter().filter(|field| field.required).find(|field| {
         let value = filled.get(&field.label).map(|value| value.trim());
         match field.kind {
-            // A field that came after the files were chosen says nothing about them.
-            FieldKind::File => !has_files || value.is_none(),
+            FieldKind::File => files.get(&field.label).is_none_or(Vec::is_empty),
             FieldKind::Choice => !value.is_some_and(|value| field.options.iter().any(|option| option.trim() == value)),
             FieldKind::Line | FieldKind::Text => value.is_none_or(str::is_empty),
         }
@@ -424,8 +425,7 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
 
-    let attached = files_of(&user, &item).await?;
-    let filled = filled_for_run(&user, &seat, &item, !attached.is_empty()).await?;
+    let (filled, attached) = fields_for_run(&user, &seat, &item).await?;
 
     answers::launch(async move {
         db::transaction(async |_| {
@@ -452,32 +452,63 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
     .await
 }
 
-/// The files of the task that the person still has.
-async fn files_of(user: &User, item: &Loop) -> laravel::Result<Vec<i64>> {
-    let (user_id, uids) = (user.id, serde_json::to_string(&item.files)?);
+#[derive(db::FromRow)]
+pub struct Own {
+    pub id: i64,
+    pub uid: String,
+    pub name: String,
+}
+
+/// Those of the files that a task of this person may take: their own, and not deleted.
+pub async fn own_files(user: &User, files: &Files) -> laravel::Result<Vec<Own>> {
+    let user_id = user.id;
+    let uids = serde_json::to_string(&files.values().flatten().collect::<Vec<_>>())?;
 
     db::query!(
-        "SELECT id FROM files WHERE user_id = {user_id} AND deleted_at IS NULL
+        "SELECT id, uid, name FROM files WHERE user_id = {user_id} AND deleted_at IS NULL
            AND uid IN (SELECT value FROM json_each({uids}))"
     )
     .select_as()
     .await
 }
 
-/// What the run tells the model about the fields. A skill that asks for more than the task has stops the run.
-async fn filled_for_run(user: &User, seat: &Seat, item: &Loop, has_files: bool) -> laravel::Result<String> {
+/// What the run tells the model about the fields, and the files it reads. A skill that asks for more than the task has
+/// stops the run.
+async fn fields_for_run(user: &User, seat: &Seat, item: &Loop) -> laravel::Result<(String, Vec<i64>)> {
     let skill = match item.skill_id {
         Some(id) => skills::all(user, seat).await?.into_iter().find(|skill| skill.id == id),
         None => None,
     };
-    let mut filled = item.filled.clone();
+    let own = own_files(user, &item.files).await?;
+    let (mut filled, mut files) = (item.filled.clone(), item.files.clone());
+    for uids in files.values_mut() {
+        uids.retain(|uid| own.iter().any(|file| &file.uid == uid));
+    }
     // A skill that is gone leaves the task as it was saved.
     if let Some(skill) = skill {
-        refuse_lacking(lacking(&skill.fields, &filled, has_files), 409)?;
-        filled.retain(|label, _| skill.fields.iter().any(|field| &field.label == label));
+        refuse_lacking(lacking(&skill.fields, &filled, &files), 409)?;
+        let asked = |label: &String, takes_files: bool| {
+            skill
+                .fields
+                .iter()
+                .any(|field| &field.label == label && (field.kind == FieldKind::File) == takes_files)
+        };
+        filled.retain(|label, _| asked(label, false));
+        files.retain(|label, _| asked(label, true));
     }
 
-    Ok(filled_words(&filled))
+    let mut attached = Vec::new();
+    for (label, uids) in &files {
+        let chosen: Vec<&Own> = uids
+            .iter()
+            .filter_map(|uid| own.iter().find(|file| &file.uid == uid))
+            .collect();
+        let names: Vec<&str> = chosen.iter().map(|file| file.name.as_str()).collect();
+        filled.insert(label.clone(), names.join(", "));
+        attached.extend(chosen.iter().map(|file| file.id));
+    }
+
+    Ok((filled_words(&filled), attached))
 }
 
 /// The chat of a run and the question in it. A run that starts again after a restart keeps both.

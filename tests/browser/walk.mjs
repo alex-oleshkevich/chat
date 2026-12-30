@@ -1147,6 +1147,22 @@ await step('skill', async () => {
     await answersDone();
     await page.getByText('City: Gdansk').first().waitFor();
     await shot('skill-answer');
+
+    await page.goto(`${base}/skills`);
+    await page.getByRole('link', { name: 'Fair plan' }).click();
+    await page.getByRole('link', { name: 'By schedule' }).click();
+    const attempt = page.getByRole('button', { name: 'Try it once' });
+    await attempt.waitFor();
+    assert.ok(await attempt.isDisabled(), 'a required field is empty');
+    await check('loop-skill');
+    await page.getByLabel('City').fill('Gdansk');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByLabel('City').scrollIntoViewIfNeeded();
+    await check('loop-skill-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await attempt.click();
+    await page.waitForURL(/\/c\//);
+    await answersDone();
 });
 
 await step('skill-link', async () => {

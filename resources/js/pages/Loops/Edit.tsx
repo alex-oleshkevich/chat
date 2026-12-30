@@ -1,11 +1,19 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ChevronRightIcon, EllipsisIcon, FlaskConicalIcon, PlayIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+    ChevronRightIcon,
+    EllipsisIcon,
+    FlaskConicalIcon,
+    PlayIcon,
+    Trash2Icon,
+    WandSparklesIcon,
+    PaperclipIcon,
+} from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
 import { Back } from '@/components/back';
-import { AttachmentTray, DropArea, FilePicker, useAttachments, type PickerHandle } from '@/components/chat/attachments';
+import { AttachmentTray, FilePicker, useAttachments, type PickerHandle } from '@/components/chat/attachments';
 import { ModelPicker } from '@/components/chat/model-picker';
 import { missing, SkillFields } from '@/components/chat/skill-picker';
 import { Choice } from '@/components/choice';
@@ -45,9 +53,16 @@ interface EditProps {
     models: Model[];
     text: string | null;
     skill: { uid: string; title: string; instructions: string; fields: SkillField[] } | null;
-    /** The files the task already has. */
-    attached: FileCard[];
+    /** The files the task already has, by the label of their field. */
+    attached: Record<string, FileCard[]>;
 }
+
+const numbers = (files: Record<string, FileCard[]>) =>
+    Object.fromEntries(
+        Object.entries(files)
+            .filter(([, list]) => list.length > 0)
+            .map(([label, list]) => [label, list.map((file) => file.uid)]),
+    );
 
 type Draft = Omit<Loop, 'uid' | 'state' | 'next_at'>;
 
@@ -87,17 +102,22 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
     const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
-    const files = useAttachments(attached);
-    const picker = useRef<PickerHandle>(null);
+    const [files, setFiles] = useState(attached);
+    const [uploading, setUploading] = useState<Record<string, number>>({});
     const fields = skill?.fields ?? [];
-    const takesFiles = fields.some((field) => field.kind === 'file');
-    const lacks = draft && missing(fields, draft.filled, files.files.length);
-    const unready = busy !== undefined || files.pending.length > 0 || lacks !== undefined;
+    const lacks =
+        draft &&
+        fields.find(
+            (field) =>
+                field.required &&
+                (field.kind === 'file' ? !files[field.label]?.length : missing([field], draft.filled, 0)),
+        );
+    const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined;
     const title = item ? item.title : t('New task');
     const isChanged =
         draft !== undefined &&
         (JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null)) ||
-            files.files.map((file) => file.uid).join() !== attached.map((file) => file.uid).join());
+            JSON.stringify(numbers(files)) !== JSON.stringify(numbers(attached)));
 
     async function attempt(name: string, work: () => Promise<void>) {
         setBusy(name);
@@ -129,7 +149,7 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
     };
 
     async function save(on: boolean) {
-        const body = { ...draft, on, files: files.files.map((file) => file.uid) };
+        const body = { ...draft, on, files: numbers(files) };
         const { uid } = item
             ? await send<{ uid: string }>('PUT', `/loops/${item.uid}`, body)
             : await send<{ uid: string }>('POST', '/loops', { ...body, skill: skill?.uid });
@@ -173,15 +193,17 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                                 fields={fields}
                                 filled={draft.filled}
                                 onFill={(filled) => setDraft({ ...draft, filled })}
-                                onAttach={() => picker.current?.open()}
+                                fileField={(field) => (
+                                    <FieldFiles
+                                        label={field.label}
+                                        initial={files[field.label] ?? []}
+                                        onChange={(list, pending) => {
+                                            setFiles((known) => ({ ...known, [field.label]: list }));
+                                            setUploading((known) => ({ ...known, [field.label]: pending }));
+                                        }}
+                                    />
+                                )}
                             />
-                            {takesFiles && (
-                                <>
-                                    <AttachmentTray {...files} />
-                                    <DropArea onDrop={files.add} />
-                                    <FilePicker ref={picker} onPick={files.add} />
-                                </>
-                            )}
                         </div>
                     </Line>
                 )}
@@ -294,7 +316,9 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                                 <TabsTrigger value="task">{t('Task')}</TabsTrigger>
                                 <TabsTrigger value="history">{t('History')}</TabsTrigger>
                             </TabsList>
-                            <TabsContent value="task">{form}</TabsContent>
+                            <TabsContent value="task" keepMounted>
+                                {form}
+                            </TabsContent>
                             <TabsContent value="history">
                                 <History runs={runs} />
                             </TabsContent>
@@ -315,6 +339,40 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                     {t('Its results stay in your chats.')}
                 </Confirm>
             )}
+        </>
+    );
+}
+
+interface FieldFilesProps {
+    label: string;
+    initial: FileCard[];
+    onChange: (files: FileCard[], pending: number) => void;
+}
+
+function FieldFiles({ label, initial, onChange }: FieldFilesProps) {
+    const files = useAttachments(initial);
+    const picker = useRef<PickerHandle>(null);
+    const report = useEffectEvent(() => onChange(files.files, files.pending.length));
+    useEffect(() => report(), [files.files, files.pending]);
+
+    return (
+        <>
+            <AttachmentTray {...files} />
+            <button
+                type="button"
+                aria-label={`${label}: ${t('Choose or drop here')}`}
+                className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
+                onClick={() => picker.current?.open()}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    void files.add(event.dataTransfer.files);
+                }}
+            >
+                <PaperclipIcon className="size-4" />
+                {t('Choose or drop here')}
+            </button>
+            <FilePicker ref={picker} onPick={files.add} />
         </>
     );
 }

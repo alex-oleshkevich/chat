@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { PaperclipIcon, SquareSlashIcon, XIcon } from 'lucide-react';
-import { useEffect, useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useState, type KeyboardEvent, type Ref, type ReactNode } from 'react';
 
 import { Choice } from '@/components/choice';
 import { IconButton } from '@/components/icon-button';
@@ -162,63 +162,71 @@ interface SkillFieldsProps {
     fields: SkillField[];
     filled: Filled;
     onFill: (filled: Filled) => void;
-    onAttach: () => void;
+    onAttach?: () => void;
     autoFocus?: boolean;
+    /** Takes the place of the button of a file field, where every field keeps its own files. */
+    fileField?: (field: SkillField) => ReactNode;
 }
 
-export function SkillFields({ fields, filled, onFill, onAttach, autoFocus = false }: SkillFieldsProps) {
+export function SkillFields({ fields, filled, onFill, onAttach, autoFocus = false, fileField }: SkillFieldsProps) {
     const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
 
     return (
         <div className="grid gap-2.5 sm:grid-cols-2">
-            {fields.map((field, index) => (
-                <label
-                    key={field.label}
-                    className={cn('flex flex-col gap-1', field.kind === 'text' && 'sm:col-span-2')}
-                >
-                    <span className="flex justify-between gap-2 text-[13px]">
-                        <span className="font-medium">{field.label}</span>
-                        {!field.required && <span className="text-muted-foreground">{t('can be skipped')}</span>}
-                    </span>
-                    {field.kind === 'file' && (
-                        <button
-                            type="button"
-                            autoFocus={autoFocus && index === 0}
-                            className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
-                            onClick={onAttach}
-                        >
-                            <PaperclipIcon className="size-4" />
-                            {t('Choose or drop here')}
-                        </button>
-                    )}
-                    {field.kind === 'line' && (
-                        <Input
-                            autoFocus={autoFocus && index === 0}
-                            dir="auto"
-                            value={filled[field.label] ?? ''}
-                            onChange={(event) => fill(field, event.target.value)}
-                        />
-                    )}
-                    {field.kind === 'text' && (
-                        <Textarea
-                            autoFocus={autoFocus && index === 0}
-                            dir="auto"
-                            className="max-h-60 min-h-20"
-                            value={filled[field.label] ?? ''}
-                            onChange={(event) => fill(field, event.target.value)}
-                        />
-                    )}
-                    {field.kind === 'choice' && (
-                        <Choice
-                            label={field.label}
-                            className="w-full"
-                            value={filled[field.label] ?? ''}
-                            options={Object.fromEntries(field.options.map((option) => [option, option]))}
-                            onChange={(value) => fill(field, value)}
-                        />
-                    )}
-                </label>
-            ))}
+            {fields.map((field, index) => {
+                // A label around the chips of the chosen files would press the first button in it.
+                const Box = field.kind === 'file' && fileField ? 'div' : 'label';
+
+                return (
+                    <Box
+                        key={field.label}
+                        className={cn('flex flex-col gap-1', field.kind === 'text' && 'sm:col-span-2')}
+                    >
+                        <span className="flex justify-between gap-2 text-[13px]">
+                            <span className="font-medium">{field.label}</span>
+                            {!field.required && <span className="text-muted-foreground">{t('can be skipped')}</span>}
+                        </span>
+                        {field.kind === 'file' && fileField?.(field)}
+                        {field.kind === 'file' && !fileField && (
+                            <button
+                                type="button"
+                                autoFocus={autoFocus && index === 0}
+                                className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
+                                onClick={onAttach}
+                            >
+                                <PaperclipIcon className="size-4" />
+                                {t('Choose or drop here')}
+                            </button>
+                        )}
+                        {field.kind === 'line' && (
+                            <Input
+                                autoFocus={autoFocus && index === 0}
+                                dir="auto"
+                                value={filled[field.label] ?? ''}
+                                onChange={(event) => fill(field, event.target.value)}
+                            />
+                        )}
+                        {field.kind === 'text' && (
+                            <Textarea
+                                autoFocus={autoFocus && index === 0}
+                                dir="auto"
+                                className="max-h-60 min-h-20"
+                                value={filled[field.label] ?? ''}
+                                onChange={(event) => fill(field, event.target.value)}
+                            />
+                        )}
+                        {field.kind === 'choice' && (
+                            <Choice
+                                label={field.label}
+                                className="w-full"
+                                value={filled[field.label] ?? ''}
+                                options={Object.fromEntries(field.options.map((option) => [option, option]))}
+                                onChange={(value) => fill(field, value)}
+                            />
+                        )}
+                    </Box>
+                );
+            })}
         </div>
     );
 }
