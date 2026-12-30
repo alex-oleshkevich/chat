@@ -356,7 +356,10 @@ async fn film(model: &AiModel, prompt: &str) -> laravel::Result<Answer> {
             Ok(Fate::Waiting) => {}
             Err(error) => {
                 tracing::warn!(%error, model = model.slug, "a trial video was not checked");
-                broken = Some(error);
+                // A connection lost later must not hide what the finished video cost.
+                if media::cost_of(&error).is_some() || broken.as_ref().and_then(media::cost_of).is_none() {
+                    broken = Some(error);
+                }
             }
         }
     }
