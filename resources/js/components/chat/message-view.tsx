@@ -24,7 +24,7 @@ import { AskCard } from '@/components/chat/ask-card';
 import { DepthNote } from '@/components/chat/depth';
 import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { Answers, DrawnForm } from '@/components/chat/drawn-form';
-import { ForkMenu, Forks, type ForkKind } from '@/components/chat/fork';
+import { ForkButton, Forks } from '@/components/chat/fork';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
 import { Steps } from '@/components/chat/steps';
@@ -68,7 +68,7 @@ export interface MessageViewProps {
     onEdit: (id: number, text: string) => boolean;
     onRetry: (id: number) => void;
     onForm?: (question: Outgoing) => void;
-    onFork?: (id: number, kind: ForkKind) => Promise<void>;
+    onFork?: (id: number) => Promise<void>;
     /** The chats that were started from this message. */
     forks?: Fork[];
     /** Nothing was said after this message. */
@@ -346,7 +346,7 @@ export function Answer(props: MessageViewProps) {
                         {message.content !== '' && <CopyButton onCopy={() => copyAnswer(message, base)} />}
                         {!beside && message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {!beside && message.content !== '' && <SaveMenu base={`${base}/download`} />}
-                        {!beside && onFork && <ForkMenu onFork={(kind) => onFork(message.id, kind)} />}
+                        {!beside && onFork && <ForkButton onFork={() => onFork(message.id)} />}
                         {!reader && !beside && (
                             <Menu.Trigger
                                 handle={retryMenu}

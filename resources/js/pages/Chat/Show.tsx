@@ -18,7 +18,7 @@ import { Bubble, QuestionFiles, Thinking } from '@/components/chat/bubble';
 import { loadCards } from '@/components/cards';
 import { MessageView, PointedPart, retryMenu } from '@/components/chat/message-view';
 import { Answers } from '@/components/chat/drawn-form';
-import { Brief, OriginLink, type ForkKind, type Origin } from '@/components/chat/fork';
+import { OriginLink, type Origin } from '@/components/chat/fork';
 import { Faces, names } from '@/components/chat/room-panel';
 import { beginTalk, isTalking, Talk } from '@/components/chat/talk';
 import { ShareDialog } from '@/components/chat/share-dialog';
@@ -271,14 +271,14 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
         retry: (id: number) => retryWith(id, model?.id ?? null, true),
         retryWith,
         retrySame: (id: number) => retry(id, null),
-        fork: async (id: number, kind: ForkKind) => {
-            // The same request goes again after a lost connection, so nothing is made or paid for twice.
-            const key = `${kind}:${id}`;
+        fork: async (id: number) => {
+            // The same request goes again after a lost connection, so nothing is made twice.
+            const key = `forks:${id}`;
             const clientId = sessionStorage.getItem(key) ?? newId();
             sessionStorage.setItem(key, clientId);
             const here = location.pathname;
             try {
-                const { uid } = await send<{ uid: string }>('POST', `/c/${chat.uid}/messages/${id}/${kind}`, {
+                const { uid } = await send<{ uid: string }>('POST', `/c/${chat.uid}/messages/${id}/forks`, {
                     client_id: clientId,
                 });
                 sessionStorage.removeItem(key);
@@ -423,7 +423,6 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
                             <MessageScrollerContent className="mx-auto w-full max-w-[752px] px-4 pt-2 pb-8 md:px-6">
                                 {chat.temporary && !talk.hasMore && <TemporaryNote />}
                                 {talk.hasMore && <Older onVisible={talk.loadOlder} />}
-                                {origin?.brief && !talk.hasMore && <Brief text={origin.brief} />}
                                 {path.map((message) => {
                                     const view = {
                                         chatUid: chat.uid,
