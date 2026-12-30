@@ -54,6 +54,7 @@ const look = EditorView.theme({
     '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--muted-foreground)', border: 'none' },
     '@media (pointer: coarse)': {
         '.cm-scroller, .cm-textfield': { fontSize: '16px' },
+        '.cm-panel.cm-search': { paddingRight: '44px' },
         '.cm-button, .cm-textfield, .cm-panel label, .cm-panel [name=close]': { minWidth: '40px', minHeight: '40px' },
     },
     // The selection lies under the text, so the line above it must let it through.

@@ -82,7 +82,7 @@ async function check(name, on = page) {
 const needed = ['landing', 'sign-up', 'admin', 'first-chat'];
 const only = process.env.ONLY?.split(',');
 if (only?.some((name) => ['touch', 'turned'].includes(name))) {
-    needed.push('photo', 'artifact');
+    needed.push('photo', 'artifact', 'research', 'video');
 }
 
 async function step(name, work) {
@@ -974,6 +974,7 @@ await step('card', async () => {
     await check('admin-cards', office);
 });
 
+let film;
 await step('video', async () => {
     await page.goto(base);
     await composer.fill('make a video of cups');
@@ -1018,6 +1019,7 @@ await step('video', async () => {
     await page.waitForTimeout(1500);
     await page.getByRole('button', { name: 'Play', exact: true }).waitFor();
     const cut = page.url();
+    film = new URL(cut).pathname;
     await page.getByRole('button', { name: 'Save', exact: true }).click();
     await page.waitForURL((url) => /\/video\//.test(url.href) && url.href !== cut);
     await page.waitForFunction(() => {
@@ -1523,6 +1525,20 @@ await step('touch', async () => {
         await on.locator('.cm-search').waitFor();
         await fits('find');
 
+        // Half a second cut off a film is still wide enough to press.
+        await on.goto(base + film);
+        await on.waitForFunction(() => Number(document.querySelectorAll('input[type=number]')[1]?.value) > 2);
+        const clips = on.getByRole('list', { name: 'Clips' });
+        const strip = await clips.boundingBox();
+        const length = await on.locator('main video').evaluate((video) => video.duration);
+        await on.mouse.click(strip.x + (strip.width * 0.5) / length, strip.y - 14);
+        await on.getByRole('button', { name: 'Split', exact: true }).click();
+        await clips.getByRole('listitem').nth(1).waitFor();
+        await fits('split');
+        await clips.getByRole('button').first().click();
+        await on.locator('li:first-child [data-end]').first().waitFor();
+        await fits('split-short');
+
         await on.goto(base);
         if (device === 'phone') {
             await on.getByRole('button', { name: 'Chats', exact: true }).click();
@@ -1548,6 +1564,13 @@ await step('touch', async () => {
         await fits('search');
         await on.context().close();
     }
+
+    const cards = await onTouch(390, 844, office.context());
+    await cards.goto(`${base}/admin/cards`);
+    await cards.getByText('Work in rounds').waitFor();
+    await shot('touch-cards', cards);
+    problems.push(...(await cards.evaluate(misfits, 'main')).map((what) => `touch cards: ${what}`));
+    await cards.context().close();
 });
 
 // A phone on its side has the camera at one edge, and the browser keeps the same room at the other.
@@ -1567,7 +1590,6 @@ await step('turned', async () => {
         ['library', '/library'],
         ['settings', '/settings'],
         ['page', calculator],
-        ['photo', cup],
     ]) {
         await on.goto(base + path);
         await on.getByRole('main').getByRole('heading').first().waitFor();
@@ -1578,6 +1600,7 @@ await step('turned', async () => {
         { width: 568, height: 320 },
     ]) {
         await on.setViewportSize(size);
+        await on.goto(base + cup);
         await on.waitForFunction(() => {
             const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
 
@@ -1606,8 +1629,8 @@ await step('turned', async () => {
     await on.context().close();
 });
 
-async function onTouch(width, height) {
-    const { cookies } = await context.storageState();
+async function onTouch(width, height, who = context) {
+    const { cookies } = await who.storageState();
     const touch = await browser.newContext({
         storageState: { cookies, origins: [] },
         viewport: { width, height },
@@ -1645,7 +1668,7 @@ function cutOff() {
     );
 }
 
-async function misfits() {
+async function misfits(within = 'body') {
     const wrong = [];
     const least = 40;
     const named = (element) => element.ariaLabel || element.innerText?.trim() || element.outerHTML.slice(0, 160);
@@ -1665,6 +1688,7 @@ async function misfits() {
         if (
             inWords ||
             isAside ||
+            !element.closest(within) ||
             !element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })
         ) {
             continue;

@@ -685,7 +685,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                     <>
                         <Link
                             href={`/?folder=${folder.id}`}
-                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block pointer-coarse:leading-11"
+                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block pointer-coarse:min-w-10 pointer-coarse:leading-11"
                         >
                             {folder.name}
                         </Link>

@@ -11,6 +11,10 @@ const TRACK_HEIGHT = 64;
 const UNKNOWN_WIDTH = 96;
 const PEAKS = 1200;
 const TICK_ROOM = 72;
+const MOST_WIDTH = 8000;
+/** Two ends of 20, 40 between them and the border. */
+const FINGER_ROOM = 84;
+const touch = matchMedia('(pointer: coarse)');
 const TICKS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 
 export const time = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
@@ -46,7 +50,9 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     const whole = lengthOf(clips);
     const unknown = clips.filter((clip) => clip.length === 0).length;
     const fits = whole > 0 ? Math.max(1, room - unknown * UNKNOWN_WIDTH) / whole : 1;
-    const scale = grip?.scale ?? fits * zoom;
+    const shortest = Math.min(...clips.filter((clip) => clip.length > 0).map((clip) => clip.to - clip.from));
+    const pressable = touch.matches && whole > 0 ? Math.min(FINGER_ROOM / shortest, MOST_WIDTH / whole) : 0;
+    const scale = grip?.scale ?? Math.max(fits, pressable) * zoom;
     const step = TICKS.find((tick) => tick * scale >= TICK_ROOM) ?? 600;
     const widthOf = (clip: Clip) => (clip.length === 0 ? UNKNOWN_WIDTH : (clip.to - clip.from) * scale);
 
@@ -211,8 +217,6 @@ function pictureOf(uid: string, isSound: boolean) {
 
     return made;
 }
-
-const MOST_WIDTH = 8000;
 
 /** The frames of a video or the waves of a recording, from the start of the clip to its end. */
 const Strip = memo(function Strip({ clip, scale, isSound }: { clip: Clip; scale: number; isSound: boolean }) {

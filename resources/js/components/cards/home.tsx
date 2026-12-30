@@ -428,7 +428,7 @@ export function Event(event: Cards['event']) {
                             href={mapOf(event.place)}
                             target="_blank"
                             rel="noreferrer"
-                            className="mt-1 flex items-start gap-1.5 text-brand hover:underline"
+                            className="mt-1 flex items-start gap-1.5 text-brand hover:underline pointer-coarse:py-2.5"
                         >
                             <MapPinIcon className="mt-0.5 size-4 shrink-0" />
                             {event.place}

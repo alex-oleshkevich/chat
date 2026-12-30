@@ -2,11 +2,13 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::{LimitBody, LimitUploads, PreventRequestForgery, Throttle, Timeout, ValidateSignature};
 use laravel::prelude::*;
 
+use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    admin, answers, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections, consents,
-    differences, elements, exports, files, folders, forks, guests, imports, installed, invitations, legal, library,
-    locales, loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches, screens,
-    search, sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks, workspaces,
+    admin, answers, app_pages, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections,
+    consents, differences, elements, exports, files, folders, forks, guests, imports, installed, invitations, legal,
+    library, locales, loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches,
+    screens, search, sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks,
+    workspaces,
 };
 use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
@@ -23,6 +25,11 @@ pub fn routes(route: &mut Router) {
             .post("/login", sessions::store)
             .middleware(Throttle::per_minute(20).bucket("login"));
     });
+
+    route
+        .get("/enter", app_pages::show)
+        .middleware(Throttle::per_minute(60).bucket("enter"))
+        .middleware(Authenticate::via::<ClerkTokens>());
 
     route
         .post("/webhooks/clerk", webhooks::clerk)
