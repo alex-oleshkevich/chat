@@ -1077,3 +1077,22 @@ async fn a_file_of_one_field_does_not_answer_for_another(app: Application) {
         .await
         .assert_status(422);
 }
+
+#[laravel::test]
+async fn a_task_can_run_as_soon_as_its_try_has_answered(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "tell the price", false).await;
+    let tried: Value = app
+        .post(format!("/loops/{uid}/runs"))
+        .acting_as(&user)
+        .json(json!({ "rehearsal": true }))
+        .await
+        .assert_ok()
+        .json();
+    settled(&app, &user, tried["chat"].as_str().unwrap()).await;
+
+    let next = run_now(&app, &user, &uid).await;
+
+    assert_ne!(next, tried["chat"].as_str().unwrap());
+}

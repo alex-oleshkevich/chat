@@ -283,7 +283,7 @@ pub async fn left_in_run(answer_id: i64) -> laravel::Result<Option<i64>> {
 
 /// Everything the clock does for loops. Called every few seconds by one process.
 pub async fn tick() -> laravel::Result<()> {
-    close_runs().await?;
+    close_runs(None).await?;
     claim_due().await?;
     let stuck = now_ms() - STUCK_MS;
     let waiting: Vec<i64> =
@@ -340,6 +340,8 @@ async fn claim_due() -> laravel::Result<()> {
 /// Starts a run in front of the person and gives the chat it writes in.
 pub async fn run_now(item: &Loop, rehearsal: bool) -> laravel::Result<String> {
     let (id, now) = (item.id, now_ms());
+    // An answer that is ready must not count as a run that still works until the clock comes to it.
+    close_runs(Some(id)).await?;
     let started = db::query!(
         "INSERT INTO loop_runs (loop_id, due_at, rehearsal, status, created_at) SELECT {id}, {now}, {rehearsal}, 'running', {now}
          WHERE NOT EXISTS (SELECT 1 FROM loop_runs WHERE loop_id = {id} AND status = 'running')
@@ -603,11 +605,12 @@ struct Ended {
     locale: String,
 }
 
-async fn close_runs() -> laravel::Result<()> {
+async fn close_runs(of: Option<i64>) -> laravel::Result<()> {
     let ended: Vec<Ended> = db::query!(
         "SELECT r.id, m.status, m.error_code, m.content, r.reason, coalesce(r.reason = 'retried', 0) AS retried, u.locale
          FROM loop_runs r JOIN messages m ON m.id = r.message_id JOIN loops l ON l.id = r.loop_id JOIN users u ON u.id = l.user_id
-         WHERE r.status = 'running' AND m.status <> 'streaming'"
+         WHERE r.status = 'running' AND m.status <> 'streaming'
+           AND ({of} IS NULL OR (r.loop_id = {of} AND m.status <> 'interrupted'))"
     )
     .select_as()
     .await?;
