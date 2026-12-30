@@ -68,7 +68,7 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
-                .middleware(Timeout::after(2.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route
                         .post("/voice", voice::store)

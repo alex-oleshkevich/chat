@@ -75,6 +75,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(240).bucket("search"));
             route
                 .get("/search/meaning", search::meaning)
+                .middleware(Timeout::after(2.minutes()))
                 .middleware(Throttle::per_minute(60).bucket("meaning"));
 
             route
@@ -89,7 +90,7 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
-                .middleware(Timeout::after(2.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route
                         .post("/voice", voice::store)
@@ -367,7 +368,7 @@ pub fn routes(route: &mut Router) {
             .post("/models/{id}/trials", admin::trials::store)
             .middleware(Throttle::per_minute(30).bucket("trials"))
             .middleware(LimitUploads::megabytes(21))
-            .middleware(Timeout::after(6.minutes()));
+            .middleware(Timeout::after(15.minutes()));
         route.post("/providers", admin::models::store_provider);
         route.get("/providers/{id}/catalog", admin::models::show_catalog);
         route.delete("/providers/{id}", admin::models::destroy_provider);
