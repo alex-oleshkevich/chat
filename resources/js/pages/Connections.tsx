@@ -215,18 +215,17 @@ function Catalog({ offers, words }: { offers: Offer[]; words: string }) {
         <ServiceGroups offers={offers} words={words}>
             {(offer) => (
                 <li key={offer.url} className="flex">
-                    <button
-                        type="button"
-                        className={ROW}
-                        disabled={busy !== undefined}
-                        onClick={() => add(offer)}
-                    >
+                    <button type="button" className={ROW} disabled={busy !== undefined} onClick={() => add(offer)}>
                         <ServiceLogo icon={offer.icon} logo={offer.logo} />
                         <span className="min-w-0 flex-1">
                             <span className="block truncate font-medium">{offer.name}</span>
                             <span className="block truncate text-[13px] text-muted-foreground">{t(offer.about)}</span>
                         </span>
-                        {busy === offer.url ? <Spinner /> : <PlusIcon role="img" aria-label={t('Add')} className="size-4 text-muted-foreground" />}
+                        {busy === offer.url ? (
+                            <Spinner />
+                        ) : (
+                            <PlusIcon role="img" aria-label={t('Add')} className="size-4 text-muted-foreground" />
+                        )}
                     </button>
                 </li>
             )}
