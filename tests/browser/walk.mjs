@@ -457,7 +457,14 @@ await step('devices', async () => {
         return text.includes('Changed on the computer') && text.includes('Begun on the phone, offline');
     });
     await shot('draft-phone', other);
-    await Promise.all([kept(other), field.fill('')]);
+    // An earlier save may still be on its way, and the phone must stay until the empty one is there.
+    const emptied = other.waitForResponse(
+        async (answer) =>
+            answer.url().includes('/drafts/') &&
+            answer.request().method() === 'PUT' &&
+            (await answer.json()).content === '',
+    );
+    await Promise.all([emptied, field.fill('')]);
     await phone.close();
     await page.reload();
     await page.waitForFunction(() => document.querySelector('textarea')?.value === '');
