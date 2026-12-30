@@ -66,7 +66,7 @@ publish-android:
     signer=$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner | sort -V | tail -1)
     certificate=$("$signer" verify --print-certs "$apk")
     # A phone refuses an update signed with any other key.
-    grep -q 'be75cf2638d37146284d269f5451fee8e49b629b1083ea2c00dd9d872c94dc4b' <<<"$certificate"
+    grep -qx 'V2 Signer: certificate SHA-256 digest: be75cf2638d37146284d269f5451fee8e49b629b1083ea2c00dd9d872c94dc4b' <<<"$certificate"
     folder=/var/lib/docker/volumes/chat-data/_data/public
     scp "$apk" "root@ssh.aresa.me:$folder/.chat-$$.apk"
     ssh root@ssh.aresa.me "chmod 644 $folder/.chat-$$.apk && mv $folder/.chat-$$.apk $folder/chat.apk"
