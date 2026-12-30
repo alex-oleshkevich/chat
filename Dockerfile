@@ -10,5 +10,7 @@ COPY lang /app/lang
 RUN mkdir -p storage/app storage/framework storage/logs && chown -R app storage
 USER 10001
 ENV APP_ENV=production APP_DEBUG=false SERVER_HOST=0.0.0.0 SERVER_PORT=8000 LOG_CHANNEL=stderr
+# rmcp logs the answers of services, which may repeat a key.
+ENV RUST_LOG=info,rmcp=off
 EXPOSE 8000
 CMD ["./chat"]

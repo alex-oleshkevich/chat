@@ -11,6 +11,7 @@ mod folders;
 mod forks;
 mod free;
 mod meanings;
+mod offers;
 mod photos;
 mod plans;
 mod queue;
