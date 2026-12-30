@@ -428,7 +428,7 @@ function Editor({ video, others }: VideoProps) {
             }
             dock={
                 <>
-                    <div className="flex h-12 items-center gap-1 px-3">
+                    <div className="flex h-12 items-center gap-1 overflow-x-auto px-3 *:shrink-0">
                         <IconButton label={t('To the beginning')} onClick={() => handle.seek(0)}>
                             <SkipBackIcon />
                         </IconButton>
@@ -448,7 +448,7 @@ function Editor({ video, others }: VideoProps) {
                             {muted ? <VolumeXIcon /> : <Volume2Icon />}
                         </IconButton>
                         <p className="ps-2 text-[13px] tabular-nums">
-                            {time(at)} <span className="text-muted-foreground">/ {time(whole)}</span>
+                            {time(at)} <span className="text-muted-foreground @max-2xs:hidden">/ {time(whole)}</span>
                         </p>
                         <div className="ms-auto w-28 max-sm:hidden [&_span]:sr-only">
                             <Slider label={t('Zoom')} value={zoom} min={1} max={12} step={0.5} onChange={setZoom} />
@@ -460,7 +460,9 @@ function Editor({ video, others }: VideoProps) {
                                 }
                             >
                                 <PlusIcon />
-                                {isSound ? t('Add a recording') : t('Add a video')}
+                                <span className="@max-sm:sr-only">
+                                    {isSound ? t('Add a recording') : t('Add a video')}
+                                </span>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" side="top" className="max-h-80 w-72">
                                 <DropdownMenuGroup>

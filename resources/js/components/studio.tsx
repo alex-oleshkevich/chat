@@ -33,13 +33,13 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
             </header>
             <div className="flex min-h-0 flex-1 flex-col beside:flex-row">
                 {rail}
-                <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+                <div className="@container flex min-h-0 min-w-0 flex-1 flex-col">
                     <div className="relative min-h-0 flex-1 overflow-hidden bg-canvas">{children}</div>
                     <div className="shrink-0 border-t">{dock}</div>
                 </div>
                 <aside
                     aria-label={t('Settings')}
-                    className="flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t beside:max-h-none beside:w-60 beside:sm:w-74 beside:border-s beside:border-t-0"
+                    className="flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t beside:max-h-none beside:w-52 beside:sm:w-74 beside:border-s beside:border-t-0"
                 >
                     {panel}
                 </aside>

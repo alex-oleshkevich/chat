@@ -52,7 +52,10 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                             </SelectGroup>
                         </SelectContent>
                     </Select>
-                    <nav aria-label={title} className="hidden w-58 shrink-0 flex-col gap-1 ps-3.5 pb-4 @2xl:flex">
+                    <nav
+                        aria-label={title}
+                        className="-mt-1 -me-1 hidden w-59 shrink-0 flex-col gap-1 overflow-y-auto ps-3.5 pe-1 pt-1 pb-4 @2xl:flex"
+                    >
                         {sections.map(({ href, icon: Icon, name }) => (
                             <Link
                                 key={href}

@@ -695,7 +695,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                     )}
                 </div>
             </div>
-            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline">
+            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline @max-2xs:hidden">
                 {outcome(image, look).width} × {outcome(image, look).height}
             </p>
             <div
@@ -706,7 +706,9 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                 <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
                     <MinusIcon />
                 </IconButton>
-                <span className="w-11 text-center text-xs tabular-nums">{Math.round(scale * 100)}%</span>
+                <span className="w-11 text-center text-xs tabular-nums @max-3xs:hidden">
+                    {Math.round(scale * 100)}%
+                </span>
                 <IconButton
                     label={t('Closer')}
                     size="icon-xs"
@@ -846,7 +848,7 @@ function Versions({ versions, open }: { versions: PhotoProps['versions']; open: 
                 );
             })}
             {versions.length === 1 && (
-                <p className="max-w-80 self-center text-[13px] text-muted-foreground">
+                <p className="max-w-80 min-w-64 self-center text-[13px] text-muted-foreground">
                     {t('The original never changes. Every edit makes a new version, and you can go back to any.')}
                 </p>
             )}

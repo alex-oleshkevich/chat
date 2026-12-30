@@ -88,7 +88,9 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
 
         return whole;
     };
-    const line = placeOf(at);
+    /** The start follows the pointer too, so what stands after the clip stays where it is. */
+    const pushed = grip?.what === 'from' ? (clips[grip.index].from - grip.clip.from) * grip.own : 0;
+    const line = placeOf(at) + pushed;
 
     useLayoutEffect(() => {
         const watcher = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
@@ -176,7 +178,11 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                                 index === open && 'border-brand',
                                 grip?.what === 'clip' && grip.index === index && 'opacity-80',
                             )}
-                            style={{ width: widthOf(clip), height: TRACK_HEIGHT }}
+                            style={{
+                                width: widthOf(clip),
+                                height: TRACK_HEIGHT,
+                                marginInlineStart: grip?.index === index ? pushed : 0,
+                            }}
                         >
                             <button
                                 type="button"

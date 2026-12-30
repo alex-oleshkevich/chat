@@ -82,7 +82,7 @@ async function check(name, on = page) {
 const needed = ['landing', 'sign-up', 'admin', 'first-chat'];
 const only = process.env.ONLY?.split(',');
 if (only?.some((name) => ['touch', 'turned'].includes(name))) {
-    needed.push('photo', 'artifact', 'research', 'video');
+    needed.push('photo', 'artifact', 'research', 'video', 'sound');
 }
 
 async function step(name, work) {
@@ -296,6 +296,7 @@ await step('voice', async () => {
 });
 
 let cup;
+let picture;
 let calculator;
 await step('photo', async () => {
     const wide = await page.evaluate(() => {
@@ -309,10 +310,9 @@ await step('photo', async () => {
 
         return canvas.toDataURL('image/jpeg').split(',')[1];
     });
+    picture = Buffer.from(wide, 'base64');
     await page.goto(`${base}/library`);
-    await page
-        .locator('input[type=file]')
-        .setInputFiles({ name: 'cup.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(wide, 'base64') });
+    await page.locator('input[type=file]').setInputFiles({ name: 'cup.jpg', mimeType: 'image/jpeg', buffer: picture });
     await page.getByRole('button', { name: 'cup.jpg' }).first().click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
     await page.waitForURL(/\/photo\//);
@@ -1031,6 +1031,7 @@ await step('video', async () => {
     await page.waitForURL(/\/c\//);
 });
 
+let greeting;
 await step('sound', async () => {
     const rate = 8000;
     const wav = Buffer.alloc(44 + rate * 4 * 2);
@@ -1055,7 +1056,8 @@ await step('sound', async () => {
     );
     await page.locator('input[type=file]').setInputFiles({ name: 'greeting.wav', mimeType: 'audio/wav', buffer: wav });
     const { uid } = await (await uploaded).json();
-    await page.goto(`${base}/sound/${uid}`);
+    greeting = `/sound/${uid}`;
+    await page.goto(base + greeting);
     await page.waitForFunction(() => document.querySelectorAll('input[type=number]')[1]?.value === '4');
     await page.getByRole('spinbutton', { name: 'End' }).fill('2');
     await page.getByRole('switch', { name: 'Begin and end quietly' }).click();
@@ -1542,15 +1544,22 @@ await step('touch', async () => {
         await clips.getByRole('button').first().click();
         await on.locator('li:first-child [data-end]').first().waitFor();
         await fits('split-short');
-        const grip = on.locator('li:first-child [data-end=to]');
-        const from = await grip.boundingBox();
-        await on.mouse.move(from.x + 10, from.y + 30);
-        await on.mouse.down();
-        await on.mouse.move(from.x + 50, from.y + 30, { steps: 5 });
-        const to = await grip.boundingBox();
-        await on.mouse.up();
-        assert.ok(Math.abs(to.x - from.x - 40) < 3, `the end of the clip went ${to.x - from.x} after 40`);
-        assert.ok(Number(await on.getByRole('spinbutton', { name: 'End' }).inputValue()) > 0.5);
+        for (const [end, name, by] of [
+            ['to', 'End', 40],
+            ['from', 'Start', 20],
+        ]) {
+            const grip = on.locator(`li:first-child [data-end=${end}]`);
+            const field = on.getByRole('spinbutton', { name });
+            const known = Number(await field.inputValue());
+            const before = await grip.boundingBox();
+            await on.mouse.move(before.x + 10, before.y + 30);
+            await on.mouse.down();
+            await on.mouse.move(before.x + 10 + by, before.y + 30, { steps: 5 });
+            const after = await grip.boundingBox();
+            await on.mouse.up();
+            assert.ok(Math.abs(after.x - before.x - by) < 3, `${name} went ${after.x - before.x} after ${by}`);
+            assert.ok(Number(await field.inputValue()) > known);
+        }
 
         await on.goto(base);
         if (device === 'phone') {
@@ -1606,7 +1615,11 @@ await step('turned', async () => {
     const clear = async (name) => {
         await shot(`turned-${name}`, on);
         const covered = await on.evaluate(underCamera, notch);
-        const found = [...(await on.evaluate(cutOff)), ...covered.map((what) => `under the camera: ${what}`)];
+        const found = [
+            ...(await on.evaluate(cutOff)),
+            ...(await on.evaluate(misfits)),
+            ...covered.map((what) => `under the camera: ${what}`),
+        ];
         problems.push(...found.map((what) => `turned ${name}: ${what}`));
     };
     for (const [name, path] of [
@@ -1619,19 +1632,39 @@ await step('turned', async () => {
         await on.getByRole('main').getByRole('heading').first().waitFor();
         await clear(name);
     }
-    for (const size of [
-        { width: 844, height: 390 },
-        { width: 568, height: 320 },
+    // A photo without versions has a line of words in their place.
+    await on.goto(`${base}/library`);
+    const uploaded = on.waitForResponse(
+        (answer) => answer.url().endsWith('/files') && answer.request().method() === 'POST',
+    );
+    await on.locator('input[type=file]').setInputFiles({ name: 'mug.jpg', mimeType: 'image/jpeg', buffer: picture });
+    const { uid } = await (await uploaded).json();
+    for (const [size, name, path] of [
+        [{ width: 844, height: 390 }, 'photo', cup],
+        [{ width: 568, height: 320 }, 'photo', cup],
+        [{ width: 568, height: 320 }, 'photo-new', `/photo/${uid}`],
     ]) {
         await on.setViewportSize(size);
-        await on.goto(base + cup);
+        await on.goto(base + path);
         await on.waitForFunction(() => {
             const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
 
             return picture?.height > 48 && picture.width > 72;
         });
-        await clear(`photo-${size.width}`);
+        await clear(`${name}-${size.width}`);
     }
+    for (const [name, path] of [
+        ['video', film],
+        ['sound', greeting],
+    ]) {
+        await on.goto(base + path);
+        await on.waitForFunction(() => Number(document.querySelectorAll('input[type=number]')[1]?.value) > 0);
+        await clear(name);
+    }
+    await on.setViewportSize({ width: 736, height: 414 });
+    await on.goto(`${base}/settings`);
+    await on.getByRole('main').getByRole('heading').first().waitFor();
+    await clear('settings-736');
     await on.setViewportSize({ width: 844, height: 390 });
 
     await on.goto(`${base}/library`);
