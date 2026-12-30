@@ -101,7 +101,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
     return (
         <OpenDrawer value={editor ? undefined : () => setDrawer(true)}>
-            <div className="flex h-dvh">
+            <div className="flex h-(--full)">
                 {!editor && (
                     <aside aria-label={t('Menu')} className="hidden w-66 shrink-0 md:block">
                         {sidebar}

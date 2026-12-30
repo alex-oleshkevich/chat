@@ -182,7 +182,7 @@ export function Talk({ chatUid, answer, answering = false, goesOn = false, onSay
                         aria-label={words}
                         disabled={phase !== 'speaking' && phase !== 'thinking'}
                         className={cn(
-                            'talk-orb size-44 shrink-0 rounded-full low:size-20',
+                            'talk-orb size-[min(11rem,100dvh-15.5rem)] shrink-0 rounded-full low:size-20',
                             phase === 'writing' && 'opacity-60',
                             (phase === 'thinking' || phase === 'speaking') && 'talk-orb-busy',
                         )}

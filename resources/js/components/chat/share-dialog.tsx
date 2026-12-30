@@ -72,7 +72,7 @@ export function ShareDialog({ uid, me, onClose }: ShareDialogProps) {
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent
                 className={cn(
-                    'max-h-[92dvh] gap-0 overflow-y-auto p-0',
+                    'max-h-[min(92dvh,var(--tall))] gap-0 overflow-y-auto p-0',
                     owner ? 'sm:max-w-[880px] md:grid-cols-[1fr_380px]' : 'sm:max-w-lg',
                 )}
             >

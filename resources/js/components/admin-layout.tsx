@@ -86,7 +86,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     );
 
     return (
-        <div className="flex h-dvh">
+        <div className="flex h-(--full)">
             <aside aria-label={t('Menu')} className="hidden w-58 shrink-0 md:block">
                 {menu}
             </aside>

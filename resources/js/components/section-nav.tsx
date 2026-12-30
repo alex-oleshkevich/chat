@@ -29,7 +29,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                 {actions}
             </Bar>
             <div className="@container flex min-h-0 flex-1 flex-col">
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @2xl:flex-row @2xl:gap-7 @2xl:overflow-hidden">
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto sections:flex-row sections:gap-7 sections:overflow-hidden">
                     <Select
                         items={Object.fromEntries(sections.map(({ href, name }) => [href, name]))}
                         value={path}
@@ -37,7 +37,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                     >
                         <SelectTrigger
                             aria-label={title}
-                            className="mx-4 mt-1 mb-5 h-11! w-auto shrink-0 font-medium @2xl:hidden"
+                            className="mx-4 mt-1 mb-5 h-11! w-auto shrink-0 font-medium sections:hidden"
                         >
                             <SelectValue />
                         </SelectTrigger>
@@ -54,7 +54,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                     </Select>
                     <nav
                         aria-label={title}
-                        className="-mt-1 -me-1 hidden w-59 shrink-0 flex-col gap-1 overflow-y-auto ps-3.5 pe-1 pt-1 pb-4 @2xl:flex"
+                        className="-mt-1 -me-1 hidden w-59 shrink-0 flex-col gap-1 overflow-y-auto ps-3.5 pe-1 pt-1 pb-4 sections:flex"
                     >
                         {sections.map(({ href, icon: Icon, name }) => (
                             <Link
@@ -72,7 +72,7 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                             </Link>
                         ))}
                     </nav>
-                    <div className="min-w-0 flex-1 px-4 pb-16 @2xl:-ms-1 @2xl:overflow-y-auto @2xl:ps-1 @2xl:pe-6">
+                    <div className="min-w-0 flex-1 px-4 pb-16 sections:-ms-1 sections:overflow-y-auto sections:ps-1 sections:pe-6">
                         {children}
                     </div>
                 </div>

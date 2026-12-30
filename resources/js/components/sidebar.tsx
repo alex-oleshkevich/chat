@@ -91,7 +91,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
     }, [chats]);
 
     return (
-        <div className="flex h-full min-h-0 flex-col gap-3.5 px-3 pt-[max(0.875rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="flex h-full min-h-0 flex-col gap-3.5 px-3 pt-3.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center justify-between gap-2 ps-1">
                 <WorkspaceMenu />
                 <Bell />

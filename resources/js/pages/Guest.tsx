@@ -46,12 +46,12 @@ export default function Guest({ token, chat, messages }: GuestProps) {
     }
 
     return (
-        <div className="flex min-h-dvh flex-col bg-background">
+        <div className="flex min-h-(--full) flex-col bg-background">
             <Head title={chat.title}>
                 <meta name="robots" content="noindex" />
             </Head>
             {chat.live && <Fresh />}
-            <header className="sticky top-0 z-10 flex min-h-14 items-center gap-3 bg-background/95 px-4 md:px-8">
+            <header className="sticky top-[env(safe-area-inset-top)] z-10 flex min-h-14 items-center gap-3 bg-background/95 px-4 md:px-8">
                 <div className="min-w-0 flex-1 py-2">
                     <h1 className="truncate text-[15px] font-semibold tracking-tight">{chat.title}</h1>
                     <p className="truncate text-[13px] text-muted-foreground">
@@ -127,7 +127,7 @@ export default function Guest({ token, chat, messages }: GuestProps) {
             </footer>
             {opened && (
                 <Dialog open onOpenChange={(next) => !next && setOpened(undefined)}>
-                    <DialogContent className="flex h-[92dvh] flex-col gap-3 p-3 sm:max-w-(--widest)">
+                    <DialogContent className="flex h-[min(92dvh,var(--tall))] flex-col gap-3 p-3 sm:max-w-(--widest)">
                         <header className="flex items-center gap-3 pe-10">
                             <DialogTitle className="min-w-0 flex-1 truncate ps-2 text-sm">{opened.title}</DialogTitle>
                             <Button

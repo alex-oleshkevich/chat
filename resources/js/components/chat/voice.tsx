@@ -183,7 +183,7 @@ export function SpeechBar({ url }: { url: string }) {
             role="group"
             data-speech
             aria-label={t('Reading aloud')}
-            className="sticky bottom-3 z-10 flex items-center gap-1 rounded-2xl bg-popover p-1.5 text-muted-foreground shadow-float"
+            className="sticky bottom-3 z-10 flex items-center gap-1 max-sm:flex-wrap max-sm:justify-between rounded-2xl bg-popover p-1.5 text-muted-foreground shadow-float"
         >
             <IconButton
                 label={t('Back :count seconds', { count: STEP })}
@@ -209,7 +209,9 @@ export function SpeechBar({ url }: { url: string }) {
             >
                 <RotateCwIcon />
             </IconButton>
-            <span className="w-10 shrink-0 text-end text-xs tabular-nums">{clockText(Math.floor(place))}</span>
+            <span className="w-10 shrink-0 text-end text-xs tabular-nums max-sm:order-first">
+                {clockText(Math.floor(place))}
+            </span>
             <input
                 type="range"
                 dir="ltr"
@@ -219,7 +221,7 @@ export function SpeechBar({ url }: { url: string }) {
                 value={place}
                 aria-label={t('Place in the recording')}
                 aria-valuetext={clockText(place)}
-                className="slider mx-1 min-w-0 flex-1 pointer-coarse:h-11"
+                className="slider mx-1 min-w-0 flex-1 max-sm:order-first max-sm:basis-[calc(100%-4rem)] pointer-coarse:h-11"
                 style={{
                     backgroundImage: `linear-gradient(to right, var(--brand) ${(place / (whole || 1)) * 100}%, var(--input) 0)`,
                 }}

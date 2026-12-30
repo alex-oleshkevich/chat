@@ -4,7 +4,7 @@ import { LanguageSelect } from '@/components/language-select';
 
 export function AuthLayout({ children }: { children: ReactNode }) {
     return (
-        <div className="flex min-h-dvh flex-col bg-background">
+        <div className="flex min-h-(--full) flex-col bg-background">
             <main className="mx-auto flex w-full max-w-[408px] flex-1 flex-col justify-center gap-6 px-6 py-12">
                 <img src="/favicon.svg" alt="Chat" width={44} height={44} className="rounded-xl dark:invert" />
                 {children}

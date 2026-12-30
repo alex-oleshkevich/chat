@@ -22,7 +22,7 @@ interface LandingProps {
 
 export default function Landing({ models, plans, signup_open, has_rules: hasRules }: LandingProps) {
     return (
-        <div className="min-h-dvh bg-canvas">
+        <div className="min-h-(--full) bg-canvas">
             <Head title={t('One chat for every AI model')} />
             <a
                 href="#main"

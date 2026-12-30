@@ -8,8 +8,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
         <Sonner
             position="top-center"
             // Below the bar of the page, whose buttons must stay free.
-            offset={64}
-            mobileOffset={64}
+            offset={{ top: 'calc(64px + env(safe-area-inset-top))' }}
+            mobileOffset={{ top: 'calc(64px + env(safe-area-inset-top))' }}
             className="toaster group"
             icons={{
                 success: <CircleCheckIcon className="size-4" />,

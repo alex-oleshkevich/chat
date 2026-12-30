@@ -285,6 +285,9 @@ await step('voice', async () => {
     await page.waitForFunction(() => Number(document.querySelector('[role=group] .slider')?.value) > 0.2);
     await bar.getByRole('button', { name: 'Pause' }).click();
     await check('reading-phone');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await check('reading-small');
+    assert.ok((await place.boundingBox()).width > 120);
     await page.setViewportSize({ width: 1440, height: 900 });
     await check('reading');
     const paused = await place.inputValue();
@@ -1657,7 +1660,7 @@ await step('turned', async () => {
     await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
     const clear = async (name) => {
         await shot(`turned-${name}`, on);
-        const covered = await on.evaluate(underCamera, notch);
+        const covered = await on.evaluate(underCamera, { side: notch });
         const found = [
             ...(await on.evaluate(cutOff)),
             ...(await on.evaluate(misfits)),
@@ -1735,7 +1738,7 @@ await step('turned', async () => {
     const reached = async (name, within) => {
         await on.locator(within).first().waitFor();
         await shot(`turned-${name}`, on);
-        const covered = await on.evaluate(underCamera, notch);
+        const covered = await on.evaluate(underCamera, { side: notch });
         const lost = [...(await on.evaluate(misfits, within)), ...covered.map((what) => `under the camera: ${what}`)];
         problems.push(...lost.map((what) => `turned ${name}: ${what}`));
         await on.keyboard.press('Escape');
@@ -1766,6 +1769,49 @@ await step('turned', async () => {
     await on.getByRole('tab', { name: 'Header' }).click();
     await reached('own-service', '[role=dialog]');
 
+    // A skill with its fields asks for more height than a chat has left.
+    await on.setViewportSize({ width: 568, height: 240 });
+    await on.goto(fair);
+    await message.fill('/');
+    await on.getByRole('option').first().waitFor();
+    await message.press('Enter');
+    await on.locator('[data-skill]').waitFor();
+    const go = on.getByRole('button', { name: 'Send', exact: true });
+    await go.scrollIntoViewIfNeeded();
+    await shot('turned-skill-form', on);
+    if (!(await go.evaluate(isWithin))) {
+        problems.push('turned skill-form: Send is out of reach');
+    }
+    await on.goto(base);
+
+    // Upright, the camera is at the top.
+    const top = 59;
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, top, bottom: 34 } });
+    await on.setViewportSize({ width: 390, height: 844 });
+    const under = async (name) => {
+        await shot(`upright-${name}`, on);
+        const covered = await on.evaluate(underCamera, { top });
+        const found = [...(await on.evaluate(misfits)), ...covered.map((what) => `under the camera: ${what}`)];
+        problems.push(...found.map((what) => `upright ${name}: ${what}`));
+    };
+    for (const [name, path] of [
+        ['new', '/'],
+        ['settings', '/settings'],
+        ['page', calculator],
+        ['chat', new URL(fair).pathname],
+        ['photo', cup],
+    ]) {
+        await on.goto(base + path);
+        await (name === 'photo'
+            ? on.waitForFunction(isSeen)
+            : on.getByRole('main').getByRole('heading').first().waitFor());
+        await under(name);
+    }
+    await on.goto(base);
+    await on.getByRole('button', { name: 'Chats', exact: true }).click();
+    await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
+    await under('drawer');
+
     // Without a notch the settings have room for a menu of their own, taller than the screen.
     await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, bottom: 0 } });
     await on.setViewportSize({ width: 736, height: 414 });
@@ -1782,6 +1828,12 @@ await step('turned', async () => {
     problems.push(...(await on.evaluate(misfits)).map((what) => `turned photo-480: ${what}`));
     await on.context().close();
 });
+
+function isWithin(element) {
+    const { top, bottom } = element.getBoundingClientRect();
+
+    return top >= 0 && bottom <= innerHeight;
+}
 
 function isSeen() {
     const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
@@ -1804,15 +1856,20 @@ async function onTouch(width, height, who = context) {
     return on;
 }
 
-function underCamera(notch) {
+function underCamera({ side = 0, top = 0 }) {
+    const every = (length) => Array.from({ length: Math.floor(length / 8) }, (_, index) => 4 + index * 8);
+    const points = [
+        ...(side ? [side / 4, side / 2, side - 2, innerWidth - side + 2, innerWidth - side / 2] : []).flatMap((x) =>
+            every(innerHeight).map((y) => [x, y]),
+        ),
+        ...(top ? [top / 4, top / 2, top - 2] : []).flatMap((y) => every(innerWidth).map((x) => [x, y])),
+    ];
     const covered = new Set();
-    for (const x of [notch / 4, notch / 2, notch - 2, innerWidth - notch + 2, innerWidth - notch / 2]) {
-        for (let y = 4; y < innerHeight; y += 8) {
-            const found = document.elementFromPoint(x, y);
-            const hasWords = [...(found?.childNodes ?? [])].some((node) => node.nodeType === 3 && node.data.trim());
-            if (hasWords || found?.closest('button, a, input, textarea, select, img, canvas')) {
-                covered.add(found.outerHTML.slice(0, 160));
-            }
+    for (const [x, y] of points) {
+        const found = document.elementFromPoint(x, y);
+        const hasWords = [...(found?.childNodes ?? [])].some((node) => node.nodeType === 3 && node.data.trim());
+        if (hasWords || found?.closest('button, a, input, textarea, select, img, canvas')) {
+            covered.add(found.outerHTML.slice(0, 160));
         }
     }
 

@@ -577,7 +577,7 @@ export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }:
     }
 
     return (
-        <section className="mx-4 -mb-5 rounded-t-2xl bg-muted px-4 pt-2.5 pb-7 text-[13.5px]">
+        <section data-queue className="mx-4 -mb-5 rounded-t-2xl bg-muted px-4 pt-2.5 pb-7 text-[13.5px]">
             <header className="flex min-h-7 items-center justify-between gap-3">
                 <h2 className="font-medium">{t('Next in line')}</h2>
                 {paused ? (

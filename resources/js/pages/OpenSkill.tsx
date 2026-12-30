@@ -154,7 +154,7 @@ interface PageProps {
 
 function Page({ title, top, foot, children }: PageProps) {
     return (
-        <div className="flex min-h-dvh flex-col bg-canvas">
+        <div className="flex min-h-(--full) flex-col bg-canvas">
             <Head title={title} />
             <header className="mx-auto flex h-16 w-full max-w-6xl shrink-0 items-center gap-2 px-5">
                 <a href="/" className="me-auto flex items-center gap-2.5 text-base font-semibold tracking-tight">
