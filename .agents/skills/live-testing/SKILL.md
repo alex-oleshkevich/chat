@@ -21,14 +21,14 @@ cargo build
 
 # Empty, not unset: an unset name is read from .env again.
 export DB_WRITE_URL= DB_READ_HOSTS=
-export MAIL_MAILER=log APP_DEBUG=false APP_URL=http://localhost:8137 PROVIDER_URL=http://127.0.0.1:4137/v1
+export MAIL_MAILER=log APP_DEBUG=false APP_URL=http://127.0.0.1:8137 PROVIDER_URL=http://127.0.0.1:4137/v1
 export DATABASE_URL="sqlite://storage/app/walk.sqlite?mode=rwc&journal_mode=wal"
 export COMPANY_NAME="Cups Ltd" COMPANY_ADDRESS="1 Clay street" COMPANY_EMAIL=help@cups.test
 rm -f storage/app/walk.sqlite*
 ./target/debug/chat migrate --force
 trap 'kill $provider $server 2>/dev/null; rm -f storage/app/walk.sqlite*' EXIT
 PORT=4137 node tests/browser/provider.mjs & provider=$!
-./target/debug/chat serve --port 8137 & server=$!
+./target/debug/chat serve --host 127.0.0.1 --port 8137 & server=$!
 
 # The walk must not reach another session's process on a taken port.
 listens() {
