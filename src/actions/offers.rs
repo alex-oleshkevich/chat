@@ -50,6 +50,14 @@ struct Choice {
     countries: Vec<String>,
 }
 
+pub fn lists(url: &str) -> bool {
+    let parsed = url::Url::parse(url).ok();
+
+    CATALOG
+        .iter()
+        .any(|offer| parsed.is_some() && url::Url::parse(&offer.url).ok() == parsed)
+}
+
 pub async fn all() -> laravel::Result<Vec<Offer>> {
     let known = connectors::known_hosts().await?;
     let choices: Vec<Choice> = db::query!("SELECT url, is_on, countries FROM offers")
