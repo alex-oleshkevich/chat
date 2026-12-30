@@ -368,7 +368,7 @@ function Editor({ video, others }: VideoProps) {
                                 </label>
                             ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-2 @max-2xs:grid-cols-1">
                             <Button variant="outline" size="sm" disabled={shown.length === 0} onClick={handle.split}>
                                 <ScissorsIcon />
                                 {t('Split')}
@@ -398,7 +398,7 @@ function Editor({ video, others }: VideoProps) {
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="col-span-2 text-destructive"
+                                className="col-span-full text-destructive"
                                 disabled={clips.length === 1}
                                 onClick={handle.drop}
                             >

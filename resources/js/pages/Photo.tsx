@@ -231,6 +231,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                                         variant={words === idea ? 'secondary' : 'outline'}
                                         size="sm"
                                         aria-pressed={words === idea}
+                                        className="h-auto min-h-8 max-w-full py-1 whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-10"
                                         onClick={() => setWords(idea)}
                                     >
                                         {idea}
@@ -370,7 +371,7 @@ function CropTools({ look, ratio, change, onRatio, onTurn }: CropToolsProps) {
                 unit="°"
                 onChange={(tilt) => change({ tilt })}
             />
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
                 <Button variant="outline" size="sm" onClick={onTurn}>
                     <RotateCwIcon />
                     {t('Turn')}
@@ -422,7 +423,7 @@ function ColorTools({ image, look, change }: ToolProps & { image: HTMLImageEleme
     return (
         <>
             <Part title={t('Looks')}>
-                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2 beside:max-sm:grid-cols-3">
+                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2 @max-2xs:grid-cols-3">
                     {styles.map((style) => (
                         <button
                             key={style.name}
@@ -575,7 +576,7 @@ function TextTools({ look, change }: ToolProps) {
                 max={30}
                 onChange={(textSize) => change({ textSize })}
             />
-            <div role="group" aria-label={t('Place')} className="grid grid-cols-3 gap-1.5">
+            <div role="group" aria-label={t('Place')} className="grid grid-cols-3 gap-1.5 @max-2xs:grid-cols-1">
                 {places.map(([name, y]) => (
                     <Button key={name} variant="outline" size="sm" onClick={() => change({ textAt: { x: 0.5, y } })}>
                         {name}
@@ -619,18 +620,17 @@ interface StageProps {
     label: string;
 }
 
-const MARGIN = 64;
 const touch = matchMedia('(pointer: coarse)');
+const MARGIN = touch.matches ? { x: 48, y: 40 } : { x: 64, y: 64 };
 const MOST_ZOOM = 8;
 
 function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, onText, label }: StageProps) {
     const box = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [room, setRoom] = useState({ width: 0, height: 0 });
-    const margin = touch.matches ? 40 : MARGIN;
     const shape = cropping ? whole(image, look) : outcome(image, look);
     const [zoom, setZoom] = useState(1);
-    const fits = Math.max(0, Math.min((room.width - margin) / shape.width, (room.height - margin) / shape.height));
+    const fits = Math.max(0, Math.min((room.width - MARGIN.x) / shape.width, (room.height - MARGIN.y) / shape.height));
     const scale = fits * zoom;
     const closer = (by: number) => setZoom((known) => Math.max(1, Math.min(MOST_ZOOM, known * by)));
     const style = { width: shape.width * scale, height: shape.height * scale, maxWidth: 'none' };
@@ -675,7 +675,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                     touch.matches && 'bottom-14',
                 )}
             >
-                <div className={cn('m-auto', touch.matches ? 'p-5' : 'p-8')}>
+                <div className={cn('m-auto', touch.matches ? 'px-6 py-5' : 'p-8')}>
                     {cropping ? (
                         <ReactCrop
                             key={look.turns}

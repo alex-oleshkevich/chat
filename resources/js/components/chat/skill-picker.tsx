@@ -92,7 +92,7 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
                             role="option"
                             aria-selected={index === current}
                             className={cn(
-                                'flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2',
+                                'flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 pointer-coarse:min-h-11',
                                 index === current && 'bg-accent',
                             )}
                             onPointerMove={() => setActive(index)}

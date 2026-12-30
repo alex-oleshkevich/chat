@@ -47,6 +47,9 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     const [taken, setGrip] = useState<Grip>();
     // The clip may be deleted with a key while it is held.
     const grip = taken && clips[taken.index]?.key === taken.clip.key ? taken : undefined;
+    if (taken && !grip) {
+        setGrip(undefined);
+    }
     /** The end of a drag is a click for the browser, and it must not move the line. */
     const moved = useRef(false);
     const whole = lengthOf(clips);

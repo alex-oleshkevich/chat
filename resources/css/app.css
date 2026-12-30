@@ -36,15 +36,19 @@
 @source not '../../target';
 
 @custom-variant dark (&:is(.dark *));
-/* The tools of an editor stand beside the work on a wide screen, and on a phone turned on its side. */
+/* The tools of an editor stand beside the work on a wide screen, and where there is no height for them under it. */
 @custom-variant beside {
-    @media (width >= 64rem), (width >= 32rem) and (height <= 30rem) {
+    @media (width >= 64rem), (width >= 32rem) and (height < 42rem) {
         @slot;
     }
 }
 
-/* A small phone on its side, less the bars of its browser. */
-@custom-variant low (@media (height < 20rem));
+/* A small phone, less the bars of its browser. */
+@custom-variant low {
+    @media (height < 22rem), (width < 32rem) and (height < 38rem) {
+        @slot;
+    }
+}
 
 @theme inline {
     --font-sans: 'Geist Variable', 'Geist Fallback', ui-sans-serif, system-ui, sans-serif;

@@ -82,7 +82,7 @@ async function check(name, on = page) {
 const needed = ['landing', 'sign-up', 'admin', 'first-chat'];
 const only = process.env.ONLY?.split(',');
 if (only?.some((name) => ['touch', 'turned'].includes(name))) {
-    needed.push('photo', 'artifact', 'research', 'video', 'sound');
+    needed.push('photo', 'artifact', 'research', 'video', 'sound', 'skill');
 }
 
 async function step(name, work) {
@@ -221,7 +221,10 @@ await step('admin', async () => {
     await office.getByRole('switch', { name: 'Fake Small', checked: false }).waitFor();
     await office.getByRole('searchbox', { name: 'Find a model' }).fill('small');
     await office.getByRole('switch', { name: 'Fake Large' }).waitFor({ state: 'detached' });
+    // The switch turns before the server knows, and a model that is off cannot be chosen below.
+    const turnedOn = office.waitForResponse((answer) => /\/admin\/models\/\d+\/open$/.test(answer.url()));
     await office.getByRole('switch', { name: 'Fake Small' }).click();
+    await turnedOn;
     await office.getByRole('switch', { name: 'Fake Small', checked: true }).waitFor();
     await office.getByRole('searchbox', { name: 'Find a model' }).fill('');
     await office.getByRole('combobox', { name: 'Internet search', exact: true }).click();
@@ -1476,7 +1479,7 @@ await step('dark-and-phone', async () => {
 
 // Safari zooms the page into a field with letters under 16, and a finger needs 40 by 40.
 await step('touch', async () => {
-    const settings = ['access', 'plan', 'brand', 'data', 'memory', 'models', 'notifications'];
+    const settings = ['access', 'keys', 'plan', 'brand', 'data', 'memory', 'models', 'notifications'];
     const paths = [
         '/',
         '/library',
@@ -1505,8 +1508,8 @@ await step('touch', async () => {
         };
         for (const path of paths) {
             const answer = await on.goto(base + path);
-            // Some of what was opened has been deleted since.
-            if (answer.status() === 404 && opened.has(path)) {
+            // Some of what was opened has been deleted since, and own keys may be off.
+            if (answer.status() === 404 && (opened.has(path) || path === '/settings/keys')) {
                 continue;
             }
             assert.ok(answer.ok(), `${path} answers ${answer.status()}`);
@@ -1564,14 +1567,44 @@ await step('touch', async () => {
         const held = await on.locator('li:first-child [data-end=from]').boundingBox();
         await on.mouse.move(held.x + 10, held.y + 30);
         await on.mouse.down();
+        const start = on.getByRole('spinbutton', { name: 'Start' });
+        const known = await start.inputValue();
         await on.keyboard.press('Delete');
         await clips.getByRole('listitem').nth(1).waitFor({ state: 'detached' });
-        await on.mouse.move(held.x + 30, held.y + 30);
+        await on.mouse.move(held.x + 30, 200);
         await on.mouse.up();
-        assert.equal(await clips.getByRole('listitem').count(), 1);
+        await on.getByRole('button', { name: 'Undo' }).click();
+        await clips.getByRole('listitem').nth(1).waitFor();
+        await on.mouse.move(held.x + 30, held.y + 30);
+        await on.mouse.move(held.x + 60, held.y + 30);
+        await clips.getByRole('button').first().click();
+        assert.equal(await start.inputValue(), known, 'a deleted clip is not held any more');
+
+        await on.goto(base);
+        const message = on.getByRole('textbox', { name: 'Message', exact: true });
+        await message.fill('/');
+        await on.getByRole('listbox', { name: 'Skills' }).getByRole('option').first().waitFor();
+        await shot(`touch-${device}-skill-picker`, on);
+        const rows = await on.evaluate(misfits, '[role=listbox]');
+        problems.push(...rows.map((what) => `touch ${device} skill-picker: ${what}`));
+        // A draft goes to the next device.
+        await message.fill('');
+        await on.waitForTimeout(2000);
 
         await on.goto(base);
         if (device === 'phone') {
+            // Small phones, less the bars of the browser.
+            for (const [narrow, short] of [
+                [375, 553],
+                [320, 460],
+            ]) {
+                await on.setViewportSize({ width: narrow, height: short });
+                await on.goto(base + cup);
+                await on.waitForFunction(isSeen);
+                await fits(`photo-${narrow}`);
+            }
+            await on.setViewportSize({ width, height });
+            await on.goto(base);
             await on.getByRole('button', { name: 'Chats', exact: true }).click();
             await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
             await fits('drawer');
@@ -1653,14 +1686,11 @@ await step('turned', async () => {
         [{ width: 568, height: 320 }, 'photo', cup],
         [{ width: 568, height: 320 }, 'photo-new', `/photo/${uid}`],
         [{ width: 568, height: 240 }, 'photo-low', cup],
+        [{ width: 900, height: 500 }, 'photo', cup],
     ]) {
         await on.setViewportSize(size);
         await on.goto(base + path);
-        await on.waitForFunction(() => {
-            const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
-
-            return picture?.height > 40 && picture.width > 60;
-        });
+        await on.waitForFunction(isSeen);
         await clear(`${name}-${size.width}`);
     }
     await on.setViewportSize({ width: 568, height: 320 });
@@ -1709,6 +1739,12 @@ await step('turned', async () => {
     problems.push(...lost.map((what) => `turned settings-736: ${what}`));
     await on.context().close();
 });
+
+function isSeen() {
+    const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
+
+    return picture?.height > 40 && picture.width > 60;
+}
 
 async function onTouch(width, height, who = context) {
     const { cookies } = await who.storageState();
@@ -1762,7 +1798,9 @@ async function misfits(within = 'body') {
         }
     }
 
-    for (const element of document.querySelectorAll('button:enabled, [role=button], [role=switch], a[href]')) {
+    for (const element of document.querySelectorAll(
+        'button:enabled, a[href], [role=button], [role=switch], [role=option], [role=menuitem], [role=tab]',
+    )) {
         const inWords =
             getComputedStyle(element).display === 'inline' || element.matches('.prose-chat .cite, .prose-chat a');
         // Under a dialog nothing can be pressed.
@@ -1883,6 +1921,19 @@ await step('language', async () => {
         await shot(`russian${path.replaceAll('/', '-')}`, on);
         const found = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
         problems.push(...found.map((what) => `russian ${path}: ${what}`));
+    }
+    await on.setViewportSize({ width: 568, height: 320 });
+    for (const path of [...opened].filter((known) => /^\/(photo|video|sound)\//.test(known))) {
+        await on.goto(base + path);
+        await on.getByRole('main').getByRole('heading').first().waitFor();
+        const tools = await on.locator('main [role=group][aria-label="Инструменты"] button').all();
+        for (const tool of tools.length > 0 ? tools : [undefined]) {
+            await tool?.click();
+            const name = `${path.split('/')[1]}-${(await tool?.innerText()) ?? path.slice(-4)}`;
+            await shot(`russian-turned-${name}`, on);
+            const found = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
+            problems.push(...found.map((what) => `russian turned ${name}: ${what}`));
+        }
     }
     await on.context().close();
 });

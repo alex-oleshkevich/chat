@@ -39,7 +39,7 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
                 </div>
                 <aside
                     aria-label={t('Settings')}
-                    className="flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t beside:max-h-none beside:w-52 beside:sm:w-74 beside:border-s beside:border-t-0"
+                    className="@container flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t max-sm:max-h-[min(32dvh,max(7.5rem,100dvh-21rem))] beside:max-h-none! beside:w-52 beside:sm:w-74 beside:border-s beside:border-t-0"
                 >
                     {panel}
                 </aside>
