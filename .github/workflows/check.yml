@@ -1,14 +1,13 @@
 name: Check on a phone
 on:
     push:
-        branches: [check-app-pages]
+        branches: [check-app-frame]
 permissions:
     contents: read
 env:
     CLERK_PUBLISHABLE_KEY: pk_test_YXJ0aXN0aWMtYW50ZWF0ZXItNTcyMi5jbGVyay5hY2NvdW50cy5kZXYk
 jobs:
     server:
-        if: false
         runs-on: ubuntu-latest
         env:
             CARGO_INCREMENTAL: 0
@@ -43,7 +42,6 @@ jobs:
             - uses: actions/upload-artifact@v7
               with: { name: apk, path: android/app/build/outputs/apk, retention-days: 1 }
     phone:
-        if: false
         needs: [server, app]
         runs-on: ubuntu-latest
         timeout-minutes: 60
