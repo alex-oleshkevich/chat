@@ -208,7 +208,7 @@ async fn a_live_token_of_a_deleted_person_opens_nothing(app: Application) {
 
 #[laravel::test]
 async fn an_app_opens_a_page_of_the_site_signed_in(app: Application) {
-    let _clerk = clerk("ann@example.com", "verified");
+    let clerk = clerk("ann@example.com", "verified");
     let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
     let of_site = format!("Bearer {}", token(&json!({})));
 
@@ -218,7 +218,7 @@ async fn an_app_opens_a_page_of_the_site_signed_in(app: Application) {
         .await
         .assert_unauthorized();
 
-    for elsewhere in ["https://evil.test/", "//evil.test", "/\\evil.test", "/%09/evil.test"] {
+    for elsewhere in ["https://evil.test/", "//evil.test", "/%5Cevil.test", "/%09/evil.test"] {
         app.get(format!("/enter?to={elsewhere}"))
             .header("authorization", &of_app)
             .await
@@ -233,6 +233,13 @@ async fn an_app_opens_a_page_of_the_site_signed_in(app: Application) {
         .assert_redirect_to("/settings?tab=1")
         .assert_session_has("app_session", "sess_1");
     app.get("/settings").with_cookies_from(&opened).await.assert_ok();
+
+    // The app leaves by itself, so its session is not ended from here.
+    app.post("/logout")
+        .with_cookies_from(&opened)
+        .await
+        .assert_redirect_to("/login?left=1");
+    clerk.assert_not_sent(|request| request.url().contains("/revoke"));
 }
 
 #[laravel::test]

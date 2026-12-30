@@ -7,7 +7,7 @@ use crate::actions::identity::Claims;
 use crate::models::User;
 
 /// Other than the session of the site: signing out on a page must not end the session of the app behind its back.
-const APP_SESSION: &str = "app_session";
+pub const APP_SESSION: &str = "app_session";
 
 #[laravel::query]
 pub struct Wanted {
@@ -26,6 +26,8 @@ pub async fn show(
     let site = Url::parse(&laravel::config().app.url)?;
     let page = site.join(&wanted.to).ok().filter(|page| page.origin() == site.origin());
 
+    // Nothing of whoever had this browser before comes along.
+    session.invalidate()?;
     auth.login(&user).await?;
     session.put(APP_SESSION, &claims.sid);
 

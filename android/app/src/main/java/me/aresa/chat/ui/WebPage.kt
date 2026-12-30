@@ -46,6 +46,7 @@ import java.io.File
 
 /** Opens the site signed in as the person whose token comes with the request. */
 private const val ENTRY = "/enter"
+private const val DOOR = "/login"
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -74,7 +75,10 @@ fun WebPage(path: String, title: String) {
         Store.seen(path)
         onStopOrDispose {}
     }
-    BackHandler(isDeep) { page?.goBack() }
+    BackHandler(isDeep) {
+        if (opening == Opening.FAILED) opening = Opening.WAITS
+        page?.goBack()
+    }
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
         opening = Opening.WAITS
@@ -91,6 +95,7 @@ fun WebPage(path: String, title: String) {
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
+                    pages += 1
                     browser(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
@@ -120,16 +125,28 @@ fun WebPage(path: String, title: String) {
                                 }
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    if (url.toUri().let { it.origin == site && it.path != ENTRY }) opening = Opening.READY
+                                    // The page about an error starts too, under the address that has failed.
+                                    val isPage = url.toUri().let { it.origin == site && it.path != ENTRY && it.path != DOOR }
+                                    if (isPage && opening != Opening.FAILED) opening = Opening.READY
                                 }
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                                    isDeep = view.canGoBack()
-                                    if (url.toUri().origin != site) return
-                                    when (url.toUri().path) {
-                                        "/settings/access" -> nav.go("/settings/access")
-                                        // The person has signed out on the page.
-                                        "/login" -> scope.launch { leave() }
+                                    val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
+                                    isDeep = before?.url?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
+                                    val here = url.toUri()
+                                    if (here.origin != site) return
+                                    when (here.path) {
+                                        ACCESS -> nav.go(ACCESS)
+                                        DOOR -> {
+                                            val hasLeft = here.getQueryParameter("left") != null
+                                            if (opening == Opening.READY) {
+                                                opening = Opening.WAITS
+                                                view.stopLoading()
+                                                if (hasLeft) scope.launch { if (!leave()) opening = Opening.FAILED } else tries += 1
+                                            } else if (!hasLeft) {
+                                                opening = Opening.FAILED
+                                            }
+                                        }
                                         else -> chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
                                     }
                                 }
@@ -149,7 +166,9 @@ fun WebPage(path: String, title: String) {
                 onRelease = {
                     page = null
                     it.destroy()
-                    forgetPages()
+                    pages -= 1
+                    // The next page is open already while this one slides away, and they share the session.
+                    if (pages == 0) forgetPages()
                 },
             )
             if (opening != Opening.READY) {
@@ -172,6 +191,9 @@ fun WebPage(path: String, title: String) {
 private fun traceOf(context: Context) = File(context.noBackupFilesDir, "browser")
 
 private var opened = 0
+
+/** Pages of the site on the screen now. */
+private var pages = 0
 
 fun browser(context: Context) =
     WebView(context).also {
