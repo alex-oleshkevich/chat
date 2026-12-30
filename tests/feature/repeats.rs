@@ -3,6 +3,7 @@ use app::actions::memory::{self, Memory};
 use app::actions::{loops, notices, upkeep};
 use app::models::{Seat, User};
 use laravel::db;
+use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
