@@ -427,6 +427,16 @@ class PhoneWalk {
             press(gear)
             press(lower(By.text(t(title))))
             shown(path)
+            if (path == "/skills") {
+                touch(t("New skill"), "a, button")
+                until("The new skill has not opened") { js("return location.pathname") == "/skills/new" }
+                SystemClock.sleep(1_000)
+                shot("new-skill")
+                back()
+                until("Back does not lead from the skill to the list") { js("return location.pathname") == "/skills" }
+            }
+            back()
+            wait(By.text(t("Settings")), SOON)
             toList()
         }
 
@@ -450,17 +460,30 @@ class PhoneWalk {
         shot("picture")
         press(By.text(t("Edit")))
         shown("/photo/")
-        press(By.desc(t("Back")).pkg(app.packageName))
+        check(js("return String(document.querySelectorAll('header a').length)") == "0") { "The editor has a Back of its own" }
+        touch(t("Square"))
+        back()
+        until("The app does not ask about the edit") { says("Leave without saving?") }
+        SystemClock.sleep(500)
+        shot("not-saved")
+        touch(t("Cancel"))
+        until("The question stays") { !says("Leave without saving?") }
+        phone.pressBack()
+        until("The Back of Android does not ask about the edit") { says("Leave without saving?") }
+        touch(t("Leave"))
         press(lower(By.text("film.mp4")))
         shown("/video/")
-        press(By.desc(t("Back")).pkg(app.packageName))
+        back()
         press(lower(By.text("note.txt")))
-        SystemClock.sleep(4_000)
+        // The phone asks which app is to open it.
+        look(By.text("HTML Viewer"), SOON)?.click()
+        look(By.text("Just once"), 2_000)?.click()
+        SystemClock.sleep(3_000)
         shot("text-file")
         check(phone.hasObject(By.textContains("A cup of tea"))) { "The text file is not open" }
         app.startActivity(launch())
         SystemClock.sleep(1_000)
-        press(By.text(t("Chats")))
+        if (!isTablet) press(By.text(t("Chats")))
         signOut()
     }
 
@@ -583,7 +606,17 @@ class PhoneWalk {
     }
 
     /** The keyboard has settings of its own. */
-    private val gear get() = By.desc(t("Settings")).pkg(app.packageName)
+    private val isTablet get() = phone.displayWidth > phone.displayHeight
+
+    /** On a tablet the way to the settings is the row of the person under the list, with the used part of the plan. */
+    private val gear
+        get() =
+            if (isTablet) By.clickable(true).pkg(app.packageName).hasDescendant(By.text(Pattern.compile("\\d+ %")))
+            else By.desc(t("Settings")).pkg(app.packageName)
+
+    private fun back() = press(By.desc(t("Back")).pkg(app.packageName))
+
+    private fun says(text: String) = js("return String(document.body.innerText.includes(${JSONObject.quote(t(text))}))") == "true"
 
     private fun toList() {
         repeat(4) {
