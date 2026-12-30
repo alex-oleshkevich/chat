@@ -1665,24 +1665,10 @@ await step('touch', async () => {
 
     // The admin area and what stands before the sign-in.
     const stranger = await browser.newContext();
-    for (const [name, who, places] of [
-        [
-            'admin',
-            office.context(),
-            [
-                '',
-                '/accounts',
-                '/plans',
-                '/profit',
-                '/spending',
-                '/models',
-                '/cards',
-                '/connections',
-                '/services',
-                '/staff',
-            ],
-        ],
-        ['stranger', stranger, ['', '/login', '/register', '/legal/privacy']],
+    const admin = ['accounts', 'plans', 'profit', 'spending', 'models', 'cards', 'connections', 'services', 'staff'];
+    for (const { name, who, places } of [
+        { name: 'admin', who: office.context(), places: ['/admin', ...admin.map((page) => `/admin/${page}`)] },
+        { name: 'stranger', who: stranger, places: ['/', '/login', '/register', '/legal/privacy'] },
     ]) {
         for (const [width, height] of [
             [320, 568],
@@ -1694,16 +1680,16 @@ await step('touch', async () => {
             const side = width === 844 ? 59 : 0;
             await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: side, right: side } });
             for (const place of places) {
-                await on.goto(`${base}${name === 'admin' ? '/admin' : ''}${place}`);
+                await on.goto(base + place);
                 await on.getByRole('heading').first().waitFor();
-                await shot(`touch-${name}-${width}${place.replaceAll('/', '-')}`, on);
+                await shot(`touch-${width}-${name}${place.replaceAll('/', '-')}`, on);
                 const covered = await on.evaluate(underCamera, { side });
                 const found = [
                     ...(await on.evaluate(cutOff)),
                     ...(await on.evaluate(misfits)),
                     ...covered.map((what) => `under the camera: ${what}`),
                 ];
-                problems.push(...found.map((what) => `touch ${name} ${width} ${place}: ${what}`));
+                problems.push(...found.map((what) => `touch ${width} ${place}: ${what}`));
             }
             if (name === 'admin' && width === 844) {
                 await on.setViewportSize({ width: 568, height: 240 });
