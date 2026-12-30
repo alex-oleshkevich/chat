@@ -1,6 +1,5 @@
 package me.aresa.chat.data
 
-import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -11,6 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
+
+/** Files another app may show at once. The rest could run something, like an app or a web page, so a person only sends them on. */
+private val READABLE =
+    Regex(
+        "text/(plain|csv|comma-separated-values|markdown|rtf)|application/(pdf|rtf|msword|vnd\\.ms-(excel|powerpoint)|" +
+            "vnd\\.openxmlformats-officedocument\\..+|vnd\\.oasis\\.opendocument\\..+)",
+    )
+
+fun isReadable(mime: String) = READABLE.matches(mime)
 
 data class Picked(val file: File, val name: String, val mime: String)
 
@@ -54,18 +62,16 @@ class Copies(private val context: Context) {
         context.startActivity(Intent.createChooser(sending, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
-    /** Opens the file in another app, or offers to send it when no app on the phone can show it. */
+    /** Opens a document in another app, or offers to send the file when that is not possible. */
     suspend fun openFile(uid: String, name: String) {
         val file = Api.download("/files/$uid?download=true", at(uid, name))
+        val mime = mimeOf(file.name)
+        if (!isReadable(mime)) return share(file)
         val viewing =
             Intent(Intent.ACTION_VIEW)
-                .setDataAndType(addressOf(file), mimeOf(name))
+                .setDataAndType(addressOf(file), mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(viewing)
-        } catch (_: ActivityNotFoundException) {
-            share(file)
-        }
+        tried { context.startActivity(viewing) }.onFailure { share(file) }
     }
 
     suspend fun shareFile(uid: String, name: String) = share(Api.download("/files/$uid?download=true", at(uid, name)))
