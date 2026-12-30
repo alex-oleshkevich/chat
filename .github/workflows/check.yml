@@ -1,0 +1,30 @@
+name: Check build
+on:
+    push:
+        branches: [check-app-pages]
+permissions:
+    contents: read
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        env:
+            CARGO_INCREMENTAL: 0
+            CARGO_PROFILE_DEV_DEBUG: 0
+            CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+            - run: npm ci && npm run build && cargo build --locked
+            - run: |
+                  mkdir -p chat/resources && cp target/debug/chat chat/ && cp -R public lang chat/ && cp -R resources/views resources/fonts chat/resources/
+                  tar -czf chat.tar.gz chat
+            - uses: actions/upload-artifact@v7
+              with:
+                  name: chat
+                  path: chat.tar.gz
+                  retention-days: 1
