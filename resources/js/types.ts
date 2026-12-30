@@ -384,6 +384,8 @@ export interface Loop {
     cadence: Cadence;
     timezone: string;
     only_changes: boolean;
+    /** What the fields of its skill were filled with, by label. */
+    filled: Record<string, string>;
     state: 'on' | 'paused' | 'stopped';
     next_at: number | null;
 }

@@ -1974,5 +1974,7 @@
     "“:title” did not work this time": "«:title»: цього разу не вийшло",
     "“:title” is stopped after two failures": "«:title» зупинено після двох збоїв",
     "Task": "Завдання",
-    "Its results stay in your chats.": "Результати залишаться в чатах."
+    "Its results stay in your chats.": "Результати залишаться в чатах.",
+    "Fill in “:field”.": "Заповніть «:field».",
+    "The fields are too long.": "Поля задовгі."
 }

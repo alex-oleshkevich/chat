@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::{db, lang, str};
@@ -7,8 +9,10 @@ use crate::actions::answers::{self, Terms};
 use crate::actions::budgets::month_start_ms;
 use crate::actions::cadence::Cadence;
 use crate::actions::chats;
+use crate::actions::files;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::plans;
+use crate::actions::skills::{self, Field, FieldKind};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -45,6 +49,15 @@ pub struct Loop {
     pub state: String,
     pub next_at: Option<i64>,
     pub failures: i64,
+    /// The skill it was made from, whose fields it fills in.
+    #[serde(skip)]
+    pub skill_id: Option<i64>,
+    /// Every field the person saw, by its label, also the skipped ones.
+    #[db(json)]
+    pub filled: BTreeMap<String, String>,
+    #[serde(skip)]
+    #[db(json)]
+    pub files: Vec<String>,
 }
 
 /// What a loop may cost when it goes wrong. The person's own limit is usually smaller.
@@ -64,6 +77,41 @@ pub struct Plan {
     pub strange: bool,
     /// The chat it was ordered in. The task stays in the folder of that chat, with its rules, memory and border.
     pub from_chat: Option<i64>,
+    /// Set when the task is made and never changed.
+    pub skill_id: Option<i64>,
+    pub filled: BTreeMap<String, String>,
+    pub files: Vec<String>,
+}
+
+/// The first required field of a skill that the task cannot fill.
+pub fn lacking<'a>(fields: &'a [Field], filled: &BTreeMap<String, String>, has_files: bool) -> Option<&'a Field> {
+    fields.iter().filter(|field| field.required).find(|field| {
+        let value = filled.get(&field.label).map(|value| value.trim());
+        match field.kind {
+            // A field that came after the files were chosen says nothing about them.
+            FieldKind::File => !has_files || value.is_none(),
+            FieldKind::Choice => !value.is_some_and(|value| field.options.iter().any(|option| option.trim() == value)),
+            FieldKind::Line | FieldKind::Text => value.is_none_or(str::is_empty),
+        }
+    })
+}
+
+pub fn refuse_lacking(field: Option<&Field>, status: u16) -> laravel::Result<()> {
+    if let Some(field) = field {
+        laravel::abort!(status, "{}", lang::get!("Fill in “:field”.", field = field.label));
+    }
+
+    Ok(())
+}
+
+/// The filled fields as the lines a model reads under the task.
+pub fn filled_words(filled: &BTreeMap<String, String>) -> String {
+    filled
+        .iter()
+        .filter(|(_, value)| !value.trim().is_empty())
+        .map(|(label, value)| format!("{label}: {}", value.trim()))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub async fn find(user: &User, uid: &str) -> laravel::Result<Loop> {
@@ -93,6 +141,10 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
     let cadence = serde_json::to_string(&plan.cadence)?;
     let state = if plan.on { "on" } else { "paused" };
     let next = plan.on.then_some(next);
+    let (filled, attached) = (
+        serde_json::to_string(&plan.filled)?,
+        serde_json::to_string(&plan.files)?,
+    );
 
     db::transaction(async |_| {
         if plan.on {
@@ -111,10 +163,10 @@ pub async fn create(user: &User, seat: &Seat, plan: Plan) -> laravel::Result<Str
         .or_abort(500)?;
         db::query!(
             "INSERT INTO loops (uid, workspace_id, user_id, chat_id, title, prompt, model_id, web, cadence, timezone,
-               only_changes, run_limit_nano, month_limit_nano, state, next_at, created_at, updated_at)
+               only_changes, run_limit_nano, month_limit_nano, state, next_at, skill_id, filled, files, created_at, updated_at)
              VALUES ({uid}, {workspace_id}, {user_id}, {chat_id}, {plan.title}, {plan.prompt}, {plan.model_id}, {plan.web},
                {cadence}, {plan.timezone}, {plan.only_changes}, {RUN_LIMIT_NANO}, {MONTH_LIMIT_NANO}, {state},
-               {next}, {now}, {now})"
+               {next}, {plan.skill_id}, {filled}, {attached}, {now}, {now})"
         )
         .insert()
         .await?;
@@ -130,6 +182,10 @@ pub async fn change(item: &Loop, plan: Plan) -> laravel::Result<()> {
     let (id, chat_id, now) = (item.id, item.chat_id, now_ms());
     let next = next_after(&plan.cadence, &plan.timezone, now)?;
     let cadence = serde_json::to_string(&plan.cadence)?;
+    let (filled, attached) = (
+        serde_json::to_string(&plan.filled)?,
+        serde_json::to_string(&plan.files)?,
+    );
     let (state, next) = if plan.on { ("on", Some(next)) } else { ("paused", None) };
 
     db::transaction(async |_| {
@@ -139,7 +195,7 @@ pub async fn change(item: &Loop, plan: Plan) -> laravel::Result<()> {
         db::query!(
             "UPDATE loops SET title = {plan.title}, prompt = {plan.prompt}, model_id = {plan.model_id}, web = {plan.web},
                cadence = {cadence}, timezone = {plan.timezone}, only_changes = {plan.only_changes},
-               state = {state}, next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}"
+               filled = {filled}, files = {attached}, state = {state}, next_at = {next}, failures = 0, updated_at = {now} WHERE id = {id}"
         )
         .update()
         .await?;
@@ -368,9 +424,12 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
 
+    let attached = files_of(&user, &item).await?;
+    let filled = filled_for_run(&user, &seat, &item, !attached.is_empty()).await?;
+
     answers::launch(async move {
         db::transaction(async |_| {
-            let (chat_id, question_id) = place(&item, run_id, shown).await?;
+            let (chat_id, question_id) = place(&item, run_id, shown, &filled, &attached).await?;
             let model = AiModel::pick(item.model_id).await?;
             // The other half of the run is for pictures, searches and further requests.
             let share = if model.uses_tools { 2 } else { 1 };
@@ -393,8 +452,36 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
     .await
 }
 
+/// The files of the task that the person still has.
+async fn files_of(user: &User, item: &Loop) -> laravel::Result<Vec<i64>> {
+    let (user_id, uids) = (user.id, serde_json::to_string(&item.files)?);
+
+    db::query!(
+        "SELECT id FROM files WHERE user_id = {user_id} AND deleted_at IS NULL
+           AND uid IN (SELECT value FROM json_each({uids}))"
+    )
+    .select_as()
+    .await
+}
+
+/// What the run tells the model about the fields. A skill that asks for more than the task has stops the run.
+async fn filled_for_run(user: &User, seat: &Seat, item: &Loop, has_files: bool) -> laravel::Result<String> {
+    let skill = match item.skill_id {
+        Some(id) => skills::all(user, seat).await?.into_iter().find(|skill| skill.id == id),
+        None => None,
+    };
+    let mut filled = item.filled.clone();
+    // A skill that is gone leaves the task as it was saved.
+    if let Some(skill) = skill {
+        refuse_lacking(lacking(&skill.fields, &filled, has_files), 409)?;
+        filled.retain(|label, _| skill.fields.iter().any(|field| &field.label == label));
+    }
+
+    Ok(filled_words(&filled))
+}
+
 /// The chat of a run and the question in it. A run that starts again after a restart keeps both.
-async fn place(item: &Loop, run_id: i64, shown: bool) -> laravel::Result<(i64, i64)> {
+async fn place(item: &Loop, run_id: i64, shown: bool, filled: &str, attached: &[i64]) -> laravel::Result<(i64, i64)> {
     let known: Option<(i64, i64)> = db::query!(
         "SELECT m.chat_id, m.id FROM loop_runs r JOIN messages m ON m.chat_id = r.chat_id
          WHERE r.id = {run_id} AND m.role = 'user' ORDER BY m.id LIMIT 1"
@@ -413,7 +500,7 @@ async fn place(item: &Loop, run_id: i64, shown: bool) -> laravel::Result<(i64, i
     let heard_strangers = match previous_chat(item.id).await? {
         Some(chat_id) if item.only_changes => chats::has_strange_words(chat_id).await?,
         _ => false,
-    };
+    } || !attached.is_empty();
     let chat_id = db::query!(
         "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, model_id, web, kind, strange, heard_strangers, folder_id, apart,
            created_at, updated_at)
@@ -428,9 +515,14 @@ async fn place(item: &Loop, run_id: i64, shown: bool) -> laravel::Result<(i64, i
         .update()
         .await?;
     let question_id = chats::ask(item.user_id, chat_id, None, &client_id, &item.title).await?;
-    db::query!("UPDATE messages SET prompt = {item.prompt} WHERE id = {question_id}")
+    let prompt = [item.prompt.as_str(), filled].join("\n\n").trim_end().to_owned();
+    db::query!("UPDATE messages SET prompt = {prompt} WHERE id = {question_id}")
         .update()
         .await?;
+    // The files stay the task's: a run chat that owned them would take them away with it.
+    for &file_id in attached {
+        files::attach(question_id, file_id).await?;
+    }
 
     Ok((chat_id, question_id))
 }

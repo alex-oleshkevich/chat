@@ -5,7 +5,9 @@ import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
 import { Back } from '@/components/back';
+import { AttachmentTray, DropArea, FilePicker, useAttachments, type PickerHandle } from '@/components/chat/attachments';
 import { ModelPicker } from '@/components/chat/model-picker';
+import { missing, SkillFields } from '@/components/chat/skill-picker';
 import { Choice } from '@/components/choice';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -24,7 +26,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { dayTime, EVERY_MORNING, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import type { Loop, Model, RunStatus } from '@/types';
+import type { FileCard, Loop, Model, RunStatus, SkillField } from '@/types';
 import { cn } from 'cn';
 
 interface Ran {
@@ -42,7 +44,9 @@ interface EditProps {
     runs: Ran[];
     models: Model[];
     text: string | null;
-    skill: { uid: string; title: string; instructions: string } | null;
+    skill: { uid: string; title: string; instructions: string; fields: SkillField[] } | null;
+    /** The files the task already has. */
+    attached: FileCard[];
 }
 
 type Draft = Omit<Loop, 'uid' | 'state' | 'next_at'>;
@@ -63,6 +67,7 @@ function emptyDraft(skill: EditProps['skill']): Draft {
         cadence: EVERY_MORNING,
         timezone: TIMEZONE,
         only_changes: false,
+        filled: {},
     };
 }
 
@@ -73,7 +78,7 @@ const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item,
 const byOpenModel = (item: Loop, models: Model[]): Loop =>
     models.some((model) => model.id === item.model_id) ? item : { ...item, model_id: null };
 
-export default function EditLoop({ item, runs, models, text, skill }: EditProps) {
+export default function EditLoop({ item, runs, models, text, skill, attached }: EditProps) {
     const looksBack = usePage().url.endsWith('?tab=history');
     const [removing, setRemoving] = useState(false);
     const [begun] = useState<Draft | undefined>(() =>
@@ -82,8 +87,17 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
+    const files = useAttachments(attached);
+    const picker = useRef<PickerHandle>(null);
+    const fields = skill?.fields ?? [];
+    const takesFiles = fields.some((field) => field.kind === 'file');
+    const lacks = draft && missing(fields, draft.filled, files.files.length);
+    const unready = busy !== undefined || files.pending.length > 0 || lacks !== undefined;
     const title = item ? item.title : t('New task');
-    const isChanged = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null));
+    const isChanged =
+        draft !== undefined &&
+        (JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null)) ||
+            files.files.map((file) => file.uid).join() !== attached.map((file) => file.uid).join());
 
     async function attempt(name: string, work: () => Promise<void>) {
         setBusy(name);
@@ -115,7 +129,7 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     };
 
     async function save(on: boolean) {
-        const body = { ...draft, on };
+        const body = { ...draft, on, files: files.files.map((file) => file.uid) };
         const { uid } = item
             ? await send<{ uid: string }>('PUT', `/loops/${item.uid}`, body)
             : await send<{ uid: string }>('POST', '/loops', { ...body, skill: skill?.uid });
@@ -126,6 +140,9 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     // A task that is off stays off until its own button turns it on.
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        if (unready) {
+            return;
+        }
         const on = !item || item.state === 'on' || (event.nativeEvent as SubmitEvent).submitter?.id === 'turn-on';
         void attempt('save', async () => {
             await save(on);
@@ -148,20 +165,36 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
             {item?.state === 'stopped' && (
                 <p className="text-destructive">{t('Turned off after two failures in a row')}</p>
             )}
-            <Fields draft={draft} models={models} onChange={setDraft} />
+            <Fields draft={draft} models={models} onChange={setDraft}>
+                {skill && fields.length > 0 && (
+                    <Line label={skill.title}>
+                        <div className="flex flex-col gap-2.5">
+                            <SkillFields
+                                fields={fields}
+                                filled={draft.filled}
+                                onFill={(filled) => setDraft({ ...draft, filled })}
+                                onAttach={() => picker.current?.open()}
+                            />
+                            {takesFiles && (
+                                <>
+                                    <AttachmentTray {...files} />
+                                    <DropArea onDrop={files.add} />
+                                    <FilePicker ref={picker} onPick={files.add} />
+                                </>
+                            )}
+                        </div>
+                    </Line>
+                )}
+            </Fields>
             <div className="mt-6 flex flex-wrap items-center gap-2">
                 {item && (
-                    <Button
-                        type="submit"
-                        variant={item.state === 'on' ? 'default' : 'outline'}
-                        disabled={busy !== undefined}
-                    >
+                    <Button type="submit" variant={item.state === 'on' ? 'default' : 'outline'} disabled={unready}>
                         {busy === 'save' && <Spinner />}
                         {t('Save')}
                     </Button>
                 )}
                 {item?.state !== 'on' && (
-                    <Button id="turn-on" type="submit" disabled={busy !== undefined}>
+                    <Button id="turn-on" type="submit" disabled={unready}>
                         {busy === 'save' && !item && <Spinner />}
                         {t('Turn on')}
                     </Button>
@@ -170,7 +203,7 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
                     <Button
                         type="button"
                         variant="outline"
-                        disabled={busy !== undefined || !draft.title || !draft.prompt}
+                        disabled={unready || !draft.title || !draft.prompt}
                         onClick={rehearse}
                     >
                         {busy === 'rehearse' ? <Spinner /> : <FlaskConicalIcon />}
@@ -346,9 +379,11 @@ interface FieldsProps {
     draft: Draft;
     models: Model[];
     onChange: (draft: Draft) => void;
+    /** What the skill asks for, under the words of the task. */
+    children: ReactNode;
 }
 
-function Fields({ draft, models, onChange }: FieldsProps) {
+function Fields({ draft, models, onChange, children }: FieldsProps) {
     const { cadence } = draft;
     const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
     const repeat = (patch: Partial<Cadence>) => change({ cadence: { ...cadence, ...patch } });
@@ -377,6 +412,7 @@ function Fields({ draft, models, onChange }: FieldsProps) {
                     onChange={(event) => change({ prompt: event.target.value })}
                 />
             </Line>
+            {children}
             <Line label={t('When')}>
                 <div className="flex flex-wrap items-center gap-2">
                     <Choice

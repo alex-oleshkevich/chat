@@ -8,6 +8,7 @@ use zip::write::{SimpleFileOptions, StreamWriter, ZipWriter};
 
 use crate::actions::artifacts::Artifact;
 use crate::actions::files::{self, StoredFile};
+use crate::actions::loops;
 use crate::actions::memory::Memory;
 use crate::actions::{exports, folders, skills};
 use crate::models::{Seat, User};
@@ -159,13 +160,15 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
         let text = format!("# {}\n\n{}\n\n{}\n", skill.title, skill.about, skill.instructions);
         parcel.put("skills", &skill.title, "md", text.as_bytes()).await?;
     }
-    let loops: Vec<(String, String)> = db::query!(
-        "SELECT title, prompt FROM loops WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL ORDER BY id"
+    let loops: Vec<(String, String, String)> = db::query!(
+        "SELECT title, prompt, filled FROM loops WHERE user_id = {user_id} AND workspace_id = {workspace_id} AND deleted_at IS NULL ORDER BY id"
     )
     .select_as()
     .await?;
-    for (title, prompt) in loops {
-        let text = format!("# {title}\n\n{prompt}\n");
+    for (title, prompt, filled) in loops {
+        let filled = loops::filled_words(&serde_json::from_str(&filled)?);
+        let text = format!("# {title}\n\n{prompt}\n\n{filled}");
+        let text = format!("{}\n", text.trim_end());
         parcel.put("tasks", &title, "md", text.as_bytes()).await?;
     }
     for folder in folders::written(user_id, workspace_id).await? {

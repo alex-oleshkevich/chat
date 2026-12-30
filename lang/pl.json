@@ -1974,5 +1974,7 @@
     "“:title” did not work this time": "„:title” tym razem się nie udało",
     "“:title” is stopped after two failures": "„:title” zatrzymano po dwóch błędach",
     "Task": "Zadanie",
-    "Its results stay in your chats.": "Wyniki zostaną w czatach."
+    "Its results stay in your chats.": "Wyniki zostaną w czatach.",
+    "Fill in “:field”.": "Uzupełnij „:field”.",
+    "The fields are too long.": "Pola są zbyt długie."
 }

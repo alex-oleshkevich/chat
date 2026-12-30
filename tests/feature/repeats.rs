@@ -6,7 +6,7 @@ use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::support::{add_model, connect_model, person, settled, start_chat};
+use crate::support::{self, add_model, connect_model, person, settled, start_chat};
 
 async fn plan(app: &Application, user: &User, prompt: &str, only_changes: bool) -> String {
     let made: Value = app
@@ -894,4 +894,139 @@ async fn a_chat_becomes_a_draft_of_a_skill(app: Application) {
 
     assert_eq!(draft["fields"][0]["label"], "Shop");
     assert_eq!(draft["fields"][0]["options"], json!([]));
+}
+
+fn field(label: &str, kind: &str, required: bool) -> Value {
+    json!({ "label": label, "kind": kind, "required": required, "options": [] })
+}
+
+fn letter(fields: &[Value]) -> Value {
+    json!({ "title": "Letters", "about": "", "instructions": "write the letter", "fields": fields })
+}
+
+async fn letter_skill(app: &Application, user: &User, fields: &[Value]) -> String {
+    let made: Value = app
+        .post("/skills")
+        .acting_as(user)
+        .json(letter(fields))
+        .await
+        .assert_ok()
+        .json();
+
+    made["uid"].as_str().unwrap().to_owned()
+}
+
+fn task_of(skill: &str, filled: Value, files: &[&str]) -> Value {
+    json!({
+        "title": "Letters", "prompt": "write the letter", "web": false, "timezone": "Europe/Warsaw", "only_changes": false,
+        "cadence": { "every": "day", "time": "09:00", "weekdays": [], "month_day": 1 },
+        "on": true, "skill": skill, "filled": filled, "files": files,
+    })
+}
+
+#[laravel::test]
+async fn a_task_of_a_skill_asks_for_its_fields_and_gives_them_to_every_run(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let fields = [
+        field("Tone", "line", true),
+        field("Sample", "file", true),
+        field("Sign", "line", false),
+    ];
+    let skill = letter_skill(&app, &user, &fields).await;
+    let sample: Value = app
+        .post("/files")
+        .acting_as(&user)
+        .attach("file", Attachment::from_data(b"Dear customer".to_vec(), "sample.txt"))
+        .await
+        .assert_ok()
+        .json();
+    let sample = sample["uid"].as_str().unwrap();
+
+    for (filled, files) in [
+        (json!({}), vec![sample]),
+        (json!({ "Tone": "  " }), vec![sample]),
+        (json!({ "Tone": "warm" }), vec![]),
+    ] {
+        app.post("/loops")
+            .acting_as(&user)
+            .json(task_of(&skill, filled, &files))
+            .await
+            .assert_status(422);
+    }
+    let made: Value = app
+        .post("/loops")
+        .acting_as(&user)
+        .json(task_of(
+            &skill,
+            json!({ "Tone": "warm", "Extra": "never asked" }),
+            &[sample],
+        ))
+        .await
+        .assert_ok()
+        .json();
+    let uid = made["uid"].as_str().unwrap();
+    support::told().await;
+
+    run_due(uid).await;
+    run_due(uid).await;
+
+    assert_eq!(runs(uid).await, ["done", "done"]);
+    let heard = support::told().await;
+    assert_eq!(heard.matches("write the letter\\n\\nTone: warm").count(), 2, "{heard}");
+    assert!(heard.contains("Dear customer"), "{heard}");
+    assert!(!heard.contains("never asked"), "{heard}");
+    let owned = db::query!("SELECT count(*) FROM files WHERE chat_id IS NOT NULL")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(owned, Some(0), "a run chat must not take the file of the task with it");
+    let strange = db::query!("SELECT count(*) FROM chats WHERE kind = 'chat' AND heard_strangers")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(strange, Some(2));
+}
+
+#[laravel::test]
+async fn a_field_required_later_stops_the_task_until_it_is_filled(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let skill = letter_skill(&app, &user, &[]).await;
+    let made: Value = app
+        .post("/loops")
+        .acting_as(&user)
+        .json(task_of(&skill, json!({}), &[]))
+        .await
+        .assert_ok()
+        .json();
+    let uid = made["uid"].as_str().unwrap();
+    app.put(format!("/skills/{skill}"))
+        .acting_as(&user)
+        .json(letter(&[field("Tone", "line", true)]))
+        .await
+        .assert_ok();
+
+    let refused: Value = app
+        .post(format!("/loops/{uid}/runs"))
+        .acting_as(&user)
+        .json(json!({ "rehearsal": false }))
+        .await
+        .assert_status(409)
+        .json();
+
+    assert_eq!(refused["message"], "Fill in “Tone”.");
+    assert!(menu(&user).await.is_empty());
+    app.put(format!("/loops/{uid}"))
+        .acting_as(&user)
+        .json(task_of(&skill, json!({}), &[]))
+        .await
+        .assert_status(422);
+    app.put(format!("/loops/{uid}"))
+        .acting_as(&user)
+        .json(task_of(&skill, json!({ "Tone": "warm" }), &[]))
+        .await
+        .assert_ok();
+    run_due(uid).await;
+    assert_eq!(runs(uid).await, ["failed", "done"]);
 }
