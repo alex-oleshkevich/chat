@@ -8,7 +8,10 @@ export default function Legal({ title, text }: { title: string; text: string }) 
         <div className="min-h-(--full) bg-background">
             <Head title={title} />
             <header className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-6 gap-y-2 px-5 py-5 text-muted-foreground">
-                <Link href="/" className="me-auto text-lg font-semibold tracking-tight text-foreground">
+                <Link
+                    href="/"
+                    className="me-auto pointer-coarse:leading-10 text-lg font-semibold tracking-tight text-foreground"
+                >
                     Chat
                 </Link>
                 <LegalLinks />

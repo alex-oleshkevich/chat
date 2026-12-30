@@ -58,12 +58,14 @@ export function TemporaryActions({ uid }: { uid: string }) {
 
     return (
         <>
-            <Pill>
-                <MessageCircleDashedIcon />
-                <span className="max-sm:sr-only compact:sr-only">{t('Temporary')}</span>
-            </Pill>
-            <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={keep}>
-                {t('Keep the chat')}
+            <span className="contents pointer-coarse:@max-sm/bar:hidden">
+                <Pill>
+                    <MessageCircleDashedIcon />
+                    <span className="max-sm:sr-only compact:sr-only">{t('Temporary')}</span>
+                </Pill>
+            </span>
+            <Button variant="outline" size="sm" className="pointer-coarse:h-11 pointer-coarse:shrink" onClick={keep}>
+                <span className="truncate">{t('Keep the chat')}</span>
             </Button>
             <IconButton label={t('Delete now')} className="pointer-coarse:size-11" onClick={remove}>
                 <Trash2Icon />

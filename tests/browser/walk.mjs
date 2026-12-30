@@ -1641,6 +1641,60 @@ await step('touch', async () => {
         await on.context().close();
     }
 
+    // The admin area and what stands before the sign-in.
+    const stranger = await browser.newContext();
+    for (const [name, who, places] of [
+        [
+            'admin',
+            office.context(),
+            [
+                '',
+                '/accounts',
+                '/plans',
+                '/profit',
+                '/spending',
+                '/models',
+                '/cards',
+                '/connections',
+                '/services',
+                '/staff',
+            ],
+        ],
+        ['stranger', stranger, ['', '/login', '/register', '/legal/privacy']],
+    ]) {
+        for (const [width, height] of [
+            [320, 568],
+            [844, 390],
+            [820, 1180],
+        ]) {
+            const on = await onTouch(width, height, who);
+            const devtools = await on.context().newCDPSession(on);
+            const side = width === 844 ? 59 : 0;
+            await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: side, right: side } });
+            for (const place of places) {
+                await on.goto(`${base}${name === 'admin' ? '/admin' : ''}${place}`);
+                await on.getByRole('heading').first().waitFor();
+                await shot(`touch-${name}-${width}${place.replaceAll('/', '-')}`, on);
+                const covered = await on.evaluate(underCamera, { side });
+                const found = [
+                    ...(await on.evaluate(cutOff)),
+                    ...(await on.evaluate(misfits)),
+                    ...covered.map((what) => `under the camera: ${what}`),
+                ];
+                problems.push(...found.map((what) => `touch ${name} ${width} ${place}: ${what}`));
+            }
+            if (name === 'admin' && width === 844) {
+                await on.setViewportSize({ width: 568, height: 240 });
+                await on.getByRole('button', { name: 'Menu' }).click();
+                await on.getByRole('dialog').getByRole('button', { name: 'Sign out' }).waitFor();
+                const lost = await on.evaluate(misfits, '[role=dialog]');
+                problems.push(...lost.map((what) => `touch admin drawer: ${what}`));
+            }
+            await on.context().close();
+        }
+    }
+    await stranger.close();
+
     const cards = await onTouch(390, 844, office.context());
     await cards.goto(`${base}/admin/cards`);
     await cards.getByText('Work in rounds').waitFor();
@@ -1856,6 +1910,10 @@ await step('turned', async () => {
     await on.waitForFunction(isSeen);
     await shot('turned-photo-480', on);
     problems.push(...(await on.evaluate(misfits)).map((what) => `turned photo-480: ${what}`));
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 44, bottom: 21 } });
+    await on.getByRole('button', { name: 'Closer' }).click();
+    await shot('turned-photo-480-notch', on);
+    problems.push(...(await on.evaluate(misfits, 'main')).map((what) => `turned photo-480-notch: ${what}`));
     await on.context().close();
 });
 

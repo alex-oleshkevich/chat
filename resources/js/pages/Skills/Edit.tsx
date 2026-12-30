@@ -100,7 +100,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                         {item.mine && (
                             <Button variant="outline" size="sm" onClick={() => setSharing(true)}>
                                 <Share2Icon />
-                                <span className="max-md:sr-only">{t('Share')}</span>
+                                <span className="max-md:sr-only compact:sr-only">{t('Share')}</span>
                             </Button>
                         )}
                         <Button
@@ -110,7 +110,7 @@ export default function EditSkill({ item, versions, chat_uid, may_change }: Edit
                             render={<Link href={`/loops/new?skill=${item.uid}`} />}
                         >
                             <RepeatIcon />
-                            <span className="max-md:sr-only">{t('By schedule')}</span>
+                            <span className="max-md:sr-only compact:sr-only">{t('By schedule')}</span>
                         </Button>
                         <Button size="sm" nativeButton={false} render={<Link href={`/?skill=${item.uid}`} />}>
                             {t('Use')}

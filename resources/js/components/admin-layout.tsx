@@ -46,7 +46,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     const path = url.split('?')[0];
 
     const menu = (
-        <div className="flex h-full flex-col gap-5 px-3 pt-4 pb-3">
+        <div className="flex h-full flex-col gap-5 px-3 pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-coarse:overflow-y-auto">
             <p className="flex items-center gap-2.5 px-2 font-semibold tracking-tight">
                 <img src="/favicon.svg" alt="" width={24} height={24} className="rounded-md dark:invert" />
                 {props.name}

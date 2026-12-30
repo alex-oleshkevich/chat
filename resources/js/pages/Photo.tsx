@@ -717,7 +717,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
             <div
                 role="group"
                 aria-label={t('Zoom')}
-                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift"
+                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift pointer-coarse:@max-[9rem]:end-1"
             >
                 <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
                     <MinusIcon />
@@ -733,7 +733,12 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                 >
                     <PlusIcon />
                 </IconButton>
-                <IconButton label={t('The whole picture')} size="icon-xs" onClick={() => setZoom(1)}>
+                <IconButton
+                    label={t('The whole picture')}
+                    size="icon-xs"
+                    className="pointer-coarse:@max-[9rem]:hidden"
+                    onClick={() => setZoom(1)}
+                >
                     <ScanIcon />
                 </IconButton>
             </div>

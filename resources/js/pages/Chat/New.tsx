@@ -150,7 +150,11 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
             <Bar>
                 {folders.length > 0 && (
                     <DropdownMenu>
-                        <DropdownMenuTrigger render={<Button variant="ghost" size="sm" className="-ms-2 max-w-60" />}>
+                        <DropdownMenuTrigger
+                            render={
+                                <Button variant="ghost" size="sm" className="-ms-2 max-w-60 pointer-coarse:shrink" />
+                            }
+                        >
                             <FolderIcon />
                             <span className="truncate">{folder?.name ?? t('No folder')}</span>
                             <ChevronDownIcon />
