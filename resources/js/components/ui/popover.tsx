@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
+import { PAGE } from '@/lib/page';
 import { cn } from 'cn';
 
 function Popover({ ...props }: PopoverPrimitive.Root.Props) {
@@ -29,6 +30,7 @@ function PopoverContent({
                 side={side}
                 sideOffset={sideOffset}
                 className="isolate z-50"
+                collisionBoundary={PAGE}
             >
                 <PopoverPrimitive.Popup
                     data-slot="popover-content"

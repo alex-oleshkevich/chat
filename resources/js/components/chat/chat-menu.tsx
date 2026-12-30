@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { Link, router, usePage } from '@inertiajs/react';
 import {
     ArchiveIcon,
+    CornerUpLeftIcon,
     FileDownIcon,
     FolderIcon,
     FolderPlusIcon,
@@ -32,8 +33,12 @@ import { Input } from '@/components/ui/input';
 import { archiveChat, moveChat, patchChat, removeChat } from '@/lib/chat-actions';
 import { t } from '@/lib/i18n';
 import type { ChatItem } from '@/types';
+import type { Origin } from '@/components/chat/fork';
 
-export type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' | 'mine'>;
+export type MenuChat = Pick<ChatItem, 'uid' | 'title' | 'folder_id' | 'pinned' | 'mine'> & {
+    /** Where it was started from: on a phone there is no place for it above the chat. */
+    origin?: Origin;
+};
 
 export const chatMenu = Menu.createHandle<MenuChat>();
 
@@ -55,6 +60,17 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: (chat: MenuChat) => voi
             <DropdownMenu handle={chatMenu}>
                 {({ payload: chat }: { payload: MenuChat | undefined }) => (
                     <DropdownMenuContent align="end" className="w-52">
+                        {chat?.origin?.uid && (
+                            <DropdownMenuItem
+                                className="sm:hidden"
+                                onClick={() => router.visit(`/c/${chat.origin?.uid}?at=${chat.origin?.message_id}`)}
+                            >
+                                <CornerUpLeftIcon />
+                                <span className="truncate">
+                                    {t('Back to :chat', { chat: chat.origin.title ?? '' })}
+                                </span>
+                            </DropdownMenuItem>
+                        )}
                         {chat && !chat.mine && (
                             <DropdownMenuItem onClick={() => router.visit(`/c/${chat.uid}?share=true`)}>
                                 <UsersIcon />

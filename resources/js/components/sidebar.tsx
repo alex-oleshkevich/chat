@@ -104,7 +104,7 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                     <PlusIcon className="size-4" />
                 </Link>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col gap-3.5 low:-mx-1 low:overflow-y-auto low:overscroll-contain low:px-1">
+            <div className="flex min-h-0 flex-1 flex-col -mx-1 gap-3.5 px-1 low:overflow-y-auto low:overscroll-contain">
                 <button
                     type="button"
                     className="flex h-9 shrink-0 items-center gap-2.5 rounded-lg bg-card ps-2.5 pe-2 text-muted-foreground shadow-lift pointer-coarse:h-11"

@@ -732,6 +732,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                             folder_id: folder?.id ?? null,
                             pinned: listed?.pinned ?? false,
                             mine: chat.role === 'owner',
+                            origin: origin ?? undefined,
                         }}
                         render={
                             <IconButton label={t('Chat menu')} className="pointer-coarse:size-11">

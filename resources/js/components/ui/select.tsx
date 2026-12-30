@@ -1,5 +1,6 @@
 import * as React from 'react';
 import { Select as SelectPrimitive } from '@base-ui/react/select';
+import { PAGE } from '@/lib/page';
 import { cn } from 'cn';
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from 'lucide-react';
 
@@ -61,6 +62,7 @@ function SelectContent({
                 alignOffset={alignOffset}
                 alignItemWithTrigger={alignItemWithTrigger}
                 className="isolate z-50"
+                collisionBoundary={PAGE}
             >
                 <SelectPrimitive.Popup
                     data-slot="select-content"

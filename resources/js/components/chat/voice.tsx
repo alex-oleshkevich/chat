@@ -113,7 +113,7 @@ export function DictateButton({ draftKey, onWords }: DictateButtonProps) {
                     onClick={() => void handle.write(kept)}
                 >
                     <MicIcon />
-                    {t('Write it down')}
+                    <span className="@max-sm:sr-only">{t('Write it down')}</span>
                 </Button>
                 <IconButton
                     type="button"

@@ -1735,7 +1735,8 @@ await step('turned', async () => {
     const reached = async (name, within) => {
         await on.locator(within).first().waitFor();
         await shot(`turned-${name}`, on);
-        const lost = await on.evaluate(misfits, within);
+        const covered = await on.evaluate(underCamera, notch);
+        const lost = [...(await on.evaluate(misfits, within)), ...covered.map((what) => `under the camera: ${what}`)];
         problems.push(...lost.map((what) => `turned ${name}: ${what}`));
         await on.keyboard.press('Escape');
         await on.locator(within).first().waitFor({ state: 'hidden' });
@@ -1746,6 +1747,10 @@ await step('turned', async () => {
     await reached('chats', '[role=dialog]');
     await on.keyboard.press('Control+k');
     await reached('search', '[role=dialog]');
+    const message = on.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('/');
+    await reached('skills-new', '[role=listbox]');
+    await message.fill('');
     await on.goto(fair);
     await on.getByRole('button', { name: /^Model:/ }).click();
     await reached('models', '[data-slot=popover-content]');
@@ -1753,7 +1758,6 @@ await step('turned', async () => {
     await reached('more', menu);
     await on.getByRole('button', { name: 'Chat menu' }).click();
     await reached('chat-menu', menu);
-    const message = on.getByRole('textbox', { name: 'Message', exact: true });
     await message.fill('/');
     await reached('skills', '[role=listbox]');
     await message.fill('');
@@ -1770,6 +1774,12 @@ await step('turned', async () => {
     await shot('turned-settings-736', on);
     const lost = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
     problems.push(...lost.map((what) => `turned settings-736: ${what}`));
+
+    await on.setViewportSize({ width: 480, height: 320 });
+    await on.goto(base + cup);
+    await on.waitForFunction(isSeen);
+    await shot('turned-photo-480', on);
+    problems.push(...(await on.evaluate(misfits)).map((what) => `turned photo-480: ${what}`));
     await on.context().close();
 });
 

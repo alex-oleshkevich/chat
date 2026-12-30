@@ -12,7 +12,7 @@ import type { Skill, SkillField } from '@/types';
 import { cn } from 'cn';
 
 const SHOWN = 6;
-const LEAST_HEIGHT = 96;
+const LEAST_HEIGHT = 60;
 
 let known: Promise<Skill[]> | undefined;
 
@@ -41,11 +41,24 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
     const [active, setActive] = useState(0);
     const box = useRef<HTMLDivElement>(null);
     useLayoutEffect(() => {
-        const form = box.current?.parentElement?.getBoundingClientRect();
-        if (form) {
-            const room = side === 'above' ? form.top : innerHeight - form.bottom;
-            box.current!.style.maxHeight = `${Math.max(LEAST_HEIGHT, room - 16)}px`;
+        const form = box.current?.parentElement;
+        if (!form) {
+            return;
         }
+        let around = form.parentElement;
+        while (around && getComputedStyle(around).overflowY === 'visible') {
+            around = around.parentElement;
+        }
+        const fit = () => {
+            const { top, bottom } = form.getBoundingClientRect();
+            const edge = around?.getBoundingClientRect();
+            const room = side === 'above' ? top - (edge?.top ?? 0) : (edge?.bottom ?? innerHeight) - bottom;
+            box.current!.style.maxHeight = `${Math.max(LEAST_HEIGHT, room - 16)}px`;
+        };
+        fit();
+        addEventListener('resize', fit);
+
+        return () => removeEventListener('resize', fit);
     });
     useEffect(() => {
         void loadSkills().then(setSkills);

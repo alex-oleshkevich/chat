@@ -38,14 +38,14 @@
 @custom-variant dark (&:is(.dark *));
 /* The tools of an editor stand beside the work on a wide screen, and where there is no height for them under it. */
 @custom-variant beside {
-    @media (width >= 64rem), (width >= 32rem) and (height < 42rem) {
+    @media (width >= 64rem), (width >= 30rem) and (height < 42rem) {
         @slot;
     }
 }
 
 /* A small phone, less the bars of its browser. */
 @custom-variant low {
-    @media (height < 22rem), (width < 32rem) and (height < 38rem) {
+    @media (height < 22rem), (width < 30rem) and (height < 38rem) {
         @slot;
     }
 }
