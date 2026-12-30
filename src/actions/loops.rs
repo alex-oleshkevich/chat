@@ -503,7 +503,11 @@ async fn fields_for_run(user: &User, seat: &Seat, item: &Loop) -> laravel::Resul
             .iter()
             .filter_map(|uid| own.iter().find(|file| &file.uid == uid))
             .collect();
-        let names: Vec<&str> = chosen.iter().map(|file| file.name.as_str()).collect();
+        // Two fields may hold files of one name, and the model knows each file by its id.
+        let names: Vec<String> = chosen
+            .iter()
+            .map(|file| format!("{} (file {})", file.name, file.uid))
+            .collect();
         filled.insert(label.clone(), names.join(", "));
         attached.extend(chosen.iter().map(|file| file.id));
     }
