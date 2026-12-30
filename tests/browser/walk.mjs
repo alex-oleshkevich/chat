@@ -222,7 +222,7 @@ await step('admin', async () => {
     await office.getByText('Listening…').waitFor();
     await office.getByText('0:01').waitFor();
     await office.getByRole('button', { name: 'Stop' }).click();
-    await office.getByRole('button', { name: 'Write it down' }).click();
+    await office.getByRole('button', { name: 'Recognize' }).click();
     await office.getByText('What do we take to the fair?').waitFor();
     await check('admin-trial', office);
     await office.keyboard.press('Escape');
