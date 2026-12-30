@@ -1932,8 +1932,14 @@ async function misfits(within = 'body') {
             inWords ||
             isAside ||
             !element.closest(within) ||
-            !element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })
+            !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
         ) {
+            continue;
+        }
+        // The browser skips a card outside of the screen until it is scrolled to.
+        element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+        if (!element.checkVisibility({ contentVisibilityAuto: true })) {
             continue;
         }
         const isWider = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2;
@@ -1941,8 +1947,6 @@ async function misfits(within = 'body') {
             wrong.push(`words come out of ${named(element)}`);
         }
         const target = element.closest('label') ?? element;
-        element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-        await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
         const { left, top, width, height } = element.getBoundingClientRect();
         if (width < 2 || height < 2) {
             continue;

@@ -95,6 +95,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     };
     /** The start follows the pointer too, so what stands after the clip stays where it is. */
     const pushed = grip?.what === 'from' ? (clips[grip.index].from - grip.clip.from) * grip.own : 0;
+    const pushedFrom = grip ? lengthOf(clips.slice(0, grip.index)) : 0;
     const line = placeOf(at) + pushed;
 
     useLayoutEffect(() => {
@@ -168,7 +169,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                         <span
                             key={index}
                             className="absolute bottom-1 border-s ps-1 leading-4"
-                            style={{ left: placeOf(index * step) }}
+                            style={{ left: placeOf(index * step) + (index * step >= pushedFrom ? pushed : 0) }}
                         >
                             {time(index * step).replace(/\.0$/, '')}
                         </span>
