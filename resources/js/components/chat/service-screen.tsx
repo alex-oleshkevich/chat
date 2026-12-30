@@ -173,7 +173,7 @@ export default function ServiceScreen({ link, base }: { link: ScreenLink; base: 
                 {t(':name has its own screen here.', { name: link.connection })}
                 <button
                     type="button"
-                    className="font-medium text-brand pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+                    className="shrink-0 font-medium text-brand pointer-coarse:min-h-10 pointer-coarse:min-w-10"
                     onClick={() => setMode('screen')}
                 >
                     {t('Show it')}

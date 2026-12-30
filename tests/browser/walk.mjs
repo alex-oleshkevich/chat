@@ -1775,6 +1775,10 @@ async function misfits(within = 'body') {
         ) {
             continue;
         }
+        const isWider = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 2;
+        if (isWider && element.innerText.trim() && getComputedStyle(element).overflowX === 'visible') {
+            wrong.push(`words come out of ${named(element)}`);
+        }
         const target = element.closest('label') ?? element;
         element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));

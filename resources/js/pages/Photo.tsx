@@ -627,9 +627,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
     const box = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [room, setRoom] = useState({ width: 0, height: 0 });
-    // The buttons of the zoom stand below the picture, or they would lie over a corner of the crop.
-    const lifted = cropping && touch.matches;
-    const margin = lifted ? 40 : MARGIN;
+    const margin = touch.matches ? 40 : MARGIN;
     const shape = cropping ? whole(image, look) : outcome(image, look);
     const [zoom, setZoom] = useState(1);
     const fits = Math.max(0, Math.min((room.width - margin) / shape.width, (room.height - margin) / shape.height));
@@ -671,9 +669,13 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
         <>
             <div
                 ref={box}
-                className={cn('absolute inset-0 grid overflow-auto [scrollbar-width:thin]', lifted && 'bottom-14')}
+                // For a finger the buttons of the zoom stand below the picture, or they would lie over its corners.
+                className={cn(
+                    'absolute inset-0 grid overflow-auto [scrollbar-width:thin]',
+                    touch.matches && 'bottom-14',
+                )}
             >
-                <div className={cn('m-auto', lifted ? 'p-5' : 'p-8')}>
+                <div className={cn('m-auto', touch.matches ? 'p-5' : 'p-8')}>
                     {cropping ? (
                         <ReactCrop
                             key={look.turns}

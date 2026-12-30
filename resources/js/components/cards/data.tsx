@@ -245,7 +245,7 @@ export function Products({ title, currency, items }: Cards['products']) {
             {view === 'list' ? (
                 <>
                     {items.length > 2 && (
-                        <div className="flex gap-4 px-5 pb-1 text-[13px]">
+                        <div className="flex flex-wrap gap-x-4 px-5 pb-1 text-[13px]">
                             {(
                                 [
                                     ['given', t('Advised')],
@@ -257,7 +257,7 @@ export function Products({ title, currency, items }: Cards['products']) {
                                     key={key}
                                     type="button"
                                     aria-pressed={order === key}
-                                    className="min-h-7 text-muted-foreground hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+                                    className="min-h-7 shrink-0 text-muted-foreground hover:text-foreground aria-pressed:font-medium aria-pressed:text-foreground pointer-coarse:min-h-10 pointer-coarse:min-w-10"
                                     onClick={() => setOrder(key)}
                                 >
                                     {name}

@@ -29,14 +29,14 @@ export function Segments<T extends string>({
                     aria-pressed={value === key}
                     aria-disabled={faint.includes(key) || undefined}
                     className={cn(
-                        'h-8 rounded-[10px] px-3 whitespace-nowrap text-muted-foreground pointer-coarse:h-10 pointer-coarse:min-w-10',
+                        'h-8 rounded-[10px] px-3 whitespace-nowrap text-muted-foreground pointer-coarse:h-10',
                         wide && 'flex-1',
                         value === key && 'bg-card font-medium text-foreground shadow-lift',
                         faint.includes(key) && 'opacity-50',
                     )}
                     onClick={() => onChange(key)}
                 >
-                    {name}
+                    <span className="inline-block pointer-coarse:min-w-4">{name}</span>
                 </button>
             ))}
         </div>
