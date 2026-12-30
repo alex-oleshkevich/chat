@@ -1,11 +1,11 @@
 import { Head, router } from '@inertiajs/react';
-import { PlusIcon, RefreshCwIcon } from 'lucide-react';
+import { PencilIcon, PlusIcon, RefreshCwIcon, UsersIcon } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 
 import { Sectioned } from '@/components/section-nav';
 import { useMySections } from '@/components/sections';
-import { ServiceGroup, ServiceGroups, ServiceSearch } from '@/components/service-groups';
+import { ServiceGroups, ServiceSearch } from '@/components/service-groups';
 import { ServiceLogo } from '@/components/service-logo';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -80,20 +80,57 @@ async function attempt(work: Promise<unknown>) {
     }
 }
 
+interface Service {
+    key: string;
+    /** Missing when the service is not in our list or is not offered any more. */
+    offer?: Offer;
+    accounts: Connection[];
+}
+
+function addressOf({ url }: { url: string }) {
+    return new URL(url).href;
+}
+
+function servicesOf(items: Connection[], catalog: Offer[]): Service[] {
+    const keyOf = (item: Connection) => `${item.listed ? 'ours' : 'own'} ${addressOf(item)}`;
+
+    return [...new Set(items.map(keyOf))].map((key) => ({
+        key,
+        offer: catalog.find((offer) => key === `ours ${addressOf(offer)}`),
+        accounts: items.filter((item) => keyOf(item) === key),
+    }));
+}
+
+function freeName(name: string, items: Connection[]) {
+    const taken = new Set(items.map((item) => item.name.toLowerCase()));
+    let number = 2;
+    while (taken.has(`${name} ${number}`.toLowerCase())) {
+        number += 1;
+    }
+
+    return `${name} ${number}`;
+}
+
 export default function Connections({ items, open, problem, catalog, may_share }: Props) {
-    const [adding, setAdding] = useState(false);
-    const [shown, setShown] = useState(open !== null);
     const [words, setWords] = useState('');
+    const [adding, setAdding] = useState(false);
+    const [more, setMore] = useState<Offer>();
+    const [shown, setShown] = useState(open !== null);
     const wide = useWide();
     const wanted = words.trim().toLowerCase();
-    const found = items.filter((item) => item.name.toLowerCase().includes(wanted));
-    const known = new Set(items.map((item) => new URL(item.url).href));
+    const services = servicesOf(items, catalog);
+    const known = new Set(items.filter(({ listed }) => listed).map(addressOf));
+
+    function show(uid: string) {
+        setShown(true);
+        router.visit(`/connections?open=${uid}`, { only: ['open'], preserveState: true, preserveScroll: true });
+    }
 
     return (
         <>
             <Head title={t('Connections')} />
             <Sectioned title={t('Settings')} sections={useMySections()}>
-                <div className="max-w-3xl">
+                <div className="max-w-3xl pt-1">
                     {problem && (
                         <Alert variant="destructive" className="mb-4">
                             <AlertDescription>
@@ -101,38 +138,28 @@ export default function Connections({ items, open, problem, catalog, may_share }
                             </AlertDescription>
                         </Alert>
                     )}
-                    <div className="mb-6 flex items-center justify-between gap-3">
-                        <ServiceSearch words={words} onChange={setWords} />
-                        <Button variant="outline" onClick={() => setAdding(true)}>
-                            <PlusIcon />
-                            {t('Your own')}
-                        </Button>
-                    </div>
-                    {[
-                        { title: t('Sign-in is needed'), rows: found.filter(({ status }) => status === 'login') },
-                        { title: t('Connected'), rows: found.filter(({ status }) => status !== 'login') },
-                    ].map(
-                        ({ title, rows }) =>
-                            rows.length > 0 && (
-                                <ServiceGroup key={title} name={title}>
-                                    {rows.map((item) => (
-                                        <Row
-                                            key={item.uid}
-                                            item={item}
-                                            onOpen={() => {
-                                                setShown(true);
-                                                router.visit(`/connections?open=${item.uid}`, {
-                                                    only: ['open'],
-                                                    preserveState: true,
-                                                    preserveScroll: true,
-                                                });
-                                            }}
-                                        />
-                                    ))}
-                                </ServiceGroup>
-                            ),
-                    )}
-                    <Catalog offers={catalog.filter((offer) => !known.has(new URL(offer.url).href))} words={words} />
+                    <ServiceSearch className="mb-4 sm:w-full" words={words} onChange={setWords} />
+                    <ul className="mb-6 divide-y empty:hidden">
+                        {services
+                            .filter(({ offer, accounts }) =>
+                                [offer?.name, ...accounts.map((item) => item.name)]
+                                    .join(' ')
+                                    .toLowerCase()
+                                    .includes(wanted),
+                            )
+                            .map((service) => (
+                                <Connected key={service.key} service={service} onOpen={show} onMore={setMore} />
+                            ))}
+                    </ul>
+                    <Catalog offers={catalog.filter((offer) => !known.has(addressOf(offer)))} words={words} />
+                    <ul className="grid gap-x-8 sm:grid-cols-2">
+                        <Addable
+                            name={t('Your own service')}
+                            icon=""
+                            about={t('By address')}
+                            onAdd={() => setAdding(true)}
+                        />
+                    </ul>
                 </div>
             </Sectioned>
             <Sheet open={shown && open !== null} onOpenChange={setShown}>
@@ -148,32 +175,111 @@ export default function Connections({ items, open, problem, catalog, may_share }
                 </SheetContent>
             </Sheet>
             {adding && <AddOwn onClose={() => setAdding(false)} />}
+            {more && (
+                <NameDialog
+                    title={t('Another :name', { name: more.name })}
+                    name={freeName(more.name, items)}
+                    action={t('Sign in to :name', { name: more.name })}
+                    onSubmit={(name) => connect({ name, url: more.url, icon: more.icon, auth: 'oauth' })}
+                    onClose={() => setMore(undefined)}
+                />
+            )}
         </>
     );
 }
 
-const ROW = '-mx-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-start hover:bg-muted';
+interface ConnectedProps {
+    service: Service;
+    onOpen: (uid: string) => void;
+    onMore: (offer: Offer) => void;
+}
 
-function Row({ item, onOpen }: { item: Connection; onOpen: () => void }) {
+function Connected({ service, onOpen, onMore }: ConnectedProps) {
+    const { offer, accounts } = service;
+    const [first] = accounts;
+    const nested = accounts.length > 1;
+    const face = (
+        <>
+            <ServiceLogo icon={first.icon} logo={first.logo} />
+            <span className="min-w-0 truncate font-medium">
+                {nested ? (offer?.name ?? new URL(first.url).host) : first.name}
+            </span>
+            {!nested && <Owner item={first} />}
+        </>
+    );
+
     return (
-        <li className="flex items-center gap-3">
-            <button type="button" className={ROW} onClick={onOpen}>
-                <ServiceLogo icon={item.icon} logo={item.logo} />
-                <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{item.name}</span>
-                    {!item.mine && (
-                        <span className="block truncate text-[13px] text-muted-foreground">
-                            {t('Connected by :name for everyone', { name: item.owner })}
-                        </span>
+        <li className="py-2">
+            <div className="flex items-center gap-2">
+                {nested ? (
+                    <h2 className="flex min-w-0 flex-1 items-center gap-3">{face}</h2>
+                ) : (
+                    <button
+                        type="button"
+                        className={cn(ACCOUNT, 'gap-3 rounded-xl pointer-coarse:min-h-11')}
+                        onClick={() => onOpen(first.uid)}
+                    >
+                        {face}
+                    </button>
+                )}
+                {!nested && <State item={first} />}
+                {offer &&
+                    accounts.some(({ auth, status, mine }) => auth === 'oauth' && !(mine && status === 'login')) && (
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-muted-foreground"
+                            onClick={() => onMore(offer)}
+                        >
+                            <PlusIcon />
+                            <span className="max-md:sr-only">{t('Add another')}</span>
+                            <span className="sr-only">{offer.name}</span>
+                        </Button>
                     )}
-                </span>
-            </button>
-            {item.status === 'login' && item.mine && item.auth !== 'key' && <SignIn uid={item.uid} />}
-            {item.status === 'login' && item.mine && item.auth === 'key' && (
-                <Pill tone="fail">{t('The key does not work')}</Pill>
+            </div>
+            {nested && (
+                <ul className="ms-[15px] mt-1.5 border-s-2 ps-[27px]">
+                    {accounts.map((item) => (
+                        <li key={item.uid} className="flex min-h-10 items-center gap-2 pointer-coarse:min-h-12">
+                            <button
+                                type="button"
+                                className={cn(ACCOUNT, 'h-9 gap-3 rounded-lg px-2 -ms-2 pointer-coarse:h-11')}
+                                onClick={() => onOpen(item.uid)}
+                            >
+                                <span className="truncate">{item.name}</span>
+                                <Owner item={item} />
+                            </button>
+                            <State item={item} />
+                        </li>
+                    ))}
+                </ul>
             )}
-            {item.status === 'down' && <Pill tone="fail">{t('Does not answer')}</Pill>}
         </li>
+    );
+}
+
+const ACCOUNT = 'flex min-w-0 flex-1 items-center text-start hover:bg-muted';
+
+function Owner({ item }: { item: Connection }) {
+    return !item.mine && <span className="truncate text-[13px] text-muted-foreground">{item.owner}</span>;
+}
+
+function State({ item }: { item: Connection }) {
+    if (item.status === 'login' && item.mine) {
+        return item.auth === 'key' ? <Pill tone="fail">{t('The key does not work')}</Pill> : <SignIn uid={item.uid} />;
+    }
+    if (item.status !== 'ok') {
+        return <Pill tone="fail">{item.status === 'login' ? t('Sign-in is needed') : t('Does not answer')}</Pill>;
+    }
+
+    return (
+        item.shared &&
+        item.mine && (
+            <Pill>
+                <UsersIcon />
+                {t('For everyone')}
+            </Pill>
+        )
     );
 }
 
@@ -191,7 +297,7 @@ function SignIn({ uid }: { uid: string }) {
     }
 
     return (
-        <Button disabled={busy} onClick={go}>
+        <Button size="sm" disabled={busy} onClick={go}>
             {busy && <Spinner />}
             {t('Sign in')}
         </Button>
@@ -212,32 +318,109 @@ function Catalog({ offers, words }: { offers: Offer[]; words: string }) {
     }
 
     return (
-        <ServiceGroups offers={offers} words={words}>
+        <ServiceGroups offers={offers} words={words} quiet>
             {(offer) => (
-                <li key={offer.url} className="flex">
-                    <button
-                        type="button"
-                        className={ROW}
-                        aria-label={t('Add :name', { name: offer.name })}
-                        disabled={busy !== undefined}
-                        onClick={() => add(offer)}
-                    >
-                        <ServiceLogo icon={offer.icon} logo={offer.logo} />
-                        <span className="min-w-0 flex-1">
-                            <span className="block truncate font-medium">{offer.name}</span>
-                            <span className="block truncate text-[13px] text-muted-foreground">{t(offer.about)}</span>
-                        </span>
-                        {busy === offer.url ? <Spinner /> : <PlusIcon className="size-4 text-muted-foreground" />}
-                    </button>
-                </li>
+                <Addable
+                    key={offer.url}
+                    {...offer}
+                    about={t(offer.about)}
+                    busy={busy === offer.url}
+                    disabled={busy !== undefined}
+                    onAdd={() => add(offer)}
+                />
             )}
         </ServiceGroups>
+    );
+}
+
+interface AddableProps {
+    name: string;
+    icon: string;
+    logo?: string;
+    about: string;
+    busy?: boolean;
+    disabled?: boolean;
+    onAdd: () => void;
+}
+
+function Addable({ name, icon, logo, about, busy, disabled, onAdd }: AddableProps) {
+    return (
+        <li className="flex items-center gap-3 py-2">
+            <ServiceLogo icon={icon} logo={logo} />
+            <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{name}</span>
+                <span className="block truncate text-[13px] text-muted-foreground">{about}</span>
+            </span>
+            <Button
+                variant="outline"
+                size="sm"
+                aria-label={t('Add :name', { name })}
+                disabled={disabled}
+                onClick={onAdd}
+            >
+                {busy && <Spinner />}
+                {t('Add')}
+            </Button>
+        </li>
+    );
+}
+
+interface NameDialogProps {
+    title: string;
+    name: string;
+    action: string;
+    onSubmit: (name: string) => Promise<unknown>;
+    onClose: () => void;
+}
+
+function NameDialog({ title, name: first, action, onSubmit, onClose }: NameDialogProps) {
+    const [name, setName] = useState(first);
+    const [busy, setBusy] = useState(false);
+
+    async function submit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault();
+        setBusy(true);
+        try {
+            await onSubmit(name);
+        } catch (error) {
+            setBusy(false);
+            toast.error(reason(error));
+        }
+    }
+
+    return (
+        <Dialog open onOpenChange={(open) => !open && onClose()}>
+            <DialogContent>
+                <form className="flex flex-col gap-5" onSubmit={submit}>
+                    <DialogHeader>
+                        <DialogTitle>{title}</DialogTitle>
+                    </DialogHeader>
+                    <Input
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        required
+                        pattern=".*\S.*"
+                        maxLength={60}
+                        aria-label={t('Name')}
+                        autoFocus
+                        onFocus={(event) => event.target.select()}
+                    />
+                    <DialogFooter>
+                        <Button type="submit" disabled={busy}>
+                            {busy && <Spinner />}
+                            {action}
+                        </Button>
+                    </DialogFooter>
+                </form>
+            </DialogContent>
+        </Dialog>
     );
 }
 
 function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
     const { connection, host, actions, calls } = opened;
     const [leaving, setLeaving] = useState(false);
+    const [renaming, setRenaming] = useState(false);
     const [all, setAll] = useState(false);
     const base = `/connections/${connection.uid}`;
     const visible = all ? actions : actions.slice(0, 12);
@@ -253,25 +436,33 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
                         {host}
                         {connection.checked_at && `, ${t('checked :when', { when: shortDate(connection.checked_at) })}`}
                     </p>
+                    {!connection.mine && (
+                        <p className="truncate text-[13px] text-muted-foreground">
+                            {t('Connected by :name for everyone', { name: connection.owner })}
+                        </p>
+                    )}
                     {connection.problem && (
                         <p className="mt-1 text-[13px] wrap-anywhere text-destructive">{connection.problem}</p>
                     )}
                 </div>
                 {connection.mine && (
-                    <IconButton
-                        label={t('Check now')}
-                        className="-mt-3"
-                        onClick={() => attempt(send('POST', `${base}/check`))}
-                    >
-                        <RefreshCwIcon />
-                    </IconButton>
+                    <div className="-mt-3 flex">
+                        <IconButton label={t('Rename')} onClick={() => setRenaming(true)}>
+                            <PencilIcon />
+                        </IconButton>
+                        <IconButton label={t('Check now')} onClick={() => attempt(send('POST', `${base}/check`))}>
+                            <RefreshCwIcon />
+                        </IconButton>
+                    </div>
                 )}
             </header>
             {connection.mine && connection.auth === 'key' && (
                 <Key uid={connection.uid} broken={connection.status === 'login'} />
             )}
             {connection.status === 'login' && connection.mine && connection.auth !== 'key' && (
-                <SignIn uid={connection.uid} />
+                <div>
+                    <SignIn uid={connection.uid} />
+                </div>
             )}
             {actions.length > 0 && (
                 <section>
@@ -373,6 +564,19 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
                 >
                     {t('Disconnect and forget the access')}
                 </Button>
+            )}
+            {renaming && (
+                <NameDialog
+                    title={t('Rename')}
+                    name={connection.name}
+                    action={t('Save')}
+                    onSubmit={async (name) => {
+                        await send('PATCH', base, { name });
+                        setRenaming(false);
+                        router.reload();
+                    }}
+                    onClose={() => setRenaming(false)}
+                />
             )}
             <Confirm
                 open={leaving}

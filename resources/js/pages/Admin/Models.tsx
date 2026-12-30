@@ -789,7 +789,10 @@ function ModelRow({ model, busy }: { model: Model; busy: boolean }) {
                             {
                                 preserveScroll: true,
                                 preserveState: true,
-                                onError: (errors) => toast.error(errors.open),
+                                onError: (errors) => {
+                                    toast.error(errors.open);
+                                    router.reload();
+                                },
                             },
                         )
                 }
