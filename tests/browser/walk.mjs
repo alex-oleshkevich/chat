@@ -1858,6 +1858,8 @@ await step('turned', async () => {
     await on.getByRole('menuitem', { name: 'Skills', exact: true }).click();
     await reached('skills-again', '[role=listbox]');
     await on.getByRole('button', { name: 'Without the skill' }).click();
+    // “Skills” in the menu typed a slash, and a draft left so opens the list over the chat in the next step.
+    await message.fill('');
     const pictures = Array.from({ length: 10 }, (_, index) => ({
         name: `mug-${index}.jpg`,
         mimeType: 'image/jpeg',
@@ -1933,7 +1935,7 @@ await step('turned', async () => {
     await on.waitForFunction(isSeen);
     await shot('turned-photo-480', on);
     problems.push(...(await on.evaluate(misfits)).map((what) => `turned photo-480: ${what}`));
-    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 44, bottom: 21 } });
     await on.getByRole('button', { name: 'Closer' }).click();
     await shot('turned-photo-480-notch', on);
     problems.push(...(await on.evaluate(misfits, 'main')).map((what) => `turned photo-480-notch: ${what}`));
