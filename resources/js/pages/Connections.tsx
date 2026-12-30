@@ -218,7 +218,6 @@ function Catalog({ offers, words }: { offers: Offer[]; words: string }) {
                     <button
                         type="button"
                         className={ROW}
-                        aria-label={t('Add :name', { name: offer.name })}
                         disabled={busy !== undefined}
                         onClick={() => add(offer)}
                     >
@@ -227,7 +226,7 @@ function Catalog({ offers, words }: { offers: Offer[]; words: string }) {
                             <span className="block truncate font-medium">{offer.name}</span>
                             <span className="block truncate text-[13px] text-muted-foreground">{t(offer.about)}</span>
                         </span>
-                        {busy === offer.url ? <Spinner /> : <PlusIcon className="size-4 text-muted-foreground" />}
+                        {busy === offer.url ? <Spinner /> : <PlusIcon role="img" aria-label={t('Add')} className="size-4 text-muted-foreground" />}
                     </button>
                 </li>
             )}

@@ -827,6 +827,7 @@ await step('artifact', async () => {
     await check('studio-source');
     await page.getByRole('button', { name: 'Hide the chat' }).click();
     await composer.waitFor({ state: 'hidden' });
+    await page.getByRole('heading', { level: 1, name: 'Fair calculator' }).waitFor();
     await page.getByRole('button', { name: 'Show the chat' }).click();
     await region.getByRole('button', { name: 'Edit', exact: true }).click();
     await heading('Calm calculator').click();
@@ -1486,10 +1487,12 @@ await step('touch', async () => {
         for (const path of paths) {
             const answer = await on.goto(base + path);
             // Some of what was opened has been deleted since.
-            if (answer.ok()) {
-                await on.getByRole('main').getByRole('heading').first().waitFor();
-                await fits(path);
+            if (answer.status() === 404 && opened.has(path)) {
+                continue;
             }
+            assert.ok(answer.ok(), `${path} answers ${answer.status()}`);
+            await on.getByRole('main').getByRole('heading').first().waitFor();
+            await fits(path);
         }
 
         await on.goto(base + cup);
@@ -1501,6 +1504,10 @@ await step('touch', async () => {
         await on.getByRole('button', { name: 'Source text' }).click();
         await on.locator('.cm-content').waitFor();
         await fits('source');
+        await on.locator('.cm-content').click();
+        await on.keyboard.press('Control+f');
+        await on.locator('.cm-search').waitFor();
+        await fits('find');
 
         await on.goto(base);
         if (device === 'phone') {
@@ -1552,8 +1559,19 @@ await step('turned', async () => {
         await on.getByRole('main').getByRole('heading').first().waitFor();
         await clear(name);
     }
-    const { height } = await on.locator('main canvas, main img').first().boundingBox();
-    assert.ok(height > 100, `the picture has only ${height} of height`);
+    for (const size of [
+        { width: 844, height: 390 },
+        { width: 568, height: 320 },
+    ]) {
+        await on.setViewportSize(size);
+        await on.waitForFunction(() => {
+            const picture = document.querySelector('main canvas[role=img]')?.getBoundingClientRect();
+
+            return picture?.height > 48 && picture.width > 72;
+        });
+        await clear(`photo-${size.width}`);
+    }
+    await on.setViewportSize({ width: 844, height: 390 });
 
     await on.goto(`${base}/library`);
     await on.getByRole('button', { name: 'cup.jpg' }).first().click();
@@ -1625,7 +1643,7 @@ async function misfits() {
         }
     }
 
-    for (const element of document.querySelectorAll('button:enabled, [role=switch], a[href]')) {
+    for (const element of document.querySelectorAll('button:enabled, [role=button], [role=switch], a[href]')) {
         const inWords =
             getComputedStyle(element).display === 'inline' || element.matches('.prose-chat .cite, .prose-chat a');
         // Under a dialog nothing can be pressed.

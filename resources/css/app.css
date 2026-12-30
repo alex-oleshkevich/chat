@@ -38,7 +38,7 @@
 @custom-variant dark (&:is(.dark *));
 /* The tools of an editor stand beside the work on a wide screen, and on a phone turned on its side. */
 @custom-variant beside {
-    @media (width >= 64rem), (width >= 40rem) and (height <= 30rem) {
+    @media (width >= 64rem), (width >= 32rem) and (height <= 30rem) {
         @slot;
     }
 }
@@ -387,6 +387,15 @@
     background-color: var(--mark);
 }
 
+/* The corners of the crop are drawn small and are taken by a finger. */
+@media (pointer: coarse) {
+    .ReactCrop__drag-handle::after {
+        position: absolute;
+        inset: -9px;
+        content: '';
+    }
+}
+
 .prose-chat .cite {
     position: relative;
     display: inline-grid;
@@ -405,7 +414,7 @@
     /* As tall as its line and no taller, or a finger on the line above would open it. */
     &::after {
         position: absolute;
-        inset: -4px -6px;
+        inset: -4px -2px;
         content: '';
     }
     &:hover {

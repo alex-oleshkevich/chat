@@ -125,7 +125,7 @@ export function ArtifactView({
     ref,
 }: ArtifactViewProps) {
     const whole = lead !== undefined;
-    const Name = whole && !beside ? 'h1' : 'h2';
+    const Name = whole ? 'h1' : 'h2';
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();

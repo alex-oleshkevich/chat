@@ -183,7 +183,8 @@ export default function ServiceScreen({ link, base }: { link: ScreenLink; base: 
             aria-label={t('The screen of :name', { name: link.connection })}
             className={cn(
                 'flex flex-col overflow-hidden rounded-2xl border bg-card',
-                wide && 'fixed inset-2 z-50 shadow-float md:inset-6',
+                wide &&
+                    'fixed inset-y-2 right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-50 shadow-float md:inset-y-6 md:right-[max(1.5rem,env(safe-area-inset-right))] md:left-[max(1.5rem,env(safe-area-inset-left))]',
             )}
         >
             <header className="flex h-11 shrink-0 items-center gap-2 ps-4 pe-2">

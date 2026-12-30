@@ -580,14 +580,14 @@ function TextTools({ look, change }: ToolProps) {
                     </Button>
                 ))}
             </div>
-            <div role="group" aria-label={t('Color of the letters')} className="flex items-center gap-2">
+            <div role="group" aria-label={t('Color of the letters')} className="flex flex-wrap items-center gap-2">
                 {LETTERS.map((color) => (
                     <button
                         key={color}
                         type="button"
                         aria-label={color}
                         aria-pressed={look.textColor === color}
-                        className="size-7 rounded-full shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
+                        className="size-7 shrink-0 rounded-full shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
                         style={{ backgroundColor: color }}
                         onClick={() => change({ textColor: color })}
                     />
@@ -596,7 +596,7 @@ function TextTools({ look, change }: ToolProps) {
                     type="color"
                     aria-label={t('Color of the letters')}
                     value={look.textColor}
-                    className="ms-auto h-7 w-10 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
+                    className="ms-auto h-7 w-10 shrink-0 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
                     onChange={(event) => change({ textColor: event.target.value })}
                 />
             </div>
@@ -618,15 +618,19 @@ interface StageProps {
 }
 
 const MARGIN = 64;
+const touch = matchMedia('(pointer: coarse)');
 const MOST_ZOOM = 8;
 
 function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, onText, label }: StageProps) {
     const box = useRef<HTMLDivElement>(null);
     const canvas = useRef<HTMLCanvasElement>(null);
     const [room, setRoom] = useState({ width: 0, height: 0 });
+    // The buttons of the zoom stand below the picture, or they would lie over a corner of the crop.
+    const lifted = cropping && touch.matches;
+    const margin = lifted ? 40 : MARGIN;
     const shape = cropping ? whole(image, look) : outcome(image, look);
     const [zoom, setZoom] = useState(1);
-    const fits = Math.max(0, Math.min((room.width - MARGIN) / shape.width, (room.height - MARGIN) / shape.height));
+    const fits = Math.max(0, Math.min((room.width - margin) / shape.width, (room.height - margin) / shape.height));
     const scale = fits * zoom;
     const closer = (by: number) => setZoom((known) => Math.max(1, Math.min(MOST_ZOOM, known * by)));
     const style = { width: shape.width * scale, height: shape.height * scale, maxWidth: 'none' };
@@ -663,8 +667,11 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
 
     return (
         <>
-            <div ref={box} className="absolute inset-0 grid overflow-auto [scrollbar-width:thin]">
-                <div className="m-auto p-8">
+            <div
+                ref={box}
+                className={cn('absolute inset-0 grid overflow-auto [scrollbar-width:thin]', lifted && 'bottom-14')}
+            >
+                <div className={cn('m-auto', lifted ? 'p-5' : 'p-8')}>
                     {cropping ? (
                         <ReactCrop
                             key={look.turns}

@@ -259,14 +259,14 @@ export function Guide({ title, steps }: Cards['guide']) {
     return (
         <Shell>
             <Head title={title} note={tn(steps.length, ':count step', ':count steps')} />
-            <div className="flex gap-1.5 px-5">
+            <div className="flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none]">
                 {steps.map((one, index) => (
                     <button
                         key={index}
                         type="button"
                         aria-label={t('Step :number: :title', { number: index + 1, title: one.title })}
                         aria-current={index === at ? 'step' : undefined}
-                        className="group/step h-6 min-w-0 flex-1 pointer-coarse:h-10"
+                        className="group/step h-6 min-w-0 flex-1 pointer-coarse:h-10 pointer-coarse:min-w-10"
                         onClick={() => setAt(index)}
                     >
                         <i

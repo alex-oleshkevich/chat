@@ -417,7 +417,7 @@ function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
                         type="button"
                         aria-label={t('Chats started from here')}
                         aria-expanded={open}
-                        className="-ms-2 -me-2 grid w-8 shrink-0 pointer-coarse:-ms-2.5 pointer-coarse:-me-3.5 pointer-coarse:w-10 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
+                        className="relative -ms-2 -me-2 grid w-8 shrink-0 pointer-coarse:-ms-2.5 pointer-coarse:-me-3.5 pointer-coarse:w-10 place-items-center self-stretch rounded-[9px] text-muted-foreground hover:text-foreground"
                         onClick={() => setState(open ? 'closed' : 'open')}
                     >
                         <Chevron className="size-4" />

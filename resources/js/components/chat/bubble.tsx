@@ -17,7 +17,11 @@ export function Bubble({ text }: { text: string }) {
         >
             {long && !whole ? `${text.slice(0, LONG_QUESTION)}…` : text}
             {long && (
-                <button type="button" className="mt-1 block font-medium text-brand" onClick={() => setWhole(!whole)}>
+                <button
+                    type="button"
+                    className="mt-1 block font-medium text-brand pointer-coarse:min-h-10"
+                    onClick={() => setWhole(!whole)}
+                >
                     {whole ? t('Show less') : t('Show all')}
                 </button>
             )}
