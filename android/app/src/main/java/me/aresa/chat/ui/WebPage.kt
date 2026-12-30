@@ -102,7 +102,7 @@ fun WebPage(path: String, title: String) {
     fun depart(isStep: Boolean, way: () -> Unit, otherwise: () -> Unit = { go(way) }) {
         val view = page
         if (view == null || opening != Opening.READY) return otherwise()
-        if (isAsking) return
+        if (isGone || isAsking) return
         isAsking = true
         onward = way
         scope.launch {
@@ -194,11 +194,11 @@ fun WebPage(path: String, title: String) {
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                                     val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
-                                    isDeep = before?.url?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
+                                    isDeep = before?.url?.takeIf { it != url }?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
                                     val here = url.toUri()
                                     if (here.origin != site) return
                                     when (here.path) {
-                                        ACCESS -> nav.go(ACCESS)
+                                        ACCESS -> go { nav.go(ACCESS) }
                                         DOOR -> {
                                             val hasLeft = here.getQueryParameter("left") != null
                                             if (opening == Opening.READY) {
@@ -209,7 +209,9 @@ fun WebPage(path: String, title: String) {
                                                 opening = Opening.FAILED
                                             }
                                         }
-                                        else -> chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                        // A chat asked for as a page stays one, for only the site has its forms.
+                                        path -> {}
+                                        else -> chatOf(url.drop(Api.SITE.length))?.let { go { nav.chat(it.uid, at = it.message) } }
                                     }
                                 }
 
