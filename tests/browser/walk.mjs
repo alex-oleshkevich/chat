@@ -1421,9 +1421,9 @@ await step('plan', async () => {
     }
     await office.getByRole('button', { name: 'Add', exact: true }).click();
     await office.getByRole('dialog').waitFor({ state: 'hidden' });
-    await office.getByRole('combobox', { name: 'Free answers', exact: true }).click();
+    await office.getByRole('button', { name: 'Free answers: not chosen', exact: true }).click();
     await office.getByRole('option', { name: 'Fake Free' }).click();
-    await office.getByRole('row', { name: 'Free answers' }).getByText('checked').waitFor();
+    await office.getByRole('button', { name: 'Free answers: Fake Free', exact: true }).waitFor();
     await check('admin-free', office);
 
     await page.goto(fair);
