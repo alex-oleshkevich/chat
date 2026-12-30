@@ -85,7 +85,7 @@ Reading a PDF or an office file, drawing its scanned pages, making a PDF and wri
 
 ## Who sees what
 
-Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
+Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. The phone app opens pages of the site through `GET /enter?to=/path` with its own Clerk token, which opens the same kind of session. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
 ## The border of a folder
 

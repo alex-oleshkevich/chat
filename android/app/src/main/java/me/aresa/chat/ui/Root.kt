@@ -35,6 +35,7 @@ import com.clerk.api.Clerk
 import com.clerk.api.auth.types.Strategy
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.ui.auth.AuthView
+import com.clerk.ui.userprofile.UserProfileView
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import me.aresa.chat.ChatApp
@@ -192,6 +193,7 @@ private fun Screens(me: Me, tap: Tap?, onTap: () -> Unit) {
                     WebPage(place.path, place.title)
                 }
                 composable<AccountPlace> { Account(me) }
+                composable<AccessPlace> { UserProfileView(onDismiss = nav::back) }
             }
         }
     }

@@ -1,6 +1,6 @@
 use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
 use app::actions::push::{self, Message};
-use app::actions::{comparisons, phones, plans};
+use app::actions::{comparisons, identity, phones, plans};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -204,6 +204,38 @@ async fn a_live_token_of_a_deleted_person_opens_nothing(app: Application) {
         .header("authorization", format!("Bearer {}", token(&json!({ "azp": null }))))
         .await
         .assert_unauthorized();
+}
+
+#[laravel::test]
+async fn an_app_opens_a_page_of_the_site_signed_in(app: Application) -> laravel::Result<()> {
+    let _clerk = clerk("ann@example.com", "verified");
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    let of_site = format!("Bearer {}", token(&json!({})));
+
+    app.get("/enter?to=/settings").await.assert_unauthorized();
+    app.get("/enter?to=/settings")
+        .header("authorization", &of_site)
+        .await
+        .assert_unauthorized();
+    app.get("/settings").await.assert_redirect_to("/login");
+
+    for elsewhere in ["https://evil.test/", "//evil.test", "/\\evil.test", "/%09/evil.test"] {
+        app.get(format!("/enter?to={elsewhere}"))
+            .header("authorization", &of_app)
+            .await
+            .assert_redirect_to("/");
+    }
+    app.get("/enter?to=/settings%3Ftab%3D1")
+        .header("authorization", &of_app)
+        .await
+        .assert_redirect_to("/settings?tab=1");
+    app.get("/settings").await.assert_ok();
+
+    // The app has signed out, and the page goes with it.
+    let ann = User::all().await?.remove(0);
+    identity::sign_out(ann.id, Some("sess_1")).await?;
+    app.get("/settings").await.assert_redirect_to("/login");
+    Ok(())
 }
 
 #[laravel::test]

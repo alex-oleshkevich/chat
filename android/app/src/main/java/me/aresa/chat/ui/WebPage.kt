@@ -9,6 +9,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -27,14 +28,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.clerk.api.Clerk
-import com.clerk.api.network.serialization.ClerkResult
+import kotlinx.coroutines.launch
 import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Store
@@ -42,6 +43,9 @@ import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
 import java.io.File
+
+/** Opens the site signed in as the person whose token comes with the request. */
+private const val ENTRY = "/enter"
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -52,9 +56,9 @@ private val Uri.origin get() = "$scheme://$encodedAuthority".lowercase()
 @Composable
 fun WebPage(path: String, title: String) {
     val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
     val site = Api.SITE.toUri().origin
     val isOwn = path.startsWith("/") && !path.startsWith("//")
-    val address = if (isOwn) Api.SITE + path else Api.SITE
     var opening by remember { mutableStateOf(Opening.WAITS) }
     var tries by remember { mutableIntStateOf(0) }
     var isDeep by remember { mutableStateOf(false) }
@@ -74,9 +78,12 @@ fun WebPage(path: String, title: String) {
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
         opening = Opening.WAITS
-        // Clerk gives a link that works once and brings the session of the app to the page.
-        val loaded = tried { Clerk.auth.loadInWebView(view, address) }.getOrNull()
-        if (loaded !is ClerkResult.Success) opening = Opening.FAILED
+        val token = tried { Api.token() }.getOrNull()
+        if (token == null) {
+            opening = Opening.FAILED
+        } else {
+            view.loadUrl("${Api.SITE}$ENTRY?to=${Uri.encode(if (isOwn) path else "/")}", mapOf("Authorization" to "Bearer $token"))
+        }
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
@@ -104,8 +111,7 @@ fun WebPage(path: String, title: String) {
                         webViewClient =
                             object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val isHere = opening != Opening.READY || request.url.origin == site
-                                    if (!request.isForMainFrame || isHere) {
+                                    if (!request.isForMainFrame || request.url.origin == site) {
                                         return false
                                     }
                                     context.follow(request.url.toString())
@@ -114,18 +120,26 @@ fun WebPage(path: String, title: String) {
                                 }
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    if (url.toUri().origin == site) opening = Opening.READY
+                                    if (url.toUri().let { it.origin == site && it.path != ENTRY }) opening = Opening.READY
                                 }
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                                    // The page that brought the session is not a place to go back to.
-                                    val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
-                                    isDeep = before?.url?.toUri()?.origin == site
-                                    if (url.toUri().origin == site) chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                    isDeep = view.canGoBack()
+                                    if (url.toUri().origin != site) return
+                                    when (url.toUri().path) {
+                                        "/settings/access" -> nav.go("/settings/access")
+                                        // The person has signed out on the page.
+                                        "/login" -> scope.launch { leave() }
+                                        else -> chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                    }
                                 }
 
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) opening = Opening.FAILED
+                                }
+
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame && request.url.path == ENTRY) opening = Opening.FAILED
                                 }
                             }
                         page = this
