@@ -157,7 +157,13 @@ fun WebPage(path: String, title: String) {
 /** Stands on the disk from the first page until everything a person left in the browser is gone. */
 private fun traceOf(context: Context) = File(context.noBackupFilesDir, "browser")
 
-fun browser(context: Context) = WebView(context).also { traceOf(context).createNewFile() }
+private var opened = 0
+
+fun browser(context: Context) =
+    WebView(context).also {
+        opened += 1
+        traceOf(context).createNewFile()
+    }
 
 /** Nothing of this person stays in the browser of the app after the page. */
 private fun forgetPages(onDone: () -> Unit = {}) {
@@ -182,7 +188,9 @@ fun forgetBrowser(context: Context) {
                 clearCache(true)
                 destroy()
             }
-            forgetPages { trace.delete() }
+            // The next person may already have a page open.
+            val before = opened
+            forgetPages { if (opened == before) trace.delete() }
         }
     }
 }

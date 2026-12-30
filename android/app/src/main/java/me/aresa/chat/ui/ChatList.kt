@@ -365,6 +365,7 @@ private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit
         Row(
             Modifier
                 .weight(1f)
+                .clip(RoundedCornerShape(12.dp))
                 .pressed(onMenu, t("More"), onClick)
                 .semantics { selected = isSelected }
                 .heightIn(min = 46.dp)
