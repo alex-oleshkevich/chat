@@ -98,7 +98,7 @@ jobs:
             - name: Build
               run: cp .env.example .env && npm run build && cargo build
 
-            - name: Walk through the app, check accessibility and the frame budget
+            - name: Walk through the app, check accessibility and measure the frames
               env:
                   # Its test addresses get no letters.
                   CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
@@ -109,7 +109,7 @@ jobs:
                   PORT=4010 node tests/browser/provider.mjs &
                   ./target/debug/chat serve --port 8000 &
                   sleep 5
-                  FRAMES=1 node tests/browser/walk.mjs
+                  FRAMES=report node tests/browser/walk.mjs
 
             - name: Keep the screens
               if: failure()

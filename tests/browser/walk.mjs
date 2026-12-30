@@ -2126,7 +2126,11 @@ if (process.env.FRAMES) {
     await step('frames', async () => {
         await page.setViewportSize({ width: 1440, height: 900 });
         await page.goto(base);
-        problems.push(...(await frames(browser, page)));
+        const slow = await frames(browser, page);
+        // A runner of GitHub goes over the budget on master too, so there the numbers are only printed.
+        if (process.env.FRAMES !== 'report') {
+            problems.push(...slow);
+        }
     });
 }
 
