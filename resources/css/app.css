@@ -399,6 +399,9 @@
         inset: -9px;
         content: '';
     }
+    [class^='ReactCrop__rule-of-thirds'] {
+        pointer-events: none;
+    }
 }
 
 .prose-chat .cite {

@@ -448,7 +448,7 @@ function Editor({ video, others }: VideoProps) {
                             {muted ? <VolumeXIcon /> : <Volume2Icon />}
                         </IconButton>
                         <p className="ps-2 text-[13px] tabular-nums">
-                            {time(at)} <span className="text-muted-foreground @max-2xs:hidden">/ {time(whole)}</span>
+                            {time(at)} <span className="text-muted-foreground @max-md:hidden">/ {time(whole)}</span>
                         </p>
                         <div className="ms-auto w-28 max-sm:hidden [&_span]:sr-only">
                             <Slider label={t('Zoom')} value={zoom} min={1} max={12} step={0.5} onChange={setZoom} />
@@ -510,7 +510,7 @@ function Editor({ video, others }: VideoProps) {
             <Head title={video.name} />
             <div className="absolute inset-0 grid place-items-center p-6">
                 {isSound ? (
-                    <div className="w-full max-w-4xl">
+                    <div className="absolute inset-6 m-auto max-h-36 max-w-4xl">
                         <Waveform key={shown.uid} clip={shown} />
                         <audio key={shown.uid} {...media} />
                     </div>
@@ -569,7 +569,7 @@ function Waveform({ clip }: { clip: Clip }) {
     }, [clip.uid]);
 
     return (
-        <svg viewBox={`0 0 ${BARS * 3} 100`} preserveAspectRatio="none" aria-hidden className="h-36 w-full">
+        <svg viewBox={`0 0 ${BARS * 3} 100`} preserveAspectRatio="none" aria-hidden className="size-full">
             {peaks.map((peak, index) => {
                 const at = (index / BARS) * clip.length;
                 const height = Math.max(2, peak * 96);

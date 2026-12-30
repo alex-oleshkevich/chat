@@ -1661,10 +1661,6 @@ await step('turned', async () => {
         await on.waitForFunction(() => Number(document.querySelectorAll('input[type=number]')[1]?.value) > 0);
         await clear(name);
     }
-    await on.setViewportSize({ width: 736, height: 414 });
-    await on.goto(`${base}/settings`);
-    await on.getByRole('main').getByRole('heading').first().waitFor();
-    await clear('settings-736');
     await on.setViewportSize({ width: 844, height: 390 });
 
     await on.goto(`${base}/library`);
@@ -1683,6 +1679,15 @@ await step('turned', async () => {
     await on.getByRole('button', { name: 'Chats', exact: true }).click();
     await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
     await clear('drawer');
+
+    // Without a notch the settings have room for a menu of their own, taller than the screen.
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, bottom: 0 } });
+    await on.setViewportSize({ width: 736, height: 414 });
+    await on.goto(`${base}/settings`);
+    await on.getByRole('navigation', { name: 'Settings' }).waitFor();
+    await shot('turned-settings-736', on);
+    const lost = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
+    problems.push(...lost.map((what) => `turned settings-736: ${what}`));
     await on.context().close();
 });
 
