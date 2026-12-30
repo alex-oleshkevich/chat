@@ -520,6 +520,8 @@ await step('failure', async () => {
     await shot('failure-models');
     await page.getByRole('menuitem', { name: 'Fake Small' }).click();
     await page.getByText('2 of 2').waitFor();
+    // The next step moves the chat, which is refused while the second answer is still being tried.
+    await answersDone();
     await page.getByRole('alert').waitFor();
 });
 
