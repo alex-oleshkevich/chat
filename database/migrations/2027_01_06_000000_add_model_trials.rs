@@ -33,6 +33,10 @@ SELECT -id, NULL, created_at, 'house', 'trial',
   coalesce(cost_nano, hold_nano) * (1000 + (SELECT model_fee_permille FROM platform)) / 1000
 FROM model_trials;
 
+-- A removed provider used to leave its models in the roles.
+UPDATE model_roles SET model_id = (SELECT id FROM available_models WHERE id = model_roles.model_id),
+  spare_id = (SELECT id FROM available_models WHERE id = model_roles.spare_id);
+
 -- New chats begin with the model of the role: it was the other of two settings that said different things.
 CREATE TEMP TABLE first_model AS
 SELECT m.id FROM model_roles r JOIN available_models m ON m.id = r.model_id

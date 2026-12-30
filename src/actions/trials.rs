@@ -10,7 +10,7 @@ use crate::actions::media::{self, Drawn, Picture};
 use crate::actions::videos::{self, Fate, Scene};
 use crate::actions::voice::{self, Said, playable};
 use crate::actions::{budgets, meanings};
-use crate::models::{AiModel, Job};
+use crate::models::{AiModel, Job, ProviderKind};
 use crate::support::clock::now_ms;
 use crate::support::price::estimate_tokens;
 
@@ -206,27 +206,34 @@ async fn give(model: &AiModel, sample: Sample) -> laravel::Result<Answer> {
 
     match job {
         Job::Chat | Job::Fast | Job::Free | Job::Research => {
-            let answer = ai::prompt(&text)
-                .provider(model.target()?)
-                .model(model.slug.as_str())
-                .max_tokens(MOST_TOKENS)
-                .timeout(2.minutes())
-                .await
-                .map_err(|error| media::silent(model, &error))?;
             let price = model.price();
-            let cost = (answer.usage.total_tokens() > 0).then(|| price.cost_nano(&answer.usage));
-            if answer.output.trim().is_empty() {
+            let (words, cost) = if matches!(model.kind, ProviderKind::Openai | ProviderKind::Anthropic) {
+                let answer = ai::prompt(&text)
+                    .provider(model.target()?)
+                    .model(model.slug.as_str())
+                    .max_tokens(MOST_TOKENS)
+                    .timeout(2.minutes())
+                    .await
+                    .map_err(|error| media::silent(model, &error))?;
+                let cost = (answer.usage.total_tokens() > 0).then(|| price.cost_nano(&answer.usage));
+
+                (answer.output, cost)
+            } else {
+                // The SDK takes an error with the status of a success for an empty answer.
+                media::ask_for_words(model, &text, MOST_TOKENS).await?
+            };
+            if words.trim().is_empty() {
                 return Ok(Answer::empty(String::new(), cost));
             }
             let guess = price.cost_nano(&Usage {
                 input_tokens: estimate_tokens(text.chars().count()),
-                output_tokens: estimate_tokens(answer.output.chars().count()),
+                output_tokens: estimate_tokens(words.chars().count()),
                 ..Usage::default()
             });
 
             Ok(Answer {
                 guess: Some(guess),
-                ..Answer::new(Made::Text(answer.output), cost)
+                ..Answer::new(Made::Text(words), cost)
             })
         }
         Job::Search => {

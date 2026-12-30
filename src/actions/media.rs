@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use laravel::ai::{self, Attachment, ProviderTarget};
+use laravel::ai::{self, Attachment, ProviderTarget, Usage};
 use laravel::config::ai::{OpenAi, Xai};
 use laravel::errors::Status;
 use laravel::http::client::{self, PendingRequest};
@@ -118,19 +118,32 @@ pub async fn answered(model: &AiModel, request: PendingRequest) -> laravel::Resu
     } else {
         Value::Null
     };
-    let error = &answer["error"];
-    if response.successful() && error.is_null() {
-        return Ok(response);
+    let fault = fault_in(&answer);
+    if !response.successful() {
+        return Err(refused(model, u64::from(response.status().as_u16()), fault));
+    }
+    if !fault.is_null() {
+        return Err(refused(model, fault["code"].as_u64().unwrap_or(502), fault));
     }
 
-    let status = if response.successful() {
-        error["code"].as_u64().unwrap_or(502)
-    } else {
-        u64::from(response.status().as_u16())
-    };
-    let message = error["message"].as_str().unwrap_or_default().to_owned();
+    Ok(response)
+}
+
+fn fault_in(answer: &Value) -> &Value {
+    match &answer["error"] {
+        Value::Null => &answer["choices"][0]["error"],
+        fault => fault,
+    }
+}
+
+fn refused(model: &AiModel, status: u64, fault: &Value) -> laravel::Error {
+    let message = fault["message"]
+        .as_str()
+        .or(fault.as_str())
+        .unwrap_or_default()
+        .to_owned();
     // The reseller keeps the words of the maker apart from its own.
-    let reason = match error["metadata"]["raw"].as_str() {
+    let reason = match fault["metadata"]["raw"].as_str() {
         Some(raw) => format!("{message}: {raw}"),
         None if message.is_empty() => format!("HTTP {status}"),
         None => message.clone(),
@@ -143,7 +156,7 @@ pub async fn answered(model: &AiModel, request: PendingRequest) -> laravel::Resu
         lang::get!("The model does not respond. Try again or choose another one.").to_string()
     };
 
-    Err(Refused { shown, reason }.into())
+    Refused { shown, reason }.into()
 }
 
 pub async fn data_url(file: &StoredFile) -> laravel::Result<String> {
@@ -324,7 +337,7 @@ pub async fn ask_for_song(model: &AiModel, about: &str) -> laravel::Result<Song>
     });
     let stream = answer_of(model, "/chat/completions", &body, SONG_WAIT).await?;
 
-    Ok(Song::read(&stream.text()))
+    Song::read(&stream.text()).map_err(|fault| refused(model, 502, &fault))
 }
 
 #[derive(Default)]
@@ -345,7 +358,7 @@ impl Song {
         }
     }
 
-    fn read(stream: &str) -> Self {
+    fn read(stream: &str) -> Result<Self, Value> {
         let mut song = Self::default();
         let pieces = stream
             .lines()
@@ -353,6 +366,10 @@ impl Song {
             .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok());
         let mut encoded = String::new();
         for piece in pieces {
+            let fault = fault_in(&piece);
+            if !fault.is_null() {
+                return Err(fault.clone());
+            }
             let delta = &piece["choices"][0]["delta"];
             // Some models cut one base64 text anywhere, others encode every piece on its own and end it with a mark.
             encoded.push_str(delta["audio"]["data"].as_str().unwrap_or_default());
@@ -365,8 +382,32 @@ impl Song {
         }
         song.sound.extend(BASE64_STANDARD.decode(encoded).unwrap_or_default());
 
-        song
+        Ok(song)
     }
+}
+
+pub async fn ask_for_words(model: &AiModel, question: &str, most: u32) -> laravel::Result<(String, Option<i64>)> {
+    let body = json!({
+        "model": model.slug,
+        "messages": [{ "role": "user", "content": question }],
+        "max_tokens": most,
+        "usage": { "include": true },
+    });
+    let answer = call(model, "/chat/completions", &body, Duration::from_secs(120)).await?;
+    let words = answer["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+    let usage = &answer["usage"];
+    let by_tokens = usage["prompt_tokens"]
+        .as_u64()
+        .zip(usage["completion_tokens"].as_u64())
+        .map(|(input_tokens, output_tokens)| {
+            model.price().cost_nano(&Usage {
+                input_tokens,
+                output_tokens,
+                ..Usage::default()
+            })
+        });
+
+    Ok((words.to_owned(), nano(usage).or(by_tokens)))
 }
 
 pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchResult>> {

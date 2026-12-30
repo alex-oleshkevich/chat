@@ -70,7 +70,7 @@ async fn an_admin_tries_a_model_at_every_work(app: Application) -> laravel::Resu
             40_000_000,
         ),
         (filmer, "video", "A cat runs", None, "film", 250_000_000),
-        (speaker, "speech", "Good day", None, "sound", 160_000),
+        (speaker, "speech", "Good day", None, "sound", 8_000),
         (composer, "music", "Happy piano", None, "sound", 100_000_000),
     ] {
         let trial = give(id, role, text, "", file).await;
@@ -123,6 +123,60 @@ async fn a_failed_trial_says_why_and_costs_nothing(app: Application) -> laravel:
 
     db::query!("UPDATE platform SET day_limit_nano = 0").update().await?;
     give().with_session(session).await.assert_status(409);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_error_that_looks_like_a_success_is_a_refusal(app: Application) -> laravel::Result<()> {
+    let session = hired().await;
+    connect_model().await;
+    let muddled = add_model("muddled-model", "chat").await;
+
+    for (role, purpose) in [
+        ("chat", "chat"),
+        ("search", "chat"),
+        ("image", "image"),
+        ("music", "music"),
+        ("speech", "speech"),
+        ("embedding", "embedding"),
+    ] {
+        db::query!("UPDATE ai_models SET kind = {purpose} WHERE id = {muddled}")
+            .update()
+            .await?;
+        let trial: Value = app
+            .post(format!("/admin/models/{muddled}/trials"))
+            .with_session(session.clone())
+            .form([("role", role), ("text", "Hello"), ("lines", "one")])
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(trial["refusal"], "Unavailable", "{role}: {trial}");
+        assert_eq!(trial["cost_nano"], 0, "{role}");
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_removed_provider_leaves_no_model_in_the_roles(app: Application) -> laravel::Result<()> {
+    let session = hired().await;
+    let main = connect_model().await;
+    let spare = add_model("spare-model", "chat").await;
+    db::query!(
+        "INSERT INTO model_roles (role, model_id, spare_id) VALUES ('chat', NULL, {spare}), ('fast', {main}, {spare})"
+    )
+    .insert()
+    .await?;
+    let provider = db::query!("SELECT id FROM providers").scalar::<i64>().await?.unwrap();
+
+    app.delete(format!("/admin/providers/{provider}"))
+        .with_session(session)
+        .await
+        .assert_redirect();
+
+    let kept = db::query!("SELECT count(*) FROM model_roles WHERE model_id IS NOT NULL OR spare_id IS NOT NULL")
+        .scalar::<i64>()
+        .await?;
+    assert_eq!(kept, Some(0));
     Ok(())
 }
 

@@ -249,6 +249,17 @@ async fn serve(mut socket: TcpStream, base: String) {
             break body;
         }
     };
+    if body["model"] == "muddled-model" {
+        let error = json!({ "error": { "message": "Unavailable" } });
+        if body["modalities"].is_null() {
+            return answer_json(&mut socket, &error).await;
+        }
+        let song = json!({ "choices": [{ "delta": { "audio": { "data": "SUQzc29uZw==" } } }] });
+        let _ = socket
+            .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: {song}\n\ndata: {error}\n\n").as_bytes())
+            .await;
+        return;
+    }
     // Every text gets a vector of its own, so only the talks can carry words from place to place.
     if body["messages"].is_array() {
         TOLD.lock().unwrap().entry(base).or_default().push(body.to_string());

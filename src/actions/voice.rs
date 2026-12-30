@@ -242,7 +242,7 @@ async fn say(
 pub fn price_of_reading(model: &AiModel, text: &str) -> i64 {
     let letters = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
 
-    (model.unit_nano.unwrap_or(0).max(FAIR_UNIT_NANO)).saturating_mul(letters) / 1000
+    model.unit_nano.unwrap_or(FAIR_UNIT_NANO).saturating_mul(letters) / 1000
 }
 
 pub struct Said {
