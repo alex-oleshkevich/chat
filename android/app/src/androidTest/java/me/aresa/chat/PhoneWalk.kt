@@ -451,6 +451,31 @@ class PhoneWalk {
         signOut()
     }
 
+    /** A page that slides away leaves the session to the next one, and a session that has run out is brought again. */
+    @Test
+    fun pageAfterPage() {
+        open()
+        signIn()
+        openPage()
+        phone.pressBack()
+        press(By.desc(t("Settings")))
+        press(lower(By.text(t("Memory"))))
+        SystemClock.sleep(300)
+        phone.pressBack()
+        press(lower(By.text(t("Tasks"))))
+        check((1..60).any { SystemClock.sleep(1_000); named(t("New task")).isNotEmpty() }) { "The page of the tasks has not opened" }
+        SystemClock.sleep(3_000)
+        check(personsOfPage().second == person) { "The session of the page is gone" }
+        shot("second-page")
+        CookieManager.getInstance().removeAllCookies(null)
+        onWebView { it.evaluateJavascript("location.reload()", null) }
+        SystemClock.sleep(8_000)
+        check((1..30).any { SystemClock.sleep(1_000); named(t("New task")).isNotEmpty() }) { "The page has not come in again" }
+        check(personsOfPage().second == person) { "The page is not signed in again" }
+        shot("came-in-again")
+        signOut()
+    }
+
     /** Whoever signs out on a page is signed out of the app too. */
     @Test
     fun pageOut() {
@@ -463,7 +488,7 @@ class PhoneWalk {
                 """
                 (() => {
                   const token = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || ['', ''])[1]);
-                  fetch('/logout', { method: 'POST', headers: { 'X-XSRF-TOKEN': token } }).then(() => { location.href = '/settings'; });
+                  fetch('/logout', { method: 'POST', headers: { 'X-XSRF-TOKEN': token } }).then((answer) => { location.href = answer.url; });
                 })()
                 """,
                 null,

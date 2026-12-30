@@ -12,5 +12,5 @@ run() {
   # pageLeft and forksLeft end by killing the app.
   if grep -q "^OK" "out/$1.txt" || { [ "${3:-}" = dies ] && grep -q "Process crashed" "out/$1.txt" && ! grep -q "Exception" "out/$1.txt"; }; then echo "ok $1"; else echo "FAILED $1"; grep -m3 -E "Exception|Error" "out/$1.txt"; bad=1; fi
 }
-run access; run pageOut; run pageLeft clear dies; run pageNext keep; run chatFromPage; run tasks; run forksLeft clear dies; run forksNext keep; run walk
+run access; run pageAfterPage; run pageOut; run pageLeft clear dies; run pageNext keep; run chatFromPage; run tasks; run forksLeft clear dies; run forksNext keep; run walk
 exit $bad
