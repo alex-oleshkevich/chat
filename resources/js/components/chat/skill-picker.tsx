@@ -106,7 +106,10 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
             {skills.length === 0 ? (
                 <p className="px-3 py-2 text-muted-foreground">
                     {t('You have no skills yet.')}{' '}
-                    <Link href="/skills" className="font-medium text-brand">
+                    <Link
+                        href="/skills"
+                        className="font-medium text-brand pointer-coarse:inline-block pointer-coarse:leading-10"
+                    >
                         {t('Take a ready one')}
                     </Link>
                 </p>

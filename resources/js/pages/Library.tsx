@@ -326,9 +326,12 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </div>
-            <p className="truncate text-[13px] text-muted-foreground">
+            <p className="truncate text-[13px] text-muted-foreground pointer-coarse:leading-10">
                 {item.chat_uid ? (
-                    <Link href={`/c/${item.chat_uid}`} className="hover:text-foreground hover:underline">
+                    <Link
+                        href={`/c/${item.chat_uid}`}
+                        className="hover:text-foreground hover:underline pointer-coarse:py-3"
+                    >
                         {item.chat_title}
                     </Link>
                 ) : (

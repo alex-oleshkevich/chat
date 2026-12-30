@@ -407,7 +407,7 @@ function Comparison() {
                                 href={url}
                                 rel="noreferrer"
                                 target="_blank"
-                                className="underline underline-offset-4 hover:text-foreground"
+                                className="underline underline-offset-4 hover:text-foreground pointer-coarse:inline-block pointer-coarse:leading-10"
                             >
                                 {name}
                             </a>

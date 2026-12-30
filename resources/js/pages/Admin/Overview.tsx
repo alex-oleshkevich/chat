@@ -137,7 +137,10 @@ export default function Overview({ overview, costs }: OverviewProps) {
                     title={t('Customers')}
                     items={people}
                     name={(item) => (
-                        <Link href={`/admin/accounts/${item.id}`} className="hover:underline">
+                        <Link
+                            href={`/admin/accounts/${item.id}`}
+                            className="hover:underline pointer-coarse:block pointer-coarse:truncate pointer-coarse:leading-10"
+                        >
                             {item.name}
                         </Link>
                     )}

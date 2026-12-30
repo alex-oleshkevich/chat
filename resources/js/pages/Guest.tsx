@@ -103,13 +103,13 @@ export default function Guest({ token, chat, messages }: GuestProps) {
                             {message.sources.length > 0 && (
                                 <ol className="flex flex-col gap-0.5 text-[13px] text-muted-foreground">
                                     {message.sources.map((source) => (
-                                        <li key={source.number} className="truncate">
+                                        <li key={source.number} className="truncate pointer-coarse:leading-10">
                                             {source.number}.{' '}
                                             <a
                                                 href={source.url}
                                                 target="_blank"
                                                 rel="noreferrer nofollow"
-                                                className="hover:text-foreground"
+                                                className="hover:text-foreground pointer-coarse:py-3"
                                             >
                                                 {source.title}
                                             </a>

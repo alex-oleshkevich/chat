@@ -143,8 +143,14 @@ export default function Profit({ profit }: ProfitProps) {
                     </p>
                     <ul className="divide-y">
                         {close.map((person) => (
-                            <li key={person.id} className="flex justify-between gap-4 py-2.5">
-                                <Link href={`/admin/accounts/${person.id}`} className="font-medium hover:underline">
+                            <li
+                                key={person.id}
+                                className="flex justify-between gap-4 py-2.5 pointer-coarse:items-center"
+                            >
+                                <Link
+                                    href={`/admin/accounts/${person.id}`}
+                                    className="font-medium hover:underline pointer-coarse:leading-10"
+                                >
                                     {person.name}
                                 </Link>
                                 <span className="text-muted-foreground tabular-nums">
