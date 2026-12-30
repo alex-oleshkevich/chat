@@ -104,70 +104,72 @@ export function Sidebar({ onSearch, onFolder }: SidebarProps) {
                     <PlusIcon className="size-4" />
                 </Link>
             </div>
-            <button
-                type="button"
-                className="flex h-9 shrink-0 items-center gap-2.5 rounded-lg bg-card ps-2.5 pe-2 text-muted-foreground shadow-lift pointer-coarse:h-11"
-                onClick={onSearch}
-            >
-                <SearchIcon className="size-4" />
-                <span className="flex-1 text-start">{t('Search')}</span>
-                <kbd className="rounded-md bg-accent px-1.5 font-sans text-xs leading-5 pointer-coarse:hidden">
-                    Ctrl K
-                </kbd>
-            </button>
-            <nav aria-label={t('Sections')} className="-my-1 flex shrink-0 flex-col">
-                {sections().map(({ href, icon: Icon, name }) => (
-                    <Link
-                        key={href}
-                        href={href}
-                        prefetch
-                        aria-current={isOpen(href, url) ? 'page' : undefined}
-                        className={cn(row, isOpen(href, url) && 'bg-hover font-medium')}
-                    >
-                        <Icon />
-                        <span className="flex-1 truncate">{name}</span>
-                    </Link>
-                ))}
-            </nav>
-            <nav
-                aria-label={t('Chats')}
-                className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin]"
-            >
-                <section className="flex flex-col gap-px">
-                    <header className="flex h-8 items-center justify-between ps-2.5 text-[12.5px] text-muted-foreground pointer-coarse:h-10">
-                        <h2>{t('Folders')}</h2>
-                        <IconButton label={t('New folder')} size="icon-xs" onClick={() => onFolder('new')}>
-                            <PlusIcon />
-                        </IconButton>
-                    </header>
-                    {folders.map((folder) => (
-                        <FolderRow
-                            key={folder.id}
-                            folder={folder}
-                            dragged={dragged}
-                            onDrag={setDragged}
-                            chats={shelves.get(folder.id) ?? []}
-                            openUid={openUid}
-                            isOpenPage={url === `/?folder=${folder.id}`}
-                            onEdit={onFolder}
-                        />
-                    ))}
-                </section>
-                {(shelves.has(null) || dragged?.folder_id) && (
-                    <Shelf folderId={null} dragged={dragged}>
-                        <h2
-                            className={
-                                shelves.has(null)
-                                    ? 'sr-only'
-                                    : 'flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground'
-                            }
+            <div className="flex min-h-0 flex-1 flex-col gap-3.5 low:-mx-1 low:overflow-y-auto low:overscroll-contain low:px-1">
+                <button
+                    type="button"
+                    className="flex h-9 shrink-0 items-center gap-2.5 rounded-lg bg-card ps-2.5 pe-2 text-muted-foreground shadow-lift pointer-coarse:h-11"
+                    onClick={onSearch}
+                >
+                    <SearchIcon className="size-4" />
+                    <span className="flex-1 text-start">{t('Search')}</span>
+                    <kbd className="rounded-md bg-accent px-1.5 font-sans text-xs leading-5 pointer-coarse:hidden">
+                        Ctrl K
+                    </kbd>
+                </button>
+                <nav aria-label={t('Sections')} className="-my-1 flex shrink-0 flex-col">
+                    {sections().map(({ href, icon: Icon, name }) => (
+                        <Link
+                            key={href}
+                            href={href}
+                            prefetch
+                            aria-current={isOpen(href, url) ? 'page' : undefined}
+                            className={cn(row, isOpen(href, url) && 'bg-hover font-medium')}
                         >
-                            {folders.length > 0 ? t('Chats without a folder') : t('Chats')}
-                        </h2>
-                        <ChatList chats={shelves.get(null) ?? []} openUid={openUid} onDrag={setDragged} />
-                    </Shelf>
-                )}
-            </nav>
+                            <Icon />
+                            <span className="flex-1 truncate">{name}</span>
+                        </Link>
+                    ))}
+                </nav>
+                <nav
+                    aria-label={t('Chats')}
+                    className="-mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-1 [scrollbar-width:thin] low:flex-none low:overflow-visible"
+                >
+                    <section className="flex flex-col gap-px">
+                        <header className="flex h-8 items-center justify-between ps-2.5 text-[12.5px] text-muted-foreground pointer-coarse:h-10">
+                            <h2>{t('Folders')}</h2>
+                            <IconButton label={t('New folder')} size="icon-xs" onClick={() => onFolder('new')}>
+                                <PlusIcon />
+                            </IconButton>
+                        </header>
+                        {folders.map((folder) => (
+                            <FolderRow
+                                key={folder.id}
+                                folder={folder}
+                                dragged={dragged}
+                                onDrag={setDragged}
+                                chats={shelves.get(folder.id) ?? []}
+                                openUid={openUid}
+                                isOpenPage={url === `/?folder=${folder.id}`}
+                                onEdit={onFolder}
+                            />
+                        ))}
+                    </section>
+                    {(shelves.has(null) || dragged?.folder_id) && (
+                        <Shelf folderId={null} dragged={dragged}>
+                            <h2
+                                className={
+                                    shelves.has(null)
+                                        ? 'sr-only'
+                                        : 'flex h-8 items-center ps-2.5 text-[12.5px] text-muted-foreground'
+                                }
+                            >
+                                {folders.length > 0 ? t('Chats without a folder') : t('Chats')}
+                            </h2>
+                            <ChatList chats={shelves.get(null) ?? []} openUid={openUid} onDrag={setDragged} />
+                        </Shelf>
+                    )}
+                </nav>
+            </div>
             <AccountMenu />
         </div>
     );

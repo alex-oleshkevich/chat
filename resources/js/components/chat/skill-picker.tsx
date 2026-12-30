@@ -1,6 +1,6 @@
 import { Link } from '@inertiajs/react';
 import { PaperclipIcon, SquareSlashIcon, XIcon } from 'lucide-react';
-import { useEffect, useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
 
 import { Choice } from '@/components/choice';
 import { IconButton } from '@/components/icon-button';
@@ -12,6 +12,7 @@ import type { Skill, SkillField } from '@/types';
 import { cn } from 'cn';
 
 const SHOWN = 6;
+const LEAST_HEIGHT = 96;
 
 let known: Promise<Skill[]> | undefined;
 
@@ -38,6 +39,14 @@ interface SkillListProps {
 export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps) {
     const [skills, setSkills] = useState<Skill[]>();
     const [active, setActive] = useState(0);
+    const box = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const form = box.current?.parentElement?.getBoundingClientRect();
+        if (form) {
+            const room = side === 'above' ? form.top : innerHeight - form.bottom;
+            box.current!.style.maxHeight = `${Math.max(LEAST_HEIGHT, room - 16)}px`;
+        }
+    });
     useEffect(() => {
         void loadSkills().then(setSkills);
     }, []);
@@ -54,7 +63,9 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
                 onClose();
             } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 const step = event.key === 'ArrowDown' ? 1 : -1;
-                setActive((current + step + found.length) % Math.max(1, found.length));
+                const next = (current + step + found.length) % Math.max(1, found.length);
+                setActive(next);
+                box.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView({ block: 'nearest' });
             } else if ((event.key === 'Enter' || event.key === 'Tab') && found[current]) {
                 onPick(found[current]);
             } else {
@@ -72,8 +83,9 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
 
     return (
         <div
+            ref={box}
             className={cn(
-                'absolute inset-x-0 z-20 rounded-3xl bg-popover p-2 shadow-composer',
+                'absolute inset-x-0 z-20 overflow-y-auto overscroll-contain rounded-3xl bg-popover p-2 shadow-composer',
                 side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2',
             )}
         >

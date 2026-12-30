@@ -1730,6 +1730,38 @@ await step('turned', async () => {
     await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
     await clear('drawer');
 
+    // Whatever opens over the page keeps its last row within reach.
+    await on.setViewportSize({ width: 568, height: 320 });
+    const reached = async (name, within) => {
+        await on.locator(within).first().waitFor();
+        await shot(`turned-${name}`, on);
+        const lost = await on.evaluate(misfits, within);
+        problems.push(...lost.map((what) => `turned ${name}: ${what}`));
+        await on.keyboard.press('Escape');
+        await on.locator(within).first().waitFor({ state: 'hidden' });
+    };
+    const menu = '[data-slot=dropdown-menu-content]';
+    await on.goto(base);
+    await on.getByRole('button', { name: 'Chats', exact: true }).click();
+    await reached('chats', '[role=dialog]');
+    await on.keyboard.press('Control+k');
+    await reached('search', '[role=dialog]');
+    await on.goto(fair);
+    await on.getByRole('button', { name: /^Model:/ }).click();
+    await reached('models', '[data-slot=popover-content]');
+    await on.getByRole('button', { name: 'Add', exact: true }).click();
+    await reached('more', menu);
+    await on.getByRole('button', { name: 'Chat menu' }).click();
+    await reached('chat-menu', menu);
+    const message = on.getByRole('textbox', { name: 'Message', exact: true });
+    await message.fill('/');
+    await reached('skills', '[role=listbox]');
+    await message.fill('');
+    await on.goto(`${base}/connections`);
+    await on.getByRole('button', { name: /Your own service/ }).click();
+    await on.getByRole('tab', { name: 'Header' }).click();
+    await reached('own-service', '[role=dialog]');
+
     // Without a notch the settings have room for a menu of their own, taller than the screen.
     await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, bottom: 0 } });
     await on.setViewportSize({ width: 736, height: 414 });

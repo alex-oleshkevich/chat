@@ -431,7 +431,10 @@ export function ArtifactView({
                         <HistoryIcon />
                         {t('v:number', { number: artifact.number })}
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="max-h-96 w-80 max-w-[calc(100vw-24px)]">
+                    <DropdownMenuContent
+                        align="end"
+                        className="max-h-[min(24rem,var(--available-height))] w-80 max-w-[calc(100vw-24px)]"
+                    >
                         {versions.map((item) => (
                             <DropdownMenuItem key={item.number} onClick={() => unlessUnsaved(() => open(item.number))}>
                                 <span className="w-7 shrink-0 font-medium tabular-nums">

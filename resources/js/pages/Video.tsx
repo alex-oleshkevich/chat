@@ -464,7 +464,11 @@ function Editor({ video, others }: VideoProps) {
                                     {isSound ? t('Add a recording') : t('Add a video')}
                                 </span>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" side="top" className="max-h-80 w-72">
+                            <DropdownMenuContent
+                                align="end"
+                                side="top"
+                                className="max-h-[min(20rem,var(--available-height))] w-72"
+                            >
                                 <DropdownMenuGroup>
                                     <DropdownMenuItem onClick={() => picker.current?.click()}>
                                         <UploadIcon />

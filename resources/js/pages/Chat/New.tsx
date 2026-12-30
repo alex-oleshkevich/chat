@@ -155,7 +155,7 @@ export default function New({ models, answer_percent, folder_id, files, skill, o
                             <span className="truncate">{folder?.name ?? t('No folder')}</span>
                             <ChevronDownIcon />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent className="max-h-80 w-56">
+                        <DropdownMenuContent className="max-h-[min(20rem,var(--available-height))] w-56">
                             <DropdownMenuRadioGroup
                                 value={folder_id ?? 0}
                                 onValueChange={(id: number) => startChatIn(id || null)}

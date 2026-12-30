@@ -264,7 +264,7 @@ function About({ opened, onText }: { opened: Opened; onText: () => void }) {
             />
             <PopoverContent
                 align="end"
-                className="max-h-[70dvh] w-84 max-w-[calc(100vw-24px)] gap-4 overflow-y-auto p-5"
+                className="max-h-[min(70dvh,var(--available-height))] w-84 max-w-[calc(100vw-24px)] gap-4 overflow-y-auto p-5"
             >
                 <p className="text-[14px] text-muted-foreground">
                     {t('It is drawn by :name (:host), not by this app. That is why it looks its own way.', {

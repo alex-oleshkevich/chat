@@ -702,12 +702,12 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
             {chat.public && (
                 <button
                     type="button"
-                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11 pointer-coarse:px-3"
+                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent max-sm:hidden pointer-coarse:h-11 pointer-coarse:px-3"
                     title={t('Anybody with the link sees every new message')}
                     onClick={onShare}
                 >
                     <GlobeIcon className="size-4" />
-                    <span className="max-sm:sr-only">{t('Open by link')}</span>
+                    {t('Open by link')}
                 </button>
             )}
             {chat.temporary ? (
@@ -717,6 +717,12 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                     <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
                         {chat.room ? <UsersIcon /> : <ShareIcon />}
                         <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>
+                        {chat.public && (
+                            <span className="sm:hidden">
+                                <GlobeIcon />
+                                <span className="sr-only">{t('Open by link')}</span>
+                            </span>
+                        )}
                     </Button>
                     <Menu.Trigger
                         handle={chatMenu}
@@ -790,7 +796,10 @@ const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuPro
     return (
         <DropdownMenu handle={retryMenu}>
             {({ payload }) => (
-                <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
+                <DropdownMenuContent
+                    align="end"
+                    className="max-h-[min(24rem,var(--available-height))] w-72 max-w-[calc(100vw-24px)]"
+                >
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
                         {(free === undefined ? offered(models, payload?.except) : [{ id: null, name: free }]).map(

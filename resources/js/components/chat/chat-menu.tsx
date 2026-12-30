@@ -77,7 +77,7 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: (chat: MenuChat) => voi
                                             <FolderIcon />
                                             {t('Move to a folder')}
                                         </DropdownMenuSubTrigger>
-                                        <DropdownMenuSubContent className="max-h-80 w-52 overflow-y-auto">
+                                        <DropdownMenuSubContent className="max-h-[min(20rem,var(--available-height))] w-52 overflow-y-auto">
                                             <DropdownMenuRadioGroup
                                                 value={chat.folder_id ?? 0}
                                                 onValueChange={(id: number) =>

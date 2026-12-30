@@ -172,7 +172,7 @@ export function Talk({ chatUid, answer, answering = false, goesOn = false, onSay
         <Dialog open onOpenChange={(open) => !open && close()}>
             <DialogContent
                 showCloseButton={false}
-                className="top-0 left-0 flex h-dvh w-screen max-w-none translate-0 flex-col items-center gap-0 rounded-none bg-background p-6 sm:max-w-none"
+                className="top-0 left-0 flex h-dvh max-h-none w-screen max-w-none translate-0 flex-col items-center gap-0 rounded-none bg-background p-6 sm:max-w-none"
             >
                 <DialogTitle className="sr-only">{t('Conversation by voice')}</DialogTitle>
                 <div className="flex min-h-0 w-full max-w-xl flex-1 flex-col items-center justify-center gap-12">
