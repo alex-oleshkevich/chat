@@ -23,13 +23,13 @@ interface StudioProps {
 export function Studio({ title, lead, tools, actions, rail, panel, dock, children }: StudioProps) {
     return (
         <>
-            <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 max-sm:gap-1 max-sm:overflow-x-auto max-sm:px-2 max-sm:*:min-w-fit low:min-h-12">
-                <div className="flex min-w-0 flex-1 items-center gap-2">
+            <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 pointer-coarse:overflow-x-auto pointer-coarse:max-sm:gap-1 pointer-coarse:max-sm:px-2 low:min-h-12">
+                <div className="flex min-w-0 flex-1 items-center gap-2 pointer-coarse:min-w-32 pointer-coarse:max-sm:min-w-fit">
                     {lead}
                     <h1 className="truncate text-[15px] font-semibold tracking-tight max-sm:sr-only">{title}</h1>
                 </div>
-                <div className="flex items-center gap-1">{tools}</div>
-                <div className="flex flex-1 items-center justify-end gap-2">{actions}</div>
+                <div className="flex items-center gap-1 pointer-coarse:min-w-fit">{tools}</div>
+                <div className="flex flex-1 items-center justify-end gap-2 pointer-coarse:min-w-fit">{actions}</div>
             </header>
             <div className="flex min-h-0 flex-1 flex-col beside:flex-row">
                 {rail}
@@ -39,7 +39,7 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
                 </div>
                 <aside
                     aria-label={t('Settings')}
-                    className="@container flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t max-sm:max-h-[min(32dvh,max(7.5rem,100dvh-21rem))] beside:max-h-none! beside:w-52 beside:sm:w-74 beside:border-s beside:border-t-0"
+                    className="@container flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t pointer-coarse:max-sm:max-h-[min(32dvh,max(7.5rem,100dvh-21rem))] beside:max-h-none! beside:w-52 beside:sm:w-74 beside:border-s beside:border-t-0"
                 >
                     {panel}
                 </aside>

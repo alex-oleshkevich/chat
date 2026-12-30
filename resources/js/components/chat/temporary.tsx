@@ -60,7 +60,7 @@ export function TemporaryActions({ uid }: { uid: string }) {
         <>
             <Pill>
                 <MessageCircleDashedIcon />
-                <span className="max-sm:sr-only">{t('Temporary')}</span>
+                <span className="max-sm:sr-only compact:sr-only">{t('Temporary')}</span>
             </Pill>
             <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={keep}>
                 {t('Keep the chat')}

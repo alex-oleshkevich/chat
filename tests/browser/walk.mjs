@@ -1719,7 +1719,7 @@ await step('turned', async () => {
     await clear('picture');
 
     await on.goto(fair);
-    await on.getByRole('button', { name: 'Share', exact: true }).click();
+    await on.getByRole('button', { name: /^Share/ }).click();
     await on.getByRole('dialog').getByRole('radio').first().waitFor();
     await clear('share');
 
@@ -1797,6 +1797,13 @@ await step('turned', async () => {
     for (const remove of (await on.getByRole('button', { name: /^Remove mug/ }).all()).reverse()) {
         await remove.click();
     }
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, bottom: 0 } });
+    await on.setViewportSize({ width: 568, height: 320 });
+    await on.getByRole('button', { name: 'How to answer: Usual answer' }).click();
+    await on.getByRole('menuitemradio', { name: /^Deep research/ }).click();
+    await on.locator('[data-slot=dropdown-menu-content]').waitFor({ state: 'hidden' });
+    await shot('turned-research', on);
+    problems.push(...(await on.evaluate(misfits, 'form')).map((what) => `turned research: ${what}`));
     await on.setViewportSize({ width: 320, height: 568 });
     await on.getByRole('button', { name: 'Read aloud' }).last().click();
     const place = on.getByRole('group', { name: 'Reading aloud' }).getByRole('slider');

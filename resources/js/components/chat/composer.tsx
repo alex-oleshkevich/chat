@@ -422,7 +422,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 onPaste={handle.paste}
             />
             <div className="@container">
-                <div className="flex items-center justify-end gap-1.5 @max-lg:gap-0.5 @max-2xs:flex-wrap">
+                <div className="flex items-center justify-end gap-1.5 @max-lg:gap-0.5 pointer-coarse:flex-wrap">
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             render={
@@ -555,7 +555,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                             aria-label={answering ? t('Add to the line') : t('Send')}
                         >
                             {answering ? <PlusIcon /> : <ArrowUpIcon />}
-                            {answering && <span className="@max-lg:sr-only">{t('In line')}</span>}
+                            {answering && <span className="pointer-coarse:@max-lg:sr-only">{t('In line')}</span>}
                         </Button>
                     )}
                 </div>

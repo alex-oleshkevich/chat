@@ -29,7 +29,7 @@ export function Faces({ company, me, onShare }: RoomProps) {
                     {company.slice(0, FACES).map((person, index) => (
                         <span
                             key={person.id}
-                            className={cn('rounded-full ring-2 ring-background', index > 1 && 'max-sm:hidden')}
+                            className={cn('rounded-full ring-2 ring-background', index > 1 && 'compact:hidden')}
                         >
                             <Monogram name={person.name} round />
                         </span>

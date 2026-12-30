@@ -259,7 +259,7 @@ export function Guide({ title, steps }: Cards['guide']) {
     return (
         <Shell>
             <Head title={title} note={tn(steps.length, ':count step', ':count steps')} />
-            <div className="flex gap-1.5 overflow-x-auto px-5 [scrollbar-width:none]">
+            <div className="flex gap-1.5 px-5 [scrollbar-width:none] pointer-coarse:overflow-x-auto">
                 {steps.map((one, index) => (
                     <button
                         key={index}

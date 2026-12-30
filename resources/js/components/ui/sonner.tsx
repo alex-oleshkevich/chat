@@ -9,7 +9,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
             position="top-center"
             // Below the bar of the page, whose buttons must stay free.
             offset={{ top: 'calc(64px + env(safe-area-inset-top))' }}
-            mobileOffset={{ top: 'calc(64px + env(safe-area-inset-top))' }}
+            mobileOffset={{ top: 'calc(64px + env(safe-area-inset-top))', left: 64, right: 64 }}
             className="toaster group"
             icons={{
                 success: <CircleCheckIcon className="size-4" />,

@@ -368,7 +368,7 @@ function Editor({ video, others }: VideoProps) {
                                 </label>
                             ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-2 @max-2xs:grid-cols-1">
+                        <div className="grid grid-cols-2 gap-2 pointer-coarse:@max-2xs:grid-cols-1">
                             <Button variant="outline" size="sm" disabled={shown.length === 0} onClick={handle.split}>
                                 <ScissorsIcon />
                                 {t('Split')}
@@ -428,7 +428,7 @@ function Editor({ video, others }: VideoProps) {
             }
             dock={
                 <>
-                    <div className="flex h-12 items-center gap-1 overflow-x-auto low:h-10 px-3 *:shrink-0">
+                    <div className="flex h-12 items-center gap-1 px-3 low:h-10 pointer-coarse:overflow-x-auto pointer-coarse:*:shrink-0">
                         <IconButton label={t('To the beginning')} onClick={() => handle.seek(0)}>
                             <SkipBackIcon />
                         </IconButton>
@@ -448,7 +448,8 @@ function Editor({ video, others }: VideoProps) {
                             {muted ? <VolumeXIcon /> : <Volume2Icon />}
                         </IconButton>
                         <p className="ps-2 text-[13px] tabular-nums">
-                            {time(at)} <span className="text-muted-foreground @max-md:hidden">/ {time(whole)}</span>
+                            {time(at)}{' '}
+                            <span className="text-muted-foreground pointer-coarse:@max-md:hidden">/ {time(whole)}</span>
                         </p>
                         <div className="ms-auto w-28 max-sm:hidden [&_span]:sr-only">
                             <Slider label={t('Zoom')} value={zoom} min={1} max={12} step={0.5} onChange={setZoom} />
@@ -460,7 +461,7 @@ function Editor({ video, others }: VideoProps) {
                                 }
                             >
                                 <PlusIcon />
-                                <span className="@max-sm:sr-only">
+                                <span className="pointer-coarse:@max-sm:sr-only">
                                     {isSound ? t('Add a recording') : t('Add a video')}
                                 </span>
                             </DropdownMenuTrigger>

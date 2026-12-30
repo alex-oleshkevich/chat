@@ -62,7 +62,7 @@ export function ChatMenu({ onNewFolder }: { onNewFolder: (chat: MenuChat) => voi
                     <DropdownMenuContent align="end" className="w-52">
                         {chat?.origin?.uid && (
                             <DropdownMenuItem
-                                className="sm:hidden"
+                                className="hidden pointer-coarse:flex"
                                 onClick={() => router.visit(`/c/${chat.origin?.uid}?at=${chat.origin?.message_id}`)}
                             >
                                 <CornerUpLeftIcon />

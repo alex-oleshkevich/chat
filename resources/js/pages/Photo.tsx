@@ -158,8 +158,8 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                         disabled={!touched || busy}
                         onClick={() => history.change(() => UNTOUCHED)}
                     >
-                        <RotateCcwIcon className="sm:hidden" />
-                        <span className="max-sm:sr-only">{t('Reset')}</span>
+                        <RotateCcwIcon className="hidden pointer-coarse:max-sm:block" />
+                        <span className="pointer-coarse:max-sm:sr-only">{t('Reset')}</span>
                     </Button>
                 </>
             }
@@ -231,7 +231,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                                         variant={words === idea ? 'secondary' : 'outline'}
                                         size="sm"
                                         aria-pressed={words === idea}
-                                        className="h-auto min-h-8 max-w-full py-1 whitespace-normal pointer-coarse:h-auto pointer-coarse:min-h-10"
+                                        className="pointer-coarse:h-auto pointer-coarse:min-h-10 pointer-coarse:max-w-full pointer-coarse:py-1 pointer-coarse:whitespace-normal"
                                         onClick={() => setWords(idea)}
                                     >
                                         {idea}
@@ -371,7 +371,7 @@ function CropTools({ look, ratio, change, onRatio, onTurn }: CropToolsProps) {
                 unit="°"
                 onChange={(tilt) => change({ tilt })}
             />
-            <div className="flex flex-wrap gap-2">
+            <div className="flex gap-2 pointer-coarse:flex-wrap">
                 <Button variant="outline" size="sm" onClick={onTurn}>
                     <RotateCwIcon />
                     {t('Turn')}
@@ -423,7 +423,11 @@ function ColorTools({ image, look, change }: ToolProps & { image: HTMLImageEleme
     return (
         <>
             <Part title={t('Looks')}>
-                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2 @max-2xs:grid-cols-3">
+                <div
+                    role="group"
+                    aria-label={t('Looks')}
+                    className="grid grid-cols-4 gap-2 pointer-coarse:@max-2xs:grid-cols-3"
+                >
                     {styles.map((style) => (
                         <button
                             key={style.name}
@@ -576,21 +580,29 @@ function TextTools({ look, change }: ToolProps) {
                 max={30}
                 onChange={(textSize) => change({ textSize })}
             />
-            <div role="group" aria-label={t('Place')} className="grid grid-cols-3 gap-1.5 @max-2xs:grid-cols-1">
+            <div
+                role="group"
+                aria-label={t('Place')}
+                className="grid grid-cols-3 gap-1.5 pointer-coarse:@max-2xs:grid-cols-1"
+            >
                 {places.map(([name, y]) => (
                     <Button key={name} variant="outline" size="sm" onClick={() => change({ textAt: { x: 0.5, y } })}>
                         {name}
                     </Button>
                 ))}
             </div>
-            <div role="group" aria-label={t('Color of the letters')} className="flex flex-wrap items-center gap-2">
+            <div
+                role="group"
+                aria-label={t('Color of the letters')}
+                className="flex items-center gap-2 pointer-coarse:flex-wrap"
+            >
                 {LETTERS.map((color) => (
                     <button
                         key={color}
                         type="button"
                         aria-label={color}
                         aria-pressed={look.textColor === color}
-                        className="size-7 shrink-0 rounded-full shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
+                        className="size-7 rounded-full pointer-coarse:shrink-0 shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
                         style={{ backgroundColor: color }}
                         onClick={() => change({ textColor: color })}
                     />
@@ -599,7 +611,7 @@ function TextTools({ look, change }: ToolProps) {
                     type="color"
                     aria-label={t('Color of the letters')}
                     value={look.textColor}
-                    className="ms-auto h-7 w-10 shrink-0 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
+                    className="ms-auto h-7 w-10 pointer-coarse:shrink-0 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
                     onChange={(event) => change({ textColor: event.target.value })}
                 />
             </div>
@@ -699,7 +711,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                     )}
                 </div>
             </div>
-            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline @max-2xs:hidden">
+            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline pointer-coarse:@max-2xs:hidden">
                 {outcome(image, look).width} × {outcome(image, look).height}
             </p>
             <div
@@ -710,7 +722,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                 <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
                     <MinusIcon />
                 </IconButton>
-                <span className="w-11 text-center text-xs tabular-nums @max-3xs:hidden">
+                <span className="w-11 text-center text-xs tabular-nums pointer-coarse:@max-3xs:hidden">
                     {Math.round(scale * 100)}%
                 </span>
                 <IconButton
@@ -854,7 +866,7 @@ function Versions({ versions, open }: { versions: PhotoProps['versions']; open: 
                 );
             })}
             {versions.length === 1 && (
-                <p className="max-w-80 min-w-64 self-center text-[13px] text-muted-foreground low:hidden">
+                <p className="max-w-80 pointer-coarse:min-w-64 self-center text-[13px] text-muted-foreground low:hidden">
                     {t('The original never changes. Every edit makes a new version, and you can go back to any.')}
                 </p>
             )}

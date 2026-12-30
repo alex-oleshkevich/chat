@@ -55,6 +55,15 @@
     }
 }
 
+/* The bar of a page has no room for words beside its buttons, which are bigger for a finger. */
+@custom-variant compact {
+    @media (pointer: coarse) {
+        @container bar (width < 48rem) {
+            @slot;
+        }
+    }
+}
+
 /* A small phone, less the bars of its browser. */
 @custom-variant low {
     @media (pointer: coarse) and (height < 22rem), (pointer: coarse) and (width < 30rem) and (height < 38rem) {
@@ -442,10 +451,12 @@
     vertical-align: 2px;
     font-variant-numeric: tabular-nums;
     /* As tall as its line and no taller, or a finger on the line above would open it. */
-    &::after {
-        position: absolute;
-        inset: -4px -2px;
-        content: '';
+    @media (pointer: coarse) {
+        &::after {
+            position: absolute;
+            inset: -4px -2px;
+            content: '';
+        }
     }
     &:hover {
         background: var(--brand);
