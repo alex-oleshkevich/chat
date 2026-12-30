@@ -33,6 +33,7 @@ import me.aresa.chat.data.Kept
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.push.Push
+import org.json.JSONObject
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -117,7 +118,8 @@ class PhoneWalk {
     private fun traces(name: String, vararg words: String): List<String> {
         val files = listOfNotNull(app.dataDir, app.externalCacheDir).flatMap { it.walkTopDown().filter { file -> file.isFile && file.length() > 0 } }
         val found = files.flatMap { file ->
-            val text = runCatching { file.readText(Charsets.ISO_8859_1) }.getOrDefault("")
+            // Clerk keeps the last email to offer it at the next sign-in.
+            val text = if (file.name == "clerk_preferences.xml") "" else runCatching { file.readText(Charsets.ISO_8859_1) }.getOrDefault("")
             words.filter { it in text }.map { "$it in $file" }
         }
         File(folder, "traces-$name.txt").writeText((found + "" + files.map { "${it.length()} $it" }).joinToString("\n"))
@@ -287,40 +289,114 @@ class PhoneWalk {
         assertFalse("The tasks are still in the bar", phone.hasObject(By.text(t("Tasks"))))
         shot("no-tasks-in-bar")
 
-        press(By.desc(t("Settings")))
-        press(lower(By.text(t("Tasks"))))
-        pressOnPage(t("New task"))
-        pressOnPage(t("I will fill it in myself"))
-        find(lower(onPage(By.res("title")))).text = name
-        find(lower(onPage(By.res("prompt")))).text = "Say hello"
+        openTasks()
+        touch(t("New task"), "a, button")
+        touch(t("I will fill it in myself"))
+        type("title", name)
+        type("prompt", "Say hello")
         shot("new-task")
-        pressOnPage(t("Turn on"))
+        touch(t("Turn on"))
 
-        // The list has one task, so it has one switch.
-        val switch = onPage(By.checkable(true))
-        wait(onPage(By.checkable(true).checked(true)), ANSWER)
+        until("The task is not on") { isOn() == "true" }
         shot("tasks")
-        press(switch)
-        find(onPage(By.checkable(true).checked(false)))
+        touch(name, "[role=switch]")
+        until("The task has not stopped") { isOn() == "false" }
         SystemClock.sleep(2_000)
         shot("task-stopped")
-        press(switch)
-        find(onPage(By.checkable(true).checked(true)))
+        openTasksAgain()
+        check(isOn() == "false") { "The stop is not kept" }
+        touch(name, "[role=switch]")
+        until("The task has not started") { isOn() == "true" }
         SystemClock.sleep(2_000)
         shot("task-started")
 
-        pressOnPage(name)
-        find(onPage(By.text(t("History"))))
-        shot("task")
-        pressOnPage(t("More"))
-        pressOnPage(t("Delete"))
+        touch(name, "a")
+        touch(t("Run now"))
+        wait(By.desc(t("Read aloud")), ANSWER)
+        assertFalse("The result has opened inside the page of the site", phone.hasObject(By.clazz("android.webkit.WebView")))
+        shot("task-result")
+
+        openTasksAgain()
+        touch(name, "a")
+        touch(t("History"), "[role=tab]")
         SystemClock.sleep(1_000)
-        pressOnPage(t("Delete"))
-        check((1..20).any { look(onPage(By.checkable(true)), 1_000) == null }) { "The page of the task has not closed" }
-        SystemClock.sleep(3_000)
+        shot("task-history")
+        touch(t("More"))
+        touch(t("Delete"), "[role=menuitem]")
+        touch(t("Delete"), "button")
+        until("The task is still there") { js("return location.pathname + ' ' + document.querySelectorAll('[role=switch]').length") == "/loops 0" }
         shot("task-deleted")
-        check(named(name).isEmpty()) { "The task is still there" }
         signOut()
+    }
+
+    private fun openTasks() {
+        press(By.desc(t("Settings")))
+        press(lower(By.text(t("Tasks"))))
+    }
+
+    private fun openTasksAgain() {
+        toList()
+        openTasks()
+        until("The list of tasks is empty") { isOn() != "" }
+    }
+
+    private fun isOn() = js("return document.querySelector('[role=switch]')?.getAttribute('aria-checked') ?? ''")
+
+    private fun js(code: String): String {
+        val found = CompletableFuture<String>()
+        onWebView { it.evaluateJavascript("(() => { $code })()") { answer -> found.complete(answer) } }
+
+        return found.get(30, TimeUnit.SECONDS).trim('"')
+    }
+
+    private fun until(fault: String, isDone: () -> Boolean) {
+        repeat(60) {
+            if (runCatching(isDone).getOrDefault(false)) return
+            SystemClock.sleep(500)
+        }
+        shot("missing")
+        error(fault)
+    }
+
+    /**
+     * A finger on a thing of the page. Without a screen reader the browser tells Android of only a part of the page,
+     * so the place is asked from the page itself.
+     */
+    private fun touch(name: String, kind: String = "button, input, textarea") {
+        var before = ""
+        until("Not on the page: $name") {
+            val place =
+                js(
+                    """
+                    const name = ${JSONObject.quote(name)};
+                    const named = (it) => it.id === name || (it.getAttribute('aria-label') ?? it.innerText.trim().split('\n')[0]) === name;
+                    const it = [...document.querySelectorAll('$kind')].find((it) => named(it) && it.getClientRects().length && !it.matches(':disabled, [data-disabled]') && !it.closest('[inert], [aria-hidden=true]'));
+                    if (!it) return '';
+                    it.scrollIntoView({ block: 'center' });
+                    const { left, top, width, height } = it.getBoundingClientRect();
+                    return [(left + width / 2) / innerWidth, (top + height / 2) / innerWidth].join(' ');
+                    """,
+                )
+            // It must stand still: a keyboard and a dialog move the page.
+            val stands = place != "" && place == before
+            before = place
+            stands
+        }
+        val (x, y) = before.split(' ').map { it.toFloat() }
+        val corner = IntArray(2)
+        var wide = 0
+        onWebView {
+            it.getLocationOnScreen(corner)
+            wide = it.width
+        }
+        phone.click(corner[0] + (x * wide).toInt(), corner[1] + (y * wide).toInt())
+    }
+
+    private fun type(field: String, words: String) {
+        touch(field)
+        until("$field takes no words") { js("return document.activeElement.id") == field }
+        tools.sendStringSync(words)
+        until("$field has other words") { js("return document.activeElement.value") == words }
     }
 
     /** The browser gives the name of a thing now as its text and now as its description. */
@@ -330,19 +406,6 @@ class PhoneWalk {
         return phone.findObjects(onPage(By.text(name))) + phone.findObjects(onPage(By.desc(name)))
     }
 
-    private fun pressOnPage(name: String) {
-        repeat(20) {
-            val found = named(name)
-            if (found.isNotEmpty()) {
-                // The switch of a task has the same name as its line and stands after it.
-                return found.minBy { it.visibleBounds.left }.click()
-            }
-            SystemClock.sleep(1_000)
-            if (it >= 8) phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 4, 20)
-        }
-        shot("missing")
-        error("Not on the page: $name")
-    }
 
     /** "Run now" and the history of a task lead to a chat the way Inertia goes there, without loading a page. */
     @Test
