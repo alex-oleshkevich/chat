@@ -1123,6 +1123,13 @@ await step('loop', async () => {
     await page.getByRole('tab', { name: 'History' }).click();
     await page.getByRole('tabpanel').getByRole('link').first().waitFor();
     await check('loop-history');
+    // The server closes a run up to ten seconds after its answer, and until then the task does not start again.
+    while (await page.getByRole('tabpanel').getByText('Preparing a new result').isVisible()) {
+        await page.waitForTimeout(1000);
+        await page.reload();
+        await page.getByRole('tab', { name: 'History' }).click();
+        await page.getByRole('tabpanel').getByRole('link').first().waitFor();
+    }
 });
 
 await step('bell', async () => {
