@@ -470,7 +470,24 @@ class PhoneWalk {
         until("The question stays") { !says("Leave without saving?") }
         phone.pressBack()
         until("The Back of Android does not ask about the edit") { says("Leave without saving?") }
+        touch(t("Cancel"))
+        until("The question stays") { !says("Leave without saving?") }
+        if (isTablet) {
+            press(By.text(t("Library")))
+            until("The list of the tablet does not ask about the edit") { says("Leave without saving?") }
+            touch(t("Cancel"))
+            until("The question stays") { !says("Leave without saving?") }
+        }
+        // Every saved version is a page of its own, and Back still leads out.
+        touch(t("Save"))
+        val first = js("return location.pathname")
+        until("The edit is not saved") { js("return location.pathname") != first }
+        SystemClock.sleep(1_500)
+        touch(t("Square"))
+        back()
+        until("The app does not ask about the second edit") { says("Leave without saving?") }
         touch(t("Leave"))
+        look(By.text("cup.png"), SOON) ?: error("Back does not lead from the photo to the library")
         press(lower(By.text("film.mp4")))
         shown("/video/")
         back()
