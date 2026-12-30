@@ -17,7 +17,6 @@ use typst_as_lib::typst_kit_options::TypstKitFontOptions;
 use crate::actions::artifacts::{self, Artifact, ArtifactKind};
 use crate::actions::cards;
 use crate::actions::chats::{self, MessageCard, SourceLink};
-use crate::actions::forks;
 use crate::support::jobs::Job;
 use crate::support::paper;
 
@@ -768,9 +767,6 @@ pub async fn words_of(message: &MessageCard) -> laravel::Result<String> {
 /// The open branch of a chat as one text.
 pub async fn markdown_of(chat_id: i64, title: &str, head_id: Option<i64>) -> laravel::Result<String> {
     let mut markdown = format!("# {title}\n");
-    if let Some(brief) = forks::brief_of(chat_id).await? {
-        markdown.push_str(&format!("\n### {}\n\n{brief}\n", lang::get!("Brief")));
-    }
     let Some(head_id) = head_id else {
         return Ok(markdown);
     };

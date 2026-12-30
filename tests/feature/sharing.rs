@@ -2,6 +2,7 @@ use crate::support::{connect_model, person, settled, start_chat};
 use app::actions::tools::Desk;
 use app::actions::{chats, connections};
 use app::models::{Seat, User};
+use laravel::ai::ToolDefinition;
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -233,6 +234,62 @@ async fn a_service_added_by_address_shows_the_icon_of_its_site(app: Application)
     app.get(logos[0]).acting_as(&stranger).await.assert_not_found();
 }
 
+fn desk(user: &User, seat: &Seat, room: bool) -> Desk {
+    Desk {
+        errand: None,
+        temporary: false,
+        user: user.clone(),
+        seat: seat.clone(),
+        chat_id: 0,
+        answer_id: 0,
+        web: false,
+        rehearsal: false,
+        reads_only: false,
+        drawn: Default::default(),
+        papers: Default::default(),
+        unattended: false,
+        aloud: false,
+        room,
+        sessions: Default::default(),
+    }
+}
+
+#[laravel::test]
+async fn accounts_of_one_service_have_their_own_tools(_app: Application) {
+    let owner = person("ann@example.com").await;
+    let seat = Seat::of(&owner).await.unwrap();
+    let (owner_id, workspace_id) = (owner.id, seat.workspace_id);
+    let names = ["Notion", "Notion 2", "Рабочий", "Личный"];
+    for (order, name) in (0_i64..).zip(names) {
+        let id = db::query!(
+            "INSERT INTO connections (uid, workspace_id, user_id, name, url, icon, auth, status, created_at)
+             VALUES ({name}, {workspace_id}, {owner_id}, {name}, 'https://mcp.notion.com/mcp', 'notes', 'oauth', 'ok', {order})
+             RETURNING id"
+        )
+        .insert_returning_id()
+        .await
+        .unwrap()
+        .unwrap();
+        db::query!(
+            "INSERT INTO connection_tools (connection_id, name, title, about, input_schema, reads_only, destroys, permission)
+             VALUES ({id}, 'search', 'Search', 'Finds pages', '{{}}', 1, 0, 'auto')"
+        )
+        .insert()
+        .await
+        .unwrap();
+    }
+
+    let (tools, labels) = connections::tools(&desk(&owner, &seat, false)).await.unwrap();
+    assert_eq!(labels.len(), names.len());
+    for (tool, name) in tools.iter().zip(names) {
+        let ToolDefinition::Function { description, .. } = tool.definition() else {
+            panic!("{name}");
+        };
+        assert_eq!(description, format!("[{name}] Finds pages"));
+        assert_eq!(labels[tool.name()], format!("service/{name}/Search"));
+    }
+}
+
 #[laravel::test]
 async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
@@ -245,27 +302,8 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     .insert()
     .await
     .unwrap();
-    let at_hand = async |user: &User, seat: &Seat, room: bool| {
-        let desk = Desk {
-            errand: None,
-            temporary: false,
-            user: user.clone(),
-            seat: seat.clone(),
-            chat_id: 0,
-            answer_id: 0,
-            web: false,
-            rehearsal: false,
-            reads_only: false,
-            drawn: Default::default(),
-            papers: Default::default(),
-            unattended: false,
-            aloud: false,
-            room,
-            sessions: Default::default(),
-        };
-
-        connections::at_hand(&desk).await.unwrap().len()
-    };
+    let at_hand =
+        async |user: &User, seat: &Seat, room: bool| connections::at_hand(&desk(user, seat, room)).await.unwrap().len();
 
     assert_eq!(at_hand(&owner, &seat, false).await, 1);
     assert_eq!(at_hand(&owner, &seat, true).await, 0);

@@ -125,6 +125,9 @@ export interface Connection {
     url: string;
     icon: string;
     logo: string;
+    /** Our list has this very address, not only its site. */
+    listed: boolean;
+    auth: 'none' | 'key' | 'oauth';
     status: 'ok' | 'login' | 'down';
     problem: string | null;
     shared: boolean;
@@ -134,6 +137,19 @@ export interface Connection {
     checked_at: number | null;
     mine: boolean;
     owner: string;
+}
+
+/** A service we offer to connect. */
+export interface Offer {
+    name: string;
+    url: string;
+    icon: string;
+    logo?: string;
+    about: string;
+    group: string;
+    on: boolean;
+    /** Empty means everywhere. */
+    countries: string[];
 }
 
 export interface ScreenLink {

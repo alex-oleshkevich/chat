@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Подключения</title>
+<style>
+@font-face { font-family: 'Geist Variable'; font-weight: 100 900; src: url('../../../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2'); }
+@font-face { font-family: 'Geist Variable'; font-weight: 100 900; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; src: url('../../../node_modules/@fontsource-variable/geist/files/geist-cyrillic-wght-normal.woff2'); }
+.mock { --canvas:#f3f3f5; --bg:#fff; --pop:#fff; --fg:#18181c; --mut:#f4f4f6; --mfg:#5f5f6a; --line:#e8e8ec; --inp:#dcdce2; --pri:#18181c; --prifg:#fff; --acc:#f1f1f4; --blue:#2b59f5; --bluefg:#fff; --red:#c9302c; --lift:0 0 0 1px rgb(20 20 30/8%),0 1px 2px rgb(20 20 30/5%); --float:0 0 0 1px rgb(20 20 30/7%),0 2px 6px rgb(20 20 30/5%),0 24px 56px -12px rgb(20 20 30/22%); color-scheme:light; }
+.mock.dark { --canvas:#0c0c0e; --bg:#141416; --pop:#202024; --fg:#ececef; --mut:#1e1e22; --mfg:#a0a0ab; --line:#29292e; --inp:#3a3a41; --pri:#f2f2f4; --prifg:#141416; --acc:#26262b; --blue:#86a5ff; --bluefg:#0d1330; --red:#ff918a; --lift:0 0 0 1px rgb(255 255 255/10%),0 1px 2px rgb(0 0 0/40%); --float:0 0 0 1px rgb(255 255 255/10%),0 24px 56px -8px rgb(0 0 0/70%); color-scheme:dark; }
+* { box-sizing:border-box; }
+.mock { font:14px/1.45 'Geist Variable',system-ui,sans-serif; color:var(--fg); letter-spacing:0; }
+.mock :is(h1,h2,h3,p,ul) { margin:0; padding:0; list-style:none; }
+.mock :is(button,input) { font:inherit; color:inherit; border:0; background:none; }
+.mock button { cursor:pointer; }
+.mock :focus-visible { outline:2px solid var(--blue); outline-offset:2px; }
+.top { display:flex; justify-content:flex-end; margin-bottom:-24px; }
+.mock .cap { font:500 13px/1.4 var(--font-sans,system-ui); color:var(--muted-foreground,#777); margin:36px 0 10px; }
+.sheet { background:var(--bg); border-radius:16px; box-shadow:0 0 0 1px var(--line); padding:20px 24px 26px; }
+.stage { background:color-mix(in srgb,var(--canvas),#000 14%); border-radius:16px; padding:32px 16px; display:grid; place-items:center; }
+.row { display:flex; align-items:center; gap:12px; }
+.grow { flex:1; min-width:0; }
+.el { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.s { font-size:13px; color:var(--mfg); }
+.h1 { font-size:20px; font-weight:600; letter-spacing:-.02em; }
+.h2 { font-size:16px; font-weight:600; letter-spacing:-.015em; }
+.b { font-weight:500; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:32px; padding:0 12px; border-radius:9px; font-weight:500; font-size:13.5px; white-space:nowrap; }
+.mock .btn.o { background:var(--pop); box-shadow:var(--lift); }
+.mock .btn.p { background:var(--pri); color:var(--prifg); height:36px; padding:0 14px; font-size:14px; }
+.mock .btn.g { color:var(--mfg); padding:0 10px; }
+.btn.g:hover { background:var(--acc); }
+.logo { width:32px; height:32px; border-radius:9px; display:grid; place-items:center; flex:none; overflow:hidden; }
+.logo img { width:28px; height:28px; object-fit:contain; border-radius:7px; }
+.dark .logo:not(.own) { background:#fff; }
+.add { width:100%; text-align:start; padding:8px; margin:0 -8px; border-radius:12px; width:calc(100% + 16px); }
+.add:hover { background:var(--mut); }
+.add>svg { color:var(--mfg); flex:none; }
+.logo.own { background:#24408f; color:#fff; font-weight:600; }
+
+
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:32px; }
+.grid li.row { gap:16px; }
+.group { margin-top:22px; }
+.group header { min-height:32px; display:flex; align-items:center; justify-content:space-between; }
+.find { display:flex; align-items:center; gap:8px; height:34px; width:230px; padding:0 10px; border-radius:10px; box-shadow:0 0 0 1px var(--inp); color:var(--mfg); }
+.find input { width:100%; outline:0; }
+.sw { width:32px; height:18.4px; border-radius:99px; position:relative; flex:none; padding:0; }
+.mock .sw { background:var(--inp); }
+.sw::after { content:''; position:absolute; top:1.2px; left:1.2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+.mock .sw[aria-checked=true] { background:var(--blue); }
+.sw[aria-checked=true]::after { transform:translateX(13.6px); }
+.off { opacity:.45; }
+.tabs { display:flex; gap:4px; background:var(--mut); border-radius:14px; padding:4px; }
+.tabs button { flex:1; height:32px; border-radius:10px; font-weight:500; padding:0 8px; white-space:nowrap; }
+.mock .tabs button { color:var(--mfg); }
+.mock .tabs [aria-selected=true] { background:var(--pop); color:var(--fg); box-shadow:var(--lift); }
+.nav { display:inline-flex; margin:14px 0 20px; }
+.nav button { padding:0 16px; }
+.dlg { width:100%; max-width:448px; background:var(--pop); border-radius:20px; box-shadow:var(--float); padding:20px; display:grid; gap:20px; position:relative; }
+.x { position:absolute; top:12px; right:12px; width:32px; height:32px; display:grid; place-items:center; }
+.mock .x { color:var(--mfg); }
+.f { display:grid; gap:8px; min-width:0; }
+.f>span { font-weight:500; }
+.in { height:40px; width:100%; min-width:0; border-radius:10px; box-shadow:var(--lift); padding:0 12px; }
+.mock .in { background:var(--bg); }
+.in::placeholder { color:var(--mfg); }
+.two { display:grid; align-items:start; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+.foot { display:flex; justify-content:flex-end; }
+.grid li.row .add { width:auto; flex:1; min-width:0; }
+#lands { height:252px; overflow-y:auto; margin:8px -8px 0; }
+.land { display:flex; align-items:center; width:100%; height:36px; padding:0 8px; border-radius:8px; text-align:start; }
+.land:hover { background:var(--mut); }
+.mock .land svg { color:var(--blue); }
+[hidden] { display:none!important; }
+@media (max-width:560px) {
+  .sheet { padding:16px; } .grid,.two { grid-template-columns:1fr; } .grid { column-gap:0; }
+  .head { flex-wrap:wrap; } .head .find { width:100%; } .mock .btn { height:40px; } .find { height:44px; }
+  .nav { display:flex; } .tabs button { height:44px; } .mock .in { height:44px; }   .stage { padding:24px 12px; }
+}
+</style>
+</head>
+<body>
+<div class="mock" id="m">
+<div class="top"><button class="btn o" id="theme">Тёмная тема</button></div>
+
+<p class="cap">1. Каталог у пользователя</p>
+<section class="sheet">
+  <div class="row head"><h1 class="h1 grow">Подключения</h1><button class="btn o"><i data-i="plus"></i>Свой</button><label class="find"><i data-i="search"></i><input aria-label="Найти сервис" placeholder="Найти" data-find="shop"></label></div>
+  <div class="group"><header><h2 class="s" style="font-weight:400">Подключено</h2></header><ul class="grid">
+    <li><button class="row add"><span class="logo"><img src="../../../public/services/mcp.notion.com.png" alt=""></span><b class="b el grow">Notion</b></button></li>
+    <li><button class="row add"><span class="logo own">С</span><b class="b el grow">Склад</b></button></li>
+  </ul></div>
+  <div id="shop"></div>
+</section>
+
+<p class="cap">2. Свой сервис (вкладки нажимаются)</p>
+<section class="stage">
+  <form class="dlg" onsubmit="return false">
+    <h2 class="b" style="font-size:16px;line-height:1">Свой сервис</h2><button type="button" class="x" aria-label="Закрыть"><i data-i="x"></i></button>
+    <label class="f"><span>Адрес</span><input class="in" value="https://mcp.sklad.example"></label>
+    <label class="f"><span>Название</span><input class="in" placeholder="Необязательно"></label>
+    <div class="f"><span>Вход</span>
+      <div class="tabs" role="tablist" data-tabs="how"><button type="button" role="tab" aria-selected="true">OAuth</button><button type="button" role="tab" aria-selected="false">Заголовок</button><button type="button" role="tab" aria-selected="false">Не нужен</button></div>
+    </div>
+    <div data-pane="how" hidden></div>
+    <div data-pane="how" hidden><div class="two"><label class="f"><span>Имя</span><input class="in" value="Authorization"></label><label class="f"><span>Значение</span><input class="in" type="password" placeholder="Bearer …" autocomplete="off"></label></div></div>
+    <div data-pane="how" hidden></div>
+    <div class="foot"><button class="btn p">Подключить</button></div>
+  </form>
+</section>
+
+<p class="cap">3. Замена ключа у подключённого</p>
+<section class="sheet" style="max-width:480px;margin:0 auto">
+  <div class="row"><span class="logo own">С</span><b class="h2 el grow">Склад</b></div>
+  <div class="row" style="margin-top:22px" id="key"><span class="grow">Ключ</span><button class="btn o" id="swap">Заменить</button></div>
+  <form class="row" style="margin-top:22px" id="newkey" hidden onsubmit="return false"><input class="in grow" type="password" aria-label="Новый ключ" placeholder="Новый ключ" autocomplete="off"><button class="btn p" id="save">Сохранить</button></form>
+</section>
+
+<p class="cap">4. Админка</p>
+<section class="sheet">
+  <div class="row head"><h1 class="h1 grow">Подключения</h1><label class="find"><i data-i="search"></i><input aria-label="Найти сервис" placeholder="Найти" data-find="admin"></label></div>
+  <div id="admin"></div>
+</section>
+
+<p class="cap">5. Где доступен (нажатие на строку в админке)</p>
+<section class="stage">
+  <form class="dlg" onsubmit="return false">
+    <h2 class="b" style="font-size:16px;line-height:1" id="who"></h2><button type="button" class="x" aria-label="Закрыть"><i data-i="x"></i></button>
+    <div class="tabs" role="tablist" data-tabs="where"><button type="button" role="tab" aria-selected="false">Везде</button><button type="button" role="tab" aria-selected="true">Только в регионах</button></div>
+    <div data-pane="where" hidden></div>
+    <div data-pane="where"><label class="find" style="width:100%"><i data-i="search"></i><input aria-label="Найти страну" placeholder="Найти страну" data-find="land"></label><ul id="lands"></ul></div>
+    <div class="foot"><button class="btn p">Сохранить</button></div>
+  </form>
+</section>
+</div>
+<script>
+const I = {
+  plus: '<path d="M5 12h14M12 5v14"/>', check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  plug: '<path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+};
+const $ = (s, o = document) => [...o.querySelectorAll(s)];
+const svg = (n) => `<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
+const S = [
+  ["img/services/bitrix24.png", "Битрикс24", "Сделки, задачи, CRM", "Работа", "BY RU", 1],
+  ["img/services/yougile.png", "YouGile", "Задачи и чаты команды", "Работа", "BY RU", 1],
+  ["img/services/hirehi.png", "HireHi", "Вакансии и отклики", "Работа", "BY RU", 1],
+  ["../../../public/services/mcp.notion.com.png", "Notion", "Искать, читать и писать страницы", "Работа", "", 1],
+  ["../../../public/services/ai.todoist.net.png", "Todoist", "Задачи и проекты", "Работа", "", 1],
+  ["../../../public/services/mcp.linear.app.png", "Linear", "Задачи разработки и проекты", "Работа", "", 1],
+  ["../../../public/services/mcp.clickup.com.png", "ClickUp", "Задачи, списки и документы", "Работа", "", 1],
+  ["../../../public/services/mcp.monday.com.png", "monday.com", "Доски и карточки", "Работа", "", 1],
+  ["../../../public/services/mcp.atlassian.com.png", "Atlassian", "Jira и Confluence", "Работа", "", 1],
+  ["../../../public/services/mcp.miro.com.png", "Miro", "Доски и схемы", "Работа", "", 1],
+  ["../../../public/services/mcp.airtable.com.png", "Airtable", "Читать и менять таблицы", "Работа", "", 1],
+  ["../../../public/services/mcp.calendly.com.png", "Calendly", "Встречи и свободное время", "Работа", "", 1],
+  ["../../../public/services/mcp.granola.ai.png", "Granola", "Заметки со встреч", "Работа", "", 1],
+  ["../../../public/services/api.fireflies.ai.png", "Fireflies", "Расшифровки встреч", "Работа", "", 1],
+  ["img/services/cal.png", "Cal.com", "Встречи", "Работа", "", 0],
+  ["img/services/evernote.png", "Evernote", "Заметки", "Работа", "", 0],
+  ["img/services/ticktick.png", "TickTick", "Задачи и привычки", "Работа", "", 0],
+  ["img/services/coda.png", "Coda", "Документы и таблицы", "Работа", "", 0],
+  ["img/services/lucid.png", "Lucid", "Схемы", "Работа", "", 0],
+  ["img/services/otter.png", "Otter", "Записи встреч", "Работа", "", 0],
+  ["img/services/typeform.png", "Typeform", "Опросы", "Работа", "", 0],
+  ["img/services/tiktok.png", "TikTok", "Видео и комментарии", "Соцсети", "", 0],
+  ["img/services/tiktok.png", "TikTok Ads", "Реклама", "Соцсети", "", 0],
+  ["img/services/buffer.png", "Buffer", "Посты и расписание", "Соцсети", "", 0],
+  ["img/services/metricool.png", "Metricool", "Посты и статистика", "Соцсети", "", 0],
+  ["img/services/hootsuite.png", "Hootsuite", "Посты и расписание", "Соцсети", "", 0],
+  ["img/services/vimeo.png", "Vimeo", "Видео", "Соцсети", "", 0],
+  ["../../../public/services/mcp.dropbox.com.png", "Dropbox", "Искать и читать файлы", "Файлы и дизайн", "", 1],
+  ["../../../public/services/mcp.canva.com.png", "Canva", "Искать и создавать дизайны", "Файлы и дизайн", "", 1],
+  ["../../../public/services/mcp.gamma.app.png", "Gamma", "Презентации и страницы", "Файлы и дизайн", "", 1],
+  ["../../../public/services/mcp.figma.com.png", "Figma", "Читать макеты", "Файлы и дизайн", "", 1],
+  ["img/services/unisender.png", "Unisender", "Рассылки", "Продажи и клиенты", "BY RU", 1],
+  ["../../../public/services/mcp.paypal.com.png", "PayPal", "Счета и платежи", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.squareup.com.png", "Square", "Продажи, товары и клиенты", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.wix.com.png", "Wix", "Ваш сайт и магазин", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.webflow.com.png", "Webflow", "Ваш сайт и его содержание", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.intercom.com.png", "Intercom", "Переписка с клиентами", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.attio.com.png", "Attio", "Клиенты и сделки", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.close.com.png", "Close", "Клиенты и сделки", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.klaviyo.com.png", "Klaviyo", "Рассылки и клиенты", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.mailerlite.com.png", "MailerLite", "Рассылки и подписчики", "Продажи и клиенты", "", 1],
+  ["../../../public/services/api.tally.so.png", "Tally", "Формы и ответы", "Продажи и клиенты", "", 1],
+  ["../../../public/services/mcp.jotform.com.png", "Jotform", "Формы и ответы", "Продажи и клиенты", "", 1],
+  ["img/services/stripe.png", "Stripe", "Платежи и подписки", "Продажи и клиенты", "", 0],
+  ["img/services/mailchimp.png", "Mailchimp", "Рассылки", "Продажи и клиенты", "", 0],
+  ["img/services/brevo.png", "Brevo", "Рассылки", "Продажи и клиенты", "", 0],
+  ["img/services/apollo.png", "Apollo", "Поиск клиентов", "Продажи и клиенты", "", 0],
+  ["img/services/zendesk.png", "Zendesk", "Обращения", "Продажи и клиенты", "", 0],
+  ["img/services/xero.png", "Xero", "Бухгалтерия", "Продажи и клиенты", "", 0],
+  ["img/services/wordpress.png", "WordPress.com", "Сайты", "Сайты и аналитика", "", 0],
+  ["img/services/framer.png", "Framer", "Сайты", "Сайты и аналитика", "", 0],
+  ["img/services/netlify.png", "Netlify", "Сайты", "Сайты и аналитика", "", 0],
+  ["img/services/gitlab.png", "GitLab", "Код и задачи", "Сайты и аналитика", "", 0],
+  ["img/services/ahrefs.png", "Ahrefs", "Позиции в поиске", "Сайты и аналитика", "", 0],
+  ["img/services/semrush.png", "Semrush", "Позиции в поиске", "Сайты и аналитика", "", 0],
+  ["img/services/similarweb.png", "Similarweb", "Посещаемость", "Сайты и аналитика", "", 0],
+  ["img/services/posthog.png", "PostHog", "Аналитика", "Сайты и аналитика", "", 0],
+  ["img/services/mixpanel.png", "Mixpanel", "Аналитика", "Сайты и аналитика", "", 0],
+  ["img/services/amplitude.png", "Amplitude", "Аналитика", "Сайты и аналитика", "", 0],
+  ["img/services/samokat.png", "Самокат", "Продукты с доставкой", "Ещё", "RU", 1],
+  ["../../../public/services/mcp.make.com.png", "Make", "Запускать ваши сценарии", "Ещё", "", 1],
+  ["../../../public/services/mcp.zapier.com.png", "Zapier", "Тысячи приложений через Zapier", "Ещё", "", 1],
+  ["../../../public/services/mcp.excalidraw.com.png", "Excalidraw", "Рисовать схемы прямо в чате", "Ещё", "", 1],
+  ["../../../public/services/mcp.kiwi.com.png", "Kiwi.com", "Искать авиабилеты", "Ещё", "", 1],
+  ["../../../public/services/mcp.trivago.com.png", "trivago", "Искать отели", "Ещё", "", 1],
+  ["../../../public/services/huggingface.co.png", "Hugging Face", "Модели, наборы данных и статьи", "Ещё", "", 1],
+  ["../../../public/services/mcp.context7.com.png", "Context7", "Свежая документация библиотек", "Ещё", "", 1],
+  ["", "DeepWiki", "Вопросы об открытом коде", "Ещё", "", 1],
+  ["../../../public/services/learn.microsoft.com.png", "Microsoft Learn", "Документация Microsoft", "Ещё", "", 1],
+  ["../../../public/services/mcp.cloudflare.com.png", "Cloudflare", "Ваши сайты и воркеры", "Ещё", "", 1],
+  ["../../../public/services/mcp.vercel.com.png", "Vercel", "Проекты и выкладки", "Ещё", "", 1],
+  ["../../../public/services/mcp.supabase.com.png", "Supabase", "Базы данных и проекты", "Ещё", "", 1],
+  ["../../../public/services/mcp.neon.tech.png", "Neon", "Базы Postgres", "Ещё", "", 1],
+  ["../../../public/services/mcp.sentry.dev.png", "Sentry", "Ошибки в ваших приложениях", "Ещё", "", 1]
+].map(([logo, name, about, group, only, on]) => ({ logo, name, about, group, only: only.split(' ').filter(Boolean), on: !!on }));
+const HERE = 'BY';
+const words = { shop: '', admin: '', land: '' };
+const land = new Intl.DisplayNames('ru', { type: 'region' });
+const LANDS = 'AM AZ BY GE KZ KG LV LT MD PL RU RS TJ TM TR UA UZ DE EE CZ GB US'.split(' ').map((c) => [c, land.of(c)]).sort((a, b) => a[1].localeCompare(b[1], 'ru'));
+const logo = (s) => `<span class="logo">${s.logo ? `<img src="${s.logo}" alt="">` : svg('plug')}</span>`;
+let picked = S.find((s) => s.only.length === 2);
+function lists(place, admin) {
+  const found = S.filter((s) => (admin || (s.on && !['Notion'].includes(s.name) && (!s.only.length || s.only.includes(HERE)))) && `${s.name} ${s.about}`.toLowerCase().includes(words[place]));
+  const groups = [...new Set(found.map((s) => s.group))];
+  document.getElementById(place).innerHTML = groups.map((g) => `<div class="group"><header><h3 class="s" style="font-weight:400">${g}</h3></header><ul class="grid">${found.filter((s) => s.group === g).map((s) =>
+      admin ? `<li class="row"><button class="row add" data-pick="${S.indexOf(s)}">${logo(s)}<b class="b el grow">${s.name}</b><span class="s">${s.only.map((c) => land.of(c)).join(', ')}</span></button><button role="switch" class="sw" aria-checked="${s.on}" aria-label="${s.name}" data-sw="${S.indexOf(s)}"></button></li>`
+      : `<li><button class="row add" aria-label="Добавить ${s.name}">${logo(s)}<span class="grow"><b class="b el">${s.name}</b><span class="s el">${s.about}</span></span>${svg('plus')}</button></li>`).join('')}</ul></div>`).join('') || '<p class="s" style="margin-top:20px">Такого сервиса нет</p>';
+}
+function lands() {
+  document.getElementById('lands').innerHTML = LANDS.filter(([, n]) => n.toLowerCase().includes(words.land)).sort((a, b) => picked.only.includes(b[0]) - picked.only.includes(a[0])).map(([c, n]) =>
+    `<li><button type="button" role="checkbox" aria-checked="${picked.only.includes(c)}" class="land" data-land="${c}"><span class="grow">${n}</span>${picked.only.includes(c) ? svg('check') : ''}</button></li>`).join('');
+}
+function draw() { lists('shop', false); lists('admin', true); document.getElementById('who').textContent = picked.name; lands(); }
+$('[data-i]').forEach((e) => { e.outerHTML = svg(e.dataset.i); });
+draw();
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.sw) { const s = S[b.dataset.sw]; s.on = !s.on; draw(); }
+  if (b.dataset.pick) { picked = S[b.dataset.pick]; draw(); }
+  if (b.dataset.land) { const c = b.dataset.land; picked.only = picked.only.includes(c) ? picked.only.filter((x) => x !== c) : [...picked.only, c]; draw(); }
+  const t = b.closest('[data-tabs]');
+  if (t) { const all = $('button', t), n = all.indexOf(b); all.forEach((x, i) => x.setAttribute('aria-selected', i === n)); $(`[data-pane=${t.dataset.tabs}]`).forEach((p, i) => { p.hidden = i !== n || !p.innerHTML; }); }
+  if (b.id === 'theme') b.textContent = document.getElementById('m').classList.toggle('dark') ? 'Светлая тема' : 'Тёмная тема';
+});
+document.addEventListener('input', (e) => { const p = e.target.dataset.find; if (p) { words[p] = e.target.value.trim().toLowerCase(); if (p === 'land') lands(); else lists(p, p === 'admin'); } });
+</script>
+</body>
+</html>

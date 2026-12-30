@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use laravel::http::client::reqwest;
 use laravel::prelude::*;
 use laravel::{crypt, db, lang};
-use rmcp::model::{ClientCapabilities, ClientConfig, Implementation};
+use rmcp::model::{ClientCapabilities, ClientConfig, Implementation, ProtocolVersion};
 use rmcp::service::{ClientInitializeError, RunningService};
 use rmcp::transport::auth::{
     AuthClient, AuthError, AuthorizationManager, AuthorizationMetadata, AuthorizationRequest, AuthorizationSession,
@@ -16,6 +16,7 @@ use rmcp::transport::auth::{
 use rmcp::transport::streamable_http_client::{StreamableHttpClientTransport, StreamableHttpClientTransportConfig};
 use rmcp::{RoleClient, ServiceExt};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use url::Url;
 
 use crate::actions::web;
@@ -45,6 +46,44 @@ impl Secret {
         }
     }
 
+    /// The same door with another key.
+    pub fn rekeyed(self, key: &str) -> Self {
+        Self {
+            key: Some(key.to_owned()),
+            ..self
+        }
+    }
+
+    /// A service may repeat what it was sent, and others in the chat read its answers.
+    pub fn hide(&self, answer: &mut Value) {
+        fn cover(value: &mut Value, words: &[&str]) {
+            match value {
+                Value::String(text) => {
+                    for word in words {
+                        if text.contains(word) {
+                            *text = text.replace(word, "…");
+                        }
+                    }
+                }
+                Value::Array(items) => items.iter_mut().for_each(|item| cover(item, words)),
+                Value::Object(fields) => fields.values_mut().for_each(|field| cover(field, words)),
+                _ => {}
+            }
+        }
+        let saved = serde_json::json!(self.credentials);
+        let token = saved["token_response"]["access_token"].as_str();
+        let key = self.key.as_deref();
+        let bare = key.and_then(|key| key.split_whitespace().last());
+        // A shorter word would cover plain words of the answer too.
+        let words: Vec<&str> = [key, bare, token]
+            .into_iter()
+            .flatten()
+            .filter(|word| word.len() >= 8)
+            .collect();
+
+        cover(answer, &words);
+    }
+
     pub fn seal(&self) -> laravel::Result<String> {
         crypt::encrypt_string(&serde_json::to_string(self)?)
     }
@@ -61,13 +100,15 @@ impl Secret {
         }
     }
 
-    async fn save(&self, connection_id: i64) -> laravel::Result<()> {
+    pub async fn save(&self, connection_id: i64) -> laravel::Result<()> {
         let sealed = self.seal()?;
-        db::query!("UPDATE connections SET secret_cipher = {sealed} WHERE id = {connection_id}")
-            .update()
-            .await?;
+        let kept = db::query!(
+            "UPDATE connections SET secret_cipher = {sealed} WHERE id = {connection_id} AND deleted_at IS NULL"
+        )
+        .update()
+        .await?;
 
-        Ok(())
+        laravel::abort_if(kept == 0, 404)
     }
 }
 
@@ -92,9 +133,27 @@ impl Trouble {
         {
             Self::Login(None)
         } else {
-            Self::Down(error.to_string().chars().take(300).collect())
+            Self::Down(reason(&error.to_string()))
         }
     }
+}
+
+/// The words of a service may repeat the key it was sent, so only the status is kept.
+fn reason(words: &str) -> String {
+    words
+        .find("HTTP ")
+        .and_then(|at| words.get(at..at + 8))
+        .filter(|status| status[5..].bytes().all(|byte| byte.is_ascii_digit()))
+        .unwrap_or("no answer")
+        .to_owned()
+}
+
+/// What a failed sign-in may tell the log.
+fn blame(error: &AuthError) -> String {
+    let words = format!("{error:?}");
+    let kind = words.split(['(', ' ']).next().unwrap_or_default();
+
+    format!("{kind}, {}", reason(&error.to_string()))
 }
 
 struct PublicOnly;
@@ -157,7 +216,9 @@ fn about_us() -> ClientConfig {
         .into(),
     );
 
+    // The newest version has no handshake, and Stripe refuses a handshake that names it.
     ClientConfig::new(can, Implementation::new("chat", env!("CARGO_PKG_VERSION")))
+        .with_protocol_version(ProtocolVersion::LATEST_WITH_INITIALIZE)
 }
 
 pub async fn open(connection_id: i64, url: &str, secret: &Secret, oauth: bool) -> Result<Client, Trouble> {
@@ -180,7 +241,13 @@ pub async fn open(connection_id: i64, url: &str, secret: &Secret, oauth: bool) -
         }
         let transport = StreamableHttpClientTransport::with_client(HTTP.clone(), config);
 
-        about_us().serve(transport).await.map_err(|error| initial(&error))
+        about_us()
+            .serve(transport)
+            .await
+            .map_err(|error| match initial(&error) {
+                Trouble::Down(reason) if reason == "HTTP 403" && secret.key.is_some() => Trouble::Login(None),
+                trouble => trouble,
+            })
     };
 
     tokio::time::timeout(OPEN_IN, opening)
@@ -248,7 +315,7 @@ async fn manager(connection_id: i64, url: &str) -> Result<AuthorizationManager, 
 async fn signed_in(connection_id: i64, url: &str) -> Result<AuthorizationManager, Trouble> {
     let secret = Secret::of(connection_id)
         .await
-        .map_err(|error| Trouble::Down(error.to_string()))?;
+        .map_err(|_| Trouble::Down("the saved access did not open".to_owned()))?;
     // Without the checked metadata the library would look it up again by itself.
     let metadata = secret.metadata.clone().ok_or(Trouble::Login(None))?;
     let mut manager = manager(connection_id, url).await.map_err(|error| Trouble::of(&error))?;
@@ -278,7 +345,7 @@ pub fn return_address() -> String {
 }
 
 /// The page that tells sign-in servers who we are, so no registration is needed.
-pub fn identity() -> serde_json::Value {
+pub fn identity() -> Value {
     serde_json::json!({
         "client_id": format!("{}/connect/client.json", site()),
         "client_name": laravel::config().app.name,
@@ -352,7 +419,7 @@ pub async fn start_login(
         Ok::<_, AuthError>((session, client_secret, metadata))
     };
     let (session, client_secret, metadata) = begin.await.map_err(|error| {
-        tracing::warn!(%error, connection_id, "sign-in could not start");
+        tracing::warn!(error = blame(&error), connection_id, "sign-in could not start");
 
         laravel::abort_with(
             422,
@@ -392,7 +459,7 @@ fn takes_identity(metadata: &AuthorizationMetadata) -> bool {
     metadata
         .additional_fields
         .get("client_id_metadata_document_supported")
-        .and_then(serde_json::Value::as_bool)
+        .and_then(Value::as_bool)
         .unwrap_or(false)
 }
 
@@ -440,7 +507,11 @@ pub async fn finish_login(user_id: i64, state: &str, query: &str) -> laravel::Re
         .handle_callback_url(&format!("{}?{query}", return_address()))
         .await
         .map_err(|error| {
-            tracing::warn!(%error, connection_id = login.connection_id, "sign-in did not finish");
+            tracing::warn!(
+                error = blame(&error),
+                connection_id = login.connection_id,
+                "sign-in did not finish"
+            );
 
             laravel::abort_with(422, lang::get!("The service did not let you in. Try again."))
         })?;

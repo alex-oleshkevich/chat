@@ -39,7 +39,7 @@ pub async fn offer(user_id: i64) -> laravel::Result<Option<Offer>> {
 
 /// Free models learn from what they get, so they need the yes of everybody whose words are in the chat.
 pub async fn model(user_id: i64, chat_id: i64) -> laravel::Result<Option<AiModel>> {
-    let allowed = agreed(user_id).await? && left(user_id).await? > 0 && !chats::has_words_of_others(chat_id).await?;
+    let allowed = agreed(user_id).await? && left(user_id).await? > 0 && !chats::has_several_authors(chat_id).await?;
 
     if allowed { chosen().await } else { Ok(None) }
 }
