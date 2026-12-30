@@ -63,7 +63,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
     // shortcut: spending goes to the plan a person has now. Keep the plan in usage_calls if people start to change plans often.
     let lines = db::query!(
         "WITH spent AS (
-           SELECT user_id, sum(paid_nano) AS nano FROM spending
+           SELECT user_id, sum(paid_nano) AS nano FROM all_spending
            WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end} GROUP BY user_id
          ), now AS (SELECT user_id, plan_id FROM subscriptions WHERE state <> 'ended')
          SELECT p.id AS plan_id, p.name, (SELECT count(*) FROM now WHERE plan_id = p.id) AS people,
@@ -74,7 +74,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
            (SELECT coalesce(sum(nano), 0) FROM spent JOIN now USING (user_id) WHERE plan_id = p.id) AS work_nano
          FROM plans p
          UNION ALL
-         SELECT NULL, '', count(*), 0, 0, coalesce(sum(nano), 0) FROM spent WHERE user_id NOT IN (SELECT user_id FROM now)"
+         SELECT NULL, '', count(user_id), 0, 0, coalesce(sum(nano), 0) FROM spent WHERE user_id IS NULL OR user_id NOT IN (SELECT user_id FROM now)"
     )
     .select_as()
     .await?;
@@ -83,7 +83,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
            SELECT date(created_at / 1000, 'unixepoch') AS day, (total_cents - tax_cents) * {CENT} AS received, 0 AS spent FROM payments
            WHERE created_at >= {start} AND created_at < {end}
            UNION ALL
-           SELECT date(created_at / 1000, 'unixepoch'), 0, paid_nano FROM spending
+           SELECT date(created_at / 1000, 'unixepoch'), 0, paid_nano FROM all_spending
            WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end}
          ) GROUP BY day ORDER BY day"
     )
@@ -93,7 +93,7 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
     let works = db::query!(
         "SELECT kind, sum(paid_nano) AS nano,
            sum((SELECT coalesce(sum(e.quantity), 0) FROM usage_entries e WHERE e.call_id = s.id)) AS quantity
-         FROM spending s WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end}
+         FROM all_spending s WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end}
          GROUP BY kind HAVING sum(paid_nano) > 0 ORDER BY nano DESC"
     )
     .select_as()

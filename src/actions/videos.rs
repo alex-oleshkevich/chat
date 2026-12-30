@@ -73,7 +73,7 @@ fn shorter(model: &AiModel, wanted: u32, nano: i64) -> Option<u32> {
         .max()
 }
 
-fn price(model: &AiModel, seconds: u32) -> i64 {
+pub fn price(model: &AiModel, seconds: u32) -> i64 {
     model
         .unit_nano
         .unwrap_or(GUESSED_SECOND_NANO)
@@ -119,28 +119,12 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     let model = own_keys::prefer(desk.user.id, model).await?;
     let price = price(&model, scene.seconds);
 
-    let mut body =
-        json!({ "model": model.slug, "prompt": scene.prompt, "duration": scene.seconds, "resolution": "720p" });
-    if let Some(shape) = scene.shape.filter(|shape| SHAPES.contains(shape)) {
-        body["aspect_ratio"] = json!(shape);
-    }
-    if let Some(first) = &scene.first {
-        body["frame_images"] = json!([{
-            "type": "image_url", "image_url": { "url": media::data_url(first).await? }, "frame_type": "first_frame",
-        }]);
-    }
-
     let hold = charges::hold(&work, &model, price).await?;
     let call_id = hold.id();
-    let ordered = media::call(&model, "/videos", &body, Duration::from_secs(60)).await;
-    let remote_id = match ordered.map(|job| job["id"].as_str().map(str::to_owned)) {
-        Ok(Some(id)) => id,
-        Ok(None) => {
-            hold.free("error").await?;
-            laravel::abort!(422, "{}", lang::get!("The model returned nothing."));
-        }
+    let remote_id = match ask(&model, &scene).await {
+        Ok(id) => id,
         Err(error) => {
-            hold.free("error").await?;
+            hold.failed("error", "video", media::cost_of(&error)).await?;
             return Err(error);
         }
     };
@@ -156,6 +140,26 @@ pub async fn order(desk: &Desk, model: AiModel, scene: Scene<'_>) -> laravel::Re
     .await?;
 
     Ok(())
+}
+
+/// Orders a video at the provider. Gives the name of the order there.
+pub async fn ask(model: &AiModel, scene: &Scene<'_>) -> laravel::Result<String> {
+    let mut body =
+        json!({ "model": model.slug, "prompt": scene.prompt, "duration": scene.seconds, "resolution": "720p" });
+    if let Some(shape) = scene.shape.filter(|shape| SHAPES.contains(shape)) {
+        body["aspect_ratio"] = json!(shape);
+    }
+    if let Some(first) = &scene.first {
+        body["frame_images"] = json!([{
+            "type": "image_url", "image_url": { "url": media::data_url(first).await? }, "frame_type": "first_frame",
+        }]);
+    }
+    let job = media::call(model, "/videos", &body, Duration::from_secs(60)).await?;
+
+    job["id"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| laravel::abort_with(422, lang::get!("The model returned nothing.")))
 }
 
 #[derive(db::FromRow)]
@@ -175,13 +179,9 @@ struct Ordered {
     created_at: i64,
 }
 
-enum Fate {
-    Ready {
-        bytes: Vec<u8>,
-        cost: Option<i64>,
-        model: String,
-    },
-    Failed,
+pub enum Fate {
+    Ready { bytes: Vec<u8>, cost: Option<i64> },
+    Failed { reason: String, cost: Option<i64> },
     Waiting,
 }
 
@@ -197,18 +197,20 @@ pub async fn collect() -> laravel::Result<()> {
 
     for video in ordered {
         let late = now_ms() - video.created_at > LONGEST_WAIT_MS;
-        let fate = match look(&video).await {
-            Ok(Fate::Waiting) if late => Fate::Failed,
-            Ok(fate) => fate,
-            Err(error) => {
-                tracing::warn!(%error, video = video.id, "a video was not checked");
-                if late { Fate::Failed } else { Fate::Waiting }
-            }
-        };
+        let (fate, model) = check(&video).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, video = video.id, "a video was not checked");
+            (Fate::Waiting, String::new())
+        });
         match fate {
-            Fate::Waiting => {}
-            Fate::Failed => close(&video, "failed").await?,
-            Fate::Ready { bytes, cost, model } => {
+            Fate::Waiting if !late => {}
+            Fate::Waiting => close(&video, "failed").await?,
+            Fate::Failed { cost, .. } => {
+                Hold::resume(video.call_id, video.hold_nano)
+                    .failed("error", "video", cost)
+                    .await?;
+                close(&video, "failed").await?;
+            }
+            Fate::Ready { bytes, cost } => {
                 // One video that cannot be kept must not hold up the others.
                 if let Err(error) = keep(&video, bytes, cost, model).await {
                     tracing::warn!(%error, video = video.id, "a ready video was not kept");
@@ -223,13 +225,16 @@ pub async fn collect() -> laravel::Result<()> {
     Ok(())
 }
 
-async fn look(video: &Ordered) -> laravel::Result<Fate> {
+/// What became of the video, with the name of its model.
+async fn check(video: &Ordered) -> laravel::Result<(Fate, String)> {
     let model_id = video.model_id;
     let model: Option<AiModel> = db::query!("SELECT * FROM available_models WHERE id = {model_id}")
         .select_one_as()
         .await?;
     let Some(model) = model else {
-        return Ok(Fate::Failed);
+        let reason = "no model".to_owned();
+
+        return Ok((Fate::Failed { reason, cost: None }, String::new()));
     };
     let call_id = video.call_id;
     let own = db::query!("SELECT funding = 'own_key' FROM usage_calls WHERE id = {call_id}")
@@ -242,8 +247,13 @@ async fn look(video: &Ordered) -> laravel::Result<Fate> {
     } else {
         model
     };
+
+    Ok((look(&model, &video.remote_id).await?, model.name))
+}
+
+pub async fn look(model: &AiModel, remote_id: &str) -> laravel::Result<Fate> {
     let key = model.key()?.unwrap_or_default();
-    let address = format!("{}/videos/{}", model.base_url, video.remote_id);
+    let address = format!("{}/videos/{remote_id}", model.base_url);
 
     let job: Value = client::get(&address)
         .token(&key)
@@ -251,26 +261,33 @@ async fn look(video: &Ordered) -> laravel::Result<Fate> {
         .await?
         .ensure_successful()?
         .json()?;
+    let cost = nano(&job["usage"]);
     match job["status"].as_str().unwrap_or_default() {
         "completed" => {}
         "failed" | "cancelled" | "expired" => {
-            tracing::warn!(video = video.id, reason = %job["error"], "a video was not made");
-            return Ok(Fate::Failed);
+            tracing::warn!(remote_id, reason = %job["error"], "a video was not made");
+            let error = &job["error"];
+            let reason = error["message"]
+                .as_str()
+                .or(error.as_str())
+                .unwrap_or("failed")
+                .to_owned();
+            return Ok(Fate::Failed { reason, cost });
         }
         _ => return Ok(Fate::Waiting),
     }
     // The address is built here and not taken from the answer, so the key never goes to another server.
-    let film = client::get(format!("{address}/content"))
+    let request = client::get(format!("{address}/content"))
         .token(&key)
         .query([("index", "0")])
-        .timeout(Duration::from_secs(300))
-        .await?
-        .ensure_successful()?;
+        .timeout(Duration::from_secs(300));
+    let film = media::answered(model, request)
+        .await
+        .map_err(|error| media::refused(model, 502, &json!(media::reason_of(&error)), cost))?;
 
     Ok(Fate::Ready {
         bytes: film.bytes().to_vec(),
-        cost: nano(&job["usage"]),
-        model: model.name,
+        cost,
     })
 }
 

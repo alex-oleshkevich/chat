@@ -132,10 +132,15 @@ pub fn unit(cost: &Value, purpose: Purpose, picture_tokens: f64) -> Option<f64> 
         (Purpose::Video, Some("second")) => usual(video, "720p", true),
         (Purpose::Video, None) => Some(usual(video, "720p", true)? * 1280.0 * 720.0 * 24.0 / 1024.0 / 1e6),
         (Purpose::Speech, Some("character")) => Some(usd(words)? / 1e3),
-        (Purpose::Transcription, Some("second")) => Some(usd(sound)? * 60.0),
+        (Purpose::Transcription, Some("second")) => usd(sound).map(minute_of_sound),
         (Purpose::Transcription, Some("minute")) => usd(sound),
         _ => None,
     }
+}
+
+/// Some lists call the price of an hour a price of a second. No second of listening costs a cent.
+pub fn minute_of_sound(usd: f64) -> f64 {
+    if usd < 0.01 { usd * 60.0 } else { usd / 60.0 }
 }
 
 fn unit_of(purpose: Purpose, cost: &Value) -> Option<&str> {
@@ -272,6 +277,8 @@ mod tests {
 
         let voice = json!({ "text": { "input": { "unit": "character", "price": 15 } } });
         assert_eq!(unit(&voice, Purpose::Speech, 0.0), Some(0.015));
+        let hour = json!({ "audio": { "input": { "unit": "second", "price": 0.36 } } });
+        assert_eq!(unit(&hour, Purpose::Transcription, 0.0), Some(0.006));
         assert_eq!(
             unit(&json!({ "text": { "input": { "price": 0 } } }), Purpose::Music, 0.0),
             None

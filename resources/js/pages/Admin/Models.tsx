@@ -1,11 +1,13 @@
 import { Form, Head, router } from '@inertiajs/react';
-import { CheckIcon, CircleAlertIcon, CircleCheckIcon, EllipsisIcon, RefreshCwIcon } from 'lucide-react';
+import { CircleAlertIcon, CircleCheckIcon, EllipsisIcon, FlaskConicalIcon, RefreshCwIcon } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { AdminHead } from '@/components/admin-layout';
 import { Confirm } from '@/components/confirm';
 import { FormField } from '@/components/form-field';
 import { IconButton } from '@/components/icon-button';
+import { costOf, ModelSelect, priceOf, type Job } from '@/components/model-select';
+import { ModelTrial } from '@/components/model-trial';
 import { SectionHead } from '@/components/section-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,7 +33,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { reason, send } from '@/lib/http';
-import { money, shortDate, t, tn } from '@/lib/i18n';
+import { exact, money, shortDate, t, tn } from '@/lib/i18n';
 import type { ProviderKind, Purpose, ServiceModel as Model } from '@/types';
 
 interface Provider {
@@ -67,18 +69,22 @@ interface CatalogModel {
     unit_nano: number | null;
 }
 
-type Job = 'fast' | 'free' | 'search' | 'research' | 'image_edit' | Purpose;
-
 interface ModelRole {
     role: Job;
     model_id: number | null;
     spare_id: number | null;
 }
 
+interface Markup {
+    kind: string;
+    permille: number;
+}
+
 interface ModelsProps {
     providers: Provider[];
     models: Model[];
     roles: ModelRole[];
+    markups: Markup[];
 }
 
 const KINDS: Record<ProviderKind, string> = {
@@ -90,13 +96,9 @@ const KINDS: Record<ProviderKind, string> = {
     compatible: 'OpenAI-compatible',
 };
 
-/** The same ordinary answer as in `src/models/ai_model.rs`. */
-const TYPICAL_QUESTION = 9000;
-const TYPICAL_ANSWER = 800;
-const estimate = (model: Model) => (TYPICAL_QUESTION * model.input_pico + TYPICAL_ANSWER * model.output_pico) / 1000;
 const perMillion = (pico: number) => money(pico * 1000);
 
-export default function ModelsPage({ providers, models, roles }: ModelsProps) {
+export default function ModelsPage({ providers, models, roles, markups }: ModelsProps) {
     const [checking, setChecking] = useState(false);
     const open = models.filter((model) => model.featured);
 
@@ -127,7 +129,7 @@ export default function ModelsPage({ providers, models, roles }: ModelsProps) {
             </AdminHead>
             <div className="flex max-w-5xl flex-col gap-11">
                 <Providers providers={providers} models={open} />
-                {models.length > 0 && <Roles roles={roles} models={open} />}
+                {models.length > 0 && <Roles roles={roles} models={models} markups={markups} />}
                 <Models models={models} roles={roles} />
             </div>
         </>
@@ -154,112 +156,128 @@ const jobs = (): { role: Job; purpose: Purpose; name: string; about: string }[] 
     { role: 'embedding', purpose: 'embedding', name: t('Search by meaning'), about: t('Chats, files, knowledge') },
 ];
 
-function priceOf(model: Model) {
-    if (model.purpose === 'chat') {
-        return t(':price an answer', { price: money(estimate(model)) });
-    }
-    if (model.purpose === 'embedding') {
-        return t(':price per million', { price: perMillion(model.input_pico) });
-    }
-    if (model.unit_nano === null) {
-        return t('unknown');
-    }
-    const price = money(model.unit_nano);
-    switch (model.purpose) {
-        case 'image':
-        case 'music':
-            return t(':price each', { price });
-        case 'video':
-            return t(':price a second', { price });
-        case 'transcription':
-            return t(':price a minute', { price });
-        case 'speech':
-            return t(':price per 1000 letters', { price });
-    }
+const suits = (model: Model, role: Job, purpose: Purpose) =>
+    model.purpose === purpose &&
+    (role !== 'free' || (model.input_pico === 0 && model.output_pico === 0 && !model.is_default)) &&
+    (role !== 'research' || model.uses_tools);
+
+interface RolesProps {
+    roles: ModelRole[];
+    models: Model[];
+    markups: Markup[];
 }
 
-function State({ model }: { model: Model | undefined }) {
-    if (!model) {
-        return <span className="text-muted-foreground">{t('not chosen')}</span>;
-    }
-    if (model.problem) {
-        return <Badge variant="destructive">{t('gone at the provider')}</Badge>;
+function Roles({ roles, models, markups }: RolesProps) {
+    const [trying, setTrying] = useState<Job>();
+    const taken = (role: Job) => {
+        const other = { chat: 'free', free: 'chat' }[role as string];
+
+        return roles.filter((item) => item.role === other).flatMap((item) => [item.model_id, item.spare_id]);
+    };
+
+    /** What a person pays. The work of the service itself and free answers take nothing from the plan. */
+    function charge(model: Model, role: Job) {
+        const cost = costOf(model, role);
+        const kind = role === 'search' ? 'search' : model.purpose === 'chat' ? 'text' : model.purpose;
+        const permille = markups.find((markup) => markup.kind === kind)?.permille;
+        if (role === 'free' || permille === undefined) {
+            return <span className="text-muted-foreground">{t('not charged')}</span>;
+        }
+
+        return cost !== null && exact((cost * permille) / 1000);
     }
 
-    return (
-        <Badge variant="secondary">
-            {model.checked_at !== null && <CheckIcon className="text-brand" />}
-            {model.checked_at === null ? t('not checked yet') : t('checked')}
-        </Badge>
-    );
-}
-
-function Roles({ roles, models }: { roles: ModelRole[]; models: Model[] }) {
     return (
         <section>
-            <SectionHead title={t('Which model does what')}>
-                <p className="text-[13px] text-muted-foreground">
-                    {t('New chats take the new model, old ones keep theirs.')}
-                </p>
-            </SectionHead>
+            <SectionHead title={t('Which model does what')} />
             <Table>
                 <TableHeader>
                     <TableRow>
                         <TableHead className="ps-0">{t('Work')}</TableHead>
                         <TableHead>{t('Model')}</TableHead>
                         <TableHead>{t('If it does not respond')}</TableHead>
-                        <TableHead className="text-end">{t('About the price')}</TableHead>
-                        <TableHead className="pe-0">{t('State')}</TableHead>
+                        <TableHead className="text-end">{t('We pay')}</TableHead>
+                        <TableHead className="text-end">{t('We charge')}</TableHead>
+                        <TableHead className="w-10 pe-0">
+                            <span className="sr-only">{t('Try')}</span>
+                        </TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
                     {jobs().map(({ role, purpose, name, about }) => {
-                        const fit = models.filter(
-                            (model) =>
-                                model.purpose === purpose &&
-                                (role !== 'free' ||
-                                    (model.input_pico === 0 && model.output_pico === 0 && !model.is_default)) &&
-                                (role !== 'research' || model.uses_tools),
-                        );
+                        const able = models
+                            .filter((model) => suits(model, role, purpose) && !taken(role).includes(model.id))
+                            .sort((one, other) => Number(other.featured) - Number(one.featured));
+                        // People do not see who writes down their speech, so nothing has to be opened to them first.
+                        const fit = able.filter((model) => model.featured || purpose === 'transcription');
                         const now = roles.find((item) => item.role === role) ?? { model_id: null, spare_id: null };
                         const chosen =
-                            now.model_id ??
-                            (role === 'chat' ? (fit.find((model) => model.is_default)?.id ?? null) : null);
+                            role === 'chat' ? (fit.find((model) => model.is_default)?.id ?? null) : now.model_id;
                         const model = fit.find((item) => item.id === chosen);
-                        const save = (patch: Partial<ModelRole>) =>
+                        const save = (model_id: number | null, spare_id: number | null) =>
                             router.put(
                                 `/admin/roles/${role}`,
-                                { model_id: chosen, spare_id: now.spare_id, ...patch },
+                                { model_id, spare_id: spare_id === model_id ? null : spare_id },
                                 { preserveScroll: true, preserveState: true },
                             );
 
                         return (
                             <TableRow key={role}>
-                                <TableCell className="ps-0">
+                                <TableCell className="min-w-44 ps-0 whitespace-normal">
                                     <span className="block font-medium">{name}</span>
                                     <span className="block text-[13px] text-muted-foreground">{about}</span>
+                                    {model?.problem && (
+                                        <span className="block text-[13px] text-destructive">
+                                            {t('gone at the provider')}
+                                        </span>
+                                    )}
                                 </TableCell>
                                 <TableCell>
                                     <ModelSelect
                                         label={name}
+                                        role={role}
                                         models={fit}
                                         value={chosen}
-                                        onChange={(model_id) => save({ model_id })}
+                                        optional={role !== 'chat'}
+                                        onChange={(id) => save(id, now.spare_id)}
+                                        className="w-48"
                                     />
                                 </TableCell>
                                 <TableCell>
                                     <ModelSelect
                                         label={`${name}: ${t('If it does not respond')}`}
+                                        role={role}
                                         models={fit.filter((item) => item.id !== chosen)}
                                         value={now.spare_id}
-                                        onChange={(spare_id) => save({ spare_id })}
+                                        optional
+                                        onChange={(id) => save(chosen, id)}
+                                        className="w-48"
                                     />
                                 </TableCell>
                                 <TableCell className="text-end whitespace-nowrap tabular-nums">
-                                    {model && priceOf(model)}
+                                    {model && priceOf(model, role)}
+                                </TableCell>
+                                <TableCell className="text-end whitespace-nowrap tabular-nums">
+                                    {model && charge(model, role)}
                                 </TableCell>
                                 <TableCell className="pe-0">
-                                    <State model={model} />
+                                    <IconButton
+                                        label={t('Try: :name', { name })}
+                                        disabled={able.length === 0}
+                                        onClick={() => setTrying(role)}
+                                    >
+                                        <FlaskConicalIcon />
+                                    </IconButton>
+                                    {trying === role && (
+                                        <ModelTrial
+                                            role={role}
+                                            title={name}
+                                            models={able}
+                                            mainId={chosen}
+                                            onMain={(id) => save(id, now.spare_id)}
+                                            onClose={() => setTrying(undefined)}
+                                        />
+                                    )}
                                 </TableCell>
                             </TableRow>
                         );
@@ -267,37 +285,6 @@ function Roles({ roles, models }: { roles: ModelRole[]; models: Model[] }) {
                 </TableBody>
             </Table>
         </section>
-    );
-}
-
-interface ModelSelectProps {
-    label: string;
-    models: Model[];
-    value: number | null;
-    onChange: (id: number | null) => void;
-}
-
-function ModelSelect({ label, models, value, onChange }: ModelSelectProps) {
-    const items = [
-        { value: 0, label: models.length === 0 ? t('none is open') : t('not chosen') },
-        ...models.map((model) => ({ value: model.id, label: model.name })),
-    ];
-
-    return (
-        <Select items={items} value={value ?? 0} onValueChange={(id) => onChange(id || null)}>
-            <SelectTrigger size="sm" aria-label={label} className="w-48" disabled={models.length === 0}>
-                <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-                <SelectGroup>
-                    {items.map((item) => (
-                        <SelectItem key={item.value} value={item.value}>
-                            {item.label}
-                        </SelectItem>
-                    ))}
-                </SelectGroup>
-            </SelectContent>
-        </Select>
     );
 }
 
@@ -684,7 +671,12 @@ function Models({ models, roles }: { models: Model[]; roles: ModelRole[] }) {
 
     const words = text.trim().toLowerCase();
     const found = models
-        .filter((model) => model.purpose === purpose && `${model.name} ${model.slug}`.toLowerCase().includes(words))
+        .filter(
+            (model) =>
+                model.purpose === purpose &&
+                (model.featured || purpose !== 'transcription') &&
+                `${model.name} ${model.slug}`.toLowerCase().includes(words),
+        )
         .sort((one, other) => Number(first.has(other.id)) - Number(first.has(one.id)));
 
     return (
@@ -727,12 +719,8 @@ function ModelRow({ model, busy }: { model: Model; busy: boolean }) {
             <div className="min-w-0 flex-1">
                 <p className="flex items-center gap-2 font-medium">
                     <span className="truncate">{model.name}</span>
-                    {model.is_default ? (
-                        <Badge variant="secondary">{t('First choice')}</Badge>
-                    ) : (
-                        model.featured && busy && <Badge variant="secondary">{t('In use')}</Badge>
-                    )}
-                    {model.problem && <State model={model} />}
+                    {model.featured && busy && <Badge variant="secondary">{t('In use')}</Badge>}
+                    {model.problem && <Badge variant="destructive">{t('gone at the provider')}</Badge>}
                 </p>
                 <p className="truncate text-[13px] text-muted-foreground tabular-nums">
                     {model.provider_name} ·{' '}
@@ -754,15 +742,6 @@ function ModelRow({ model, busy }: { model: Model; busy: boolean }) {
                         }
                     />
                     <DropdownMenuContent align="end" className="w-52">
-                        {!model.is_default && model.purpose === 'chat' && (
-                            <DropdownMenuItem
-                                onClick={() =>
-                                    router.put(`/admin/models/${model.id}/default`, {}, { preserveScroll: true })
-                                }
-                            >
-                                {t('Make the first choice')}
-                            </DropdownMenuItem>
-                        )}
                         <DropdownMenuItem
                             variant="destructive"
                             onClick={() => router.delete(`/admin/models/${model.id}`, { preserveScroll: true })}

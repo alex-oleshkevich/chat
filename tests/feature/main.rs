@@ -22,5 +22,6 @@ mod skill_links;
 mod support;
 mod takeout;
 mod tools;
+mod trials;
 mod videos;
 mod voice;

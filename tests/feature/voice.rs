@@ -1,12 +1,12 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
-use app::actions::{upkeep, voice};
+use app::actions::{stats, upkeep, voice};
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use laravel::{db, storage};
 use serde_json::Value;
 
 async fn spent(kind: &str) -> Option<i64> {
-    db::query!("SELECT sum(cost_nano) FROM usage_calls WHERE kind = {kind} AND status = 'settled'")
+    db::query!("SELECT coalesce(sum(cost_nano), 0) FROM usage_calls WHERE kind = {kind} AND status = 'settled'")
         .scalar::<i64>()
         .await
         .unwrap()
@@ -34,6 +34,74 @@ async fn a_recording_becomes_words(app: Application) {
 
     assert_eq!(heard["text"], "Buy bread");
     assert_eq!(spent("transcription").await, Some(2_000_000));
+}
+
+#[laravel::test]
+async fn a_spare_model_hears_when_the_chosen_one_does_not(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let (deaf, spare) = (
+        add_model("deaf-model", "transcription").await,
+        add_model("listener", "transcription").await,
+    );
+    db::query!("UPDATE providers SET kind = 'openrouter'").update().await?;
+    let speak = async || {
+        app.post("/voice")
+            .acting_as(&user)
+            .attach("audio", Attachment::fake("voice.webm", 300))
+            .await
+    };
+    db::query!("INSERT INTO model_roles (role, model_id) VALUES ('transcription', {deaf})")
+        .insert()
+        .await?;
+
+    speak().await.assert_status(422);
+    let troubles = stats::overview().await?.troubles;
+    let trouble = troubles.iter().find(|trouble| trouble.name == "deaf-model").unwrap();
+    assert!(trouble.problem.contains("No ears today"), "{}", trouble.problem);
+
+    db::query!("UPDATE model_roles SET spare_id = {spare} WHERE role = 'transcription'")
+        .update()
+        .await?;
+    let heard: Value = speak().await.assert_ok().json();
+    assert_eq!(heard["text"], "Buy bread");
+    let paid = db::query!("SELECT model_name FROM usage_calls WHERE status = 'settled'")
+        .select_as::<String>()
+        .await?;
+    assert_eq!(paid, ["listener"]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn an_error_that_looks_like_a_success_costs_nothing(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("muddled-model", "transcription").await;
+
+    for kind in ["compatible", "openrouter"] {
+        db::query!("UPDATE providers SET kind = {kind}").update().await?;
+        app.post("/voice")
+            .acting_as(&user)
+            .attach("audio", Attachment::fake("voice.webm", 300))
+            .await
+            .assert_status(422);
+    }
+
+    assert_eq!(spent("transcription").await, Some(0));
+    Ok(())
+}
+
+#[laravel::test]
+async fn people_speak_only_when_a_model_is_open(_app: Application) -> laravel::Result<()> {
+    connect_model().await;
+    let listener = add_model("listener", "transcription").await;
+    assert_eq!(voice::abilities().await?["hears"], true);
+
+    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {listener}")
+        .update()
+        .await?;
+    assert_eq!(voice::abilities().await?["hears"], false);
+    Ok(())
 }
 
 #[laravel::test]

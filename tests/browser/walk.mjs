@@ -212,9 +212,31 @@ await step('admin', async () => {
     await office.getByRole('switch', { name: 'Fake Small' }).click();
     await office.getByRole('switch', { name: 'Fake Small', checked: true }).waitFor();
     await office.getByRole('searchbox', { name: 'Find a model' }).fill('');
-    await office.getByRole('combobox', { name: 'Internet search', exact: true }).click();
+    await office.getByRole('button', { name: 'Internet search: not chosen', exact: true }).click();
     await office.getByRole('option', { name: 'Fake Small' }).click();
+    await office.getByRole('button', { name: 'Internet search: Fake Small', exact: true }).waitFor();
     await check('admin-models', office);
+
+    await office.getByRole('button', { name: 'Try: Speech to text' }).click();
+    await office.getByRole('button', { name: 'Record', exact: true }).click();
+    await office.getByText('Listening…').waitFor();
+    await office.getByText('0:01').waitFor();
+    await office.getByRole('button', { name: 'Stop' }).click();
+    await office.getByRole('button', { name: 'Recognize' }).click();
+    await office.getByText('What do we take to the fair?').waitFor();
+    await check('admin-trial', office);
+    await office.keyboard.press('Escape');
+    await office.getByRole('button', { name: 'Try: Usual chat' }).click();
+    await office.getByRole('textbox', { name: 'Your text' }).fill('What do we take?');
+    await office.getByRole('button', { name: 'Model: Fake Large' }).click();
+    await office.getByRole('option', { name: 'Fake Small' }).click();
+    await office.getByRole('button', { name: 'Ask the model' }).click();
+    await office.getByRole('button', { name: 'Make the first choice' }).click();
+    await office.getByRole('dialog').getByText('First choice').waitFor();
+    await office.keyboard.press('Escape');
+    await office.getByRole('button', { name: 'Usual chat: Fake Small', exact: true }).click();
+    await office.getByRole('option', { name: 'Fake Large' }).click();
+    await office.getByRole('button', { name: 'Usual chat: Fake Large', exact: true }).waitFor();
 });
 
 let fair;
