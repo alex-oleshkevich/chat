@@ -445,19 +445,20 @@ class PhoneWalk {
         for (file in listOf(picture, film, note)) file.delete()
 
         press(By.text(t("Library")))
-        press(By.textContains("cup"))
+        press(lower(By.text("cup.png")))
         SystemClock.sleep(2_000)
         shot("picture")
         press(By.text(t("Edit")))
         shown("/photo/")
         press(By.desc(t("Back")).pkg(app.packageName))
-        press(By.textContains("film"))
+        press(lower(By.text("film.mp4")))
         shown("/video/")
         press(By.desc(t("Back")).pkg(app.packageName))
-        press(By.textContains("note"))
+        press(lower(By.text("note.txt")))
         SystemClock.sleep(4_000)
         shot("text-file")
-        phone.pressBack()
+        check(phone.hasObject(By.textContains("A cup of tea"))) { "The text file is not open" }
+        app.startActivity(launch())
         SystemClock.sleep(1_000)
         press(By.text(t("Chats")))
         signOut()
@@ -467,6 +468,8 @@ class PhoneWalk {
         until("$path has not opened") { js("return String(location.pathname.startsWith('$path') && document.body.innerText.trim().length > 20)") == "true" }
         SystemClock.sleep(1_500)
         shot(path.trim('/').replace('/', '-'))
+        // An editor has panels of its own.
+        if (!path.endsWith("/")) check(js("return String(document.querySelectorAll('aside, nav').length)") == "0") { "$path has the frame of the site" }
         check(js("return String(document.documentElement.innerHTML.includes('$person'))") == "true") { "$path is not signed in" }
     }
 

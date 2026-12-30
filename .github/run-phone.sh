@@ -12,5 +12,6 @@ run() {
   # pageLeft and forksLeft end by killing the app.
   if grep -q "^OK" "out/$1.txt" || { [ "${3:-}" = dies ] && grep -q "Process crashed" "out/$1.txt" && ! grep -q "Exception" "out/$1.txt"; }; then echo "ok $1"; else echo "FAILED $1"; grep -m3 -E "Exception|Error" "out/$1.txt"; bad=1; fi
 }
-run listen; run report
+run pages; mv out/pages out/pages-phone; cp out/pages.txt out/pages-phone.txt
+adb shell wm size 1920x1200; adb shell wm density 240; sleep 5; run pages
 exit $bad
