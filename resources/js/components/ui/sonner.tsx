@@ -30,6 +30,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
             toastOptions={{
                 classNames: {
                     toast: 'cn-toast',
+                    actionButton: 'pointer-coarse:min-h-10 pointer-coarse:min-w-10',
                 },
             }}
             {...props}

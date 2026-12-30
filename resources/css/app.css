@@ -389,6 +389,11 @@
 
 /* The corners of the crop are drawn small and are taken by a finger. */
 @media (pointer: coarse) {
+    /* Clerk draws its own buttons. */
+    :is(button, a)[class*='cl-internal'] {
+        min-width: 40px;
+        min-height: 40px;
+    }
     .ReactCrop__drag-handle::after {
         position: absolute;
         inset: -9px;

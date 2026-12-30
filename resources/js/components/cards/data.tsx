@@ -276,7 +276,7 @@ export function Products({ title, currency, items }: Cards['products']) {
                                                     href={item.link}
                                                     target="_blank"
                                                     rel="noreferrer nofollow"
-                                                    className="hover:underline pointer-coarse:min-w-10 pointer-coarse:py-2.5"
+                                                    className="hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:py-2.5"
                                                 >
                                                     {item.name}
                                                 </a>

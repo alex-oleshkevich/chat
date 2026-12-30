@@ -1483,6 +1483,7 @@ await step('touch', async () => {
         '/plans',
         '/team',
         '/settings',
+        '/settings/access#/security',
         '/skills',
         '/skills/new',
         '/loops',
@@ -1496,7 +1497,7 @@ await step('touch', async () => {
     ]) {
         const on = await onTouch(width, height);
         const fits = async (name) => {
-            await shot(`touch-${device}-${name.replaceAll('/', '-')}`, on);
+            await shot(`touch-${device}-${name.replaceAll(/[/#]+/g, '-')}`, on);
             const found = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
             problems.push(...found.map((what) => `touch ${device} ${name}: ${what}`));
         };
@@ -1508,6 +1509,9 @@ await step('touch', async () => {
             }
             assert.ok(answer.ok(), `${path} answers ${answer.status()}`);
             await on.getByRole('main').getByRole('heading').first().waitFor();
+            if (path.startsWith('/settings/access')) {
+                await on.locator('.cl-profileSection').first().waitFor();
+            }
             await fits(path);
         }
 
@@ -1538,12 +1542,32 @@ await step('touch', async () => {
         await clips.getByRole('button').first().click();
         await on.locator('li:first-child [data-end]').first().waitFor();
         await fits('split-short');
+        const grip = on.locator('li:first-child [data-end=to]');
+        const from = await grip.boundingBox();
+        await on.mouse.move(from.x + 10, from.y + 30);
+        await on.mouse.down();
+        await on.mouse.move(from.x + 50, from.y + 30, { steps: 5 });
+        const to = await grip.boundingBox();
+        await on.mouse.up();
+        assert.ok(Math.abs(to.x - from.x - 40) < 3, `the end of the clip went ${to.x - from.x} after 40`);
+        assert.ok(Number(await on.getByRole('spinbutton', { name: 'End' }).inputValue()) > 0.5);
 
         await on.goto(base);
         if (device === 'phone') {
             await on.getByRole('button', { name: 'Chats', exact: true }).click();
             await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
             await fits('drawer');
+
+            await on.goto(`${base}/library`);
+            await on.getByRole('button', { name: 'More about cup.jpg' }).first().click();
+            await on.getByRole('menuitem', { name: 'Delete' }).click();
+            const undo = on.getByRole('button', { name: 'Undo' });
+            // It stays while the pointer is over it.
+            await undo.hover();
+            const small = await on.evaluate(misfits, '[data-sonner-toast]');
+            problems.push(...small.map((what) => `touch undo: ${what}`));
+            await undo.click();
+            await on.getByRole('button', { name: 'More about cup.jpg' }).first().waitFor();
             await on.goto(base);
         } else {
             await on.setViewportSize({ width: 1180, height: 820 });

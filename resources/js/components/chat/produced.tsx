@@ -109,7 +109,7 @@ function PaperCard({ file }: { file: FileCard }) {
                 target="_blank"
                 rel="noreferrer"
                 title={file.name}
-                className="min-w-0 flex-1 truncate font-medium hover:underline"
+                className="min-w-0 flex-1 truncate font-medium hover:underline pointer-coarse:leading-10"
             >
                 {file.name}
             </a>
