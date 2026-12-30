@@ -115,7 +115,9 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                 field.required &&
                 (field.kind === 'file' ? !files[field.label]?.length : missing([field], draft.filled, 0)),
         );
-    const tooMany = fields.reduce((sum, field) => sum + (files[field.label]?.length ?? 0), 0) > MOST_FILES;
+    const tooMany =
+        fields.reduce((sum, field) => sum + (field.kind === 'file' ? (files[field.label]?.length ?? 0) : 0), 0) >
+        MOST_FILES;
     const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined || tooMany;
     const title = item ? item.title : t('New task');
     const isChanged =
