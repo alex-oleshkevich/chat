@@ -924,6 +924,7 @@ await step('library', async () => {
     await more.click();
     await shot('library-menu');
     await page.getByRole('menuitem', { name: 'Delete' }).click();
+    await page.getByRole('button', { name: 'Undo' }).hover();
     await more.waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Undo' }).click();
     await more.waitFor();
