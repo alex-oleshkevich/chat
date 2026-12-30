@@ -1450,7 +1450,7 @@ await step('installed', async () => {
     const pixel = await browser.newContext({ ...devices['Pixel 7'], storageState: await context.storageState() });
     const phone = await pixel.newPage();
     await phone.goto(base);
-    await phone.getByRole('button', { name: 'Chats' }).click();
+    await phone.getByRole('button', { name: 'Chats', exact: true }).click();
     await phone
         .getByRole('button', { name: email.split('@')[0] })
         .last()
