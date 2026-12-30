@@ -38,6 +38,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Store
@@ -45,6 +47,7 @@ import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
 import java.io.File
+import kotlin.coroutines.resume
 
 /** Opens the site signed in as the person whose token comes with the request. */
 private const val ENTRY = "/enter"
@@ -77,9 +80,30 @@ fun WebPage(path: String, title: String) {
         Store.seen(path)
         onStopOrDispose {}
     }
-    BackHandler(isDeep) {
-        if (opening == Opening.FAILED) opening = Opening.WAITS
-        page?.goBack()
+    // An editor of the site has its own way out: it asks about work that is not saved.
+    fun leave(otherwise: () -> Unit) {
+        val view = page
+        if (view == null || opening != Opening.READY) return otherwise()
+        scope.launch {
+            // A page that hangs does not answer, and must not hold the person.
+            val isAnswered =
+                withTimeoutOrNull(1_000) {
+                    suspendCancellableCoroutine { next ->
+                        view.evaluateJavascript("window.leave?.()") { next.resume(it == "true") }
+                    }
+                }
+            if (isAnswered != true) otherwise()
+        }
+    }
+    BackHandler {
+        leave {
+            if (isDeep) {
+                if (opening == Opening.FAILED) opening = Opening.WAITS
+                page?.goBack()
+            } else {
+                nav.back()
+            }
+        }
     }
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
@@ -93,7 +117,7 @@ fun WebPage(path: String, title: String) {
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-        Header(title)
+        Header(title, onBack = { leave { nav.back() } })
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
@@ -104,6 +128,8 @@ fun WebPage(path: String, title: String) {
                         settings.mediaPlaybackRequiresUserGesture = false
                         webChromeClient =
                             object : WebChromeClient() {
+                                override fun onCloseWindow(window: WebView) = nav.back()
+
                                 override fun onShowFileChooser(
                                     view: WebView,
                                     onPicked: ValueCallback<Array<Uri>>,
@@ -180,7 +206,6 @@ fun WebPage(path: String, title: String) {
                     } else {
                         Nothing(R.drawable.globe, t("The page did not open.")) {
                             Button(t("Try again"), small = true) { tries += 1 }
-                            if (isWide) Button(t("Back"), kind = Kind.PLAIN, small = true) { nav.back() }
                         }
                     }
                 }
