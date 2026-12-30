@@ -8,11 +8,16 @@ plugins {
 
 val settings =
     Properties().apply {
-        val file = rootProject.file("app.properties")
+        val file = rootProject.file(providers.gradleProperty("settings").getOrElse("app.properties"))
         if (file.exists()) file.inputStream().use(::load)
     }
 
 fun setting(name: String, otherwise: String = "") = settings.getProperty(name)?.trim().orEmpty().ifEmpty { otherwise }
+
+// The day of the release and its number on that day, as in Denrei.
+val release = "20261230.6"
+val (day, number) = release.split(".").map(String::toInt)
+require(number in 1..99) { "The version code has two digits for the number of the release" }
 
 android {
     namespace = "me.aresa.chat"
@@ -24,8 +29,8 @@ android {
         applicationId = "me.aresa.chat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = day * 100 + number
+        versionName = release
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val fields =
@@ -41,13 +46,21 @@ android {
         manifestPlaceholders["cleartext"] = setting("api.url").startsWith("http://")
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file(setting("signing.store", signingConfigs.getByName("debug").storeFile!!.path))
+            storePassword = setting("signing.password", "android")
+            keyAlias = setting("signing.alias", "androiddebugkey")
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The app is not given to a store, so the key of this computer is enough.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
