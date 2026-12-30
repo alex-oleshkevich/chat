@@ -328,6 +328,9 @@ pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, 
             Some(_) => hold.paid("song", 0, song.cost).await.map(drop)?,
             None => hold.free("refused").await?,
         }
+        if let Some(fault) = song.fault {
+            return Err(refused(model, 502, &fault));
+        }
         tracing::warn!(model = model.slug, "a song did not come");
         laravel::abort!(422, "The model made no music. It said: {}", song.words);
     }
@@ -357,9 +360,15 @@ pub struct Song {
     pub sound: Vec<u8>,
     pub words: String,
     pub cost: Option<i64>,
+    fault: Option<Value>,
 }
 
 impl Song {
+    /// Why there is no sound, in the words of the provider or the model. Not for people outside the admin area.
+    pub fn refusal(&self) -> String {
+        self.fault.as_ref().map_or_else(|| self.words.clone(), words_of)
+    }
+
     pub fn mime(&self) -> &'static str {
         if self.sound.starts_with(b"RIFF") {
             "audio/wav"
@@ -377,11 +386,10 @@ impl Song {
             .filter_map(|line| line.strip_prefix("data:"))
             .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok());
         let mut encoded = String::new();
-        let mut broken = None;
         for piece in pieces {
             let fault = fault_in(&piece);
             if !fault.is_null() {
-                broken = Some(words_of(fault));
+                song.fault = Some(fault.clone());
             }
             let delta = &piece["choices"][0]["delta"];
             // Some models cut one base64 text anywhere, others encode every piece on its own and end it with a mark.
@@ -395,9 +403,8 @@ impl Song {
         }
         song.sound.extend(BASE64_STANDARD.decode(encoded).unwrap_or_default());
         // The price of a broken song may still come, so the stream is read to its end.
-        if let Some(words) = broken {
+        if song.fault.is_some() {
             song.sound.clear();
-            song.words = words;
         }
 
         song

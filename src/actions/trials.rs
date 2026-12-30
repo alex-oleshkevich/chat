@@ -288,7 +288,7 @@ async fn give(model: &AiModel, sample: Sample) -> laravel::Result<Answer> {
         Job::Music => {
             let song = media::ask_for_song(model, &text).await?;
             if song.sound.is_empty() {
-                return Ok(Answer::empty(song.words, song.cost));
+                return Ok(Answer::empty(song.refusal(), song.cost));
             }
 
             Ok(Answer::new(Made::Sound(playable(&song.sound, song.mime())), song.cost))
