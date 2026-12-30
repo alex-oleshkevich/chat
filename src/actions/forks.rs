@@ -14,6 +14,8 @@ pub struct Origin {
     pub uid: Option<String>,
     pub title: Option<String>,
     pub message_id: Option<i64>,
+    /// The last message that was copied from the old chat.
+    pub copied_until: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
@@ -43,7 +45,7 @@ pub async fn origin(chat: &Chat, user: &User) -> laravel::Result<Option<Origin>>
     let (chat_id, user_id) = (chat.id, user.id);
 
     db::query!(
-        "SELECT o.uid, o.title, CASE WHEN o.id IS NOT NULL THEN m.id END AS message_id FROM chats c
+        "SELECT o.uid, o.title, CASE WHEN o.id IS NOT NULL THEN m.id END AS message_id, c.copied_until FROM chats c
          JOIN messages m ON m.id = c.forked_from
          LEFT JOIN chats o ON o.id = m.chat_id AND EXISTS (SELECT 1 FROM chat_access a WHERE a.chat_id = o.id AND a.user_id = {user_id})
          WHERE c.id = {chat_id}"
