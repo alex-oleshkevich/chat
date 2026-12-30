@@ -36,7 +36,10 @@ function CommandDialog({
     return (
         <Dialog {...props}>
             <DialogContent
-                className={cn('top-1/3 translate-y-0 low:top-2 overflow-hidden rounded-xl! p-0', className)}
+                className={cn(
+                    'top-1/3 translate-y-0 low:top-[max(0.5rem,env(safe-area-inset-top))] overflow-hidden rounded-xl! p-0',
+                    className,
+                )}
                 showCloseButton={showCloseButton}
             >
                 <DialogHeader className="sr-only">

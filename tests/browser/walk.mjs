@@ -1910,6 +1910,11 @@ await step('turned', async () => {
     await on.getByRole('button', { name: 'Chats', exact: true }).click();
     await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
     await under('drawer');
+    // On a low phone the search stands at the very top, so it has to stay under the camera.
+    await on.setViewportSize({ width: 375, height: 600 });
+    await on.keyboard.press('Control+k');
+    await on.getByRole('dialog').getByRole('combobox').waitFor();
+    await under('search');
 
     // Without a notch the settings have room for a menu of their own, taller than the screen.
     await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 0, right: 0, bottom: 0 } });
@@ -1925,7 +1930,7 @@ await step('turned', async () => {
     await on.waitForFunction(isSeen);
     await shot('turned-photo-480', on);
     problems.push(...(await on.evaluate(misfits)).map((what) => `turned photo-480: ${what}`));
-    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: 44, right: 44, bottom: 21 } });
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
     await on.getByRole('button', { name: 'Closer' }).click();
     await shot('turned-photo-480-notch', on);
     problems.push(...(await on.evaluate(misfits, 'main')).map((what) => `turned photo-480-notch: ${what}`));
