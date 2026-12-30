@@ -2,6 +2,8 @@ package me.aresa.chat
 
 import android.Manifest
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
@@ -329,8 +331,64 @@ class PhoneWalk {
         signOut()
     }
 
+    /** Every page of the site the app leads to is there, and the person of the app is signed in on it. */
+    @Test
+    fun pages() {
+        open()
+        signIn()
+        for ((title, path) in listOf(
+            "Profile and look" to "/settings", "Plan" to "/settings/plan", "Notifications" to "/settings/notifications",
+            "Models" to "/settings/models", "Skills" to "/skills", "Connections" to "/connections", "Brand" to "/settings/brand",
+            "Memory" to "/settings/memory", "People" to "/team", "Archive" to "/archive", "Your data" to "/settings/data",
+        )) {
+            press(gear)
+            press(lower(By.text(t(title))))
+            shown(path)
+            toList()
+        }
+
+        val picture = File(app.cacheDir, "cup.png")
+        picture.outputStream().use { out ->
+            Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val film = File(app.cacheDir, "film.mp4")
+        tools.context.assets.open("film.mp4").use { from -> film.outputStream().use(from::copyTo) }
+        val note = File(app.cacheDir, "note.txt").apply { writeText("A cup of tea") }
+        runBlocking {
+            Api.upload(picture, "cup.png", "image/png")
+            Api.upload(film, "film.mp4", "video/mp4")
+            Api.upload(note, "note.txt", "text/plain")
+        }
+        for (file in listOf(picture, film, note)) file.delete()
+
+        press(By.text(t("Library")))
+        press(By.textContains("cup"))
+        SystemClock.sleep(2_000)
+        shot("picture")
+        press(By.text(t("Edit")))
+        shown("/photo/")
+        press(By.desc(t("Back")).pkg(app.packageName))
+        press(By.textContains("film"))
+        shown("/video/")
+        press(By.desc(t("Back")).pkg(app.packageName))
+        press(By.textContains("note"))
+        SystemClock.sleep(4_000)
+        shot("text-file")
+        phone.pressBack()
+        SystemClock.sleep(1_000)
+        press(By.text(t("Chats")))
+        signOut()
+    }
+
+    private fun shown(path: String) {
+        until("$path has not opened") { js("return String(location.pathname.startsWith('$path') && document.body.innerText.trim().length > 20)") == "true" }
+        SystemClock.sleep(1_500)
+        shot(path.trim('/').replace('/', '-'))
+        check(js("return String(document.documentElement.innerHTML.includes('$person'))") == "true") { "$path is not signed in" }
+    }
+
     private fun openTasks() {
-        press(By.desc(t("Settings")))
+        press(gear)
         press(lower(By.text(t("Tasks"))))
     }
 
@@ -419,7 +477,7 @@ class PhoneWalk {
         toList()
 
         for ((name, script) in listOf("push" to "history.pushState({}, '', '/c/$uid')", "load" to "location.href = '/c/$uid'")) {
-            press(By.desc(t("Settings")))
+            press(gear)
             press(lower(By.text(t("Tasks"))))
             check((1..60).any { SystemClock.sleep(1_000); named(t("New task")).isNotEmpty() }) { "The page of the tasks has not opened" }
             SystemClock.sleep(3_000)
@@ -438,9 +496,13 @@ class PhoneWalk {
         signOut()
     }
 
+    /** The keyboard has settings of its own. */
+    private val gear get() = By.desc(t("Settings")).pkg(app.packageName)
+
     private fun toList() {
         repeat(4) {
-            if (!phone.wait(Until.hasObject(By.desc(t("Settings"))), 3_000)) phone.pressBack()
+            // The Back of Android goes from page to page first, the one of the app leaves the pages.
+            if (!phone.wait(Until.hasObject(gear), 3_000)) phone.findObject(By.desc(t("Back")).pkg(app.packageName))?.click() ?: phone.pressBack()
         }
     }
 
@@ -541,7 +603,7 @@ class PhoneWalk {
     fun access() {
         open()
         signIn()
-        press(By.desc(t("Settings")))
+        press(gear)
         press(lower(By.text(t("Sign-in and security"))))
         find(By.textContains(person))
         SystemClock.sleep(3_000)
@@ -558,7 +620,7 @@ class PhoneWalk {
         signIn()
         openPage()
         toList()
-        press(By.desc(t("Settings")))
+        press(gear)
         press(lower(By.text(t("Memory"))))
         SystemClock.sleep(300)
         phone.pressBack()
@@ -716,9 +778,10 @@ class PhoneWalk {
 
     private fun signOut() {
         repeat(4) {
-            if (!phone.wait(Until.hasObject(By.desc(t("Settings"))), 3_000)) phone.pressBack()
+            // The Back of Android goes from page to page first, the one of the app leaves the pages.
+            if (!phone.wait(Until.hasObject(gear), 3_000)) phone.findObject(By.desc(t("Back")).pkg(app.packageName))?.click() ?: phone.pressBack()
         }
-        press(By.desc(t("Settings")))
+        press(gear)
         repeat(6) {
             if (!phone.hasObject(By.text(t("Sign out")))) phone.swipe(phone.displayWidth / 2, phone.displayHeight * 3 / 4, phone.displayWidth / 2, phone.displayHeight / 4, 20)
         }
