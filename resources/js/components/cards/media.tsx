@@ -263,7 +263,9 @@ export function Sound({ src, name, edit, bare }: SoundProps) {
                     {plays ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
                 </IconButton>
                 {wavePicture}
-                <span className="text-[13px] text-muted-foreground tabular-nums">{clockText(at || whole)}</span>
+                <span className="text-[13px] text-muted-foreground tabular-nums">
+                    {clockText(Math.floor(at || whole))}
+                </span>
             </div>
         );
     }

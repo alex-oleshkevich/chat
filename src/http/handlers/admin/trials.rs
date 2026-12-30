@@ -10,12 +10,10 @@ use crate::models::Job;
 #[validate(anyone)]
 pub struct TrialForm {
     role: Job,
-    #[serde(default)]
     #[validate(max_length(4_000))]
-    text: String,
-    #[serde(default)]
+    text: Option<String>,
     #[validate(max_length(4_000))]
-    lines: String,
+    lines: Option<String>,
     #[validate(max_kilobytes(20_480))]
     file: Option<UploadedFile>,
 }
@@ -27,6 +25,7 @@ pub async fn store(Params(id): Params<i64>, Valid(form): Valid<TrialForm>) -> la
         lines,
         file,
     } = form;
+    let text = text.unwrap_or_default();
     let model = choices::available(id).await?;
     let file = match file {
         Some(file) => Some((
@@ -43,7 +42,7 @@ pub async fn store(Params(id): Params<i64>, Valid(form): Valid<TrialForm>) -> la
     let sample = Sample {
         job: role,
         text,
-        lines,
+        lines: lines.unwrap_or_default(),
         file,
     };
 
