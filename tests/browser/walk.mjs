@@ -1157,7 +1157,7 @@ await step('skill', async () => {
 
     await page.goto(`${base}/skills`);
     await page.getByRole('link', { name: 'Fair plan' }).click();
-    await page.getByRole('link', { name: 'By schedule' }).click();
+    await page.getByRole('button', { name: 'By schedule' }).click();
     const attempt = page.getByRole('button', { name: 'Try it once' });
     await attempt.waitFor();
     assert.ok(await attempt.isDisabled(), 'a required field is empty');
