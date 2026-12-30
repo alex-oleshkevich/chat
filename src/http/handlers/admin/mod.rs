@@ -6,3 +6,4 @@ pub mod plans;
 pub mod services;
 pub mod sessions;
 pub mod staff;
+pub mod trials;

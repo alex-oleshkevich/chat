@@ -236,6 +236,12 @@ impl AiModel {
     }
 
     pub async fn for_job(job: Job) -> laravel::Result<Self> {
+        if job == Job::Chat
+            && let Ok(first) = Self::pick(None).await
+            && first.problem.is_none()
+        {
+            return Ok(first);
+        }
         let chosen: Option<Self> = db::query!(
             "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
              WHERE r.role = {job} ORDER BY m.id = r.model_id AND m.problem IS NULL DESC, m.problem IS NULL DESC LIMIT 1"
@@ -283,8 +289,9 @@ impl AiModel {
         let id = self.id;
 
         db::query!(
-            "SELECT m.* FROM model_roles r JOIN available_models m ON m.id IN (r.model_id, r.spare_id)
-             WHERE r.role = {job} AND m.id <> {id} AND m.problem IS NULL ORDER BY m.id = r.model_id DESC LIMIT 1"
+            "SELECT m.* FROM available_models m LEFT JOIN model_roles r ON r.role = {job}
+             WHERE (m.id IN (r.model_id, r.spare_id) OR ({job} = 'chat' AND m.is_default))
+               AND m.id <> {id} AND m.problem IS NULL ORDER BY ({job} = 'chat' AND m.is_default) DESC, m.id = r.model_id DESC LIMIT 1"
         )
         .select_one_as()
         .await

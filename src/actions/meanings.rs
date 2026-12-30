@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::actions::{budgets, media, plans};
 use crate::models::{AiModel, Job, Purpose};
 use crate::support::clock::now_ms;
+use crate::support::price::estimate_tokens;
 
 const PART_CHARS: usize = 1200;
 const MOST_PARTS: usize = 400;
@@ -166,12 +167,15 @@ fn batches(waiting: impl Iterator<Item = Waiting>) -> Vec<Batch> {
 
 async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
     let mut vectors = Vec::with_capacity(batch.parts.len());
-    let mut cost = 0;
+    let (mut cost, mut source) = (0, "provider");
     for some in batch.parts.chunks(AT_ONCE) {
         let texts: Vec<&str> = some.iter().map(|part| part.text.as_str()).collect();
         let (more, nano) = embed(model, &texts).await?;
         vectors.extend(more);
-        cost += nano;
+        cost += nano.unwrap_or_else(|| {
+            source = "estimated";
+            price_of(model, &texts)
+        });
     }
 
     let (user_id, workspace_id, now) = (batch.user_id, batch.workspace_id, now_ms());
@@ -199,7 +203,7 @@ async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
                 "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
                    model_name, status, outcome, hold_nano, cost_nano, cost_source, created_at, finished_at)
                  VALUES ({workspace_id}, {user_id}, 'search', 'house', 'embedding', {model.kind}, {model.provider_name}, {model.slug},
-                   {model.name}, 'settled', 'ok', 0, {cost}, 'provider', {now}, {now})"
+                   {model.name}, 'settled', 'ok', 0, {cost}, {source}, {now}, {now})"
             )
             .insert()
             .await?;
@@ -210,9 +214,31 @@ async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
     .await
 }
 
-async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>>, i64)> {
+/// How near every line is to the question, from 0 to 1.
+pub async fn compare(model: &AiModel, question: &str, lines: &[&str]) -> laravel::Result<(Vec<f32>, Option<i64>)> {
+    let texts: Vec<&str> = std::iter::once(question).chain(lines.iter().copied()).collect();
+    let (vectors, cost) = embed(model, &texts).await?;
+    let question = pack(&vectors[0]);
+
+    Ok((
+        vectors[1..]
+            .iter()
+            .map(|line| alike(&question, &pack(line)).max(0.0))
+            .collect(),
+        cost,
+    ))
+}
+
+/// What the texts should cost when the provider does not say it.
+fn price_of(model: &AiModel, texts: &[&str]) -> i64 {
+    let letters = texts.iter().map(|text| text.chars().count()).sum();
+
+    estimate_tokens(letters).cast_signed().saturating_mul(model.input_pico) / 1000
+}
+
+async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>>, Option<i64>)> {
     if texts.is_empty() {
-        return Ok((Vec::new(), 0));
+        return Ok((Vec::new(), Some(0)));
     }
     let body = json!({ "model": model.slug, "input": texts });
     let answer = media::call(model, "/embeddings", &body, Duration::from_secs(60)).await?;
@@ -230,8 +256,11 @@ async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>
             texts.len()
         );
     }
-    let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or(0);
-    let cost = media::nano(&answer["usage"]).unwrap_or(tokens.saturating_mul(model.input_pico) / 1000);
+    let usage = &answer["usage"];
+    let by_tokens = usage["total_tokens"]
+        .as_i64()
+        .map(|tokens| tokens.saturating_mul(model.input_pico) / 1000);
+    let cost = media::nano(usage).or(by_tokens);
 
     Ok((vectors, cost))
 }
