@@ -62,6 +62,7 @@ class ForkTest {
 
         assertEquals("12", percentTogether(models(3.2, 8.4)))
         assertEquals("2", percentTogether(models(0.15, 0.15 * 9)))
+        assertEquals("1", percentTogether(models(0.08 * 1.3, 0.08 * 11.2)))
         assertEquals("< 1", percentTogether(models(0.2, 0.3)))
         assertNull(percentTogether(models(null, null)))
         assertNull(percentTogether(models(0.0, 0.0)))

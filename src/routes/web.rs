@@ -83,7 +83,9 @@ pub fn routes(route: &mut Router) {
                     route.post("/chats", chats::store);
                     route.post("/c/{uid}/messages", messages::store);
                     route.post("/c/{uid}/messages/{id}/answers", answers::store);
-                    route.post("/c/{uid}/comparisons/{id}/differences", differences::store);
+                    route
+                        .post("/c/{uid}/comparisons/{id}/differences", differences::store)
+                        .middleware(Timeout::after(3.minutes()));
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))

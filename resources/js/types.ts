@@ -125,6 +125,8 @@ export interface Connection {
     url: string;
     icon: string;
     logo: string;
+    /** Our list has this very address, not only its site. */
+    listed: boolean;
     auth: 'none' | 'key' | 'oauth';
     status: 'ok' | 'login' | 'down';
     problem: string | null;

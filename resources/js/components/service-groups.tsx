@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { t } from '@/lib/i18n';
 import type { Offer } from '@/types';
+import { cn } from 'cn';
 
 function groups(): Record<string, string> {
     return {
@@ -16,9 +17,15 @@ function groups(): Record<string, string> {
     };
 }
 
-export function ServiceSearch({ words, onChange }: { words: string; onChange: (words: string) => void }) {
+interface ServiceSearchProps {
+    words: string;
+    className?: string;
+    onChange: (words: string) => void;
+}
+
+export function ServiceSearch({ words, className, onChange }: ServiceSearchProps) {
     return (
-        <InputGroup className="h-9 min-w-0 flex-1 pointer-coarse:h-11 sm:w-60 sm:flex-none">
+        <InputGroup className={cn('h-9 min-w-0 flex-1 pointer-coarse:h-11 sm:w-60 sm:flex-none', className)}>
             <InputGroupAddon>
                 <SearchIcon />
             </InputGroupAddon>
@@ -33,7 +40,7 @@ export function ServiceSearch({ words, onChange }: { words: string; onChange: (w
     );
 }
 
-export function ServiceGroup({ name, children }: { name: string; children: ReactNode }) {
+function ServiceGroup({ name, children }: { name: string; children: ReactNode }) {
     return (
         <section className="mb-7">
             <h2 className="mb-1.5 text-[13px] text-muted-foreground">{name}</h2>
@@ -45,14 +52,15 @@ export function ServiceGroup({ name, children }: { name: string; children: React
 interface ServiceGroupsProps {
     offers: Offer[];
     words: string;
+    quiet?: boolean;
     children: (offer: Offer) => ReactNode;
 }
 
-export function ServiceGroups({ offers, words, children }: ServiceGroupsProps) {
+export function ServiceGroups({ offers, words, quiet = false, children }: ServiceGroupsProps) {
     const wanted = words.trim().toLowerCase();
     const found = offers.filter((offer) => `${offer.name} ${t(offer.about)}`.toLowerCase().includes(wanted));
     if (found.length === 0) {
-        return <p className="text-muted-foreground">{t('No such service')}</p>;
+        return quiet ? null : <p className="text-muted-foreground">{t('No such service')}</p>;
     }
 
     return Object.entries(groups()).map(([group, name]) => {
