@@ -168,7 +168,9 @@ export function startInstalled() {
         }
     });
     explainLostConnection();
-    if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    // The browser inside an Android app calls itself "wv". Our app cannot erase what the worker saves when a person signs out.
+    const isInsideApp = navigator.userAgent.includes('; wv)');
+    if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp) {
         void startWorker().catch(() => undefined);
     }
 }

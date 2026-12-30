@@ -1,13 +1,17 @@
 package me.aresa.chat.ui
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup.LayoutParams
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -26,20 +30,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.clerk.api.Clerk
-import com.clerk.api.network.serialization.ClerkResult
+import kotlinx.coroutines.launch
 import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Store
 import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
+import java.io.File
+
+/** Opens the site signed in as the person whose token comes with the request. */
+private const val ENTRY = "/enter"
+private const val DOOR = "/login"
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -50,9 +59,9 @@ private val Uri.origin get() = "$scheme://$encodedAuthority".lowercase()
 @Composable
 fun WebPage(path: String, title: String) {
     val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
     val site = Api.SITE.toUri().origin
     val isOwn = path.startsWith("/") && !path.startsWith("//")
-    val address = if (isOwn) Api.SITE + path else Api.SITE
     var opening by remember { mutableStateOf(Opening.WAITS) }
     var tries by remember { mutableIntStateOf(0) }
     var isDeep by remember { mutableStateOf(false) }
@@ -68,13 +77,19 @@ fun WebPage(path: String, title: String) {
         Store.seen(path)
         onStopOrDispose {}
     }
-    BackHandler(isDeep) { page?.goBack() }
+    BackHandler(isDeep) {
+        if (opening == Opening.FAILED) opening = Opening.WAITS
+        page?.goBack()
+    }
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
         opening = Opening.WAITS
-        // Clerk gives a link that works once and brings the session of the app to the page.
-        val loaded = tried { Clerk.auth.loadInWebView(view, address) }.getOrNull()
-        if (loaded !is ClerkResult.Success) opening = Opening.FAILED
+        val token = tried { Api.token() }.getOrNull()
+        if (token == null) {
+            opening = Opening.FAILED
+        } else {
+            view.loadUrl("${Api.SITE}$ENTRY?to=${Uri.encode(if (isOwn) path else "/")}", mapOf("Authorization" to "Bearer $token"))
+        }
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
@@ -82,7 +97,8 @@ fun WebPage(path: String, title: String) {
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
-                    WebView(context).apply {
+                    pages += 1
+                    browser(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
@@ -102,8 +118,7 @@ fun WebPage(path: String, title: String) {
                         webViewClient =
                             object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                                    val isHere = opening != Opening.READY || request.url.origin == site
-                                    if (!request.isForMainFrame || isHere) {
+                                    if (!request.isForMainFrame || request.url.origin == site) {
                                         return false
                                     }
                                     context.follow(request.url.toString())
@@ -112,18 +127,38 @@ fun WebPage(path: String, title: String) {
                                 }
 
                                 override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
-                                    if (url.toUri().origin == site) opening = Opening.READY
+                                    // The page about an error starts too, under the address that has failed.
+                                    val isPage = url.toUri().let { it.origin == site && it.path != ENTRY && it.path != DOOR }
+                                    if (isPage && opening != Opening.FAILED) opening = Opening.READY
                                 }
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-                                    // The page that brought the session is not a place to go back to.
                                     val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
-                                    isDeep = before?.url?.toUri()?.origin == site
-                                    if (url.toUri().origin == site) chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                    isDeep = before?.url?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
+                                    val here = url.toUri()
+                                    if (here.origin != site) return
+                                    when (here.path) {
+                                        ACCESS -> nav.go(ACCESS)
+                                        DOOR -> {
+                                            val hasLeft = here.getQueryParameter("left") != null
+                                            if (opening == Opening.READY) {
+                                                opening = Opening.WAITS
+                                                view.stopLoading()
+                                                if (hasLeft) scope.launch { if (!leave()) opening = Opening.FAILED } else tries += 1
+                                            } else if (!hasLeft) {
+                                                opening = Opening.FAILED
+                                            }
+                                        }
+                                        else -> chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                    }
                                 }
 
                                 override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                     if (request.isForMainFrame) opening = Opening.FAILED
+                                }
+
+                                override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                    if (request.isForMainFrame && request.url.path == ENTRY) opening = Opening.FAILED
                                 }
                             }
                         page = this
@@ -133,7 +168,9 @@ fun WebPage(path: String, title: String) {
                 onRelease = {
                     page = null
                     it.destroy()
-                    forgetPages()
+                    pages -= 1
+                    // The next page is open already while this one slides away, and they share the session.
+                    if (pages == 0) forgetPages()
                 },
             )
             if (opening != Opening.READY) {
@@ -152,8 +189,48 @@ fun WebPage(path: String, title: String) {
     }
 }
 
+/** Stands on the disk from the first page until everything a person left in the browser is gone. */
+private fun traceOf(context: Context) = File(context.noBackupFilesDir, "browser")
+
+private var opened = 0
+
+/** Pages of the site on the screen now. */
+private var pages = 0
+
+fun browser(context: Context) =
+    WebView(context).also {
+        // A page asks how high the window is, and the answer is 0 while the view only wraps its content.
+        it.layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
+        opened += 1
+        traceOf(context).createNewFile()
+    }
+
 /** Nothing of this person stays in the browser of the app after the page. */
-private fun forgetPages() {
-    CookieManager.getInstance().removeAllCookies(null)
+private fun forgetPages(onDone: () -> Unit = {}) {
     WebStorage.getInstance().deleteAllData()
+    CookieManager.getInstance().run {
+        removeAllCookies {
+            // Otherwise the session is still on the disk when Android closes the app right now.
+            flush()
+            onDone()
+        }
+    }
+}
+
+/** A page that was open when Android closed the app has left its session here, and what was seen on pages is kept too. */
+fun forgetBrowser(context: Context) {
+    val trace = traceOf(context)
+    // The browser starts slowly, so it stays asleep when there is nothing to forget.
+    if (trace.exists()) {
+        // There is no browser while Android updates it. The trace stays, so the next start tries again.
+        runCatching {
+            WebView(context).run {
+                clearCache(true)
+                destroy()
+            }
+            // The next person may already have a page open.
+            val before = opened
+            forgetPages { if (opened == before) trace.delete() }
+        }
+    }
 }

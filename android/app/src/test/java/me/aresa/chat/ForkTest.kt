@@ -2,7 +2,9 @@ package me.aresa.chat
 
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.ChatCard
+import me.aresa.chat.data.ChatItem
 import me.aresa.chat.data.Model
+import me.aresa.chat.data.groupsOf
 import me.aresa.chat.data.percentTogether
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -28,6 +30,30 @@ class ForkTest {
         assertTrue(ChatCard("a").mayFork)
         assertFalse(ChatCard("a", role = "reader").mayFork)
         assertFalse(ChatCard("a", temporary = true).mayFork)
+    }
+
+    @Test
+    fun `forks stand under their chat and alone when it is not in the list`() {
+        val groups =
+            groupsOf(
+                listOf(
+                    ChatItem("main", updatedAt = 1),
+                    ChatItem("new", updatedAt = 9, under = "main"),
+                    ChatItem("old", updatedAt = 4, under = "main"),
+                    ChatItem("lost", updatedAt = 3, under = "elsewhere"),
+                ),
+            )
+
+        assertEquals(listOf("main", "lost"), groups.map { it.main.uid })
+        assertEquals(listOf("new", "old"), groups.first().forks.map { it.uid })
+        assertEquals(9L, groups.first().updatedAt)
+    }
+
+    @Test
+    fun `a fork read before its chat went under another one stands there too`() {
+        val chats = listOf(ChatItem("first"), ChatItem("second", under = "first"), ChatItem("third", under = "second"))
+
+        assertEquals(listOf("second", "third"), groupsOf(chats).single().forks.map { it.uid })
     }
 
     @Test

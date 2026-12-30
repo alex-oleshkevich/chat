@@ -351,15 +351,19 @@ interface Group {
 }
 
 function groupsOf(chats: ChatItem[]) {
-    const known = new Set(chats.map((chat) => chat.uid));
-    const groups = Map.groupBy(chats, ({ uid, under }) => (under && known.has(under) ? under : uid));
+    const known = new Map(chats.map((chat) => [chat.uid, chat]));
 
-    return [...groups].map(([uid, some]): Group => {
-        // An older chat may have been read before the one above it moved.
-        const main = some.find((chat) => chat.uid === uid) ?? some[0];
+    // An older chat may have been read before the one above it moved, so the way up is walked to its end.
+    function mainOf(chat: ChatItem): ChatItem {
+        const above = chat.under ? known.get(chat.under) : undefined;
 
-        return { main, forks: some.filter((chat) => chat !== main) };
-    });
+        return above ? mainOf(above) : chat;
+    }
+
+    return [...Map.groupBy(chats, mainOf)].map(([main, some]): Group => ({
+        main,
+        forks: some.filter((chat) => chat !== main),
+    }));
 }
 
 /** Pinned chats first, then by the days a person remembers. A group is as new as the newest chat in it. */

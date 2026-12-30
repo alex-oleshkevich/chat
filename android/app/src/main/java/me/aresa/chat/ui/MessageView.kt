@@ -29,8 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -113,8 +116,7 @@ fun MessageView(
     task: String?,
     actions: MessageActions,
 ) {
-    val lit = if (isFound) Modifier.background(colors.brandSoft, RoundedCornerShape(20.dp)).padding(10.dp) else Modifier
-    Box(lit.fillMaxWidth()) {
+    Box(Modifier.fillMaxWidth().then(if (isFound) Modifier.litAround(colors.brandSoft) else Modifier)) {
         when {
             message.byTask -> TaskLine(message.createdAt, task)
             message.isQuestion -> Question(message, isMine, isBusy, actions)
@@ -122,6 +124,10 @@ fun MessageView(
         }
     }
 }
+
+/** Drawn outside of the message, so that its words do not move when the light goes out. */
+private fun Modifier.litAround(color: Color) =
+    drawBehind { inset(-10.dp.toPx()) { drawRoundRect(color, cornerRadius = CornerRadius(20.dp.toPx())) } }
 
 /** Stands instead of the words of the task, which are the same in every run. */
 @Composable

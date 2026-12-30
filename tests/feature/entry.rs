@@ -1,6 +1,7 @@
 use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
+use app::actions::identity::Profile;
 use app::actions::push::{self, Message};
-use app::actions::{comparisons, phones, plans};
+use app::actions::{accounts, comparisons, phones, plans};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -74,6 +75,21 @@ async fn the_first_sign_in_makes_an_account_and_the_next_one_finds_it(app: Appli
         .scalar::<i64>()
         .await?;
     assert_eq!(owned, Some(1));
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_first_requests_at_once_make_one_account(_app: Application) -> laravel::Result<()> {
+    let ann = Profile {
+        clerk_id: "user_1".to_owned(),
+        email: "ann@example.com".to_owned(),
+        name: "Ann".to_owned(),
+    };
+
+    let (first, second) = tokio::join!(accounts::of(&ann), accounts::of(&ann));
+
+    assert_eq!(first?.unwrap().id, second?.unwrap().id);
+    assert_eq!(User::all().await?.len(), 1);
     Ok(())
 }
 
@@ -204,6 +220,42 @@ async fn a_live_token_of_a_deleted_person_opens_nothing(app: Application) {
         .header("authorization", format!("Bearer {}", token(&json!({ "azp": null }))))
         .await
         .assert_unauthorized();
+}
+
+#[laravel::test]
+async fn an_app_opens_a_page_of_the_site_signed_in(app: Application) {
+    let clerk = clerk("ann@example.com", "verified");
+    let of_app = format!("Bearer {}", token(&json!({ "azp": null })));
+    let of_site = format!("Bearer {}", token(&json!({})));
+
+    app.get("/enter?to=/settings").await.assert_unauthorized();
+    app.get("/enter?to=/settings")
+        .header("authorization", &of_site)
+        .await
+        .assert_unauthorized();
+
+    for elsewhere in ["https://evil.test/", "//evil.test", "/%5Cevil.test", "/%09/evil.test"] {
+        app.get(format!("/enter?to={elsewhere}"))
+            .header("authorization", &of_app)
+            .await
+            .assert_redirect_to("/");
+    }
+    let opened = app
+        .get("/enter?to=/settings%3Ftab%3D1")
+        .header("authorization", &of_app)
+        .await;
+    // By this id the page is signed out together with the app.
+    opened
+        .assert_redirect_to("/settings?tab=1")
+        .assert_session_has("app_session", "sess_1");
+    app.get("/settings").with_cookies_from(&opened).await.assert_ok();
+
+    // The app leaves by itself, so its session is not ended from here.
+    app.post("/logout")
+        .with_cookies_from(&opened)
+        .await
+        .assert_redirect_to("/login?left=1");
+    clerk.assert_not_sent(|request| request.url().contains("/revoke"));
 }
 
 #[laravel::test]
