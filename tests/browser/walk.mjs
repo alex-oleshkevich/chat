@@ -545,6 +545,8 @@ await step('failure', async () => {
     await shot('failure-models');
     await page.getByRole('menuitem', { name: 'Fake Small' }).click();
     await page.getByText('2 of 2').waitFor();
+    // Another model stands in before this answer fails too, and a chat does not move while it answers.
+    await answersDone();
     await page.getByRole('alert').waitFor();
 });
 
