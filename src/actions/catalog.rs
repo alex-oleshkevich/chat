@@ -335,7 +335,7 @@ fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
     let pricing = &model["pricing"];
     let price = match purpose {
         Purpose::Image => dollars(&pricing["image_output"])? * picture_tokens(model["id"].as_str()?),
-        Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
+        Purpose::Speech if dollars(&pricing["completion"]).is_none() => dollars(&pricing["prompt"])? * 1000.0,
         Purpose::Transcription if dollars(&pricing["completion"]).is_none() => {
             price_list::minute_of_sound(dollars(&pricing["prompt"])?)
         }

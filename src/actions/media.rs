@@ -136,18 +136,30 @@ fn fault_in(answer: &Value) -> &Value {
     }
 }
 
-fn refused(model: &AiModel, status: u64, fault: &Value) -> laravel::Error {
-    let message = fault["message"]
+fn message_of(fault: &Value) -> String {
+    fault["message"]
         .as_str()
         .or(fault.as_str())
         .unwrap_or_default()
-        .to_owned();
+        .to_owned()
+}
+
+fn words_of(fault: &Value) -> String {
+    let message = message_of(fault);
+
     // The reseller keeps the words of the maker apart from its own.
-    let reason = match fault["metadata"]["raw"].as_str() {
+    match fault["metadata"]["raw"].as_str() {
         Some(raw) => format!("{message}: {raw}"),
-        None if message.is_empty() => format!("HTTP {status}"),
-        None => message.clone(),
-    };
+        None => message,
+    }
+}
+
+fn refused(model: &AiModel, status: u64, fault: &Value) -> laravel::Error {
+    let message = message_of(fault);
+    let mut reason = words_of(fault);
+    if reason.is_empty() {
+        reason = format!("HTTP {status}");
+    }
     tracing::warn!(status, reason, model = model.slug, "media request failed");
     // A 4xx explains what is wrong with the request, so the person or the model can change it.
     let shown = if matches!(status, 400 | 413 | 422) && !message.is_empty() {
@@ -337,7 +349,7 @@ pub async fn ask_for_song(model: &AiModel, about: &str) -> laravel::Result<Song>
     });
     let stream = answer_of(model, "/chat/completions", &body, SONG_WAIT).await?;
 
-    Song::read(&stream.text()).map_err(|fault| refused(model, 502, &fault))
+    Ok(Song::read(&stream.text()))
 }
 
 #[derive(Default)]
@@ -358,17 +370,18 @@ impl Song {
         }
     }
 
-    fn read(stream: &str) -> Result<Self, Value> {
+    fn read(stream: &str) -> Self {
         let mut song = Self::default();
         let pieces = stream
             .lines()
             .filter_map(|line| line.strip_prefix("data:"))
             .filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok());
         let mut encoded = String::new();
+        let mut broken = None;
         for piece in pieces {
             let fault = fault_in(&piece);
             if !fault.is_null() {
-                return Err(fault.clone());
+                broken = Some(words_of(fault));
             }
             let delta = &piece["choices"][0]["delta"];
             // Some models cut one base64 text anywhere, others encode every piece on its own and end it with a mark.
@@ -381,8 +394,13 @@ impl Song {
             song.cost = nano(&piece["usage"]).or(song.cost);
         }
         song.sound.extend(BASE64_STANDARD.decode(encoded).unwrap_or_default());
+        // The price of a broken song may still come, so the stream is read to its end.
+        if let Some(words) = broken {
+            song.sound.clear();
+            song.words = words;
+        }
 
-        Ok(song)
+        song
     }
 }
 

@@ -151,7 +151,8 @@ async fn an_error_that_looks_like_a_success_is_a_refusal(app: Application) -> la
             .assert_ok()
             .json();
         assert_eq!(trial["refusal"], "Unavailable", "{role}: {trial}");
-        assert_eq!(trial["cost_nano"], 0, "{role}");
+        let billed = if role == "music" { 100_000_000 } else { 0 };
+        assert_eq!(trial["cost_nano"], billed, "{role}");
     }
     Ok(())
 }

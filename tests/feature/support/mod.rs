@@ -255,8 +255,9 @@ async fn serve(mut socket: TcpStream, base: String) {
             return answer_json(&mut socket, &error).await;
         }
         let song = json!({ "choices": [{ "delta": { "audio": { "data": "SUQzc29uZw==" } } }] });
+        let bill = json!({ "choices": [], "usage": { "cost": 0.1 } });
         let _ = socket
-            .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: {song}\n\ndata: {error}\n\n").as_bytes())
+            .write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\ndata: {song}\n\ndata: {error}\n\ndata: {bill}\n\n").as_bytes())
             .await;
         return;
     }
