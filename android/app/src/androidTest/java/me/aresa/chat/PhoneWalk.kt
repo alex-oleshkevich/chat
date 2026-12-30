@@ -553,7 +553,10 @@ class PhoneWalk {
         val until = SystemClock.uptimeMillis() + ANSWER
         var stage = ""
         while (!phone.wait(Until.hasObject(By.desc(t("New chat"))), 3_000)) {
-            check(SystemClock.uptimeMillis() < until) { "Still not signed in after: $stage" }
+            if (SystemClock.uptimeMillis() > until) {
+                shot("not-signed-in")
+                error("Still not signed in after: $stage")
+            }
             val field = phone.findObject(By.clazz(FIELD)) ?: continue
             // The list of chats has a field too.
             if (phone.hasObject(By.desc(t("New chat")))) break
@@ -563,7 +566,9 @@ class PhoneWalk {
                     phone.hasObject(By.text(Pattern.compile("(?i).*(password|парол).*"))) -> "Walk-$CODE-${email.hashCode()}"
                     else -> email
                 }
-            if (next != stage) {
+            // Clerk's page of the code is not ready at once and drops what came too early.
+            if (next != stage || (next == CODE && field.text != CODE)) {
+                if (next == CODE) SystemClock.sleep(2_000)
                 stage = next
                 field.text = next
                 shot("sign-in")
