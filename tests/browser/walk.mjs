@@ -6,7 +6,7 @@ import { deflateRawSync } from 'node:zlib';
 
 import AxeBuilder from '@axe-core/playwright';
 import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
-import { chromium } from 'playwright';
+import { chromium, devices } from 'playwright';
 
 import { frames } from './frames.mjs';
 
@@ -1447,6 +1447,21 @@ await step('dark-and-phone', async () => {
 });
 
 await step('installed', async () => {
+    const pixel = await browser.newContext({ ...devices['Pixel 7'], storageState: await context.storageState() });
+    const phone = await pixel.newPage();
+    await phone.goto(base);
+    await phone.getByRole('button', { name: 'Chats', exact: true }).click();
+    await phone
+        .getByRole('button', { name: email.split('@')[0] })
+        .last()
+        .click();
+    assert.equal(
+        await phone.getByRole('menuitem', { name: 'Install the app' }).getAttribute('href'),
+        '/storage/chat.apk',
+    );
+    await shot('android-menu', phone);
+    await pixel.close();
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(base);
     await page.waitForFunction(() => navigator.serviceWorker.controller !== null);

@@ -36,6 +36,15 @@ Yes and No under a notice open the app first, so a locked phone asks for its own
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
+## Publish it
+
+People take the app from the menu of the website, "Install the app", on a phone with Android. The file is `storage/app/public/chat.apk` on the server, so it is replaced without a release of the site.
+
+1. Put the version of the release into `release` in `app/build.gradle.kts`.
+2. `just publish-android` builds the app with the live server, checks its key and puts it on the server.
+
+The computer that publishes has the values of the live app in `~/.config/chat/android.properties` and the key in `~/.config/chat/android.jks`. Keep a copy of both files: without them nobody can update the app, only install it anew.
+
 ## Where things are
 
 Everything is under `app/src/main/java/me/aresa/chat/`.
