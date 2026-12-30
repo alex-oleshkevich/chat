@@ -43,6 +43,15 @@ page.on('console', (message) => {
 });
 page.on('pageerror', (error) => problems.push(`${page.url()} ${error.stack}`));
 
+// What the walk has opened is opened once more on a touch screen.
+const opened = new Set();
+page.on('framenavigated', (frame) => {
+    const { pathname } = new URL(frame.url());
+    if (frame === page.mainFrame() && /^\/(c|a|skills|loops|photo|video|sound)\/\w{20,}(\/edit)?$/.test(pathname)) {
+        opened.add(pathname);
+    }
+});
+
 const composer = page.getByRole('textbox', { name: 'Message', exact: true });
 // Several answers have a button each, and the last one stops them all.
 const answersDone = () => page.getByRole('button', { name: 'Stop', exact: true }).last().waitFor({ state: 'hidden' });
@@ -72,6 +81,9 @@ async function check(name, on = page) {
 // ONLY=photo,video walks through these steps and those they need.
 const needed = ['landing', 'sign-up', 'admin', 'first-chat'];
 const only = process.env.ONLY?.split(',');
+if (only?.some((name) => ['touch', 'turned'].includes(name))) {
+    needed.push('photo', 'artifact');
+}
 
 async function step(name, work) {
     if (only && ![...needed, ...only].includes(name)) {
@@ -273,6 +285,7 @@ await step('voice', async () => {
 });
 
 let cup;
+let calculator;
 await step('photo', async () => {
     const wide = await page.evaluate(() => {
         const canvas = document.createElement('canvas');
@@ -843,7 +856,8 @@ await step('artifact', async () => {
 
     // On a phone the page has the whole screen for itself.
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto(`${base}/a/${await uidOf(page, chat)}?edit=true`);
+    calculator = `/a/${await uidOf(page, chat)}`;
+    await page.goto(`${base}${calculator}?edit=true`);
     await heading('Calm calculator').click();
     await page.getByLabel('Say what to change').fill('say it is for two days');
     await page.getByRole('button', { name: 'Change', exact: true }).click();
@@ -1443,6 +1457,7 @@ await step('dark-and-phone', async () => {
 
 // Safari zooms the page into a field with letters under 16, and a finger needs 40 by 40.
 await step('touch', async () => {
+    const settings = ['access', 'plan', 'brand', 'data', 'memory', 'models', 'notifications'];
     const paths = [
         '/',
         '/library',
@@ -1450,117 +1465,198 @@ await step('touch', async () => {
         '/connections',
         '/plans',
         '/team',
+        '/settings',
         '/skills',
         '/skills/new',
         '/loops',
         '/loops/new',
+        ...settings.map((name) => `/settings/${name}`),
+        ...opened,
     ];
-    paths.push(
-        ...['', '/access', '/plan', '/brand', '/data', '/memory', '/models', '/notifications'].map(
-            (name) => `/settings${name}`,
-        ),
-    );
-    for (const from of ['/', '/library', '/skills', '/loops']) {
-        await page.goto(base + from);
-        await page.getByRole('main').getByRole('heading').first().waitFor();
-        const links = await page.locator('a[href]').evaluateAll((all) => all.map((link) => link.getAttribute('href')));
-        for (const kind of [/^\/c\/\w+$/, /^\/a\/\w+$/, /^\/skills\/(?!new)\w+$/, /^\/loops\/[\w/]+$/]) {
-            paths.push(...links.filter((link) => kind.test(link)).slice(0, 3));
-        }
-    }
-    paths.push(cup);
-
-    const { cookies } = await context.storageState();
     for (const [device, width, height] of [
         ['phone', 390, 844],
         ['tablet', 820, 1180],
     ]) {
-        const touch = await browser.newContext({
-            storageState: { cookies, origins: [] },
-            viewport: { width, height },
-            isMobile: true,
-            hasTouch: true,
-        });
-        const on = await touch.newPage();
-        const fits = async (name) =>
-            problems.push(...(await on.evaluate(misfits)).map((what) => `touch ${device} ${name}: ${what}`));
-        for (const path of new Set(paths)) {
-            await on.goto(base + path);
-            await on.getByRole('main').getByRole('heading').first().waitFor();
-            await shot(`touch-${device}${path.replaceAll('/', '-')}`, on);
-            await fits(path);
+        const on = await onTouch(width, height);
+        const fits = async (name) => {
+            await shot(`touch-${device}-${name.replaceAll('/', '-')}`, on);
+            const found = [...(await on.evaluate(cutOff)), ...(await on.evaluate(misfits))];
+            problems.push(...found.map((what) => `touch ${device} ${name}: ${what}`));
+        };
+        for (const path of paths) {
+            const answer = await on.goto(base + path);
+            // Some of what was opened has been deleted since.
+            if (answer.ok()) {
+                await on.getByRole('main').getByRole('heading').first().waitFor();
+                await fits(path);
+            }
         }
+
+        await on.goto(base + cup);
+        await on.getByRole('button', { name: 'Text', exact: true }).click();
+        await on.getByRole('group', { name: 'Color of the letters' }).waitFor();
+        await fits('photo-text');
+
+        await on.goto(base + calculator);
+        await on.getByRole('button', { name: 'Source text' }).click();
+        await on.locator('.cm-content').waitFor();
+        await fits('source');
+
         await on.goto(base);
+        if (device === 'phone') {
+            await on.getByRole('button', { name: 'Chats', exact: true }).click();
+            await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
+            await fits('drawer');
+            await on.goto(base);
+        } else {
+            await on.setViewportSize({ width: 1180, height: 820 });
+            await on.getByRole('button', { name: 'How to answer: Usual answer' }).click();
+            await on.getByRole('menuitem', { name: 'Compare models' }).click();
+            const choices = on.getByRole('dialog').getByRole('checkbox');
+            await choices.nth(0).click();
+            await choices.nth(1).click();
+            await fits('compare-choice');
+            await on.getByRole('button', { name: 'Turn on', exact: true }).click();
+            await on.getByRole('button', { name: 'Turn off the comparison' }).waitFor();
+            await on.getByRole('dialog').waitFor({ state: 'hidden' });
+            await fits('compare');
+        }
         await on.getByRole('main').getByRole('heading').first().waitFor();
         await on.keyboard.press('Control+k');
         await on.getByRole('dialog').getByRole('combobox').waitFor();
-        await shot(`touch-${device}-search`, on);
         await fits('search');
-        await touch.close();
+        await on.context().close();
     }
+});
 
+// A phone on its side has the camera at one edge, and the browser keeps the same room at the other.
+await step('turned', async () => {
     const notch = 59;
-    const turned = await browser.newContext({
+    const on = await onTouch(844, 390);
+    const devtools = await on.context().newCDPSession(on);
+    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
+    const clear = async (name) => {
+        await shot(`turned-${name}`, on);
+        const covered = await on.evaluate(underCamera, notch);
+        const found = [...(await on.evaluate(cutOff)), ...covered.map((what) => `under the camera: ${what}`)];
+        problems.push(...found.map((what) => `turned ${name}: ${what}`));
+    };
+    for (const [name, path] of [
+        ['new', '/'],
+        ['library', '/library'],
+        ['settings', '/settings'],
+        ['page', calculator],
+        ['photo', cup],
+    ]) {
+        await on.goto(base + path);
+        await on.getByRole('main').getByRole('heading').first().waitFor();
+        await clear(name);
+    }
+    const { height } = await on.locator('main canvas, main img').first().boundingBox();
+    assert.ok(height > 100, `the picture has only ${height} of height`);
+
+    await on.goto(`${base}/library`);
+    await on.getByRole('button', { name: 'cup.jpg' }).first().click();
+    await on.getByRole('dialog').waitFor();
+    await clear('picture');
+
+    await on.goto(fair);
+    await on.getByRole('button', { name: 'Share', exact: true }).click();
+    await on.getByRole('dialog').getByRole('radio').first().waitFor();
+    await clear('share');
+
+    // A narrower phone has the menu in a drawer.
+    await on.setViewportSize({ width: 740, height: 360 });
+    await on.goto(base);
+    await on.getByRole('button', { name: 'Chats', exact: true }).click();
+    await on.getByRole('dialog').getByRole('link', { name: 'Library' }).waitFor();
+    await clear('drawer');
+    await on.context().close();
+});
+
+async function onTouch(width, height) {
+    const { cookies } = await context.storageState();
+    const touch = await browser.newContext({
         storageState: { cookies, origins: [] },
-        viewport: { width: 844, height: 390 },
+        viewport: { width, height },
         isMobile: true,
         hasTouch: true,
     });
-    const on = await turned.newPage();
-    const devtools = await turned.newCDPSession(on);
-    await devtools.send('Emulation.setSafeAreaInsetsOverride', { insets: { left: notch, right: notch, bottom: 21 } });
-    for (const path of ['/', '/library', cup]) {
-        await on.goto(base + path);
-        await on.getByRole('main').getByRole('heading').first().waitFor();
-        await shot(`touch-turned${path.replaceAll('/', '-')}`, on);
-        const [left, right] = await on.evaluate(() => {
-            const seen = [...document.querySelectorAll('aside, main')].map((part) => part.getBoundingClientRect());
+    const on = await touch.newPage();
+    on.setDefaultTimeout(60_000);
 
-            return [
-                Math.min(...seen.filter(({ width }) => width > 0).map((part) => part.left)),
-                innerWidth - Math.max(...seen.map((part) => part.right)),
-            ];
-        });
-        assert.ok(left >= notch && right >= notch, `${path} lies under the camera: ${left}, ${right}`);
+    return on;
+}
+
+function underCamera(notch) {
+    const covered = new Set();
+    for (const x of [notch / 4, notch / 2, notch - 2, innerWidth - notch + 2, innerWidth - notch / 2]) {
+        for (let y = 4; y < innerHeight; y += 8) {
+            const found = document.elementFromPoint(x, y);
+            const hasWords = [...(found?.childNodes ?? [])].some((node) => node.nodeType === 3 && node.data.trim());
+            if (hasWords || found?.closest('button, a, input, textarea, select, img, canvas')) {
+                covered.add(found.outerHTML.slice(0, 160));
+            }
+        }
     }
-    await turned.close();
-});
+
+    return [...covered];
+}
+
+function cutOff() {
+    const wide = [document.documentElement, ...document.querySelectorAll('main, [class*=overflow-y-auto]')].filter(
+        (part) => part.scrollWidth > part.clientWidth + 1,
+    );
+
+    return wide.map(
+        (part) => `${part.scrollWidth} does not fit in ${part.clientWidth}: ${part.outerHTML.slice(0, 120)}`,
+    );
+}
 
 async function misfits() {
     const wrong = [];
-    if (innerWidth !== screen.width || document.documentElement.scrollWidth > innerWidth) {
-        wrong.push('wider than the screen');
-    }
-    const named = (element) => element.ariaLabel || element.innerText?.trim() || element.outerHTML.slice(0, 120);
-    const fields =
-        'textarea, select, .cm-content, input:not([type=range], [type=checkbox], [type=radio], [type=file], [type=color])';
-    for (const field of document.querySelectorAll(fields)) {
+    const least = 40;
+    const named = (element) => element.ariaLabel || element.innerText?.trim() || element.outerHTML.slice(0, 160);
+    const picked = ['range', 'checkbox', 'radio', 'file', 'color', 'hidden'];
+    for (const field of document.querySelectorAll('textarea, select, input, .cm-content')) {
         const { fontSize } = getComputedStyle(field);
-        if (field.checkVisibility() && parseFloat(fontSize) < 16) {
+        if (!picked.includes(field.type) && field.checkVisibility() && parseFloat(fontSize) < 16) {
             wrong.push(`letters of ${fontSize} in ${named(field)}`);
         }
     }
+
     for (const element of document.querySelectorAll('button:enabled, [role=switch], a[href]')) {
-        const inText = getComputedStyle(element).display === 'inline' || element.closest('label');
-        if (inText || !element.checkVisibility({ visibilityProperty: true, opacityProperty: true })) {
+        const inWords =
+            getComputedStyle(element).display === 'inline' || element.matches('.prose-chat .cite, .prose-chat a');
+        // Under a dialog nothing can be pressed.
+        const isAside = element.closest('[inert], [aria-hidden=true]');
+        if (
+            inWords ||
+            isAside ||
+            !element.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })
+        ) {
             continue;
         }
+        const target = element.closest('label') ?? element;
         element.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
         await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
         const { left, top, width, height } = element.getBoundingClientRect();
-        const [x, y] = [left + width / 2, top + height / 2];
-        const isHit = (dx, dy) => element.contains(document.elementFromPoint(x + dx, y + dy));
-        const reach = 18;
-        if (
-            isHit(0, 0) &&
-            ![
-                [-reach, 0],
-                [reach, 0],
-                [0, -reach],
-                [0, reach],
-            ].every(([dx, dy]) => isHit(dx, dy))
-        ) {
+        if (width < 2 || height < 2) {
+            continue;
+        }
+        const hits = (...points) =>
+            points.every(([dx, dy]) =>
+                target.contains(document.elementFromPoint(left + width / 2 + dx, top + height / 2 + dy)),
+            );
+        const room = target.getBoundingClientRect();
+        const half = least / 2 - 0.5;
+        const isWide = room.width >= least - 0.1 || hits([-half, 0], [half, 0]);
+        const isTall = room.height >= least - 0.1 || hits([0, -half], [0, half]);
+        const near = Math.min(least / 2 - 2, target === element ? Infinity : Math.min(width, height) / 2 - 2);
+        if (!isWide || !isTall) {
             wrong.push(`${Math.round(width)} by ${Math.round(height)} is too small: ${named(element)}`);
+        } else if (!hits([0, 0], [-near, 0], [near, 0], [0, -near], [0, near])) {
+            wrong.push(`something lies over ${named(element)}`);
         }
     }
 

@@ -538,13 +538,13 @@ function Color({ label, value, brand, onChange }: ColorProps) {
     return (
         <div className="flex items-center justify-between gap-2">
             <span className="text-muted-foreground">{label}</span>
-            <span className="flex items-center gap-1.5">
+            <span className="flex flex-wrap items-center justify-end gap-1.5">
                 {brand.map((color) => (
                     <button
                         key={color}
                         type="button"
                         aria-label={`${label} ${color}`}
-                        className="size-6 rounded-full shadow-hairline pointer-coarse:size-10"
+                        className="size-6 shrink-0 rounded-full shadow-hairline pointer-coarse:size-10"
                         style={{ backgroundColor: color }}
                         onClick={() => onChange(color)}
                     />
@@ -554,7 +554,7 @@ function Color({ label, value, brand, onChange }: ColorProps) {
                     type="color"
                     aria-label={label}
                     value={value}
-                    className="size-7 pointer-coarse:size-10 cursor-pointer appearance-none overflow-hidden rounded-md bg-transparent shadow-hairline [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+                    className="size-7 shrink-0 pointer-coarse:size-10 cursor-pointer appearance-none overflow-hidden rounded-md bg-transparent shadow-hairline [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
                     onChange={(event) => onChange(event.target.value)}
                 />
             </span>

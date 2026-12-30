@@ -125,6 +125,7 @@ export function ArtifactView({
     ref,
 }: ArtifactViewProps) {
     const whole = lead !== undefined;
+    const Name = whole && !beside ? 'h1' : 'h2';
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
@@ -352,14 +353,14 @@ export function ArtifactView({
                 )}
             >
                 {lead && <div className="flex shrink-0 items-center gap-1.5 max-md:order-1!">{lead}</div>}
-                <h2
+                <Name
                     className={cn(
                         'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
                         !whole && 'max-md:basis-[calc(100%-6.5rem)]',
                     )}
                 >
                     {artifact.title}
-                </h2>
+                </Name>
                 <div ref={setTools} className="flex items-center gap-1 empty:hidden" />
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
                     {modes.map(({ item, name, Icon }) => (
@@ -369,7 +370,7 @@ export function ArtifactView({
                             aria-label={name}
                             aria-pressed={mode === item}
                             className={cn(
-                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:px-3 pointer-coarse:h-10',
+                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3 pointer-coarse:h-10!',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
                             onClick={() =>

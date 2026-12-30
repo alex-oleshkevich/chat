@@ -47,12 +47,12 @@ const colors = syntaxHighlighting(
 
 const look = EditorView.theme({
     '&': { height: '100%', color: 'var(--code-foreground)', fontSize: '13px' },
-    '@media (pointer: coarse)': { '&': { fontSize: '16px' } },
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.65' },
     '.cm-content': { padding: '12px 0', caretColor: 'var(--foreground)' },
     '.cm-cursor': { borderLeftColor: 'var(--foreground)' },
     '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--muted-foreground)', border: 'none' },
+    '@media (pointer: coarse)': { '.cm-scroller, .cm-textfield': { fontSize: '16px' } },
     // The selection lies under the text, so the line above it must let it through.
     '.cm-activeLine, .cm-activeLineGutter': {
         backgroundColor: 'color-mix(in oklab, var(--foreground) 5%, transparent)',

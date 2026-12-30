@@ -578,7 +578,7 @@ export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }:
 
     return (
         <section className="mx-4 -mb-5 rounded-t-2xl bg-muted px-4 pt-2.5 pb-7 text-[13.5px]">
-            <header className="flex h-7 items-center justify-between gap-3">
+            <header className="flex min-h-7 items-center justify-between gap-3">
                 <h2 className="font-medium">{t('Next in line')}</h2>
                 {paused ? (
                     <Button variant="outline" size="xs" onClick={onResume}>
@@ -594,7 +594,7 @@ export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }:
                     <li key={question.id} className="flex items-center gap-1">
                         <button
                             type="button"
-                            className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start"
+                            className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start pointer-coarse:min-h-11"
                             title={t('Edit')}
                             onClick={() => onEdit(question)}
                         >

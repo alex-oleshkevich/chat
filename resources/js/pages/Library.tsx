@@ -289,7 +289,7 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                     {onOpen ? (
                         item.name
                     ) : (
-                        <a href={place} className="block truncate leading-6 pointer-coarse:leading-10">
+                        <a href={place} className="block truncate leading-6 pointer-coarse:leading-11">
                             {item.name}
                         </a>
                     )}

@@ -266,7 +266,7 @@ export function Guide({ title, steps }: Cards['guide']) {
                         type="button"
                         aria-label={t('Step :number: :title', { number: index + 1, title: one.title })}
                         aria-current={index === at ? 'step' : undefined}
-                        className="group/step h-6 min-w-0 flex-1 pointer-coarse:h-9"
+                        className="group/step h-6 min-w-0 flex-1 pointer-coarse:h-10"
                         onClick={() => setAt(index)}
                     >
                         <i

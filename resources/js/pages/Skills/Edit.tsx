@@ -284,7 +284,7 @@ function Fields({ fields, onChange }: FieldsProps) {
                             }}
                             onChange={(kind) => change(index, { kind })}
                         />
-                        <label className="flex items-center gap-2 px-1 text-[13px]">
+                        <label className="flex items-center gap-2 px-1 text-[13px] pointer-coarse:min-h-11">
                             <Switch
                                 checked={field.required}
                                 onCheckedChange={(required) => change(index, { required })}

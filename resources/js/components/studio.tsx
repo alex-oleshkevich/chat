@@ -31,7 +31,7 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
                 <div className="flex items-center gap-1">{tools}</div>
                 <div className="flex flex-1 items-center justify-end gap-2">{actions}</div>
             </header>
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+            <div className="flex min-h-0 flex-1 flex-col beside:flex-row">
                 {rail}
                 <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                     <div className="relative min-h-0 flex-1 overflow-hidden bg-canvas">{children}</div>
@@ -39,7 +39,7 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
                 </div>
                 <aside
                     aria-label={t('Settings')}
-                    className="flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t lg:max-h-none lg:w-74 lg:border-s lg:border-t-0"
+                    className="flex max-h-[38dvh] shrink-0 flex-col overflow-y-auto border-t beside:max-h-none beside:w-74 beside:border-s beside:border-t-0"
                 >
                     {panel}
                 </aside>
@@ -60,7 +60,7 @@ export function Rail<T extends string>({ value, groups, onChange }: RailProps<T>
         <div
             role="group"
             aria-label={t('Tools')}
-            className="order-last flex shrink-0 gap-1 overflow-x-auto border-t p-2 lg:order-none lg:w-23 lg:flex-col lg:border-e lg:border-t-0"
+            className="order-last flex shrink-0 gap-1 overflow-x-auto border-t p-2 beside:order-none beside:w-23 beside:flex-col beside:border-e beside:border-t-0"
         >
             {groups.map((group, place) =>
                 group.map(([name, title, Icon], index) => (
@@ -72,7 +72,7 @@ export function Rail<T extends string>({ value, groups, onChange }: RailProps<T>
                             'flex w-19 shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-xs text-muted-foreground hover:bg-hover hover:text-foreground',
                             value === name &&
                                 'bg-brand-soft font-medium text-brand hover:bg-brand-soft hover:text-brand',
-                            place > 0 && index === 0 && 'max-lg:ms-3 lg:mt-3',
+                            place > 0 && index === 0 && 'ms-3 beside:ms-0 beside:mt-3',
                         )}
                         onClick={() => onChange(name)}
                     >

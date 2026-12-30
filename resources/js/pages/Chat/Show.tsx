@@ -686,7 +686,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                     <>
                         <Link
                             href={`/?folder=${folder.id}`}
-                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block"
+                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block pointer-coarse:leading-11"
                         >
                             {folder.name}
                         </Link>
@@ -703,7 +703,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
             {chat.public && (
                 <button
                     type="button"
-                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11"
+                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11 pointer-coarse:px-3"
                     title={t('Anybody with the link sees every new message')}
                     onClick={onShare}
                 >
