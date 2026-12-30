@@ -14,6 +14,9 @@ val settings =
 
 fun setting(name: String, otherwise: String = "") = settings.getProperty(name)?.trim().orEmpty().ifEmpty { otherwise }
 
+// The day of the release and its number on that day, as in Denrei.
+val release = "20261230.6"
+
 android {
     namespace = "me.aresa.chat"
     compileSdk {
@@ -24,8 +27,8 @@ android {
         applicationId = "me.aresa.chat"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = release.split(".").let { (day, number) -> day.toInt() * 100 + number.toInt() }
+        versionName = release
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         val fields =
@@ -41,13 +44,21 @@ android {
         manifestPlaceholders["cleartext"] = setting("api.url").startsWith("http://")
     }
 
+    signingConfigs {
+        create("release") {
+            storeFile = file(setting("signing.store", signingConfigs.getByName("debug").storeFile!!.path))
+            storePassword = setting("signing.password", "android")
+            keyAlias = setting("signing.alias", "androiddebugkey")
+            keyPassword = storePassword
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // The app is not given to a store, so the key of this computer is enough.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 

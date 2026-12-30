@@ -56,3 +56,17 @@ with-secrets *command:
 # Create an admin of the live service, or give one a new link to choose a password
 admin email name:
     {{ uc }} -c default exec chat ./chat admin {{ quote(email) }} --name {{ quote(name) }}
+
+# Build the app for Android with the live settings and put it where the site gives it out
+publish-android:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cp ~/.config/chat/android.properties android/app.properties
+    (cd android && nice -n 15 ./gradlew :app:assembleRelease)
+    apk=android/app/build/outputs/apk/release/app-release.apk
+    signer=$(ls "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/apksigner | sort -V | tail -1)
+    certificate=$("$signer" verify --print-certs "$apk")
+    grep -q 'CN=chat.aresa.me' <<<"$certificate"
+    folder=/var/lib/docker/volumes/chat-data/_data/public
+    scp "$apk" "root@ssh.aresa.me:$folder/.chat.apk"
+    ssh root@ssh.aresa.me "chmod 644 $folder/.chat.apk && mv $folder/.chat.apk $folder/chat.apk"

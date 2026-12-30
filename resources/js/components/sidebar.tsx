@@ -43,7 +43,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { moveChat } from '@/lib/chat-actions';
 import { reason, send } from '@/lib/http';
 import { followLanguage, t } from '@/lib/i18n';
-import { forgetPages, install, useInstall } from '@/lib/installed';
+import { ANDROID_APP, forgetPages, install, useInstall } from '@/lib/installed';
 import { closeDrafts, saveDrafts } from '@/lib/drafts';
 import { usePreference } from '@/lib/storage';
 import { cn } from 'cn';
@@ -642,7 +642,11 @@ function AccountMenu() {
                         {t('Settings')}
                     </DropdownMenuItem>
                     {way && (
-                        <DropdownMenuItem onClick={() => (way === 'ask' ? install() : setExplaining(true))}>
+                        <DropdownMenuItem
+                            {...(way === 'android'
+                                ? { render: <a href={ANDROID_APP} download /> }
+                                : { onClick: () => (way === 'ask' ? install() : setExplaining(true)) })}
+                        >
                             <DownloadIcon />
                             {t('Install the app')}
                         </DropdownMenuItem>
