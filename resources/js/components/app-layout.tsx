@@ -69,6 +69,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
     }, [movedFrom]);
 
     useEffect(() => {
+        if (isInsideApp) {
+            return;
+        }
         const onKey = (event: KeyboardEvent) => {
             if (!event.ctrlKey && !event.metaKey) {
                 return;
@@ -146,7 +149,8 @@ export function Bar({ children }: { children: ReactNode }) {
     return (
         <header
             className={cn(
-                'flex h-14 shrink-0 items-center justify-end gap-2 empty:h-5 empty:border-0',
+                'flex h-14 shrink-0 items-center gap-2',
+                isInsideApp && 'justify-end empty:h-5 empty:border-0',
                 openDrawer ? 'px-2 md:ps-6 md:pe-4' : 'border-b px-3',
             )}
         >
