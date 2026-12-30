@@ -1,6 +1,7 @@
 use crate::support::{add_model, connect_model, free_model, person, settled, start_chat};
+use app::actions::identity::Profile;
 use app::actions::push::{self, Message};
-use app::actions::{comparisons, phones, plans};
+use app::actions::{accounts, comparisons, phones, plans};
 use app::models::User;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -74,6 +75,21 @@ async fn the_first_sign_in_makes_an_account_and_the_next_one_finds_it(app: Appli
         .scalar::<i64>()
         .await?;
     assert_eq!(owned, Some(1));
+    Ok(())
+}
+
+#[laravel::test]
+async fn two_first_requests_at_once_make_one_account(_app: Application) -> laravel::Result<()> {
+    let ann = Profile {
+        clerk_id: "user_1".to_owned(),
+        email: "ann@example.com".to_owned(),
+        name: "Ann".to_owned(),
+    };
+
+    let (first, second) = tokio::join!(accounts::of(&ann), accounts::of(&ann));
+
+    assert_eq!(first?.unwrap().id, second?.unwrap().id);
+    assert_eq!(User::all().await?.len(), 1);
     Ok(())
 }
 

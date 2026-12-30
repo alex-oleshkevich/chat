@@ -59,17 +59,20 @@ pub async fn of(profile: &Profile) -> laravel::Result<Option<User>> {
             Ok(Some(user))
         }
         None if !signup_open().await? => Ok(None),
-        None => {
-            if User::first_where(User::email.eq(&profile.email)).await?.is_some() {
-                laravel::abort!(
-                    409,
-                    "{}",
-                    lang::get!("This email belongs to another account. Write to support.")
-                );
+        None => match register(profile).await {
+            // Two first requests of one person arrive together, and the other one has made the account.
+            Err(error) if db::is_unique_violation(&error) => {
+                match User::first_where(User::clerk_id.eq(&profile.clerk_id)).await? {
+                    Some(user) => Ok(Some(user)),
+                    None => laravel::abort!(
+                        409,
+                        "{}",
+                        lang::get!("This email belongs to another account. Write to support.")
+                    ),
+                }
             }
-
-            Ok(Some(register(profile).await?))
-        }
+            made => made.map(Some),
+        },
     }
 }
 

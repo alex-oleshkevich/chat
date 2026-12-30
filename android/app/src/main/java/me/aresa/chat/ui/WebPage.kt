@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ViewGroup.LayoutParams
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -197,6 +199,8 @@ private var pages = 0
 
 fun browser(context: Context) =
     WebView(context).also {
+        // A page asks how high the window is, and the answer is 0 while the view only wraps its content.
+        it.layoutParams = LayoutParams(MATCH_PARENT, MATCH_PARENT)
         opened += 1
         traceOf(context).createNewFile()
     }
