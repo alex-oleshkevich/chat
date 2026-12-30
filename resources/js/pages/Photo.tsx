@@ -684,7 +684,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                 // For a finger the buttons of the zoom stand below the picture, or they would lie over its corners.
                 className={cn(
                     'absolute inset-0 grid overflow-auto [scrollbar-width:thin]',
-                    touch.matches && 'bottom-14',
+                    touch.matches && 'bottom-14 @max-[5.5rem]:bottom-26',
                 )}
             >
                 <div className={cn('m-auto', touch.matches ? 'px-6 py-5' : 'p-8')}>
@@ -717,7 +717,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
             <div
                 role="group"
                 aria-label={t('Zoom')}
-                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift pointer-coarse:@max-[9rem]:end-1 pointer-coarse:@max-[6rem]:flex-col"
+                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift pointer-coarse:@max-[9rem]:end-1 pointer-coarse:@max-[5.5rem]:flex-col"
             >
                 <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
                     <MinusIcon />

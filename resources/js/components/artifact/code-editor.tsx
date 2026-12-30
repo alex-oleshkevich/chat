@@ -55,6 +55,8 @@ const look = EditorView.theme({
     '@media (pointer: coarse)': {
         '.cm-scroller, .cm-textfield': { fontSize: '16px' },
         '.cm-panel.cm-search': { paddingRight: '44px' },
+        // On a turned phone the search can be taller than the editor.
+        '.cm-panels': { maxHeight: '100%', overflowY: 'auto' },
         '.cm-button, .cm-textfield, .cm-panel label, .cm-panel [name=close]': { minWidth: '40px', minHeight: '40px' },
     },
     // The selection lies under the text, so the line above it must let it through.
