@@ -976,13 +976,8 @@ async fn a_task_of_a_skill_asks_for_its_fields_and_gives_them_to_every_run(app: 
 
     assert_eq!(runs(uid).await, ["done", "done"]);
     let heard = support::told().await;
-    assert_eq!(
-        heard
-            .matches("write the letter\\n\\nSample: sample.txt\\nTone: warm")
-            .count(),
-        2,
-        "{heard}"
-    );
+    let words = format!("write the letter\\n\\nSample: sample.txt (file {sample})\\nTone: warm");
+    assert_eq!(heard.matches(&words).count(), 2, "{heard}");
     assert!(heard.contains("Dear customer"), "{heard}");
     assert!(!heard.contains("never asked"), "{heard}");
     let owned = db::query!("SELECT count(*) FROM files WHERE chat_id IS NOT NULL")

@@ -1976,5 +1976,6 @@
     "Task": "Задача",
     "Its results stay in your chats.": "Результаты останутся в чатах.",
     "Fill in “:field”.": "Заполните «:field».",
-    "The fields are too long.": "Поля слишком длинные."
+    "The fields are too long.": "Поля слишком длинные.",
+    "No more than :count files": "Не больше :count файлов"
 }

@@ -1976,5 +1976,6 @@
     "Task": "Zadanie",
     "Its results stay in your chats.": "Wyniki zostaną w czatach.",
     "Fill in “:field”.": "Uzupełnij „:field”.",
-    "The fields are too long.": "Pola są zbyt długie."
+    "The fields are too long.": "Pola są zbyt długie.",
+    "No more than :count files": "Najwyżej :count plików"
 }

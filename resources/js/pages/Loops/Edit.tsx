@@ -57,6 +57,9 @@ interface EditProps {
     attached: Record<string, FileCard[]>;
 }
 
+/** What the server takes for one task. */
+const MOST_FILES = 20;
+
 const numbers = (files: Record<string, FileCard[]>) =>
     Object.fromEntries(
         Object.entries(files)
@@ -112,7 +115,8 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                 field.required &&
                 (field.kind === 'file' ? !files[field.label]?.length : missing([field], draft.filled, 0)),
         );
-    const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined;
+    const tooMany = fields.reduce((sum, field) => sum + (files[field.label]?.length ?? 0), 0) > MOST_FILES;
+    const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined || tooMany;
     const title = item ? item.title : t('New task');
     const isChanged =
         draft !== undefined &&
@@ -204,6 +208,11 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                                     />
                                 )}
                             />
+                            {tooMany && (
+                                <p role="alert" className="text-destructive">
+                                    {t('No more than :count files', { count: MOST_FILES })}
+                                </p>
+                            )}
                         </div>
                     </Line>
                 )}
