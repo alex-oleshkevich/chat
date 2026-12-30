@@ -1,60 +1,32 @@
 import { Link } from '@inertiajs/react';
-import { CornerUpLeftIcon, MessagesSquareIcon, ScissorsLineDashedIcon, SplitIcon } from 'lucide-react';
+import { CornerUpLeftIcon, SplitIcon } from 'lucide-react';
 import { useState } from 'react';
 
-import { Markdown } from '@/components/chat/markdown';
 import { IconButton } from '@/components/icon-button';
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuItem,
-    DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import { t } from '@/lib/i18n';
 import type { Fork } from '@/types';
-
-export type ForkKind = 'forks' | 'handoffs';
 
 export interface Origin {
     /** Null when the old chat is deleted. */
     uid: string | null;
     title: string | null;
     message_id: number | null;
-    /** What the model knows of the old chat instead of its messages. */
-    brief: string | null;
 }
 
-export function ForkMenu({ onFork }: { onFork: (kind: ForkKind) => Promise<void> }) {
+export function ForkButton({ onFork }: { onFork: () => Promise<void> }) {
     const [busy, setBusy] = useState(false);
 
-    async function start(kind: ForkKind) {
+    async function start() {
         setBusy(true);
-        await onFork(kind);
+        await onFork();
         setBusy(false);
     }
 
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger
-                disabled={busy}
-                render={
-                    <IconButton label={busy ? t('Preparing the new chat') : t('A new chat from here')}>
-                        {busy ? <Spinner /> : <SplitIcon />}
-                    </IconButton>
-                }
-            />
-            <DropdownMenuContent align="end" className="w-60">
-                <DropdownMenuItem onClick={() => start('forks')}>
-                    <MessagesSquareIcon />
-                    {t('Continue in a new chat')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => start('handoffs')}>
-                    <ScissorsLineDashedIcon />
-                    {t('New chat with a brief')}
-                </DropdownMenuItem>
-            </DropdownMenuContent>
-        </DropdownMenu>
+        <IconButton label={t('Continue in a new chat')} disabled={busy} onClick={start}>
+            {busy ? <Spinner /> : <SplitIcon />}
+        </IconButton>
     );
 }
 
@@ -74,18 +46,6 @@ export function OriginLink({ origin }: { origin: Origin }) {
             <CornerUpLeftIcon className="size-3.5 shrink-0" />
             <span className="truncate max-sm:hidden">{origin.title}</span>
         </Link>
-    );
-}
-
-export function Brief({ text }: { text: string }) {
-    return (
-        <section className="mb-6 flex flex-col gap-2 rounded-2xl bg-muted px-4 py-3">
-            <header className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
-                <ScissorsLineDashedIcon className="size-3.5 shrink-0" />
-                {t('Brief')}
-            </header>
-            <Markdown text={text} growing={false} />
-        </section>
     );
 }
 

@@ -698,17 +698,6 @@ pub async fn has_several_authors(chat_id: i64) -> laravel::Result<bool> {
     Ok(found.unwrap_or(false))
 }
 
-/// Other people wrote here, or the chat goes on from a brief that may hold their words.
-pub async fn has_words_of_others(chat_id: i64) -> laravel::Result<bool> {
-    let briefed = db::query!(
-        "SELECT EXISTS (SELECT 1 FROM chats WHERE id = {chat_id} AND brief IS NOT NULL AND heard_strangers)"
-    )
-    .scalar::<bool>()
-    .await?;
-
-    Ok(briefed.unwrap_or(false) || has_several_authors(chat_id).await?)
-}
-
 pub async fn ensure_idle(chat_id: i64) -> laravel::Result<()> {
     if !active_answers(chat_id).await?.is_empty() {
         laravel::abort!(409, "{}", lang::get!("Wait for the answer or stop it."));
@@ -771,10 +760,7 @@ pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
     )
     .select_as()
     .await?;
-    let mut said: Vec<String> = said.iter().map(|(role, words)| format!("{role}: {words}")).collect();
-    if let Some(brief) = forks::brief_of(chat_id).await? {
-        said.insert(0, brief);
-    }
+    let said: Vec<String> = said.iter().map(|(role, words)| format!("{role}: {words}")).collect();
     let said = said.join("\n\n");
     let skipped = said.chars().count().saturating_sub(most);
 
