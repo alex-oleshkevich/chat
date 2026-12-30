@@ -544,8 +544,9 @@ await step('failure', async () => {
     await page.getByRole('button', { name: 'Ask another model' }).click();
     await shot('failure-models');
     await page.getByRole('menuitem', { name: 'Fake Small' }).click();
-    await page.getByText('2 of 2').waitFor();
-    // Another model stands in before this answer fails too, and a chat does not move while it answers.
+    // An older question already reads “2 of 2”, and a chat does not move while it answers: wait for this answer to
+    // start and to end.
+    await page.getByRole('button', { name: 'Stop', exact: true }).last().waitFor();
     await answersDone();
     await page.getByRole('alert').waitFor();
 });
