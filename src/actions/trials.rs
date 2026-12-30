@@ -68,6 +68,8 @@ struct Answer {
     /// What the model said instead of the work.
     words: String,
     cost: Option<i64>,
+    /// A better guess of the price than the one made before the work.
+    guess: Option<i64>,
     /// The request whose price is known only later.
     request_id: Option<String>,
 }
@@ -78,6 +80,7 @@ impl Answer {
             made: Some(made),
             words: String::new(),
             cost,
+            guess: None,
             request_id: None,
         }
     }
@@ -88,6 +91,7 @@ impl Answer {
             made: None,
             words,
             cost: cost.or(Some(0)),
+            guess: None,
             request_id: None,
         }
     }
@@ -96,20 +100,15 @@ impl Answer {
 /// Gives the sample to the model. The service pays, and no plan is touched.
 pub async fn run(model: &AiModel, sample: Sample) -> laravel::Result<Trial> {
     let expected = expected(model, &sample);
-    if budgets::left_today().await? < expected {
-        laravel::abort!(
-            409,
-            "{}",
-            lang::get!("The service is at capacity today. Please try again later.")
-        );
-    }
-
+    let id = set_aside(model, expected).await?;
     let began = Instant::now();
     let answer = give(model, sample).await;
     let ms = u64::try_from(began.elapsed().as_millis())?;
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
+            settle(id, Some(0), 0).await?;
+
             return Ok(Trial {
                 ms,
                 cost_nano: 0,
@@ -118,11 +117,11 @@ pub async fn run(model: &AiModel, sample: Sample) -> laravel::Result<Trial> {
             });
         }
     };
-    let cost_nano = match answer.cost {
-        Some(cost) => cost,
-        None => voice::bill(model, answer.request_id).await?.unwrap_or(expected),
+    let cost = match answer.cost {
+        Some(cost) => Some(cost),
+        None => voice::bill(model, answer.request_id).await?,
     };
-    write_down(model, cost_nano).await?;
+    let cost_nano = settle(id, cost, answer.guess.unwrap_or(expected)).await?;
     let refusal = answer.made.is_none().then(|| {
         if answer.words.trim().is_empty() {
             lang::get!("The model returned nothing.").to_string()
@@ -139,19 +138,42 @@ pub async fn run(model: &AiModel, sample: Sample) -> laravel::Result<Trial> {
     })
 }
 
-async fn write_down(model: &AiModel, cost_nano: i64) -> laravel::Result<()> {
-    if cost_nano == 0 {
-        return Ok(());
-    }
+/// Two trials at once must not spend the same money of the day.
+async fn set_aside(model: &AiModel, nano: i64) -> laravel::Result<i64> {
     let now = now_ms();
-    db::query!(
-        "INSERT INTO model_trials (provider_kind, provider_name, model_name, cost_nano, created_at)
-         VALUES ({model.kind}, {model.provider_name}, {model.name}, {cost_nano}, {now})"
-    )
-    .insert()
-    .await?;
 
-    Ok(())
+    db::transaction(async |_| {
+        if budgets::left_today().await? < nano {
+            laravel::abort!(
+                409,
+                "{}",
+                lang::get!("The service is at capacity today. Please try again later.")
+            );
+        }
+
+        db::query!(
+            "INSERT INTO model_trials (provider_kind, provider_name, model_name, cost_nano, cost_source, created_at)
+             VALUES ({model.kind}, {model.provider_name}, {model.name}, {nano}, 'estimated', {now}) RETURNING id"
+        )
+        .insert_returning_id()
+        .await?
+        .or_abort(500)
+    })
+    .await
+}
+
+/// Without a price from the provider the guess stays the price.
+async fn settle(id: i64, cost: Option<i64>, guess: i64) -> laravel::Result<i64> {
+    let (nano, source) = cost.map_or((guess, "estimated"), |cost| (cost, "provider"));
+    if nano == 0 {
+        db::query!("DELETE FROM model_trials WHERE id = {id}").delete().await?;
+    } else {
+        db::query!("UPDATE model_trials SET cost_nano = {nano}, cost_source = {source} WHERE id = {id}")
+            .update()
+            .await?;
+    }
+
+    Ok(nano)
 }
 
 /// The price when the provider names none.
@@ -191,12 +213,20 @@ async fn give(model: &AiModel, sample: Sample) -> laravel::Result<Answer> {
                 .timeout(2.minutes())
                 .await
                 .map_err(|error| media::silent(model, &error))?;
-            let cost = Some(model.price().cost_nano(&answer.usage));
+            let price = model.price();
+            let cost = (answer.usage.total_tokens() > 0).then(|| price.cost_nano(&answer.usage));
+            if answer.output.trim().is_empty() {
+                return Ok(Answer::empty(String::new(), cost));
+            }
+            let guess = price.cost_nano(&Usage {
+                input_tokens: estimate_tokens(text.chars().count()),
+                output_tokens: estimate_tokens(answer.output.chars().count()),
+                ..Usage::default()
+            });
 
-            Ok(if answer.output.trim().is_empty() {
-                Answer::empty(String::new(), cost)
-            } else {
-                Answer::new(Made::Text(answer.output), cost)
+            Ok(Answer {
+                guess: Some(guess),
+                ..Answer::new(Made::Text(answer.output), cost)
             })
         }
         Job::Search => {
@@ -324,7 +354,8 @@ async fn film(model: &AiModel, prompt: &str) -> laravel::Result<Answer> {
     Ok(Answer {
         made: None,
         words: lang::get!("The video was not ready in five minutes.").to_string(),
-        cost: Some(videos::price(model, scene.seconds)),
+        cost: None,
+        guess: None,
         request_id: None,
     })
 }

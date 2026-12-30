@@ -91,6 +91,15 @@ pub fn price_of_listening(model: &AiModel, bytes: &[u8]) -> i64 {
         .saturating_mul(minutes_of(bytes))
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "a recording costs a few dollars at most"
+)]
+fn price_of_seconds(minute_nano: i64, seconds: f64) -> i64 {
+    (minute_nano as f64 * seconds / 60.0).ceil() as i64
+}
+
 pub async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Result<(String, Option<i64>)> {
     let (format, mime) = match mime.split(';').next().unwrap_or_default() {
         "audio/mp4" | "audio/m4a" | "audio/x-m4a" | "video/mp4" => ("m4a", "audio/mp4"),
@@ -108,18 +117,27 @@ pub async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel:
             .await
             .map_err(|error| media::silent(model, &error))?;
 
-        return Ok((transcript.text, None));
+        let cost = transcript
+            .usage
+            .audio_seconds
+            .zip(model.unit_nano)
+            .map(|(seconds, minute)| price_of_seconds(minute, seconds));
+
+        return Ok((transcript.text, cost));
     }
     let body = json!({
         "model": model.slug,
         "input_audio": { "data": BASE64_STANDARD.encode(bytes), "format": format },
     });
     let answer = media::call(model, "/audio/transcriptions", &body, Duration::from_secs(60)).await?;
+    // An error may come with a success, and silence is an empty text.
+    let Some(text) = answer["text"].as_str() else {
+        let reason = answer["error"]["message"].as_str().unwrap_or("no text in the answer");
 
-    Ok((
-        answer["text"].as_str().unwrap_or_default().to_owned(),
-        media::nano(&answer["usage"]),
-    ))
+        return Err(media::silent(model, &reason));
+    };
+
+    Ok((text.to_owned(), media::nano(&answer["usage"])))
 }
 
 /// How long the sound of an answer is kept, so that hearing it again is free.

@@ -44,7 +44,7 @@ const PICTURES: Job[] = ['image', 'image_edit', 'video'];
 function actionOf(role: Job) {
     switch (role) {
         case 'transcription':
-            return t('Write it down');
+            return t('Recognize');
         case 'speech':
             return t('Read it aloud');
         case 'search':
@@ -235,7 +235,7 @@ function Result({ trial, small, isMain, onMain }: ResultProps) {
             <p className="min-w-0 flex-1">
                 <span className="me-2.5 font-medium">{model.name}</span>
                 <span className="text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
-                    {cost_nano > 0 ? `${seconds} · ${exact(cost_nano)}` : seconds}
+                    {result || cost_nano > 0 ? `${seconds} · ${exact(cost_nano)}` : seconds}
                 </span>
             </p>
             {isMain ? (
@@ -324,11 +324,12 @@ interface SampleProps {
 
 interface FileButtonProps {
     accept: string;
+    disabled?: boolean;
     onFile: (file: File) => void;
     children: ReactNode;
 }
 
-function FileButton({ accept, onFile, children }: FileButtonProps) {
+function FileButton({ accept, disabled, onFile, children }: FileButtonProps) {
     const input = useRef<HTMLInputElement>(null);
 
     return (
@@ -346,7 +347,7 @@ function FileButton({ accept, onFile, children }: FileButtonProps) {
                     }
                 }}
             />
-            <Button type="button" variant="outline" onClick={() => input.current?.click()}>
+            <Button type="button" variant="outline" disabled={disabled} onClick={() => input.current?.click()}>
                 {children}
             </Button>
         </>
@@ -446,7 +447,7 @@ function Voice({ value, onChange }: SampleProps) {
                 <MicIcon />
                 {t('Record')}
             </Button>
-            <FileButton accept="audio/*" onFile={(file) => void take(file)}>
+            <FileButton accept="audio/*" disabled={phase === 'busy'} onFile={(file) => void take(file)}>
                 <PaperclipIcon />
                 {t('Choose a file')}
             </FileButton>

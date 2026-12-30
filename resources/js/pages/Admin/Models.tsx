@@ -169,6 +169,7 @@ interface RolesProps {
 
 function Roles({ roles, models, markups }: RolesProps) {
     const [trying, setTrying] = useState<Job>();
+    const free = roles.find((item) => item.role === 'free');
 
     /** What a person pays. The work of the service itself and free answers take nothing from the plan. */
     function charge(model: Model, role: Job) {
@@ -199,7 +200,11 @@ function Roles({ roles, models, markups }: RolesProps) {
                 <TableBody>
                     {jobs().map(({ role, purpose, name, about }) => {
                         const able = models
-                            .filter((model) => suits(model, role, purpose))
+                            .filter(
+                                (model) =>
+                                    suits(model, role, purpose) &&
+                                    (role !== 'chat' || ![free?.model_id, free?.spare_id].includes(model.id)),
+                            )
                             .sort((one, other) => Number(other.featured) - Number(one.featured));
                         // People do not see who writes down their speech, so nothing has to be opened to them first.
                         const fit = able.filter((model) => model.featured || purpose === 'transcription');

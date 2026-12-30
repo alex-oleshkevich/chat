@@ -9,6 +9,7 @@ use serde_json::json;
 use crate::actions::{budgets, media, plans};
 use crate::models::{AiModel, Job, Purpose};
 use crate::support::clock::now_ms;
+use crate::support::price::estimate_tokens;
 
 const PART_CHARS: usize = 1200;
 const MOST_PARTS: usize = 400;
@@ -245,7 +246,11 @@ async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>
             texts.len()
         );
     }
-    let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or(0);
+    let tokens = answer["usage"]["total_tokens"].as_i64().unwrap_or_else(|| {
+        let letters = texts.iter().map(|text| text.chars().count()).sum();
+
+        estimate_tokens(letters).cast_signed()
+    });
     let cost = media::nano(&answer["usage"]).unwrap_or(tokens.saturating_mul(model.input_pico) / 1000);
 
     Ok((vectors, cost))
