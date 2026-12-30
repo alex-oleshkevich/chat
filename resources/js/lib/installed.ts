@@ -13,9 +13,11 @@ interface LaunchQueue {
 }
 
 /** How the site becomes an app here: the browser asks, or the person does it by hand. */
-export type Way = 'ask' | 'iphone' | 'mac';
+export type Way = 'ask' | 'android' | 'iphone' | 'mac';
 
-/** The page is open inside our Android app, which has its own header, menu and list of settings. Android calls such a browser "wv". */
+export const ANDROID_APP = '/storage/chat.apk';
+
+// The browser inside an Android app calls itself "wv".
 export const isInsideApp = navigator.userAgent.includes('; wv)');
 
 const standalone = matchMedia('(display-mode: standalone)');
@@ -37,6 +39,9 @@ function byHand(): Way | undefined {
 }
 
 function way(): Way | undefined {
+    if (/Android/.test(navigator.userAgent)) {
+        return isInsideApp ? undefined : 'android';
+    }
     if (standalone.matches || ('standalone' in navigator && navigator.standalone === true)) {
         return undefined;
     }

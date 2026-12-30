@@ -95,6 +95,7 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
         sold("acme/says", "speech", json!({ "prompt": "0.00001", "completion": "0" })),
         sold("acme/says-by-the-minute", "speech", json!({ "prompt": "0.00001", "completion": "0.001" })),
         sold("acme/hears", "transcription", json!({ "prompt": "0.00001", "completion": "0" })),
+        sold("acme/hears-by-tokens", "transcription", json!({ "prompt": "0.00001", "completion": "0.001" })),
     ] });
     let sizes = json!({ "values": ["1:1", "16:9"] });
     let images = json!({ "data": [
@@ -128,7 +129,7 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
     let open = db::query!("SELECT slug FROM ai_models WHERE featured = 0 ORDER BY slug")
         .select_as::<String>()
         .await?;
-    assert_eq!(open, ["acme/draws", "acme/films", "acme/says"]);
+    assert_eq!(open, ["acme/draws", "acme/films", "acme/hears", "acme/says"]);
     let lengths = db::query!("SELECT lengths FROM ai_models WHERE slug = 'acme/films'")
         .scalar::<String>()
         .await?;

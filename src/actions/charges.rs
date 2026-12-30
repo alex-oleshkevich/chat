@@ -144,12 +144,24 @@ impl Hold {
 
     /// `cost` is what the provider reported. Without it the money set aside is the price.
     pub async fn paid(self, meter: &str, quantity: i64, cost: Option<i64>) -> laravel::Result<i64> {
+        self.settle("ok", meter, quantity, cost).await
+    }
+
+    /// The work did not come out. What the provider billed for it is paid all the same.
+    pub async fn failed(self, outcome: &str, meter: &str, cost: Option<i64>) -> laravel::Result<()> {
+        match cost.filter(|cost| *cost > 0) {
+            Some(cost) => self.settle(outcome, meter, 0, Some(cost)).await.map(drop),
+            None => self.free(outcome).await,
+        }
+    }
+
+    async fn settle(self, outcome: &str, meter: &str, quantity: i64, cost: Option<i64>) -> laravel::Result<i64> {
         let (call_id, now) = (self.call_id, now_ms());
         let (nano, source) = cost.map_or((self.nano, "estimated"), |cost| (cost, "provider"));
 
         db::transaction(async |_| {
             let closed = db::query!(
-                "UPDATE usage_calls SET status = 'settled', outcome = 'ok', cost_nano = {nano}, cost_source = {source},
+                "UPDATE usage_calls SET status = 'settled', outcome = {outcome}, cost_nano = {nano}, cost_source = {source},
                    finished_at = {now} WHERE id = {call_id} AND status = 'sent'"
             )
             .update()
@@ -199,6 +211,12 @@ pub async fn release_abandoned() -> laravel::Result<()> {
          WHERE status = 'sent' AND origin <> 'chat' AND created_at < {before}
            AND NOT (origin = 'research' AND EXISTS (SELECT 1 FROM research_reserves r WHERE r.answer_id = usage_calls.message_id))
            AND NOT EXISTS (SELECT 1 FROM videos v WHERE v.call_id = usage_calls.id AND v.status = 'making')"
+    )
+    .update()
+    .await?;
+    db::query!(
+        "UPDATE model_trials SET cost_nano = hold_nano, cost_source = 'estimated'
+         WHERE cost_nano IS NULL AND created_at < {before}"
     )
     .update()
     .await?;

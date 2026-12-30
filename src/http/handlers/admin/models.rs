@@ -5,6 +5,7 @@ use laravel::{crypt, db};
 use serde::Serialize;
 
 use crate::actions::catalog;
+use crate::http::handlers::admin::plans;
 use crate::models::{AiModel, Job, ProviderKind, Purpose};
 use crate::support::clock::now_ms;
 
@@ -93,7 +94,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Models",
-        props! { providers, roles, models => AiModel::all().await? },
+        props! { providers, roles, models => AiModel::all().await?, markups => plans::markups().await? },
     ))
 }
 
@@ -148,11 +149,23 @@ pub async fn destroy_provider(Params(id): Params<i64>) -> laravel::Result<Redire
         .update()
         .await?;
 
-        Ok(())
+        leave_roles().await
     })
     .await?;
 
     Ok(Redirect::back())
+}
+
+/// A removed model leaves its place in every role.
+async fn leave_roles() -> laravel::Result<()> {
+    db::query!(
+        "UPDATE model_roles SET model_id = (SELECT id FROM available_models WHERE id = model_roles.model_id),
+           spare_id = (SELECT id FROM available_models WHERE id = model_roles.spare_id)"
+    )
+    .update()
+    .await?;
+
+    Ok(())
 }
 
 pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redirect> {
@@ -209,21 +222,42 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
 pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>) -> laravel::Result<Redirect> {
     let RoleForm { model_id, spare_id } = form;
     let purpose = role.purpose();
-    for id in [model_id, spare_id].into_iter().flatten() {
-        let fits = db::query!(
-            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose} AND featured
-               AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))"
-        )
-        .scalar::<i64>()
-        .await?;
-        laravel::abort_if(fits.is_none(), 422)?;
-    }
+    laravel::abort_if(role == Job::Chat && model_id.is_none(), 422)?;
+    // The model of the usual chat is the default one, and only its spare is written here.
+    let own = model_id.filter(|_| role != Job::Chat);
+    db::transaction(async |_| {
+        for id in [model_id, spare_id].into_iter().flatten() {
+            let fits = db::query!(
+                "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
+               AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))
+               AND ({role} NOT IN ('chat', 'free') OR NOT EXISTS (SELECT 1 FROM model_roles r
+                 WHERE r.role IN ('chat', 'free') AND r.role <> {role} AND {id} IN (r.model_id, r.spare_id)))"
+            )
+            .scalar::<i64>()
+            .await?;
+            laravel::abort_if(fits.is_none(), 422)?;
+        }
 
-    db::query!(
-        "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {model_id}, {spare_id})
-         ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
-    )
-    .insert()
+        db::query!(
+            "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {own}, {spare_id})
+             ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE ai_models SET featured = 1 WHERE id IN ({model_id}, {spare_id})")
+            .update()
+            .await?;
+        if role == Job::Chat {
+            db::query!("UPDATE ai_models SET is_default = 0 WHERE is_default = 1 AND id <> {model_id}")
+                .update()
+                .await?;
+            db::query!("UPDATE ai_models SET is_default = 1 WHERE id = {model_id}")
+                .update()
+                .await?;
+        }
+
+        Ok(())
+    })
     .await?;
 
     Ok(Redirect::back())
@@ -231,24 +265,6 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
 
 pub async fn check() -> laravel::Result<Redirect> {
     catalog::check_all().await?;
-
-    Ok(Redirect::back())
-}
-
-pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> {
-    AiModel::pick(Some(id)).await?;
-
-    db::transaction(async |_| {
-        db::query!("UPDATE ai_models SET is_default = 0 WHERE is_default = 1")
-            .update()
-            .await?;
-        db::query!("UPDATE ai_models SET is_default = 1 WHERE id = {id}")
-            .update()
-            .await?;
-
-        Ok(())
-    })
-    .await?;
 
     Ok(Redirect::back())
 }
@@ -278,16 +294,14 @@ pub async fn open(Params(id): Params<i64>, Valid(form): Valid<OpenForm>) -> lara
 pub async fn destroy_model(Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let now = now_ms();
 
-    db::query!(
-        "UPDATE model_roles SET model_id = nullif(model_id, {id}), spare_id = nullif(spare_id, {id})
-         WHERE {id} IN (model_id, spare_id)"
-    )
-    .update()
-    .await?;
+    db::transaction(async |_| {
+        db::query!("UPDATE ai_models SET deleted_at = {now}, is_default = 0 WHERE id = {id}")
+            .update()
+            .await?;
 
-    db::query!("UPDATE ai_models SET deleted_at = {now}, is_default = 0 WHERE id = {id}")
-        .update()
-        .await?;
+        leave_roles().await
+    })
+    .await?;
 
     Ok(Redirect::back())
 }

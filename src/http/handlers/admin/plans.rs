@@ -46,9 +46,13 @@ pub struct PlanForm {
 }
 
 #[derive(Serialize, db::FromRow)]
-struct Markup {
+pub struct Markup {
     kind: String,
     permille: i64,
+}
+
+pub async fn markups() -> laravel::Result<Vec<Markup>> {
+    db::query!("SELECT kind, permille FROM markups").select_as().await
 }
 
 #[laravel::input]
@@ -137,9 +141,7 @@ pub async fn index() -> laravel::Result<Page> {
     let configured = db::query!("SELECT sprites_token IS NOT NULL FROM platform")
         .scalar::<bool>()
         .await?;
-    let markups = db::query!("SELECT kind, permille FROM markups")
-        .select_as::<Markup>()
-        .await?;
+    let markups = markups().await?;
     let paddle = Paddle::current();
     let paddle = match (paddle.client_token.starts_with("live_"), paddle.api_key.is_empty()) {
         (_, true) => "off",
