@@ -72,7 +72,8 @@ async fn hear_with(model: &AiModel, work: &Work<'_>, mime: &str, bytes: Vec<u8>)
             Ok(text.trim().to_owned())
         }
         Err(error) => {
-            hold.free(&format!("{FAILED}{}", media::reason_of(&error))).await?;
+            let outcome = format!("{FAILED}{}", media::reason_of(&error));
+            hold.failed(&outcome, "minutes", media::cost_of(&error)).await?;
 
             Err(error)
         }
@@ -126,11 +127,13 @@ pub async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel:
         .await?
         .json()
         .map_err(|error| media::silent(model, &error))?;
+    let usage = &answer["usage"];
     // Silence is an empty text and not a missing one.
     let Some(text) = answer["text"].as_str() else {
-        return Err(media::silent(model, &"no text in the answer"));
+        let fault = json!("no text in the answer");
+
+        return Err(media::refused(model, 502, &fault, media::nano(usage)));
     };
-    let usage = &answer["usage"];
     let by_length = usage["seconds"]
         .as_f64()
         .or(answer["duration"].as_f64())
@@ -227,7 +230,7 @@ async fn say(
     } = match pronounce(model, manner, text).await {
         Ok(said) => said,
         Err(error) => {
-            hold.free("error").await?;
+            hold.failed("error", "letters", media::cost_of(&error)).await?;
 
             return Err(error);
         }

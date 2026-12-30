@@ -107,11 +107,11 @@ pub async fn run(model: &AiModel, sample: Sample) -> laravel::Result<Trial> {
     let answer = match answer {
         Ok(answer) => answer,
         Err(error) => {
-            settle(id, Some(0), 0).await?;
+            let cost_nano = settle(id, media::cost_of(&error), 0).await?;
 
             return Ok(Trial {
                 ms,
-                cost_nano: 0,
+                cost_nano,
                 result: None,
                 refusal: Some(media::reason_of(&error)),
             });
@@ -288,7 +288,7 @@ async fn give(model: &AiModel, sample: Sample) -> laravel::Result<Answer> {
         Job::Music => {
             let song = media::ask_for_song(model, &text).await?;
             if song.sound.is_empty() {
-                return Ok(Answer::empty(song.refusal(), song.cost));
+                return Ok(Answer::empty(song.words, song.cost));
             }
 
             Ok(Answer::new(Made::Sound(playable(&song.sound, song.mime())), song.cost))
@@ -345,23 +345,30 @@ async fn film(model: &AiModel, prompt: &str) -> laravel::Result<Answer> {
     };
     let remote_id = videos::ask(model, &scene).await?;
     let began = Instant::now();
+    let mut broken = None;
     while began.elapsed() < LONGEST_FILM {
         tokio::time::sleep(LOOK_EVERY).await;
         match videos::look(model, &remote_id).await {
             Ok(Fate::Ready { bytes, cost }) => {
                 return Ok(Answer::new(Made::Film(playable(&bytes, "video/mp4")), cost));
             }
-            Ok(Fate::Failed(reason)) => return Ok(Answer::empty(reason, None)),
+            Ok(Fate::Failed { reason, cost }) => return Ok(Answer::empty(reason, cost)),
             Ok(Fate::Waiting) => {}
-            Err(error) => tracing::warn!(%error, model = model.slug, "a trial video was not checked"),
+            Err(error) => {
+                tracing::warn!(%error, model = model.slug, "a trial video was not checked");
+                broken = Some(error);
+            }
         }
     }
 
     // It is made and paid all the same.
     Ok(Answer {
         made: None,
-        words: lang::get!("The video was not ready in five minutes.").to_string(),
-        cost: None,
+        words: broken.as_ref().map_or_else(
+            || lang::get!("The video was not ready in five minutes.").to_string(),
+            media::reason_of,
+        ),
+        cost: broken.as_ref().and_then(media::cost_of),
         guess: None,
         request_id: None,
     })

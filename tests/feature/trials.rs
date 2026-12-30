@@ -127,7 +127,7 @@ async fn a_failed_trial_says_why_and_costs_nothing(app: Application) -> laravel:
 }
 
 #[laravel::test]
-async fn an_error_that_looks_like_a_success_is_a_refusal(app: Application) -> laravel::Result<()> {
+async fn a_refusal_keeps_the_words_and_the_bill_of_the_provider(app: Application) -> laravel::Result<()> {
     let session = hired().await;
     connect_model().await;
     let muddled = add_model("muddled-model", "chat").await;
@@ -136,6 +136,7 @@ async fn an_error_that_looks_like_a_success_is_a_refusal(app: Application) -> la
         ("chat", "chat"),
         ("search", "chat"),
         ("image", "image"),
+        ("video", "video"),
         ("music", "music"),
         ("speech", "speech"),
         ("embedding", "embedding"),
@@ -151,7 +152,7 @@ async fn an_error_that_looks_like_a_success_is_a_refusal(app: Application) -> la
             .assert_ok()
             .json();
         assert_eq!(trial["refusal"], "Unavailable", "{role}: {trial}");
-        let billed = if role == "music" { 100_000_000 } else { 0 };
+        let billed = if role == "speech" { 0 } else { 100_000_000 };
         assert_eq!(trial["cost_nano"], billed, "{role}");
     }
     Ok(())

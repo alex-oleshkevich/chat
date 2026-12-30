@@ -252,7 +252,8 @@ async fn serve(mut socket: TcpStream, base: String) {
     if body["model"] == "muddled-model" {
         let error = json!({ "error": { "message": "Unavailable" } });
         if body["modalities"].is_null() {
-            return answer_json(&mut socket, &error).await;
+            let billed = json!({ "error": { "message": "Unavailable" }, "usage": { "cost": 0.1 } });
+            return answer_json(&mut socket, &billed).await;
         }
         let song = json!({ "choices": [{ "delta": { "audio": { "data": "SUQzc29uZw==" } } }] });
         let bill = json!({ "choices": [], "usage": { "cost": 0.1 } });

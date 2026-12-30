@@ -43,6 +43,7 @@ pub struct Picture<'a> {
 pub struct Refused {
     shown: String,
     pub reason: String,
+    cost: Option<i64>,
 }
 
 impl Display for Refused {
@@ -60,6 +61,11 @@ pub fn reason_of(error: &laravel::Error) -> String {
         .map_or_else(|| error.to_string(), |refused| refused.reason.clone());
 
     reason.chars().take(300).collect()
+}
+
+/// What the provider billed for a work that did not come out.
+pub fn cost_of(error: &laravel::Error) -> Option<i64> {
+    error.downcast_ref::<Refused>()?.cost
 }
 
 pub struct SearchResult {
@@ -93,6 +99,7 @@ pub fn silent(model: &AiModel, error: &dyn Display) -> laravel::Error {
     Refused {
         shown: lang::get!("The model does not respond. Try again or choose another one.").to_string(),
         reason: error.to_string(),
+        cost: None,
     }
     .into()
 }
@@ -118,12 +125,12 @@ pub async fn answered(model: &AiModel, request: PendingRequest) -> laravel::Resu
     } else {
         Value::Null
     };
-    let fault = fault_in(&answer);
+    let (fault, cost) = (fault_in(&answer), nano(&answer["usage"]));
     if !response.successful() {
-        return Err(refused(model, u64::from(response.status().as_u16()), fault));
+        return Err(refused(model, u64::from(response.status().as_u16()), fault, cost));
     }
     if !fault.is_null() {
-        return Err(refused(model, fault["code"].as_u64().unwrap_or(502), fault));
+        return Err(refused(model, fault["code"].as_u64().unwrap_or(502), fault, cost));
     }
 
     Ok(response)
@@ -136,30 +143,18 @@ fn fault_in(answer: &Value) -> &Value {
     }
 }
 
-fn message_of(fault: &Value) -> String {
-    fault["message"]
+pub fn refused(model: &AiModel, status: u64, fault: &Value, cost: Option<i64>) -> laravel::Error {
+    let message = fault["message"]
         .as_str()
         .or(fault.as_str())
         .unwrap_or_default()
-        .to_owned()
-}
-
-fn words_of(fault: &Value) -> String {
-    let message = message_of(fault);
-
+        .to_owned();
     // The reseller keeps the words of the maker apart from its own.
-    match fault["metadata"]["raw"].as_str() {
+    let reason = match fault["metadata"]["raw"].as_str() {
         Some(raw) => format!("{message}: {raw}"),
-        None => message,
-    }
-}
-
-fn refused(model: &AiModel, status: u64, fault: &Value) -> laravel::Error {
-    let message = message_of(fault);
-    let mut reason = words_of(fault);
-    if reason.is_empty() {
-        reason = format!("HTTP {status}");
-    }
+        None if message.is_empty() => format!("HTTP {status}"),
+        None => message.clone(),
+    };
     tracing::warn!(status, reason, model = model.slug, "media request failed");
     // A 4xx explains what is wrong with the request, so the person or the model can change it.
     let shown = if matches!(status, 400 | 413 | 422) && !message.is_empty() {
@@ -168,7 +163,7 @@ fn refused(model: &AiModel, status: u64, fault: &Value) -> laravel::Error {
         lang::get!("The model does not respond. Try again or choose another one.").to_string()
     };
 
-    Refused { shown, reason }.into()
+    Refused { shown, reason, cost }.into()
 }
 
 pub async fn data_url(file: &StoredFile) -> laravel::Result<String> {
@@ -256,15 +251,12 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
     let Drawn { bytes, cost } = match ask_for_picture(model, &picture).await {
         Ok(drawn) => drawn,
         Err(error) => {
-            hold.free("error").await?;
+            hold.failed("error", "image", cost_of(&error)).await?;
             return Err(error);
         }
     };
     if bytes.is_empty() {
-        match cost {
-            Some(_) => hold.paid("image", 0, cost).await.map(drop)?,
-            None => hold.free("refused").await?,
-        }
+        hold.failed("refused", "image", cost).await?;
         laravel::abort!(422, "{}", lang::get!("The model returned nothing."));
     }
     hold.paid("image", 1, cost).await?;
@@ -318,19 +310,13 @@ pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, 
     let song = match ask_for_song(model, about).await {
         Ok(song) => song,
         Err(error) => {
-            hold.free("error").await?;
+            hold.failed("error", "song", cost_of(&error)).await?;
 
             return Err(error);
         }
     };
     if song.sound.is_empty() {
-        match song.cost {
-            Some(_) => hold.paid("song", 0, song.cost).await.map(drop)?,
-            None => hold.free("refused").await?,
-        }
-        if let Some(fault) = song.fault {
-            return Err(refused(model, 502, &fault));
-        }
+        hold.failed("refused", "song", song.cost).await?;
         tracing::warn!(model = model.slug, "a song did not come");
         laravel::abort!(422, "The model made no music. It said: {}", song.words);
     }
@@ -352,7 +338,12 @@ pub async fn ask_for_song(model: &AiModel, about: &str) -> laravel::Result<Song>
     });
     let stream = answer_of(model, "/chat/completions", &body, SONG_WAIT).await?;
 
-    Ok(Song::read(&stream.text()))
+    let song = Song::read(&stream.text());
+
+    match &song.fault {
+        Some(fault) => Err(refused(model, 502, fault, song.cost)),
+        None => Ok(song),
+    }
 }
 
 #[derive(Default)]
@@ -364,11 +355,6 @@ pub struct Song {
 }
 
 impl Song {
-    /// Why there is no sound, in the words of the provider or the model. Not for people outside the admin area.
-    pub fn refusal(&self) -> String {
-        self.fault.as_ref().map_or_else(|| self.words.clone(), words_of)
-    }
-
     pub fn mime(&self) -> &'static str {
         if self.sound.starts_with(b"RIFF") {
             "audio/wav"
@@ -388,6 +374,7 @@ impl Song {
         let mut encoded = String::new();
         for piece in pieces {
             let fault = fault_in(&piece);
+            // The price of a broken song may still come, so the stream is read to its end.
             if !fault.is_null() {
                 song.fault = Some(fault.clone());
             }
@@ -402,10 +389,6 @@ impl Song {
             song.cost = nano(&piece["usage"]).or(song.cost);
         }
         song.sound.extend(BASE64_STANDARD.decode(encoded).unwrap_or_default());
-        // The price of a broken song may still come, so the stream is read to its end.
-        if song.fault.is_some() {
-            song.sound.clear();
-        }
 
         song
     }
@@ -419,7 +402,8 @@ pub async fn ask_for_words(model: &AiModel, question: &str, most: u32) -> larave
         "usage": { "include": true },
     });
     let answer = call(model, "/chat/completions", &body, Duration::from_secs(120)).await?;
-    let words = answer["choices"][0]["message"]["content"].as_str().unwrap_or_default();
+    let message = &answer["choices"][0]["message"];
+    let words = message["content"].as_str().unwrap_or_default();
     let usage = &answer["usage"];
     let by_tokens = usage["prompt_tokens"]
         .as_u64()
@@ -432,7 +416,12 @@ pub async fn ask_for_words(model: &AiModel, question: &str, most: u32) -> larave
             })
         });
 
-    Ok((words.to_owned(), nano(usage).or(by_tokens)))
+    let cost = nano(usage).or(by_tokens);
+    if words.is_empty() && message["refusal"].is_string() {
+        return Err(refused(model, 502, &message["refusal"], cost));
+    }
+
+    Ok((words.to_owned(), cost))
 }
 
 pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchResult>> {
@@ -452,7 +441,7 @@ pub async fn search(work: &Work<'_>, query: &str) -> laravel::Result<Vec<SearchR
             Ok(pages)
         }
         Err(error) => {
-            hold.free("error").await?;
+            hold.failed("error", "web_search", cost_of(&error)).await?;
 
             Err(error)
         }
