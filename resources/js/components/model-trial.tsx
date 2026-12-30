@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 
 import { Sound } from '@/components/cards/media';
 import { clockText } from '@/components/cards/parts';
+import { Markdown } from '@/components/chat/markdown';
 import { IconButton } from '@/components/icon-button';
 import { ModelSelect, priceOf, type Job } from '@/components/model-select';
 import { Button } from '@/components/ui/button';
@@ -250,7 +251,7 @@ function Result({ trial, small, isMain, onMain }: ResultProps) {
         </div>
     );
     const body = result ? (
-        <Work made={result} name={model.name} />
+        <Work made={result} model={model} />
     ) : (
         <p className="text-destructive wrap-anywhere">{refusal}</p>
     );
@@ -268,9 +269,15 @@ function Result({ trial, small, isMain, onMain }: ResultProps) {
     );
 }
 
-function Work({ made, name }: { made: Made; name: string }): ReactNode {
+function Work({ made, model }: { made: Made; model: Model }): ReactNode {
+    const { name, purpose } = model;
+
     switch (made.kind) {
         case 'text':
+            if (purpose === 'chat') {
+                return <Markdown text={made.data} growing={false} />;
+            }
+
             return made.data ? (
                 <p className="leading-relaxed wrap-anywhere whitespace-pre-wrap">{made.data}</p>
             ) : (

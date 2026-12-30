@@ -67,6 +67,7 @@ interface ModelSelectProps {
 export function ModelSelect({ label, role, models, value, onChange, optional, className }: ModelSelectProps) {
     const [open, setOpen] = useState(false);
     const current = models.find((model) => model.id === value);
+    const shown = current?.name ?? (models.length === 0 ? t('none is open') : t('not chosen'));
 
     function choose(id: number | null) {
         setOpen(false);
@@ -81,12 +82,10 @@ export function ModelSelect({ label, role, models, value, onChange, optional, cl
                 render={
                     <Button type="button" variant="outline" size="sm" className={cn('justify-between', className)} />
                 }
-                aria-label={`${label}: ${current?.name ?? t('not chosen')}`}
+                aria-label={`${label}: ${shown}`}
                 disabled={models.length === 0}
             >
-                <span className={cn('truncate font-normal', !current && 'text-muted-foreground')}>
-                    {current?.name ?? (models.length === 0 ? t('none is open') : t('not chosen'))}
-                </span>
+                <span className={cn('truncate font-normal', !current && 'text-muted-foreground')}>{shown}</span>
                 <ChevronDownIcon className="text-muted-foreground" />
             </PopoverTrigger>
             <PopoverContent align="start" className="w-84 max-w-[calc(100vw-24px)] p-0" aria-label={label}>

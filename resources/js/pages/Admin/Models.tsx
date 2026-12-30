@@ -194,7 +194,9 @@ function Roles({ roles, models, markups }: RolesProps) {
                         <TableHead>{t('If it does not respond')}</TableHead>
                         <TableHead className="text-end">{t('We pay')}</TableHead>
                         <TableHead className="text-end">{t('We charge')}</TableHead>
-                        <TableHead className="w-10 pe-0" />
+                        <TableHead className="w-10 pe-0">
+                            <span className="sr-only">{t('Try')}</span>
+                        </TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -221,7 +223,7 @@ function Roles({ roles, models, markups }: RolesProps) {
 
                         return (
                             <TableRow key={role}>
-                                <TableCell className="ps-0">
+                                <TableCell className="min-w-44 ps-0 whitespace-normal">
                                     <span className="block font-medium">{name}</span>
                                     <span className="block text-[13px] text-muted-foreground">{about}</span>
                                     {model?.problem && (
