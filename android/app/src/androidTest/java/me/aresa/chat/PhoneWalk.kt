@@ -57,6 +57,7 @@ private const val FIELD = "android.widget.EditText"
 
 /** Clerk sends no letters to such addresses, their code is always this one. */
 private const val CODE = "424242"
+private const val ASKED = "Say only the word ready"
 
 /** Walks through the app on a real phone, signed in to a real server as a new person. */
 @RunWith(AndroidJUnit4::class)
@@ -90,6 +91,38 @@ class PhoneWalk {
 
         signOut()
         assertFalse(phone.hasObject(By.desc(t("New chat"))))
+    }
+
+    /** Whoever takes the phone after a sign-out finds no chats and no pictures of the person before. */
+    @Test
+    fun traces() {
+        open()
+        signIn()
+        newChat()
+        ask(ASKED)
+        wait(By.desc(t("Read aloud")), ANSWER)
+        toList()
+        openPage()
+        toList()
+        SystemClock.sleep(3_000)
+        val before = traces("before", ASKED, person)
+        signOut()
+        SystemClock.sleep(5_000)
+        val after = traces("after", ASKED, person)
+        check(before.isNotEmpty()) { "There was nothing to erase, so there is nothing to check" }
+        check(after.isEmpty()) { "Still on the phone: $after" }
+    }
+
+    /** Files with these words; the list of all files is kept beside the pictures of the screen. */
+    private fun traces(name: String, vararg words: String): List<String> {
+        val files = listOfNotNull(app.dataDir, app.externalCacheDir).flatMap { it.walkTopDown().filter { file -> file.isFile && file.length() > 0 } }
+        val found = files.flatMap { file ->
+            val text = runCatching { file.readText(Charsets.ISO_8859_1) }.getOrDefault("")
+            words.filter { it in text }.map { "$it in $file" }
+        }
+        File(folder, "traces-$name.txt").writeText((found + "" + files.map { "${it.length()} $it" }).joinToString("\n"))
+
+        return found
     }
 
     /** Costs nothing: what the microphone records is thrown away, and a conversation closed in silence sends nothing. */
