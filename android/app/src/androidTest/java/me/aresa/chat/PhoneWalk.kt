@@ -483,7 +483,7 @@ class PhoneWalk {
         val first = js("return location.pathname")
         until("The edit is not saved") { js("return location.pathname") != first }
         SystemClock.sleep(1_500)
-        touch(t("Square"))
+        touch(t("Mirror"))
         back()
         until("The app does not ask about the second edit") { says("Leave without saving?") }
         touch(t("Leave"))
