@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -52,6 +54,9 @@ import kotlin.coroutines.resume
 /** Opens the site signed in as the person whose token comes with the request. */
 private const val ENTRY = "/enter"
 private const val DOOR = "/login"
+
+/** The site says so when nothing holds the person on its page any more. */
+private const val LEAVE = "app:leave"
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -80,29 +85,55 @@ fun WebPage(path: String, title: String) {
         Store.seen(path)
         onStopOrDispose {}
     }
-    // An editor of the site has its own way out: it asks about work that is not saved.
-    fun leave(otherwise: () -> Unit) {
+    var onward by remember { mutableStateOf<() -> Unit>(nav::back) }
+    var isAsking by remember { mutableStateOf(false) }
+    var isGone by remember { mutableStateOf(false) }
+
+    // The page stays for a moment while it slides away, and must not stand in the way of the next one.
+    fun go(way: () -> Unit) {
+        if (!isGone) {
+            isGone = true
+            nav.guard = null
+            way()
+        }
+    }
+
+    // An editor of the site finds the way out itself, for it asks about work that is not saved.
+    fun depart(isStep: Boolean, way: () -> Unit, otherwise: () -> Unit = { go(way) }) {
         val view = page
         if (view == null || opening != Opening.READY) return otherwise()
+        if (isAsking) return
+        isAsking = true
+        onward = way
         scope.launch {
             // A page that hangs does not answer, and must not hold the person.
             val isAnswered =
                 withTimeoutOrNull(1_000) {
                     suspendCancellableCoroutine { next ->
-                        view.evaluateJavascript("window.leave?.()") { next.resume(it == "true") }
+                        view.evaluateJavascript("window.leave?.($isStep)") { next.resume(it == "true") }
                     }
                 }
+            isAsking = false
             if (isAnswered != true) otherwise()
         }
     }
+    val guard = remember<(() -> Unit) -> Unit>(nav) { { way -> depart(isStep = false, way) } }
+    LifecycleResumeEffect(nav) {
+        isGone = false
+        nav.guard = guard
+        onPauseOrDispose {}
+    }
+    DisposableEffect(nav) {
+        onDispose { if (nav.guard === guard) nav.guard = null }
+    }
     BackHandler {
-        leave {
-            if (isDeep) {
+        if (isDeep) {
+            depart(isStep = true, nav::back) {
                 if (opening == Opening.FAILED) opening = Opening.WAITS
                 page?.goBack()
-            } else {
-                nav.back()
             }
+        } else {
+            depart(isStep = false, nav::back)
         }
     }
     LaunchedEffect(page, tries) {
@@ -117,7 +148,7 @@ fun WebPage(path: String, title: String) {
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-        Header(title, onBack = { leave { nav.back() } })
+        Header(title, onBack = { depart(isDeep, nav::back) })
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
@@ -128,8 +159,6 @@ fun WebPage(path: String, title: String) {
                         settings.mediaPlaybackRequiresUserGesture = false
                         webChromeClient =
                             object : WebChromeClient() {
-                                override fun onCloseWindow(window: WebView) = nav.back()
-
                                 override fun onShowFileChooser(
                                     view: WebView,
                                     onPicked: ValueCallback<Array<Uri>>,
@@ -146,6 +175,11 @@ fun WebPage(path: String, title: String) {
                                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                     if (!request.isForMainFrame || request.url.origin == site) {
                                         return false
+                                    }
+                                    if (request.url.toString() == LEAVE) {
+                                        go(onward)
+
+                                        return true
                                     }
                                     context.follow(request.url.toString())
 
