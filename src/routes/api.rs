@@ -81,7 +81,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(120).bucket("research"));
             route
                 .post("/research/plan", researches::store)
-                .middleware(Timeout::after(1.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .middleware(Throttle::per_minute(20).bucket("outlines"));
             route.post("/chats/{uid}/messages/{id}/report", researches::update);
 

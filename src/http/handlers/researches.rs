@@ -1,5 +1,6 @@
 use laravel::container::Inject;
 use laravel::prelude::*;
+use laravel::task;
 
 use crate::actions::researches::{self, Draft, Offers, Outline};
 use crate::actions::{chats, choices};
@@ -72,9 +73,14 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Question>) -> l
         None => seat,
     };
 
-    Ok(Json(
-        researches::outline(&user, &seat, chat.as_ref(), form.temporary, &form.content).await?,
-    ))
+    // Paid work runs to its end even when the browser leaves.
+    let outline =
+        task::spawn(
+            async move { researches::outline(&user, &seat, chat.as_ref(), form.temporary, &form.content).await },
+        )
+        .await??;
+
+    Ok(Json(outline))
 }
 
 /// Ends the search and asks for the report now.

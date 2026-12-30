@@ -102,7 +102,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(120).bucket("research"));
             route
                 .post("/research/plan", researches::store)
-                .middleware(Timeout::after(1.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .middleware(Throttle::per_minute(20).bucket("outlines"));
             route.post("/c/{uid}/messages/{id}/report", researches::update);
             route.get("/c/{uid}", chats::show);
@@ -229,7 +229,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/loops/{uid}", loops::destroy);
             route
                 .middleware(Throttle::per_minute(20).bucket("runs"))
-                .middleware(Timeout::after(2.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route.post("/loops/draft", loops::understand);
                     route.post("/loops/{uid}/runs", loops::run);
