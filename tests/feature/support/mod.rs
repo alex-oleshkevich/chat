@@ -102,7 +102,7 @@ pub async fn told() -> String {
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
 /// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
 /// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
-/// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
+/// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question, and "deaf-model" hears nothing. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -237,7 +237,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         if let Some((head, _)) = text.split_once("\r\n\r\n")
             && head.contains("/audio/")
         {
-            return voice(socket, head, request.len()).await;
+            return voice(socket, head, request.clone()).await;
         }
         if text.starts_with("GET ") && text.contains("/videos/") {
             return film(socket, text.contains("/content")).await;
@@ -529,13 +529,21 @@ async fn answer_json(socket: &mut TcpStream, answer: &Value) {
     let _ = socket.write_all((head + &answer).as_bytes()).await;
 }
 
-async fn voice(mut socket: TcpStream, head: &str, mut read: usize) {
+async fn voice(mut socket: TcpStream, head: &str, mut request: Vec<u8>) {
     let length: usize = head
         .lines()
         .find_map(|line| line.to_lowercase().strip_prefix("content-length: ")?.parse().ok())
         .unwrap();
-    while read < head.len() + 4 + length {
-        read += socket.read(&mut [0; 4096]).await.unwrap();
+    while request.len() < head.len() + 4 + length {
+        socket.read_buf(&mut request).await.unwrap();
+    }
+    if String::from_utf8_lossy(&request).contains("deaf-model") {
+        let refusal = r#"{"error":{"message":"No ears today"}}"#;
+        let length = refusal.len();
+        let _ = socket
+            .write_all(format!("HTTP/1.1 503 Busy\r\ncontent-type: application/json\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{refusal}").as_bytes())
+            .await;
+        return;
     }
     let (kind, answer) = if head.contains("/audio/speech") {
         ("audio/mpeg", "sound")

@@ -210,6 +210,21 @@ async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
     .await
 }
 
+/// How near every line is to the question, from 0 to 1.
+pub async fn compare(model: &AiModel, question: &str, lines: &[&str]) -> laravel::Result<(Vec<f32>, i64)> {
+    let texts: Vec<&str> = std::iter::once(question).chain(lines.iter().copied()).collect();
+    let (vectors, cost) = embed(model, &texts).await?;
+    let question = pack(&vectors[0]);
+
+    Ok((
+        vectors[1..]
+            .iter()
+            .map(|line| alike(&question, &pack(line)).max(0.0))
+            .collect(),
+        cost,
+    ))
+}
+
 async fn embed(model: &AiModel, texts: &[&str]) -> laravel::Result<(Vec<Vec<f32>>, i64)> {
     if texts.is_empty() {
         return Ok((Vec::new(), 0));

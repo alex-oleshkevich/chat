@@ -78,6 +78,8 @@ export function kindName(kind: string) {
             return t('Tasks');
         case 'computer':
             return t('Computers');
+        case 'trial':
+            return t('Trials of models');
         default:
             return t('Other');
     }

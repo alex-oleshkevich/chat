@@ -123,8 +123,15 @@ export function BeforeAfter({ title, before, after }: Cards['before_after']) {
 const BARS = 72;
 const SPEEDS = [1, 1.25, 1.5, 2];
 
+/** The rules of the site let no page load a `data:` address. */
+async function soundOf(src: string, signal: AbortSignal) {
+    return src.startsWith('data:')
+        ? Uint8Array.from(atob(src.slice(src.indexOf(',') + 1)), (letter) => letter.charCodeAt(0)).buffer
+        : (await fetch(src, { signal })).arrayBuffer();
+}
+
 async function loudness(src: string, signal: AbortSignal) {
-    const bytes = await (await fetch(src, { signal })).arrayBuffer();
+    const bytes = await soundOf(src, signal);
     const sound = await new OfflineAudioContext(1, 1, 22_050).decodeAudioData(bytes);
     const samples = sound.getChannelData(0);
     const size = Math.max(1, Math.floor(samples.length / BARS));
@@ -146,9 +153,11 @@ interface SoundProps {
     name: string;
     /** A page to cut it. */
     edit?: string;
+    /** Only the button, the picture of the sound and its length. */
+    bare?: boolean;
 }
 
-export function Sound({ src, name, edit }: SoundProps) {
+export function Sound({ src, name, edit, bare }: SoundProps) {
     const player = useRef<HTMLAudioElement>(null);
     const [wave, setWave] = useState<{ length: number; peaks: number[] }>();
     const [length, setLength] = useState(0);
@@ -192,30 +201,82 @@ export function Sound({ src, name, edit }: SoundProps) {
         }
     }
 
+    const audio = (
+        <audio
+            ref={player}
+            src={src}
+            preload="metadata"
+            onLoadedMetadata={(event) => setLength(event.currentTarget.duration)}
+            onPlay={(event) => {
+                setPlays(true);
+                for (const other of document.querySelectorAll('audio')) {
+                    if (other !== event.currentTarget) {
+                        other.pause();
+                    }
+                }
+            }}
+            onPause={() => setPlays(false)}
+            onEnded={() => seek(0)}
+        />
+    );
+    const wavePicture = (
+        <div
+            dir="ltr"
+            className="relative flex h-9 min-w-0 flex-1 items-center gap-0.5 rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-ring"
+        >
+            {Array.from({ length: BARS }, (_, bar) => (
+                <i
+                    key={bar}
+                    className={cn(
+                        'min-w-0 flex-1 rounded-full transition-[height] duration-300',
+                        bar / BARS < at / (whole || 1) ? 'bg-brand' : 'bg-input',
+                    )}
+                    style={{ height: `${Math.max(9, (wave?.peaks[bar] ?? 0) * 100)}%` }}
+                />
+            ))}
+            <input
+                type="range"
+                min={0}
+                max={whole || 1}
+                step={0.1}
+                value={at}
+                aria-label={t('Place in the recording')}
+                aria-valuetext={clockText(at)}
+                className="absolute inset-0 size-full cursor-pointer opacity-0"
+                onChange={(event) => seek(event.target.valueAsNumber)}
+            />
+        </div>
+    );
+    const toggle = () => (plays ? player.current?.pause() : void player.current?.play());
+
+    if (bare) {
+        return (
+            <div className="flex items-center gap-3">
+                {audio}
+                <IconButton
+                    type="button"
+                    label={plays ? t('Pause') : t('Play')}
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={toggle}
+                >
+                    {plays ? <PauseIcon className="fill-current" /> : <PlayIcon className="fill-current" />}
+                </IconButton>
+                {wavePicture}
+                <span className="text-[13px] text-muted-foreground tabular-nums">{clockText(at || whole)}</span>
+            </div>
+        );
+    }
+
     return (
         <Shell className="p-4">
-            <audio
-                ref={player}
-                src={src}
-                preload="metadata"
-                onLoadedMetadata={(event) => setLength(event.currentTarget.duration)}
-                onPlay={(event) => {
-                    setPlays(true);
-                    for (const other of document.querySelectorAll('audio')) {
-                        if (other !== event.currentTarget) {
-                            other.pause();
-                        }
-                    }
-                }}
-                onPause={() => setPlays(false)}
-                onEnded={() => seek(0)}
-            />
+            {audio}
             <div className="flex items-center gap-4">
                 <button
                     type="button"
                     aria-label={plays ? t('Pause') : t('Play')}
                     className="grid size-13 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary/85"
-                    onClick={() => (plays ? player.current?.pause() : void player.current?.play())}
+                    onClick={toggle}
                 >
                     {plays ? (
                         <PauseIcon className="size-5.5 fill-current" />
@@ -249,32 +310,7 @@ export function Sound({ src, name, edit }: SoundProps) {
                             <DownloadIcon />
                         </IconButton>
                     </div>
-                    <div
-                        dir="ltr"
-                        className="relative flex h-9 items-center gap-0.5 rounded-sm has-focus-visible:outline-2 has-focus-visible:outline-ring"
-                    >
-                        {Array.from({ length: BARS }, (_, bar) => (
-                            <i
-                                key={bar}
-                                className={cn(
-                                    'min-w-0 flex-1 rounded-full transition-[height] duration-300',
-                                    bar / BARS < at / (whole || 1) ? 'bg-brand' : 'bg-input',
-                                )}
-                                style={{ height: `${Math.max(9, (wave?.peaks[bar] ?? 0) * 100)}%` }}
-                            />
-                        ))}
-                        <input
-                            type="range"
-                            min={0}
-                            max={whole || 1}
-                            step={0.1}
-                            value={at}
-                            aria-label={t('Place in the recording')}
-                            aria-valuetext={clockText(at)}
-                            className="absolute inset-0 size-full cursor-pointer opacity-0"
-                            onChange={(event) => seek(event.target.valueAsNumber)}
-                        />
-                    </div>
+                    <div className="flex">{wavePicture}</div>
                     <div className="mt-0.5 flex justify-between text-xs text-muted-foreground tabular-nums">
                         <span>{clockText(Math.floor(at))}</span>
                         <span>{whole > 0 && clockText(whole)}</span>

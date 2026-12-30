@@ -7,12 +7,13 @@ use base64::prelude::BASE64_STANDARD;
 use laravel::ai::{self, Attachment};
 use laravel::http::client;
 use laravel::prelude::*;
-use laravel::{db, lang, storage, str, task};
+use laravel::{db, storage, str, task};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::actions::charges::{self, Hold, Work};
+use crate::actions::media::Refused;
 use crate::actions::{choices, media, own_keys};
 use crate::models::{AiModel, Job, ProviderKind, Purpose};
 use crate::support::clock::{DAY_MS, now_ms};
@@ -23,13 +24,16 @@ const PART_CHARS: usize = 700;
 /// The first part is short, so that the voice begins soon.
 const FIRST_CHARS: usize = 160;
 const FAIR_UNIT_NANO: i64 = 20_000_000;
+/// The outcome of a recording that was not understood begins so, and the words of the provider follow.
+pub const FAILED: &str = "error: ";
 
 /// Whether people can speak to the chat and listen to it.
 pub async fn abilities() -> laravel::Result<Value> {
-    let made_for: Vec<Purpose> =
-        db::query!("SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription')")
-            .select_as()
-            .await?;
+    let made_for: Vec<Purpose> = db::query!(
+        "SELECT DISTINCT purpose FROM available_models WHERE purpose IN ('speech', 'transcription') AND featured"
+    )
+    .select_as()
+    .await?;
 
     Ok(json!({
         "hears": made_for.contains(&Purpose::Transcription),
@@ -43,30 +47,57 @@ async fn model_for(user_id: i64, job: Job) -> laravel::Result<AiModel> {
 
 pub async fn hear(work: &Work<'_>, mime: &str, bytes: Vec<u8>) -> laravel::Result<String> {
     let model = model_for(work.user.id, Job::Transcription).await?;
-    let minutes = i64::try_from(bytes.len() / MINUTE_BYTES + 1).unwrap_or(i64::MAX);
-    let most = model.unit_nano.unwrap_or(FAIR_UNIT_NANO).saturating_mul(minutes);
-    let hold = charges::hold(work, &model, most).await?;
+    let error = match hear_with(&model, work, mime, bytes.clone()).await {
+        Err(error) if error.is::<Refused>() => error,
+        heard => return heard,
+    };
+    let Some(spare) = model.stand_in(Job::Transcription).await? else {
+        return Err(error);
+    };
+    let spare = own_keys::prefer(work.user.id, spare).await?;
+    if spare.funding() != model.funding() {
+        return Err(error);
+    }
 
-    match transcribe(&model, mime, bytes).await {
+    hear_with(&spare, work, mime, bytes).await
+}
+
+async fn hear_with(model: &AiModel, work: &Work<'_>, mime: &str, bytes: Vec<u8>) -> laravel::Result<String> {
+    let minutes = minutes_of(&bytes);
+    let hold = charges::hold(work, model, price_of_listening(model, &bytes)).await?;
+
+    match transcribe(model, mime, bytes).await {
         Ok((text, cost)) => {
             hold.paid("minutes", minutes, cost).await?;
 
             Ok(text.trim().to_owned())
         }
         Err(error) => {
-            hold.free("error").await?;
+            hold.free(&format!("{FAILED}{}", media::reason_of(&error))).await?;
 
             Err(error)
         }
     }
 }
 
-async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Result<(String, Option<i64>)> {
+fn minutes_of(bytes: &[u8]) -> i64 {
+    i64::try_from(bytes.len() / MINUTE_BYTES + 1).unwrap_or(i64::MAX)
+}
+
+pub fn price_of_listening(model: &AiModel, bytes: &[u8]) -> i64 {
+    model
+        .unit_nano
+        .unwrap_or(FAIR_UNIT_NANO)
+        .saturating_mul(minutes_of(bytes))
+}
+
+pub async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel::Result<(String, Option<i64>)> {
     let (format, mime) = match mime.split(';').next().unwrap_or_default() {
-        "audio/mp4" | "audio/x-m4a" => ("m4a", "audio/mp4"),
+        "audio/mp4" | "audio/m4a" | "audio/x-m4a" | "video/mp4" => ("m4a", "audio/mp4"),
         "audio/mpeg" => ("mp3", "audio/mpeg"),
         "audio/ogg" => ("ogg", "audio/ogg"),
         "audio/wav" | "audio/x-wav" => ("wav", "audio/wav"),
+        "audio/flac" | "audio/x-flac" => ("flac", "audio/flac"),
         _ => ("webm", "audio/webm"),
     };
     if model.kind != ProviderKind::Openrouter {
@@ -168,40 +199,60 @@ async fn say(
     manner: &Manner,
     text: &str,
 ) -> laravel::Result<(Vec<u8>, &'static str)> {
-    let Manner { voice, format } = manner;
     let letters = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
-    let most = model.unit_nano.unwrap_or(0).max(FAIR_UNIT_NANO) * letters / 1000;
-    let hold = charges::hold(work, model, most).await?;
+    let hold = charges::hold(work, model, price_of_reading(model, text)).await?;
 
-    let response = client::post(format!("{}/audio/speech", model.base_url))
-        .token(model.key()?.unwrap_or_default())
-        .timeout(90.seconds())
-        .json(json!({ "model": model.slug, "input": text, "voice": voice, "response_format": format }))
-        .ensure_successful()
-        .await;
-    let response = match response {
-        Ok(response) => response,
+    let Said {
+        sound,
+        mime,
+        request_id,
+    } = match pronounce(model, manner, text).await {
+        Ok(said) => said,
         Err(error) => {
             hold.free("error").await?;
-            tracing::warn!(%error, model = model.slug, "text was not read aloud");
-            laravel::abort!(
-                422,
-                "{}",
-                lang::get!("The model does not respond. Try again or choose another one.")
-            );
+
+            return Err(error);
         }
     };
-    let request_id = response.header("x-generation-id").map(ToOwned::to_owned);
-    let sound = response.bytes().to_vec();
     // The price is known only a moment later, and the person should not wait for it.
     let model = model.clone();
     task::background(async move { settle(hold, &model, request_id, letters).await })?;
 
-    Ok((sound, if *format == "mp3" { "audio/mpeg" } else { "audio/wav" }))
+    Ok((sound, mime))
+}
+
+pub fn price_of_reading(model: &AiModel, text: &str) -> i64 {
+    let letters = i64::try_from(text.chars().count()).unwrap_or(i64::MAX);
+
+    (model.unit_nano.unwrap_or(0).max(FAIR_UNIT_NANO)).saturating_mul(letters) / 1000
+}
+
+pub struct Said {
+    pub sound: Vec<u8>,
+    pub mime: &'static str,
+    pub request_id: Option<String>,
+}
+
+pub async fn pronounce(model: &AiModel, manner: &Manner, text: &str) -> laravel::Result<Said> {
+    let Manner { voice, format } = manner;
+    let body = json!({ "model": model.slug, "input": text, "voice": voice, "response_format": format });
+    let response = media::answer_of(model, "/audio/speech", &body, Duration::from_secs(90)).await?;
+
+    Ok(Said {
+        request_id: response.header("x-generation-id").map(ToOwned::to_owned),
+        sound: response.bytes().to_vec(),
+        mime: if *format == "mp3" { "audio/mpeg" } else { "audio/wav" },
+    })
 }
 
 async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters: i64) -> laravel::Result<()> {
-    let mut cost = None;
+    let cost = bill(model, request_id).await?;
+    hold.paid("letters", letters, cost).await?;
+
+    Ok(())
+}
+
+pub async fn bill(model: &AiModel, request_id: Option<String>) -> laravel::Result<Option<i64>> {
     if model.kind == ProviderKind::Openrouter
         && let Some(id) = request_id
     {
@@ -214,20 +265,29 @@ async fn settle(hold: Hold, model: &AiModel, request_id: Option<String>, letters
                 .await;
             // Without the real price the money set aside is the price.
             let answer: Value = answer.ok().and_then(|answer| answer.json().ok()).unwrap_or_default();
-            cost = media::nano(&json!({ "cost": answer["data"]["total_cost"] }));
+            let cost = media::nano(&json!({ "cost": answer["data"]["total_cost"] }));
             if cost.is_some() {
-                break;
+                return Ok(cost);
             }
         }
     }
-    hold.paid("letters", letters, cost).await?;
 
-    Ok(())
+    Ok(None)
 }
 
-struct Manner {
+pub struct Manner {
     voice: String,
     format: &'static str,
+}
+
+/// How the model reads for those who chose no voice.
+pub async fn usual_manner(model: &AiModel) -> laravel::Result<Manner> {
+    let known = voices_of(model).await?;
+
+    Ok(Manner {
+        voice: known.names[0].clone(),
+        format: known.format,
+    })
 }
 
 /// The voice of this person and the format of sound.

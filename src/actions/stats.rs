@@ -2,6 +2,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::budgets::{self, month_start_ms};
+use crate::actions::voice;
 use crate::support::clock::{DAY_MS, now_ms};
 
 const LITTLE_NANO: i64 = 2_000_000_000;
@@ -89,7 +90,7 @@ pub async fn overview() -> laravel::Result<Overview> {
            (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE started_at>={month}) AS computer_seconds,
            (SELECT count(*) FROM users) AS accounts,
            (SELECT count(*) FROM workspaces WHERE created_at >= {week}) AS accounts_week
-         FROM usage_calls WHERE created_at >= {before}"
+         FROM all_calls WHERE created_at >= {before}"
     )
     .select_one_as()
     .await?
@@ -97,7 +98,7 @@ pub async fn overview() -> laravel::Result<Overview> {
     let days = db::query!(
         "SELECT date(created_at / 1000, 'unixepoch') AS day, coalesce(sum(cost_nano), 0) AS cost_nano,
            count(*) FILTER (WHERE origin = 'chat') AS answers, count(DISTINCT user_id) AS people
-         FROM usage_calls WHERE created_at >= {thirty} GROUP BY 1 ORDER BY 1"
+         FROM all_calls WHERE created_at >= {thirty} GROUP BY 1 ORDER BY 1"
     )
     .select_as()
     .await?;
@@ -109,13 +110,13 @@ pub async fn overview() -> laravel::Result<Overview> {
     .await?;
     let models = db::query!(
         "SELECT CAST(NULL AS INTEGER) AS id, model_name AS name, count(*) AS calls, coalesce(sum(cost_nano), 0) AS cost_nano
-         FROM usage_calls WHERE created_at >= {month} GROUP BY model_name ORDER BY cost_nano DESC, calls DESC LIMIT 8"
+         FROM all_calls WHERE created_at >= {month} GROUP BY model_name ORDER BY cost_nano DESC, calls DESC LIMIT 8"
     )
     .select_as()
     .await?;
     let kinds = db::query!(
         "SELECT CAST(NULL AS INTEGER) AS id, kind AS name, count(*) AS calls, coalesce(sum(cost_nano), 0) AS cost_nano
-         FROM usage_calls WHERE created_at >= {month} GROUP BY kind ORDER BY cost_nano DESC, calls DESC"
+         FROM all_calls WHERE created_at >= {month} GROUP BY kind ORDER BY cost_nano DESC, calls DESC"
     )
     .select_as()
     .await?;
@@ -136,6 +137,23 @@ pub async fn overview() -> laravel::Result<Overview> {
         }
         .to_string();
     }
+    let (yesterday, failed) = (now - DAY_MS, format!("{}%", voice::FAILED));
+    let unheard: Vec<Trouble> = db::query!(
+        "SELECT DISTINCT model_name AS name, outcome AS problem FROM usage_calls
+         WHERE kind = 'transcription' AND funding <> 'own_key' AND outcome LIKE {failed} AND created_at >= {yesterday} LIMIT 5"
+    )
+    .select_as()
+    .await?;
+    troubles.extend(unheard.into_iter().map(|trouble| {
+        Trouble {
+            problem: lang::get!(
+                "Speech was not written down today: :reason",
+                reason = trouble.problem.trim_start_matches(voice::FAILED)
+            )
+            .to_string(),
+            ..trouble
+        }
+    }));
     if budgets::day_is_short().await? {
         troubles.push(Trouble {
             name: lang::get!("The limit for a day").to_string(),
@@ -152,7 +170,7 @@ pub async fn overview() -> laravel::Result<Overview> {
     let counts = db::query!(
         "SELECT since, theirs_nano, ours_nano FROM (
            SELECT min(s.since) AS since, sum(s.theirs) AS theirs_nano, sum((
-             SELECT coalesce(sum(c.cost_nano), 0) FROM usage_calls c
+             SELECT coalesce(sum(c.cost_nano), 0) FROM all_calls c
              WHERE c.provider_kind = p.kind AND c.provider_name = p.name AND c.funding <> 'own_key' AND c.status = 'settled'
                AND c.finished_at > s.since AND c.finished_at <= s.until)) AS ours_nano
            FROM (SELECT provider_id, min(counted_at) AS since, max(counted_at) AS until, max(used_nano) - min(used_nano) AS theirs

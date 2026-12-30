@@ -5,6 +5,7 @@ use laravel::{crypt, db};
 use serde::Serialize;
 
 use crate::actions::catalog;
+use crate::http::handlers::admin::plans;
 use crate::models::{AiModel, Job, ProviderKind, Purpose};
 use crate::support::clock::now_ms;
 
@@ -93,7 +94,7 @@ pub async fn index() -> laravel::Result<Page> {
 
     Ok(inertia::render(
         "Admin/Models",
-        props! { providers, roles, models => AiModel::all().await? },
+        props! { providers, roles, models => AiModel::all().await?, markups => plans::markups().await? },
     ))
 }
 
@@ -209,21 +210,39 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
 pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>) -> laravel::Result<Redirect> {
     let RoleForm { model_id, spare_id } = form;
     let purpose = role.purpose();
+    laravel::abort_if(role == Job::Chat && model_id.is_none(), 422)?;
     for id in [model_id, spare_id].into_iter().flatten() {
         let fits = db::query!(
-            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose} AND featured
-               AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))"
+            "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
+               AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))
+               AND ({role} <> 'chat' OR NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND {id} IN (r.model_id, r.spare_id)))"
         )
         .scalar::<i64>()
         .await?;
         laravel::abort_if(fits.is_none(), 422)?;
     }
 
-    db::query!(
-        "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {model_id}, {spare_id})
-         ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
-    )
-    .insert()
+    db::transaction(async |_| {
+        db::query!(
+            "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {model_id}, {spare_id})
+             ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
+        )
+        .insert()
+        .await?;
+        db::query!("UPDATE ai_models SET featured = 1 WHERE id IN ({model_id}, {spare_id})")
+            .update()
+            .await?;
+        if role == Job::Chat {
+            db::query!("UPDATE ai_models SET is_default = 0 WHERE is_default = 1 AND id <> {model_id}")
+                .update()
+                .await?;
+            db::query!("UPDATE ai_models SET is_default = 1 WHERE id = {model_id}")
+                .update()
+                .await?;
+        }
+
+        Ok(())
+    })
     .await?;
 
     Ok(Redirect::back())
@@ -231,24 +250,6 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
 
 pub async fn check() -> laravel::Result<Redirect> {
     catalog::check_all().await?;
-
-    Ok(Redirect::back())
-}
-
-pub async fn make_default(Params(id): Params<i64>) -> laravel::Result<Redirect> {
-    AiModel::pick(Some(id)).await?;
-
-    db::transaction(async |_| {
-        db::query!("UPDATE ai_models SET is_default = 0 WHERE is_default = 1")
-            .update()
-            .await?;
-        db::query!("UPDATE ai_models SET is_default = 1 WHERE id = {id}")
-            .update()
-            .await?;
-
-        Ok(())
-    })
-    .await?;
 
     Ok(Redirect::back())
 }
