@@ -36,9 +36,9 @@
 @source not '../../target';
 
 @custom-variant dark (&:is(.dark *));
-/* The tools of an editor stand beside the work on a wide screen, and where there is no height for them under it. */
+/* The tools of an editor stand beside the work on a wide screen, and on a low touch screen. */
 @custom-variant beside {
-    @media (width >= 64rem), (width >= 30rem) and (height < 42rem) {
+    @media (width >= 64rem), (pointer: coarse) and (width >= 30rem) and (height < 42rem) {
         @slot;
     }
 }
@@ -48,14 +48,16 @@
     @media (width >= 48rem) and (not (pointer: coarse)) {
         @slot;
     }
-    @container (width >= 42rem) {
-        @slot;
+    @media (pointer: coarse) {
+        @container (width >= 42rem) {
+            @slot;
+        }
     }
 }
 
 /* A small phone, less the bars of its browser. */
 @custom-variant low {
-    @media (height < 22rem), (width < 30rem) and (height < 38rem) {
+    @media (pointer: coarse) and (height < 22rem), (pointer: coarse) and (width < 30rem) and (height < 38rem) {
         @slot;
     }
 }

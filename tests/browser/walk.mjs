@@ -285,9 +285,6 @@ await step('voice', async () => {
     await page.waitForFunction(() => Number(document.querySelector('[role=group] .slider')?.value) > 0.2);
     await bar.getByRole('button', { name: 'Pause' }).click();
     await check('reading-phone');
-    await page.setViewportSize({ width: 320, height: 568 });
-    await check('reading-small');
-    assert.ok((await place.boundingBox()).width > 120);
     await page.setViewportSize({ width: 1440, height: 900 });
     await check('reading');
     const paused = await place.inputValue();
@@ -1777,10 +1774,36 @@ await step('turned', async () => {
     await message.press('Enter');
     await on.locator('[data-skill]').waitFor();
     const go = on.getByRole('button', { name: 'Send', exact: true });
-    await go.scrollIntoViewIfNeeded();
-    await shot('turned-skill-form', on);
-    if (!(await go.evaluate(isWithin))) {
-        problems.push('turned skill-form: Send is out of reach');
+    const sendable = async (name) => {
+        await go.scrollIntoViewIfNeeded();
+        await shot(`turned-${name}`, on);
+        if (!(await go.evaluate(isWithin))) {
+            problems.push(`turned ${name}: Send is out of reach`);
+        }
+    };
+    await sendable('skill-form');
+    await on.getByRole('button', { name: 'Add', exact: true }).click();
+    await on.getByRole('menuitem', { name: 'Skills', exact: true }).click();
+    await reached('skills-again', '[role=listbox]');
+    await on.getByRole('button', { name: 'Without the skill' }).click();
+    const pictures = Array.from({ length: 10 }, (_, index) => ({
+        name: `mug-${index}.jpg`,
+        mimeType: 'image/jpeg',
+        buffer: picture,
+    }));
+    await on.locator('form input[type=file]').setInputFiles(pictures);
+    await on.getByRole('button', { name: 'Remove mug-9.jpg' }).waitFor();
+    await sendable('files');
+    for (const remove of (await on.getByRole('button', { name: /^Remove mug/ }).all()).reverse()) {
+        await remove.click();
+    }
+    await on.setViewportSize({ width: 320, height: 568 });
+    await on.getByRole('button', { name: 'Read aloud' }).last().click();
+    const place = on.getByRole('group', { name: 'Reading aloud' }).getByRole('slider');
+    await place.waitFor();
+    await shot('touch-reading', on);
+    if ((await place.boundingBox()).width < 120) {
+        problems.push('touch reading: the slider is too short');
     }
     await on.goto(base);
 

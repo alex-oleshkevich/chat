@@ -97,6 +97,7 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
     return (
         <div
             ref={box}
+            data-picker
             className={cn(
                 'absolute inset-x-0 z-20 overflow-y-auto overscroll-contain rounded-3xl bg-popover p-2 shadow-composer',
                 side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2',

@@ -497,9 +497,9 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
                             </MessageScrollerContent>
                         </MessageScrollerViewport>
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-background to-transparent" />
-                        <MessageScrollerButton className="rounded-full shadow-lift group-has-data-speech/scroller:bottom-17! max-sm:group-has-data-speech/scroller:bottom-29!" />
+                        <MessageScrollerButton className="rounded-full shadow-lift group-has-data-speech/scroller:bottom-17! pointer-coarse:@max-lg/chat:group-has-data-speech/scroller:bottom-29!" />
                     </MessageScroller>
-                    <div className="mx-auto w-full max-w-[752px] px-2 pointer-coarse:pt-px pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 pointer-coarse:has-data-skill:overflow-y-auto [@media(height<30rem)]:has-data-queue:overflow-y-auto">
+                    <div className="mx-auto w-full max-w-[752px] px-2 pointer-coarse:pt-px pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 pointer-coarse:not-has-data-picker:overflow-y-auto">
                         <Queue
                             questions={line.questions}
                             paused={line.paused}
