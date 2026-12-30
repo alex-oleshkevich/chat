@@ -46,23 +46,30 @@ class Nav(val controller: NavHostController) {
     var beginnings by mutableIntStateOf(0)
         private set
 
-    fun open(tab: Tab, isStarred: Boolean = false) {
-        this.tab = tab
-        this.isStarred = isStarred
-        controller.popBackStack(HomePlace, inclusive = false)
-    }
+    /** Stands on the way out of a page that may have work not saved yet, and lets the person through after asking. */
+    var guard: ((() -> Unit) -> Unit)? = null
 
-    fun begin(folder: Long? = null, file: String? = null, name: String = "") {
-        beginnings += 1
-        controller.navigate(NewPlace(folder, file, name)) { popUpTo(HomePlace) }
-    }
+    private fun leaving(way: () -> Unit) = guard?.invoke(way) ?: way()
+
+    fun open(tab: Tab, isStarred: Boolean = false) =
+        leaving {
+            this.tab = tab
+            this.isStarred = isStarred
+            controller.popBackStack(HomePlace, inclusive = false)
+        }
+
+    fun begin(folder: Long? = null, file: String? = null, name: String = "") =
+        leaving {
+            beginnings += 1
+            controller.navigate(NewPlace(folder, file, name)) { popUpTo(HomePlace) }
+        }
 
     fun chat(uid: String, talk: Boolean = false, at: Long? = null) =
-        controller.navigate(ChatPlace(uid, talk, at)) { popUpTo(HomePlace) }
+        leaving { controller.navigate(ChatPlace(uid, talk, at)) { popUpTo(HomePlace) } }
 
-    fun page(path: String, title: String = "") = controller.navigate(WebPlace(path, title))
+    fun page(path: String, title: String = "") = leaving { controller.navigate(WebPlace(path, title)) }
 
-    fun account() = controller.navigate(AccountPlace) { launchSingleTop = true }
+    fun account() = leaving { controller.navigate(AccountPlace) { launchSingleTop = true } }
 
     fun back() {
         if (!controller.popBackStack()) home()
@@ -77,7 +84,7 @@ class Nav(val controller: NavHostController) {
             chat != null -> chat(chat.uid, at = chat.message)
             link == "/" -> home()
             link == "/library" -> open(Tab.LIBRARY)
-            link.toUri().path == ACCESS -> controller.navigate(AccessPlace) { launchSingleTop = true }
+            link.toUri().path == ACCESS -> leaving { controller.navigate(AccessPlace) { launchSingleTop = true } }
             else -> page(link, title)
         }
     }

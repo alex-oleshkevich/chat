@@ -10,8 +10,11 @@ import { isInsideApp } from '@/lib/installed';
 
 declare global {
     interface Window {
-        /** Our Android app calls it when a person presses Back there, and closes the page itself when there is none. */
-        leave?: () => true;
+        /**
+         * Our Android app calls it before it leaves an editor. The step leads to the page before, when there is one.
+         * Otherwise the address "app:leave" tells the app to go on, after the person was asked about work that is not saved.
+         */
+        leave?: (isStep: boolean) => true;
     }
 }
 
@@ -34,16 +37,19 @@ function origin() {
 
 export function Back({ to, unsaved = false, onLeave }: BackProps) {
     const { href, name } = to ?? origin();
+    const list = to?.href;
 
     useEffect(() => {
         if (!isInsideApp) {
             return;
         }
-        window.leave = () => {
-            if (to) {
-                router.visit(to.href, { replace: true });
+        window.leave = (isStep) => {
+            if (isStep && onLeave) {
+                unlessUnsaved(onLeave);
+            } else if (isStep && list) {
+                router.visit(list, { replace: true });
             } else {
-                unlessUnsaved(() => window.close());
+                unlessUnsaved(() => location.assign('app:leave'));
             }
 
             return true;
@@ -52,7 +58,7 @@ export function Back({ to, unsaved = false, onLeave }: BackProps) {
         return () => {
             delete window.leave;
         };
-    }, [to]);
+    }, [list, onLeave]);
 
     if (isInsideApp) {
         return <Unsaved unsaved={unsaved} />;
