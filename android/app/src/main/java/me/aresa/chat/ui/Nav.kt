@@ -30,6 +30,9 @@ object AccountPlace
 @Serializable
 object AccessPlace
 
+/** The site has a page of it too, but that one knows only the browser it was signed in with. */
+const val ACCESS = "/settings/access"
+
 enum class Tab { CHATS, LIBRARY }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("There is no way to other screens here") }
@@ -74,7 +77,7 @@ class Nav(val controller: NavHostController) {
             chat != null -> chat(chat.uid, at = chat.message)
             link == "/" -> home()
             link == "/library" -> open(Tab.LIBRARY)
-            link == "/settings/access" -> controller.navigate(AccessPlace) { launchSingleTop = true }
+            link.toUri().path == ACCESS -> controller.navigate(AccessPlace) { launchSingleTop = true }
             else -> page(link, title)
         }
     }
