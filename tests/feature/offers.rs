@@ -155,7 +155,10 @@ async fn service() -> String {
                     Some("tools/list") => json!({ "tools": [
                         { "name": "find", "inputSchema": { "type": "object" } },
                     ] }),
-                    Some("tools/call") => json!({ "content": [{ "type": "text", "text": "Two boxes" }] }),
+                    Some("tools/call") => json!({
+                        "content": [{ "type": "text", "text": "Two boxes" }],
+                        "isError": !head.contains(&format!("x-key: {}", question["params"]["arguments"]["key"].as_str().unwrap())),
+                    }),
                     _ => Value::Null,
                 };
                 let half = head.contains("x-key: half") && question["method"] != "tools/list";
@@ -346,8 +349,8 @@ async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
         .await
         .unwrap();
 
-    for tool in ["home_find", "work_find"] {
-        let uid = start_chat(&app, &ann, &format!("please {tool} {{}}")).await;
+    for (tool, key) in [("home_find", "second"), ("work_find", "first")] {
+        let uid = start_chat(&app, &ann, &format!("please {tool} {}", json!({ "key": key }))).await;
         settled(&app, &ann, &uid).await;
     }
 
@@ -359,4 +362,25 @@ async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
     .await
     .unwrap();
     assert_eq!(used.as_deref(), Some("Home done, Work done"));
+}
+
+#[laravel::test]
+async fn another_address_of_a_listed_site_is_not_the_listed_service(app: Application) {
+    let ann = person("ann@example.com").await;
+    let (user_id, workspace_id) = (ann.id, Seat::of(&ann).await.unwrap().workspace_id);
+    for (order, url) in (0_i64..).zip(["https://mcp.miro.com/", "https://mcp.miro.com/custom?token=secret"]) {
+        db::query!(
+            "INSERT INTO connections (uid, workspace_id, user_id, name, url, icon, auth, status, created_at)
+             VALUES ({url}, {workspace_id}, {user_id}, 'Miro', {url}, '', 'oauth', 'ok', {order})"
+        )
+        .insert()
+        .await
+        .unwrap();
+    }
+
+    let list = app.get("/connections/list").acting_as(&ann).await.assert_ok().json();
+
+    assert_eq!(list[0]["listed"], json!(true));
+    assert_eq!(list[1]["listed"], json!(false));
+    assert_eq!(list[1]["url"], json!("https://mcp.miro.com"));
 }

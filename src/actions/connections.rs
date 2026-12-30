@@ -18,7 +18,7 @@ use crate::actions::connectors::{self, Client, Secret, Trouble};
 use crate::actions::files::{self, Origin};
 use crate::actions::logos;
 use crate::actions::notices::{self, Kind, Notice};
-use crate::actions::offers::CATALOG;
+use crate::actions::offers;
 use crate::actions::skills;
 use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
@@ -57,16 +57,18 @@ pub struct Connection {
     pub mine: bool,
     /// Who connected it.
     pub owner: String,
+    /// The whole address is in our list. Another address of the same site is shown just like it.
+    pub listed: bool,
 }
 
 /// An address typed by a person may hold a token, and a shared connection is seen by others.
 fn without_access<S: Serializer>(url: &str, serializer: S) -> Result<S::Ok, S::Error> {
-    let parsed = url::Url::parse(url).ok();
-    let ours = CATALOG.iter().any(|offer| url::Url::parse(&offer.url).ok() == parsed);
-    let shown = if ours {
+    let shown = if offers::lists(url) {
         url.to_owned()
     } else {
-        parsed.map(|url| url.origin().ascii_serialization()).unwrap_or_default()
+        url::Url::parse(url)
+            .map(|url| url.origin().ascii_serialization())
+            .unwrap_or_default()
     };
 
     serializer.serialize_str(&shown)
@@ -118,7 +120,8 @@ pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Connection>> {
 
     let mut connections: Vec<Connection> = db::query!(
         "SELECT c.id, c.uid, c.user_id, c.workspace_id, c.name, c.url, c.icon, c.auth, c.status, c.problem, c.shared, c.in_chats,
-           c.in_rooms, c.in_loops, c.checked_at, c.user_id = {user_id} AS mine, u.name AS owner, '' AS logo
+           c.in_rooms, c.in_loops, c.checked_at, c.user_id = {user_id} AS mine, u.name AS owner, '' AS logo,
+           0 AS listed
          FROM connections c JOIN users u ON u.id = c.user_id
          JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
          WHERE c.workspace_id = {workspace_id} AND c.deleted_at IS NULL AND (c.user_id = {user_id} OR c.shared = 1)
@@ -128,6 +131,7 @@ pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Connection>> {
     .await?;
     for connection in &mut connections {
         connection.logo = logos::address(connection);
+        connection.listed = offers::lists(&connection.url);
     }
 
     Ok(connections)

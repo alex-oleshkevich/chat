@@ -81,7 +81,7 @@ async function attempt(work: Promise<unknown>) {
 }
 
 interface Service {
-    url: string;
+    key: string;
     /** Missing when the service is not in our list or is not offered any more. */
     offer?: Offer;
     accounts: Connection[];
@@ -92,10 +92,12 @@ function addressOf({ url }: { url: string }) {
 }
 
 function servicesOf(items: Connection[], catalog: Offer[]): Service[] {
-    return [...new Set(items.map(addressOf))].map((url) => ({
-        url,
-        offer: catalog.find((offer) => addressOf(offer) === url),
-        accounts: items.filter((item) => addressOf(item) === url),
+    const keyOf = (item: Connection) => `${item.listed ? 'ours' : 'own'} ${addressOf(item)}`;
+
+    return [...new Set(items.map(keyOf))].map((key) => ({
+        key,
+        offer: catalog.find((offer) => key === `ours ${addressOf(offer)}`),
+        accounts: items.filter((item) => keyOf(item) === key),
     }));
 }
 
@@ -117,7 +119,7 @@ export default function Connections({ items, open, problem, catalog, may_share }
     const wide = useWide();
     const wanted = words.trim().toLowerCase();
     const services = servicesOf(items, catalog);
-    const known = new Set(services.map(({ url }) => url));
+    const known = new Set(items.filter(({ listed }) => listed).map(addressOf));
 
     function show(uid: string) {
         setShown(true);
@@ -146,7 +148,7 @@ export default function Connections({ items, open, problem, catalog, may_share }
                                     .includes(wanted),
                             )
                             .map((service) => (
-                                <Connected key={service.url} service={service} onOpen={show} onMore={setMore} />
+                                <Connected key={service.key} service={service} onOpen={show} onMore={setMore} />
                             ))}
                     </ul>
                     <Catalog offers={catalog.filter((offer) => !known.has(addressOf(offer)))} words={words} />
@@ -193,14 +195,14 @@ interface ConnectedProps {
 }
 
 function Connected({ service, onOpen, onMore }: ConnectedProps) {
-    const { url, offer, accounts } = service;
+    const { offer, accounts } = service;
     const [first] = accounts;
     const nested = accounts.length > 1;
     const face = (
         <>
             <ServiceLogo icon={first.icon} logo={first.logo} />
             <span className="min-w-0 truncate font-medium">
-                {nested ? (offer?.name ?? new URL(url).host) : first.name}
+                {nested ? (offer?.name ?? new URL(first.url).host) : first.name}
             </span>
             {!nested && <Owner item={first} />}
         </>
