@@ -521,12 +521,17 @@ await step('failure', async () => {
     await page.getByRole('menuitem', { name: 'Fake Small' }).click();
     await page.getByText('2 of 2').waitFor();
     // The next step moves the chat, which is refused while the second answer is still being tried. The Stop button
-    // can be asked before it shows, so the server is asked.
-    await page.waitForFunction(async () => {
-        const { messages } = await (await fetch(`${location.pathname}/messages`)).json();
+    // can be asked before it shows, so the server is asked, in turns: waitForFunction takes a promise for a yes.
+    const streaming = () =>
+        page.evaluate(async () => {
+            const { messages } = await (await fetch(`${location.pathname}/messages`)).json();
 
-        return messages.every((message) => message.status !== 'streaming');
-    });
+            return messages.some((message) => message.status === 'streaming');
+        });
+    for (let tries = 0; await streaming(); tries++) {
+        assert.ok(tries < 300, 'the second answer never ended');
+        await page.waitForTimeout(200);
+    }
     await page.getByRole('alert').waitFor();
 });
 
