@@ -1,5 +1,6 @@
 package me.aresa.chat.data
 
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -51,6 +52,20 @@ class Copies(private val context: Context) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         sending.clipData = android.content.ClipData.newRawUri(null, address)
         context.startActivity(Intent.createChooser(sending, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Opens the file in another app, or offers to send it when no app on the phone can show it. */
+    suspend fun openFile(uid: String, name: String) {
+        val file = Api.download("/files/$uid?download=true", at(uid, name))
+        val viewing =
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(addressOf(file), mimeOf(name))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(viewing)
+        } catch (_: ActivityNotFoundException) {
+            share(file)
+        }
     }
 
     suspend fun shareFile(uid: String, name: String) = share(Api.download("/files/$uid?download=true", at(uid, name)))

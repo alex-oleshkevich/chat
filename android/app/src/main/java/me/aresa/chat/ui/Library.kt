@@ -140,7 +140,7 @@ fun Library() {
             item.kind == "image" -> shown = item
             item.kind == "video" -> nav.page("/video/${item.uid}", item.name)
             item.kind == "audio" -> nav.page("/sound/${item.uid}", item.name)
-            else -> scope.launch { attempt { ChatApp.copies.shareFile(item.uid, item.name) } }
+            else -> scope.launch { attempt { ChatApp.copies.openFile(item.uid, item.name) } }
         }
         Unit
     }
