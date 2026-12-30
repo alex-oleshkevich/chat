@@ -69,8 +69,12 @@ data class Model(
 fun percentTogether(models: List<Model>): String? {
     val percent = models.sumOf { it.answerPercent ?: 0.0 }
 
-    // A sum of fractions may stand a hair below the half that the website rounds up.
-    return if (percent <= 0) null else if (percent < 1) "< 1" else "${(percent + 1e-9).roundToInt()}"
+    if (percent <= 0) return null
+
+    // A sum of fractions may stand a hair below the one or the half that the website sees.
+    val near = percent + 1e-9
+
+    return if (near < 1) "< 1" else "${near.roundToInt()}"
 }
 
 @Immutable
