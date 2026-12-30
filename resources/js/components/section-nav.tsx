@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { Bar, Title } from '@/components/app-layout';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { isInsideApp } from '@/lib/installed';
 import { cn } from 'cn';
 
 export interface SectionLink {
@@ -21,6 +22,14 @@ interface SectionedProps {
 
 export function Sectioned({ title, sections, actions, children }: SectionedProps) {
     const path = usePage().url.split('?')[0];
+    if (isInsideApp) {
+        return (
+            <>
+                <Bar>{actions}</Bar>
+                <div className={cn('min-h-0 flex-1 overflow-y-auto px-4 pb-16', actions && 'pt-5')}>{children}</div>
+            </>
+        );
+    }
 
     return (
         <>

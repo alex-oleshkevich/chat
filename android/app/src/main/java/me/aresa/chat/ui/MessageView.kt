@@ -317,7 +317,7 @@ private fun MadeFile(file: FileCard, onPicture: (FileCard) -> Unit) {
         "video" -> Made(R.drawable.video, file.name) { nav.page("/video/${file.uid}", file.name) }
         else ->
             Made(R.drawable.file_text, file.name) {
-                scope.launch { attempt { ChatApp.copies.shareFile(file.uid, file.name) } }
+                scope.launch { attempt { ChatApp.copies.openFile(file.uid, file.name) } }
             }
     }
 }

@@ -15,6 +15,9 @@ interface LaunchQueue {
 /** How the site becomes an app here: the browser asks, or the person does it by hand. */
 export type Way = 'ask' | 'iphone' | 'mac';
 
+/** The page is open inside our Android app, which has its own header, menu and list of settings. Android calls such a browser "wv". */
+export const isInsideApp = navigator.userAgent.includes('; wv)');
+
 const standalone = matchMedia('(display-mode: standalone)');
 const listeners = new Set<() => void>();
 let asking: InstallPrompt | undefined;
@@ -168,8 +171,7 @@ export function startInstalled() {
         }
     });
     explainLostConnection();
-    // The browser inside an Android app calls itself "wv". Our app cannot erase what the worker saves when a person signs out.
-    const isInsideApp = navigator.userAgent.includes('; wv)');
+    // Our app cannot erase what the worker saves when a person signs out.
     if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp) {
         void startWorker().catch(() => undefined);
     }

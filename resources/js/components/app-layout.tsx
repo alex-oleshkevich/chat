@@ -17,6 +17,7 @@ import { TIMEZONE } from '@/lib/cadence';
 import { claimDrafts, watchDrafts } from '@/lib/drafts';
 import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
+import { isInsideApp } from '@/lib/installed';
 import { moveOldLines } from '@/lib/line';
 import type { Folder } from '@/types';
 import { cn } from 'cn';
@@ -29,7 +30,7 @@ const EDITORS = ['Artifact', 'Photo', 'Video', 'Loops/Edit', 'Skills/Edit'];
 export function AppLayout({ children }: { children: ReactNode }) {
     const { url, flash, component, props } = usePage();
     const movedFrom = props.user && props.user.timezone !== TIMEZONE ? (props.user.timezone ?? '') : undefined;
-    const editor = EDITORS.includes(component);
+    const editor = isInsideApp || EDITORS.includes(component);
     const [searching, setSearching] = useState(false);
     const [folder, setFolder] = useState<Folder | 'new'>();
     const [moving, setMoving] = useState<MenuChat>();
@@ -145,7 +146,7 @@ export function Bar({ children }: { children: ReactNode }) {
     return (
         <header
             className={cn(
-                'flex h-14 shrink-0 items-center gap-2',
+                'flex h-14 shrink-0 items-center justify-end gap-2 empty:h-5 empty:border-0',
                 openDrawer ? 'px-2 md:ps-6 md:pe-4' : 'border-b px-3',
             )}
         >
@@ -161,7 +162,9 @@ export function Bar({ children }: { children: ReactNode }) {
 }
 
 export function Title({ children }: { children: ReactNode }) {
-    return <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{children}</h1>;
+    return isInsideApp ? null : (
+        <h1 className="min-w-0 flex-1 truncate text-[15px] font-semibold tracking-tight">{children}</h1>
+    );
 }
 
 /** An answer in a chat that is not on the screen has no stream here, so its spinner is refreshed by asking. */
