@@ -253,7 +253,7 @@ fun Answer(
             Made(R.drawable.layers, link.title, detail) { nav.page("/a/${link.uid}", link.title) }
         }
         StepCards(message.steps, message.id)
-        if (!isGrowing && (message.screens.isNotEmpty() || message.steps.any { it.detail?.form != null })) {
+        if (!isGrowing) {
             Button(t("Continue on the site"), kind = Kind.PLAIN, small = true) { nav.page("/c/$chat") }
         }
         if (isGrowing) {

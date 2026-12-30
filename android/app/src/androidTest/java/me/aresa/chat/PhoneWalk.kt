@@ -440,6 +440,16 @@ class PhoneWalk {
             toList()
         }
 
+        newChat()
+        ask("Say only the word ready")
+        press(lower(By.text(t("Continue on the site"))))
+        shown("/c/")
+        SystemClock.sleep(3_000)
+        check(js("return String(location.pathname.startsWith('/c/'))") == "true") { "The chat has not stayed on the site" }
+        back()
+        find(By.desc(t("Read aloud")))
+        toList()
+
         val picture = File(app.cacheDir, "cup.png")
         picture.outputStream().use { out ->
             Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }.compress(Bitmap.CompressFormat.PNG, 100, out)
