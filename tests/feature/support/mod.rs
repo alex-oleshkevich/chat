@@ -102,7 +102,7 @@ pub async fn told() -> String {
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
 /// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
 /// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
-/// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question, and "deaf-model" hears nothing. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
+/// The models "silent-model", "slow-model" and "broken-model" behave so whatever the question, "deaf-model" hears nothing and "muddled-model" calls its error a success. The model "spare-model" is never broken, every recording says "Buy bread" and every text sounds as "sound".
 async fn provider() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -545,7 +545,10 @@ async fn voice(mut socket: TcpStream, head: &str, mut request: Vec<u8>) {
             .await;
         return;
     }
-    let (kind, answer) = if head.contains("/audio/speech") {
+    let is_muddled = String::from_utf8_lossy(&request).contains("muddled-model");
+    let (kind, answer) = if is_muddled {
+        ("application/json", r#"{"error":{"message":"Unavailable"}}"#)
+    } else if head.contains("/audio/speech") {
         ("audio/mpeg", "sound")
     } else {
         ("application/json", r#"{"text":"Buy bread"}"#)

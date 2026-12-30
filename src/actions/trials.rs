@@ -152,8 +152,8 @@ async fn set_aside(model: &AiModel, nano: i64) -> laravel::Result<i64> {
         }
 
         db::query!(
-            "INSERT INTO model_trials (provider_kind, provider_name, model_name, cost_nano, cost_source, created_at)
-             VALUES ({model.kind}, {model.provider_name}, {model.name}, {nano}, 'estimated', {now}) RETURNING id"
+            "INSERT INTO model_trials (provider_kind, provider_name, model_name, hold_nano, created_at)
+             VALUES ({model.kind}, {model.provider_name}, {model.name}, {nano}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?
@@ -276,7 +276,7 @@ async fn give(model: &AiModel, sample: Sample) -> laravel::Result<Answer> {
                 .collect();
             lines.sort_by(|one, other| other.near.total_cmp(&one.near));
 
-            Ok(Answer::new(Made::Lines(lines), Some(cost)))
+            Ok(Answer::new(Made::Lines(lines), cost))
         }
         Job::Music => {
             let song = media::ask_for_song(model, &text).await?;

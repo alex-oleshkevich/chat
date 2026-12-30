@@ -45,7 +45,7 @@ pub async fn left_today() -> laravel::Result<i64> {
     Ok(db::query!(
         "SELECT day_limit_nano - {promised} - (SELECT coalesce(sum(nano), 0) FROM spending
              WHERE funding <> 'own_key' AND created_at >= {since})
-           - (SELECT coalesce(sum(cost_nano), 0) FROM model_trials WHERE created_at >= {since}) FROM platform"
+           - (SELECT coalesce(sum(coalesce(cost_nano, hold_nano)), 0) FROM model_trials WHERE created_at >= {since}) FROM platform"
     )
     .scalar::<i64>()
     .await?

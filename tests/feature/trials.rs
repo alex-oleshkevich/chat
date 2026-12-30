@@ -1,5 +1,6 @@
-use app::actions::{admins, budgets, reports};
-use app::models::AiModel;
+use app::actions::{admins, budgets, charges, reports};
+use app::models::{AiModel, Job};
+use app::support::clock::now_ms;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use laravel::db;
@@ -126,6 +127,31 @@ async fn a_failed_trial_says_why_and_costs_nothing(app: Application) -> laravel:
 }
 
 #[laravel::test]
+async fn money_set_aside_is_no_spending_yet(_app: Application) -> laravel::Result<()> {
+    let before = budgets::left_today().await?;
+    let started = now_ms();
+    db::query!(
+        "INSERT INTO model_trials (provider_kind, provider_name, model_name, hold_nano, created_at)
+         VALUES ('openai', 'Test', 'Filmer', 5000000, {started})"
+    )
+    .insert()
+    .await?;
+
+    assert_eq!(before - budgets::left_today().await?, 5_000_000);
+    assert!(reports::month(None, None, "").await?.lines.is_empty());
+
+    db::query!("UPDATE model_trials SET created_at = created_at - 3600000")
+        .update()
+        .await?;
+    charges::release_abandoned().await?;
+    let source = db::query!("SELECT cost_source FROM model_trials WHERE cost_nano = 5000000")
+        .scalar::<String>()
+        .await?;
+    assert_eq!(source.as_deref(), Some("estimated"));
+    Ok(())
+}
+
+#[laravel::test]
 async fn new_chats_start_with_the_model_of_the_usual_chat(app: Application) -> laravel::Result<()> {
     let session = hired().await;
     let first = connect_model().await;
@@ -147,6 +173,24 @@ async fn new_chats_start_with_the_model_of_the_usual_chat(app: Application) -> l
     set(Some(closed)).await.assert_redirect();
     assert_eq!(AiModel::pick(None).await?.id, closed);
     assert_eq!(AiModel::for_chat(None).await?[0].id, closed);
+
+    assert_eq!(AiModel::for_job(Job::Chat).await?.id, closed);
+    assert_eq!(
+        AiModel::pick(None)
+            .await?
+            .stand_in(Job::Chat)
+            .await?
+            .map(|model| model.id),
+        Some(first)
+    );
+    db::query!("UPDATE ai_models SET input_pico = 0, output_pico = 0 WHERE id = {first}")
+        .update()
+        .await?;
+    app.put("/admin/roles/free")
+        .with_session(session.clone())
+        .json(json!({ "model_id": first, "spare_id": null }))
+        .await
+        .assert_status(422);
 
     set(Some(free)).await.assert_status(422);
     set(None).await.assert_status(422);

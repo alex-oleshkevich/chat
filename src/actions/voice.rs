@@ -4,8 +4,7 @@ use std::time::Duration;
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
-use laravel::ai::{self, Attachment};
-use laravel::http::client;
+use laravel::http::client::{self, Attachment};
 use laravel::prelude::*;
 use laravel::{db, storage, str, task};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
@@ -109,35 +108,36 @@ pub async fn transcribe(model: &AiModel, mime: &str, bytes: Vec<u8>) -> laravel:
         "audio/flac" | "audio/x-flac" => ("flac", "audio/flac"),
         _ => ("webm", "audio/webm"),
     };
-    if model.kind != ProviderKind::Openrouter {
-        let transcript = ai::transcribe(Attachment::from_bytes(bytes, mime).name(format!("voice.{format}")))
-            .provider(model.target()?)
-            .model(model.slug.as_str())
-            .timeout(60.seconds())
-            .await
-            .map_err(|error| media::silent(model, &error))?;
-
-        let cost = transcript
-            .usage
-            .audio_seconds
-            .zip(model.unit_nano)
-            .map(|(seconds, minute)| price_of_seconds(minute, seconds));
-
-        return Ok((transcript.text, cost));
-    }
-    let body = json!({
-        "model": model.slug,
-        "input_audio": { "data": BASE64_STANDARD.encode(bytes), "format": format },
-    });
-    let answer = media::call(model, "/audio/transcriptions", &body, Duration::from_secs(60)).await?;
-    // An error may come with a success, and silence is an empty text.
-    let Some(text) = answer["text"].as_str() else {
-        let reason = answer["error"]["message"].as_str().unwrap_or("no text in the answer");
-
-        return Err(media::silent(model, &reason));
+    let request = media::request(model, "/audio/transcriptions", Duration::from_secs(60))?;
+    let request = if model.kind == ProviderKind::Openrouter {
+        request.json(json!({
+            "model": model.slug,
+            "input_audio": { "data": BASE64_STANDARD.encode(bytes), "format": format },
+        }))
+    } else {
+        request
+            .attach(
+                "file",
+                Attachment::from_data(bytes, format!("voice.{format}")).mime(mime),
+            )
+            .form([("model", model.slug.as_str()), ("response_format", "json")])
     };
+    let answer: Value = media::answered(model, request)
+        .await?
+        .json()
+        .map_err(|error| media::silent(model, &error))?;
+    // Silence is an empty text and not a missing one.
+    let Some(text) = answer["text"].as_str() else {
+        return Err(media::silent(model, &"no text in the answer"));
+    };
+    let usage = &answer["usage"];
+    let by_length = usage["seconds"]
+        .as_f64()
+        .or(answer["duration"].as_f64())
+        .zip(model.unit_nano)
+        .map(|(seconds, minute)| price_of_seconds(minute, seconds));
 
-    Ok((text.to_owned(), media::nano(&answer["usage"])))
+    Ok((text.to_owned(), media::nano(usage).or(by_length)))
 }
 
 /// How long the sound of an answer is kept, so that hearing it again is free.

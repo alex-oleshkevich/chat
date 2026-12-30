@@ -215,16 +215,19 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
         let fits = db::query!(
             "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
                AND ({role} <> 'free' OR (input_pico = 0 AND output_pico = 0 AND NOT is_default))
-               AND ({role} <> 'chat' OR NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND {id} IN (r.model_id, r.spare_id)))"
+               AND ({role} NOT IN ('chat', 'free') OR NOT EXISTS (SELECT 1 FROM model_roles r
+                 WHERE r.role IN ('chat', 'free') AND r.role <> {role} AND {id} IN (r.model_id, r.spare_id)))"
         )
         .scalar::<i64>()
         .await?;
         laravel::abort_if(fits.is_none(), 422)?;
     }
 
+    // The model of the usual chat is the default one, and only its spare is written here.
+    let own = model_id.filter(|_| role != Job::Chat);
     db::transaction(async |_| {
         db::query!(
-            "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {model_id}, {spare_id})
+            "INSERT INTO model_roles (role, model_id, spare_id) VALUES ({role}, {own}, {spare_id})
              ON CONFLICT (role) DO UPDATE SET model_id = excluded.model_id, spare_id = excluded.spare_id"
         )
         .insert()

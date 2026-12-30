@@ -73,6 +73,25 @@ async fn a_spare_model_hears_when_the_chosen_one_does_not(app: Application) -> l
 }
 
 #[laravel::test]
+async fn an_error_that_looks_like_a_success_costs_nothing(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("muddled-model", "transcription").await;
+
+    for kind in ["compatible", "openrouter"] {
+        db::query!("UPDATE providers SET kind = {kind}").update().await?;
+        app.post("/voice")
+            .acting_as(&user)
+            .attach("audio", Attachment::fake("voice.webm", 300))
+            .await
+            .assert_status(422);
+    }
+
+    assert_eq!(spent("transcription").await, None);
+    Ok(())
+}
+
+#[laravel::test]
 async fn people_speak_only_when_a_model_is_open(_app: Application) -> laravel::Result<()> {
     connect_model().await;
     let listener = add_model("listener", "transcription").await;

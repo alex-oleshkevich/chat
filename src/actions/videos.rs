@@ -264,12 +264,11 @@ pub async fn look(model: &AiModel, remote_id: &str) -> laravel::Result<Fate> {
         _ => return Ok(Fate::Waiting),
     }
     // The address is built here and not taken from the answer, so the key never goes to another server.
-    let film = client::get(format!("{address}/content"))
+    let request = client::get(format!("{address}/content"))
         .token(&key)
         .query([("index", "0")])
-        .timeout(Duration::from_secs(300))
-        .await?
-        .ensure_successful()?;
+        .timeout(Duration::from_secs(300));
+    let film = media::answered(model, request).await?;
 
     Ok(Fate::Ready {
         bytes: film.bytes().to_vec(),

@@ -202,6 +202,12 @@ pub async fn release_abandoned() -> laravel::Result<()> {
     )
     .update()
     .await?;
+    db::query!(
+        "UPDATE model_trials SET cost_nano = hold_nano, cost_source = 'estimated'
+         WHERE cost_nano IS NULL AND created_at < {before}"
+    )
+    .update()
+    .await?;
 
     Ok(())
 }

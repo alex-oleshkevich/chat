@@ -386,10 +386,15 @@ function Voice({ value, onChange }: SampleProps) {
         return () => clearInterval(timer);
     }, [phase]);
 
-    const take = (file: File) =>
-        read(file).then(onChange, (error: unknown) => {
+    async function take(file: File) {
+        setPhase('busy');
+        try {
+            onChange(await read(file));
+        } catch (error) {
             toast.error(reason(error));
-        });
+        }
+        setPhase('idle');
+    }
 
     async function begin() {
         setPhase('busy');
@@ -416,22 +421,11 @@ function Voice({ value, onChange }: SampleProps) {
         recording.current = undefined;
         if (file) {
             await take(file);
+        } else {
+            setPhase('idle');
         }
-        setPhase('idle');
     }
 
-    if (value) {
-        return (
-            <div className="flex items-center gap-1 rounded-2xl bg-muted p-3">
-                <div className="min-w-0 flex-1">
-                    <Sound bare src={value.url} name={value.file.name} />
-                </div>
-                <IconButton label={t('Remove')} onClick={() => onChange(undefined)}>
-                    <XIcon />
-                </IconButton>
-            </div>
-        );
-    }
     if (phase === 'on') {
         return (
             <div className="flex items-center gap-3 rounded-2xl bg-muted p-3">
@@ -444,6 +438,18 @@ function Voice({ value, onChange }: SampleProps) {
                 </IconButton>
                 <span className="flex-1">{t('Listening…')}</span>
                 <span className="text-[13px] tabular-nums">{clockText(seconds)}</span>
+            </div>
+        );
+    }
+    if (value) {
+        return (
+            <div className="flex items-center gap-1 rounded-2xl bg-muted p-3">
+                <div className="min-w-0 flex-1">
+                    <Sound bare src={value.url} name={value.file.name} />
+                </div>
+                <IconButton label={t('Remove')} onClick={() => onChange(undefined)}>
+                    <XIcon />
+                </IconButton>
             </div>
         );
     }

@@ -8,7 +8,7 @@ use base64::prelude::BASE64_STANDARD;
 use laravel::ai::{self, Attachment, ProviderTarget};
 use laravel::config::ai::{OpenAi, Xai};
 use laravel::errors::Status;
-use laravel::http::client;
+use laravel::http::client::{self, PendingRequest};
 use laravel::lang;
 use laravel::prelude::*;
 use serde_json::{Value, json};
@@ -98,35 +98,52 @@ pub fn silent(model: &AiModel, error: &dyn Display) -> laravel::Error {
 }
 
 pub async fn answer_of(model: &AiModel, path: &str, body: &Value, wait: Duration) -> laravel::Result<client::Response> {
-    let response = client::post(format!("{}{path}", model.base_url))
-        .token(model.key()?.unwrap_or_default())
-        .timeout(wait)
-        .json(body)
-        .await
-        .map_err(|error| silent(model, &error))?;
-    if !response.successful() {
-        let status = response.status().as_u16();
-        let answer: Value = response.json().unwrap_or_default();
-        let error = &answer["error"];
-        let message = error["message"].as_str().unwrap_or_default().to_owned();
-        // The reseller keeps the words of the maker apart from its own.
-        let reason = match error["metadata"]["raw"].as_str() {
-            Some(raw) => format!("{message}: {raw}"),
-            None if message.is_empty() => format!("HTTP {status}"),
-            None => message.clone(),
-        };
-        tracing::warn!(status, reason, model = model.slug, "media request failed");
-        // A 4xx explains what is wrong with the request, so the person or the model can change it.
-        let shown = if matches!(status, 400 | 413 | 422) && !message.is_empty() {
-            message
-        } else {
-            lang::get!("The model does not respond. Try again or choose another one.").to_string()
-        };
+    answered(model, request(model, path, wait)?.json(body)).await
+}
 
-        return Err(Refused { shown, reason }.into());
+pub fn request(model: &AiModel, path: &str, wait: Duration) -> laravel::Result<PendingRequest> {
+    Ok(client::post(format!("{}{path}", model.base_url))
+        .token(model.key()?.unwrap_or_default())
+        .timeout(wait))
+}
+
+/// Every paid request goes through here, because a provider may also send an error with the status of a success.
+pub async fn answered(model: &AiModel, request: PendingRequest) -> laravel::Result<client::Response> {
+    let response = request.await.map_err(|error| silent(model, &error))?;
+    let is_json = response
+        .header("content-type")
+        .is_some_and(|kind| kind.contains("json"));
+    let answer: Value = if is_json || !response.successful() {
+        response.json().unwrap_or_default()
+    } else {
+        Value::Null
+    };
+    let error = &answer["error"];
+    if response.successful() && error.is_null() {
+        return Ok(response);
     }
 
-    Ok(response)
+    let status = if response.successful() {
+        error["code"].as_u64().unwrap_or(502)
+    } else {
+        u64::from(response.status().as_u16())
+    };
+    let message = error["message"].as_str().unwrap_or_default().to_owned();
+    // The reseller keeps the words of the maker apart from its own.
+    let reason = match error["metadata"]["raw"].as_str() {
+        Some(raw) => format!("{message}: {raw}"),
+        None if message.is_empty() => format!("HTTP {status}"),
+        None => message.clone(),
+    };
+    tracing::warn!(status, reason, model = model.slug, "media request failed");
+    // A 4xx explains what is wrong with the request, so the person or the model can change it.
+    let shown = if matches!(status, 400 | 413 | 422) && !message.is_empty() {
+        message
+    } else {
+        lang::get!("The model does not respond. Try again or choose another one.").to_string()
+    };
+
+    Err(Refused { shown, reason }.into())
 }
 
 pub async fn data_url(file: &StoredFile) -> laravel::Result<String> {
