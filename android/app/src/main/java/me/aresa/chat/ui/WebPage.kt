@@ -88,6 +88,7 @@ fun WebPage(path: String, title: String) {
     var onward by remember { mutableStateOf<() -> Unit>(nav::back) }
     var isAsking by remember { mutableStateOf(false) }
     var isGone by remember { mutableStateOf(false) }
+    var confirmDeparture by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     // The page stays for a moment while it slides away, and must not stand in the way of the next one.
     fun go(way: () -> Unit) {
@@ -100,21 +101,28 @@ fun WebPage(path: String, title: String) {
 
     // An editor of the site finds the way out itself, for it asks about work that is not saved.
     fun depart(isStep: Boolean, way: () -> Unit, otherwise: () -> Unit = { go(way) }) {
+        if (isGone || isAsking || confirmDeparture != null) return
         val view = page
         if (view == null || opening != Opening.READY) return otherwise()
-        if (isGone || isAsking) return
         isAsking = true
         onward = way
         scope.launch {
-            // A page that hangs does not answer, and must not hold the person.
-            val isAnswered =
-                withTimeoutOrNull(1_000) {
-                    suspendCancellableCoroutine { next ->
-                        view.evaluateJavascript("window.leave?.($isStep)") { next.resume(it == "true") }
+            val timeout = 1_000L
+            val deadline = System.currentTimeMillis() + timeout
+            val answer =
+                withTimeoutOrNull(timeout) {
+                    suspendCancellableCoroutine<String?> { next ->
+                        // A queued script must not leave the page after the native prompt takes over.
+                        view.evaluateJavascript("Date.now() >= $deadline ? null : (window.leave?.($isStep) ?? false)") { next.resume(it) }
                     }
                 }
             isAsking = false
-            if (isAnswered != true) otherwise()
+            if (isGone) return@launch
+            when (answer) {
+                "true" -> Unit
+                "false" -> otherwise()
+                else -> confirmDeparture = otherwise
+            }
         }
     }
     val guard = remember<(() -> Unit) -> Unit>(nav) { { way -> depart(isStep = false, way) } }
@@ -126,7 +134,7 @@ fun WebPage(path: String, title: String) {
     DisposableEffect(nav) {
         onDispose { if (nav.guard === guard) nav.guard = null }
     }
-    BackHandler {
+    fun back() {
         if (isDeep) {
             depart(isStep = true, nav::back) {
                 if (opening == Opening.FAILED) opening = Opening.WAITS
@@ -136,6 +144,7 @@ fun WebPage(path: String, title: String) {
             depart(isStep = false, nav::back)
         }
     }
+    BackHandler(onBack = ::back)
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
         opening = Opening.WAITS
@@ -148,7 +157,7 @@ fun WebPage(path: String, title: String) {
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-        Header(title, onBack = { depart(isDeep, nav::back) })
+        Header(title, onBack = ::back)
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
@@ -157,6 +166,7 @@ fun WebPage(path: String, title: String) {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.userAgentString += " AresaChat/1.0"
                         webChromeClient =
                             object : WebChromeClient() {
                                 override fun onShowFileChooser(
@@ -245,6 +255,15 @@ fun WebPage(path: String, title: String) {
                         }
                     }
                 }
+            }
+        }
+    }
+    confirmDeparture?.let { leavePage ->
+        Sheet(t("Leave without saving?"), { confirmDeparture = null }) {
+            Button(t("Cancel"), kind = Kind.PLAIN) { confirmDeparture = null }
+            Button(t("Leave"), kind = Kind.DANGER) {
+                confirmDeparture = null
+                leavePage()
             }
         }
     }
