@@ -304,7 +304,7 @@ export function Legend({
                                 type="button"
                                 aria-pressed={!hidden?.includes(index)}
                                 className={cn(
-                                    'flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-10',
+                                    'flex min-h-6 items-center gap-1.5 pointer-coarse:min-h-10 pointer-coarse:min-w-10',
                                     hidden?.includes(index) && 'line-through opacity-60',
                                 )}
                                 onClick={() => onToggle(index)}
