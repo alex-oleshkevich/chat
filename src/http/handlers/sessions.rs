@@ -6,6 +6,7 @@ use laravel::session::Session;
 
 use crate::actions::{accounts, identity};
 use crate::config::clerk::Clerk;
+use crate::http::handlers::app_pages::APP_SESSION;
 use crate::http::handlers::chats;
 use crate::models::User;
 
@@ -72,10 +73,15 @@ pub async fn store(auth: Auth<User>, session: Session, Valid(form): Valid<Entry>
 
 pub async fn destroy(auth: Auth<User>, session: Session, inertia: Inertia) -> laravel::Result<Redirect> {
     let sid = session.get::<String>(CLERK_SESSION);
+    let in_app = session.get::<String>(APP_SESSION).is_some();
     auth.logout_current_device().await?;
     inertia.clear_history();
     if let Some(sid) = sid {
         identity::end_session(&sid).await;
+    }
+    if in_app {
+        // The app signs itself out when it sees this.
+        return Ok(Redirect::to("/login?left=1"));
     }
 
     Ok(redirect!(create))

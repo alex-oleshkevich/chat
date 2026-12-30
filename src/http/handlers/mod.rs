@@ -1,6 +1,7 @@
 pub mod admin;
 pub mod answers;
 pub mod api;
+pub mod app_pages;
 pub mod artifacts;
 pub mod attention;
 pub mod brand;

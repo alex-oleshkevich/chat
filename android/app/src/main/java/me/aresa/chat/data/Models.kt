@@ -20,7 +20,22 @@ data class ChatItem(
     @SerialName("by_task") val byTask: Boolean = false,
     /** Started from an answer of another chat. */
     val forked: Boolean = false,
+    /** The chat it stands under in the list. */
+    val under: String? = null,
 )
+
+/** A chat with the forks that stand under it. */
+class Group(val main: ChatItem, val forks: List<ChatItem>) {
+    /** As new as the newest chat in it. */
+    val updatedAt = maxOf(main.updatedAt, forks.maxOfOrNull { it.updatedAt } ?: 0)
+}
+
+fun groupsOf(chats: List<ChatItem>): List<Group> {
+    val known = chats.associateBy { it.uid }
+
+    // An older chat may have been read before the one above it moved, so the way up is walked to its end.
+    return chats.groupBy { chat -> generateSequence(chat) { known[it.under] }.last() }.map { (main, some) -> Group(main, some - main) }
+}
 
 @Immutable
 @Serializable
