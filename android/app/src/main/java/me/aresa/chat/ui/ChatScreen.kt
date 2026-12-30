@@ -36,6 +36,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -209,6 +210,16 @@ private fun OpenChat(me: Me, chat: ChatModel, card: ChatCard, beginsTalking: Boo
 
                 override suspend fun differences(comparison: Long) = chat.differences(comparison)
 
+                override val mayFork get() = chat.card?.mayFork == true
+
+                override val forking get() = chat.forking
+
+                override fun forksOf(message: Message) = chat.card?.forks.orEmpty().filter { it.messageId == message.id }
+
+                override fun fork(message: Message) {
+                    scope.launch { chat.fork(message)?.let { nav.chat(it) } }
+                }
+
                 override fun goOn() {
                     scope.launch { chat.submit(Outgoing(t("Continue from where you stopped."))) }
                 }
@@ -340,6 +351,7 @@ private suspend fun LazyListState.center(chat: ChatModel, id: Long) {
         return
     }
     // The older messages are loaded, but the list learns of them only when it is drawn again.
+    withFrameNanos {}
     snapshotFlow { layoutInfo.totalItemsCount }.first { it > index + 1 }
     scrollToItem(index + 1)
     val row = layoutInfo.visibleItemsInfo.find { it.index == index + 1 } ?: return
@@ -380,6 +392,9 @@ private fun Messages(
         }
         val isReader = card.role == "reader"
         val isBusy = state.isAnswering || isReader
+        // The link back stands under the last message that came from the old chat.
+        val origin = card.origin
+        val copied = origin?.copiedUntil?.takeIf { id -> rows.any { it.id == id } }
         val isCompared = { message: Message -> state.together[message.id].orEmpty().size > 1 }
         items(
             rows,
@@ -405,7 +420,7 @@ private fun Messages(
                 }
                 return@items
             }
-            Box(Modifier.heldBy(held, message.id).widthIn(max = 760.dp)) {
+            Column(Modifier.heldBy(held, message.id).widthIn(max = 760.dp), Arrangement.spacedBy(22.dp)) {
                 MessageView(
                     chat.uid,
                     message,
@@ -420,6 +435,12 @@ private fun Messages(
                     card.task,
                     actions,
                 )
+                if (origin != null && message.id == copied) OriginLink(origin)
+            }
+        }
+        if (origin != null && copied == null && rows.lastOrNull()?.parentId == null) {
+            item(key = "origin") {
+                Box(Modifier.widthIn(max = 760.dp).fillMaxWidth()) { OriginLink(origin) }
             }
         }
     }

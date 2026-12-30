@@ -317,6 +317,7 @@ private fun ChatRow(chat: ChatItem, isNested: Boolean, isSelected: Boolean, onMe
                 when {
                     chat.pinned -> R.drawable.pin
                     chat.byTask -> R.drawable.repeat
+                    chat.forked -> R.drawable.split
                     else -> R.drawable.message_square
                 }
             Sign(icon, 18.dp, colors.muted)

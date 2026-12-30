@@ -32,9 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import me.aresa.chat.R
 import me.aresa.chat.data.Api
+import me.aresa.chat.data.Begun
 import me.aresa.chat.data.FileCard
 import me.aresa.chat.data.Folder
 import me.aresa.chat.data.Me
@@ -50,9 +50,6 @@ import me.aresa.chat.data.tried
 
 private const val NEWCOMER_CHATS = 3
 private val GREETING_HEIGHT = 96.dp
-
-@Serializable
-private data class Begun(val uid: String)
 
 private class Starter(val icon: Int, val title: String, val onClick: () -> Unit)
 

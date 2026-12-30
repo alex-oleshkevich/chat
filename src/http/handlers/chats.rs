@@ -153,7 +153,7 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
         "Chat/New",
         props! {
             models => AiModel::for_chat(Some(user.id)).await?,
-            answer_percent => comparisons::share(&user).await?,
+            answer_percent => comparisons::share(&plans::standing(user.id).await?).await?,
             folder_id => query.folder,
             files,
             skill,
@@ -272,7 +272,7 @@ pub async fn show(
             at => query.at,
             share => query.share,
             models => AiModel::for_chat(Some(user.id)).await?,
-            answer_percent => comparisons::share(&user).await?,
+            answer_percent => comparisons::share(&plans::standing(user.id).await?).await?,
         },
     ))
 }
