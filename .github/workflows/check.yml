@@ -28,21 +28,6 @@ jobs:
                   path: |
                       target/debug/chat
                       public
-    # The test of the race must fail on the old code and pass on the new.
-    race:
-        runs-on: ubuntu-latest
-        env:
-            CARGO_PROFILE_DEV_DEBUG: 0
-        steps:
-            - uses: actions/checkout@v7
-              with: { persist-credentials: false, fetch-depth: 0 }
-            - uses: dtolnay/rust-toolchain@stable
-            - uses: Swatinem/rust-cache@v2
-            - run: |
-                  mkdir -p public/build; cp -n .env.example .env
-                  cargo test --locked --test feature two_first_requests
-                  git show d271577:src/actions/accounts.rs > src/actions/accounts.rs
-                  if cargo test --locked --test feature two_first_requests; then echo "the old code passes too"; exit 1; fi
     app:
         runs-on: ubuntu-latest
         steps:

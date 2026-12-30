@@ -283,7 +283,7 @@ class PhoneWalk {
         pressOnPage(t("Delete"))
         SystemClock.sleep(1_000)
         pressOnPage(t("Delete"))
-        check(phone.wait(Until.gone(onPage(By.checkable(true))), SOON)) { "The page of the task has not closed" }
+        check((1..20).any { look(onPage(By.checkable(true)), 1_000) == null }) { "The page of the task has not closed" }
         SystemClock.sleep(3_000)
         shot("task-deleted")
         check(named(name).isEmpty()) { "The task is still there" }
@@ -291,7 +291,11 @@ class PhoneWalk {
     }
 
     /** The browser gives the name of a thing now as its text and now as its description. */
-    private fun named(name: String) = phone.findObjects(onPage(By.text(name))) + phone.findObjects(onPage(By.desc(name)))
+    private fun named(name: String): List<UiObject2> {
+        if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+
+        return phone.findObjects(onPage(By.text(name))) + phone.findObjects(onPage(By.desc(name)))
+    }
 
     private fun pressOnPage(name: String) {
         repeat(20) {
@@ -354,9 +358,9 @@ class PhoneWalk {
 
     /** Scrolls down until it is on the screen. */
     private fun lower(what: BySelector): BySelector {
-        if (!phone.wait(Until.hasObject(what), SOON / 2)) {
+        if (look(what, SOON / 2) == null) {
             repeat(6) {
-                if (!phone.wait(Until.hasObject(what), 1_000)) {
+                if (look(what, 1_000) == null) {
                     phone.swipe(phone.displayWidth / 2, phone.displayHeight / 2, phone.displayWidth / 2, phone.displayHeight / 4, 20)
                 }
             }
@@ -457,7 +461,7 @@ class PhoneWalk {
         open()
         signIn()
         openPage()
-        phone.pressBack()
+        toList()
         press(By.desc(t("Settings")))
         press(lower(By.text(t("Memory"))))
         SystemClock.sleep(300)
@@ -667,8 +671,19 @@ class PhoneWalk {
 
     private fun find(what: BySelector) = wait(what, SOON)
 
+    /** A page of the site does not tell Android of every change, so what Android remembers of it is thrown away. */
+    private fun look(what: BySelector, long: Long): UiObject2? {
+        val until = SystemClock.uptimeMillis() + long
+        do {
+            if (Build.VERSION.SDK_INT >= 34) tools.uiAutomation.clearCache()
+            phone.wait(Until.findObject(what), 1_000)?.let { return it }
+        } while (SystemClock.uptimeMillis() < until)
+
+        return null
+    }
+
     private fun wait(what: BySelector, long: Long): UiObject2 =
-        phone.wait(Until.findObject(what), long) ?: run {
+        look(what, long) ?: run {
             // A frozen app gives no screen, only what it waits for.
             val frozen = Looper.getMainLooper().thread.stackTrace.joinToString("\n")
             File(app.getExternalFilesDir(null), "shots/main-thread.txt").writeText(frozen)
