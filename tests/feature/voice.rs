@@ -6,7 +6,7 @@ use laravel::{db, storage};
 use serde_json::Value;
 
 async fn spent(kind: &str) -> Option<i64> {
-    db::query!("SELECT sum(cost_nano) FROM usage_calls WHERE kind = {kind} AND status = 'settled'")
+    db::query!("SELECT coalesce(sum(cost_nano), 0) FROM usage_calls WHERE kind = {kind} AND status = 'settled'")
         .scalar::<i64>()
         .await
         .unwrap()
@@ -87,7 +87,7 @@ async fn an_error_that_looks_like_a_success_costs_nothing(app: Application) -> l
             .assert_status(422);
     }
 
-    assert_eq!(spent("transcription").await, None);
+    assert_eq!(spent("transcription").await, Some(0));
     Ok(())
 }
 
