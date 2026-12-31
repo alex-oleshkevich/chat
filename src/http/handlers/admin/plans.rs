@@ -1,11 +1,12 @@
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::invalid;
+use laravel::{db, lang};
 use serde::Serialize;
 
+use crate::actions::payments::Gateway;
 use crate::actions::profit::{self, Bill};
 use crate::actions::{admins, plans};
-use crate::config::paddle::Paddle;
 use crate::http::handlers::admin::overview::Month;
 use crate::models::User;
 
@@ -22,6 +23,8 @@ struct Rules {
     vat_permille: i64,
     disk_gb_nano: i64,
     computer_hour_nano: i64,
+    rate_permille: i64,
+    card_fee_permille: i64,
 }
 
 #[laravel::input]
@@ -92,6 +95,10 @@ pub struct PlansForm {
     disk_gb_nano: i64,
     #[validate(min_value(0))]
     computer_hour_nano: i64,
+    #[validate(between(0, 1_000_000))]
+    rate_permille: i64,
+    #[validate(between(0, 500))]
+    card_fee_permille: i64,
 }
 
 #[laravel::input]
@@ -131,7 +138,7 @@ pub struct ExtraForm {
 pub async fn index() -> laravel::Result<Page> {
     let rules: Option<Rules> = db::query!(
         "SELECT trial_nano, trial_files_bytes, trial_loops, free_answers, own_keys_open, own_files_bytes, own_loops, model_fee_permille,
-           vat_permille, disk_gb_nano, computer_hour_nano FROM platform"
+           vat_permille, disk_gb_nano, computer_hour_nano, rate_permille, card_fee_permille FROM platform"
     )
     .select_one_as()
     .await?;
@@ -142,25 +149,23 @@ pub async fn index() -> laravel::Result<Page> {
         .scalar::<bool>()
         .await?;
     let markups = markups().await?;
-    let paddle = Paddle::current();
-    let paddle = match (paddle.client_token.starts_with("live_"), paddle.api_key.is_empty()) {
-        (_, true) => "off",
-        (true, _) => "live",
-        (false, _) => "sandbox",
-    };
+    let gateway = Gateway::current();
 
     Ok(inertia::render(
         "Admin/Plans",
-        props! { plans => plans::all().await?, people => plans::people().await?, rules, paddle, markups, enabled, configured },
+        props! { plans => plans::all().await?, people => plans::people().await?, rules, gateway, mode => gateway.mode(), markups, enabled, configured },
     ))
 }
 
 pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> {
+    if Gateway::current() == Gateway::Bepaid && form.rate_permille == 0 {
+        invalid!(rate_permille => lang::get!("Write how much a dollar costs."));
+    }
     db::transaction(async |_| {
         for plan in &form.plans {
             let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
-            if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source='paddle' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
-                laravel::abort!(422, "A hidden plan cannot have a Paddle price or active Paddle subscriptions");
+            if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source<>'gift' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
+                laravel::abort!(422, "A hidden plan cannot have a Paddle price or paid subscriptions");
             }
             if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {
                 laravel::abort!(422, "Invalid name or duplicate Paddle price");
@@ -186,7 +191,8 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
             "UPDATE platform SET trial_nano = {form.trial_nano}, trial_files_bytes = {form.trial_files_bytes},
                trial_loops = {form.trial_loops}, free_answers = {form.free_answers}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
                own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille},
-               vat_permille = {form.vat_permille}, disk_gb_nano = {form.disk_gb_nano}, computer_hour_nano = {form.computer_hour_nano}"
+               vat_permille = {form.vat_permille}, disk_gb_nano = {form.disk_gb_nano}, computer_hour_nano = {form.computer_hour_nano},
+               rate_permille = {form.rate_permille}, card_fee_permille = {form.card_fee_permille}"
         )
         .update()
         .await?;

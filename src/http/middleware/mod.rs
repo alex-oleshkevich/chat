@@ -8,6 +8,7 @@ use laravel::prelude::*;
 pub use handle_inertia_requests::HandleInertiaRequests;
 
 use crate::actions::admins;
+use crate::actions::payments::Gateway;
 use crate::config::clerk::Clerk;
 use crate::models::User;
 
@@ -42,14 +43,23 @@ pub async fn refuse_blocked(auth: Auth<User>, request: Request, next: Next) -> l
 
 fn site_policy() -> String {
     let clerk = Clerk::current().frontend().unwrap_or_default();
+    // bePaid opens a page of its own and needs nothing here.
+    let (styles, scripts, frames) = match Gateway::current() {
+        Gateway::Paddle => (
+            "https://cdn.paddle.com https://sandbox-cdn.paddle.com",
+            "https://cdn.paddle.com",
+            "https://buy.paddle.com https://sandbox-buy.paddle.com",
+        ),
+        Gateway::Bepaid => ("", "", ""),
+    };
 
     format!(
         "default-src 'self'; img-src 'self' data: blob: https://img.clerk.com; media-src 'self' data: blob:; \
-         style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; \
-         script-src 'self' {clerk} https://challenges.cloudflare.com https://*.protect.clerk.com https://cdn.paddle.com; \
+         style-src 'self' 'unsafe-inline' {styles}; \
+         script-src 'self' {clerk} https://challenges.cloudflare.com https://*.protect.clerk.com {scripts}; \
          connect-src 'self' {clerk} https://*.protect.clerk.com:*; \
-         frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com https://buy.paddle.com \
-         https://sandbox-buy.paddle.com https://www.youtube-nocookie.com; \
+         frame-src 'self' https://challenges.cloudflare.com https://*.protect.clerk.com {frames} \
+         https://www.youtube-nocookie.com; \
          worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
     )
 }

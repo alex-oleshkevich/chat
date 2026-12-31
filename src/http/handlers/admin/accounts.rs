@@ -141,6 +141,7 @@ pub async fn show(Params(id): Params<i64>, Query(query): Query<Month>) -> larave
     let standing = json!({
         "plan_id": plan.map(|plan| plan.id),
         "source": subscription.as_ref().map(|subscription| &subscription.source),
+        "paid_by": subscription.as_ref().and_then(|subscription| Some(subscription.gateway()?.name())),
         "state": subscription.as_ref().map(|subscription| &subscription.state),
         "ends": subscription.as_ref().is_some_and(|subscription| subscription.ends),
         "until": until,

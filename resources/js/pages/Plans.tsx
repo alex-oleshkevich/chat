@@ -1,14 +1,13 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CheckIcon, KeyRoundIcon, XIcon } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 
 import { Bar, Title } from '@/components/app-layout';
 import { Confirm } from '@/components/confirm';
 import { Pill } from '@/components/pill';
 import { Button } from '@/components/ui/button';
+import { pay } from '@/lib/checkout';
 import { count, price, t, tn } from '@/lib/i18n';
-import { openCheckout, type CheckoutKeys } from '@/lib/paddle';
 import type { PlanCard } from '@/types';
 import { cn } from 'cn';
 
@@ -16,22 +15,22 @@ interface PlansProps {
     plans: PlanCard[];
     current_id: number | null;
     paid: boolean;
+    /** The payment service moves a paid plan to another one, otherwise it is bought anew. */
+    changes: boolean;
     model: string | null;
-    checkout: CheckoutKeys | null;
+    open: boolean;
 }
 
-export default function Plans({ plans, current_id, paid, model, checkout }: PlansProps) {
-    const { own_keys_open } = usePage().props;
+export default function Plans({ plans, current_id, paid, changes, model, open }: PlansProps) {
+    const { own_keys_open, currency } = usePage().props;
     const [next, setNext] = useState<PlanCard>();
     const current = plans.find((plan) => plan.id === current_id);
 
     function choose(plan: PlanCard) {
         if (paid) {
             setNext(plan);
-        } else if (checkout && plan.paddle_price) {
-            openCheckout(checkout, plan.paddle_price, () => router.visit('/plan/done')).catch(() =>
-                toast.error(t('The payment window did not open. Check the internet and try again.')),
-            );
+        } else {
+            void pay(plan.id);
         }
     }
 
@@ -74,7 +73,7 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                                 </h3>
                                 <p className="mt-1">
                                     <span className="text-3xl font-semibold tracking-tight tabular-nums">
-                                        {price(plan.price_cents)}
+                                        {price(plan.price_cents, currency)}
                                     </span>{' '}
                                     <span className="text-muted-foreground">{t('a month')}</span>
                                 </p>
@@ -93,7 +92,7 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                                 ) : (
                                     <Button
                                         variant={plan.price_cents > (current?.price_cents ?? 0) ? 'default' : 'outline'}
-                                        disabled={!paid && !(checkout && plan.paddle_price)}
+                                        disabled={!changes && !(open && plan.on_sale)}
                                         onClick={() => choose(plan)}
                                     >
                                         {current ? t('Switch') : t('Choose')}
@@ -112,7 +111,7 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
                             )}
                         </p>
                     )}
-                    {!checkout && !paid && <p>{t('Paying is not switched on yet.')}</p>}
+                    {!open && !paid && <p>{t('Paying is not switched on yet.')}</p>}
                 </div>
                 {own_keys_open && (
                     <section className="flex max-w-3xl flex-wrap items-center gap-4 border-t pt-6">
@@ -136,16 +135,23 @@ export default function Plans({ plans, current_id, paid, model, checkout }: Plan
             {next && (
                 <Confirm
                     open
-                    title={t('Switch to :plan, :price a month?', { plan: next.name, price: price(next.price_cents) })}
+                    title={t('Switch to :plan, :price a month?', {
+                        plan: next.name,
+                        price: price(next.price_cents, currency),
+                    })}
                     action={t('Switch')}
-                    onConfirm={() => router.put('/plan', { plan_id: next.id })}
+                    onConfirm={() => (changes ? router.put('/plan', { plan_id: next.id }) : void pay(next.id))}
                     onClose={() => setNext(undefined)}
                 >
-                    {next.price_cents > (current?.price_cents ?? 0)
+                    {!changes
                         ? t(
-                              'It works at once. Today you pay only the difference for the rest of the month, and your volume grows by the same part.',
+                              'You pay the full price now, and a new month begins. The rest of the old plan is not returned.',
                           )
-                        : t('It works at once. The volume you have already paid for stays until the next payment.')}
+                        : next.price_cents > (current?.price_cents ?? 0)
+                          ? t(
+                                'It works at once. Today you pay only the difference for the rest of the month, and your volume grows by the same part.',
+                            )
+                          : t('It works at once. The volume you have already paid for stays until the next payment.')}
                 </Confirm>
             )}
         </>

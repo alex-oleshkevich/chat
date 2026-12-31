@@ -420,7 +420,7 @@ function Comparison() {
 }
 
 function Plans({ plans }: { plans: PlanCard[] }) {
-    const { own_keys_open } = usePage().props;
+    const { own_keys_open, currency } = usePage().props;
     return (
         <section id="plans" className={cn(wide, 'scroll-mt-8 pt-24 sm:pt-36')}>
             <Big>{t('Pay for how much you do')}</Big>
@@ -434,7 +434,7 @@ function Plans({ plans }: { plans: PlanCard[] }) {
                         <h3 className="text-lg font-semibold tracking-tight">{plan.name}</h3>
                         <p className="mt-1">
                             <span className="text-4xl font-semibold tracking-tight tabular-nums">
-                                {price(plan.price_cents)}
+                                {price(plan.price_cents, currency)}
                             </span>{' '}
                             <span className="text-muted-foreground">{t('a month')}</span>
                         </p>

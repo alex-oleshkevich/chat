@@ -21,7 +21,7 @@ We process your data to provide the service you signed up for, to keep it secure
 - **The company whose model you choose** gets your question, the part of the chat needed to answer it and the files you attached. It may be reached directly or through OpenRouter. Each of these companies has its own rules for data.
 - **A free model**, reached through OpenRouter, may answer when your plan is used up. Its provider may keep what it gets and train on it: your questions, the chat with its files and what the memory holds about you. It gets nothing until you agree, and you can take your consent back under Settings, Your data.
 - **Clerk** signs you in and stores your sign-in details.
-- **Paddle** sells the plans, takes the payment and stores your card. We never see the card number.
+- **:gateway** :payment_work and stores your card. We never see the card number.
 - **Search services** get the words of a search when web search is on.
 - **The services you connect** get what a model sends them, within the actions you allowed.
 - **People you invite** see the chat or document you shared with them. A page you open by a link is seen by everyone who has the link.

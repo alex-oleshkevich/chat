@@ -76,11 +76,11 @@ export function exact(nano: number) {
 
 export const count = (value: number) => value.toLocaleString(locale());
 
-/** The price of a plan, without empty cents. */
-export function price(cents: number) {
+/** The price of a plan in the currency it is sold for, without empty cents. */
+export function price(cents: number, currency: string) {
     return (cents / 100).toLocaleString(locale(), {
         style: 'currency',
-        currency: 'USD',
+        currency,
         currencyDisplay: 'narrowSymbol',
         minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
     });

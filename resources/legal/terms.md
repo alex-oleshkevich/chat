@@ -28,7 +28,7 @@ We may limit or close an account that breaks these rules. If it is not urgent, w
 
 A plan gives a monthly allowance for the use of models. The allowance is counted by the actual cost of the models you use, and the service shows how much of it is left. What is not used does not move to the next month. When it runs out, you can choose a larger plan or wait for the next period.
 
-Plans renew every month until you cancel. You can cancel at any time in the settings, and the plan works until the end of the paid period. Payments are taken by Paddle, which is the seller of record and adds the taxes of your country. See also the page about refunds.
+Plans renew every month until you cancel. You can cancel at any time in the settings, and the plan works until the end of the paid period. :payment_terms See also the page about refunds.
 
 With your own key you pay the owner of the model directly, under their terms.
 

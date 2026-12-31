@@ -15,9 +15,8 @@ use crate::actions::chats::{self, Depth, Shelf};
 use crate::actions::queue;
 use crate::actions::researches::{self, Wish};
 use crate::actions::skills::{Draft, Skill};
-use crate::actions::{accounts, choices, comparisons, files, forks, notices, plans, skills};
+use crate::actions::{accounts, choices, comparisons, files, forks, notices, payments, plans, skills};
 use crate::config::company::Company;
-use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::{Live, TYPING};
@@ -112,7 +111,7 @@ pub async fn create(auth: Auth<User>, Query(query): Query<NewChatPage>) -> larav
             .into_iter()
             .map(|model| model.name)
             .collect();
-        let plans = if Paddle::current().takes_payments() {
+        let plans = if payments::are_open().await? {
             plans::cards().await?
         } else {
             Vec::new()

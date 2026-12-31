@@ -86,7 +86,7 @@ pub async fn overview() -> laravel::Result<Overview> {
            count(*) FILTER (WHERE origin = 'chat' AND created_at >= {month} AND outcome = 'error') AS failed_month,
            count(DISTINCT user_id) FILTER (WHERE created_at >= {day}) AS active_day,
            count(DISTINCT user_id) FILTER (WHERE created_at >= {month}) AS active_month,
-           (SELECT count(*) FROM subscriptions WHERE source='paddle' AND state='active' AND period_end>{now}) AS paid_accounts,
+           (SELECT count(*) FROM subscriptions WHERE source<>'gift' AND state='active' AND period_end>{now}) AS paid_accounts,
            (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE started_at>={month}) AS computer_seconds,
            (SELECT count(*) FROM users) AS accounts,
            (SELECT count(*) FROM workspaces WHERE created_at >= {week}) AS accounts_week

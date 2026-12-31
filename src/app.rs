@@ -7,7 +7,7 @@ use laravel::prelude::*;
 use laravel::validation::PasswordRule;
 use laravel::{inertia, model};
 
-use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, queue, upkeep, videos, voice};
+use crate::actions::{answers, catalog, charges, loops, meanings, payments, plans, queue, upkeep, videos, voice};
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
@@ -106,8 +106,12 @@ pub fn configure() -> ApplicationBuilder {
                 .name("release-abandoned")
                 .when(|host| host.is_server());
             ticks
-                .every(1.hours(), paddle::end_abandoned)
+                .every(1.hours(), payments::end_abandoned)
                 .name("end-abandoned-plans")
+                .when(|host| host.is_server());
+            ticks
+                .every(1.hours(), payments::close_finished)
+                .name("close-finished-plans")
                 .when(|host| host.is_server());
             ticks
                 .every(1.minutes(), crate::actions::computers::stop_abandoned)

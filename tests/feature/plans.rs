@@ -1,5 +1,6 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
-use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, profit, reports, stats};
+use app::actions::payments::{self, paddle};
+use app::actions::{accounts, budgets, charges, media, own_keys, plans, profit, reports, stats};
 use app::models::{AiModel, Seat, User};
 use laravel::db;
 use laravel::http::client;
@@ -107,7 +108,7 @@ async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application
     price_plans().await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_plus", "active", 1)).await;
     let ends = async || {
-        db::query!("SELECT ends FROM subscriptions WHERE paddle_id = 'sub_1'")
+        db::query!("SELECT ends FROM subscriptions WHERE outer_id = 'sub_1'")
             .scalar::<bool>()
             .await
     };
@@ -124,7 +125,7 @@ async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application
         "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
         json!({ "data": ended }),
     );
-    paddle::end_abandoned().await?;
+    payments::end_abandoned().await?;
     assert_eq!(ends().await?, Some(true));
     Ok(())
 }
@@ -302,13 +303,13 @@ async fn a_smaller_plan_returns_no_money(_app: Application) -> laravel::Result<(
         period_start: 0,
         period_end: 1,
         ends: false,
-        paddle_id: Some("sub_1".to_owned()),
-        paddle_customer: None,
+        outer_id: Some("sub_1".to_owned()),
+        outer_customer: None,
         shift_nano: 0,
     };
 
     for (id, mode) in [(1, "do_not_bill"), (3, "prorated_immediately")] {
-        paddle::change(&now, &plans::find(id).await?).await?;
+        payments::change(&now, &plans::find(id).await?).await?;
         api.assert_sent(|request| request.data()["proration_billing_mode"] == mode);
     }
     Ok(())
@@ -821,4 +822,27 @@ async fn only_closing_an_account_removes_its_computer(_app: Application) -> lara
     app::actions::computers::remove_closed().await?;
     api.assert_sent_count(1);
     Ok(())
+}
+
+#[laravel::test]
+async fn paddle_opens_its_window_only_for_a_plan_with_a_price(app: Application) {
+    let user = person("ann@example.com").await;
+    let pay = async || {
+        app.post("/plan/checkout")
+            .acting_as(&user)
+            .json(json!({ "plan_id": 2 }))
+            .await
+    };
+
+    pay().await.assert_not_found();
+    price_plans().await;
+    let answer: Value = serde_json::from_str(&pay().await.assert_ok().text()).unwrap();
+    assert_eq!(
+        (&answer["way"], &answer["price"]),
+        (&json!("window"), &json!("pri_plus"))
+    );
+
+    // Who pays already moves to another plan instead of buying a second one.
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_start", "active", 1)).await;
+    pay().await.assert_status(409);
 }

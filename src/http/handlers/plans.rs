@@ -1,12 +1,13 @@
 use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
+use laravel::validation::ValidRequest;
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::payments::Checkout;
 use crate::actions::plans::{self, Standing, percent};
-use crate::actions::{own_keys, paddle};
-use crate::config::paddle::Paddle;
+use crate::actions::{own_keys, payments};
 use crate::models::{AiModel, ProviderKind, User};
 use crate::support::clock::now_ms;
 
@@ -78,12 +79,14 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             .unwrap_or(false);
     let shares = shares(user.id, &standing).await?;
     let subscription = standing.subscription.as_ref();
+    let gateway = subscription.and_then(|subscription| subscription.gateway());
 
     Ok(inertia::render(
         "Settings/Plan",
         props! {
-            plan => standing.plan.as_ref().map(|plan| json!({ "name": plan.name, "price_cents": plan.price_cents, "computer_hours":if enabled {hours} else {0} })),
-            paid => subscription.is_some_and(|subscription| subscription.source == "paddle"),
+            plan => standing.plan.as_ref().map(|plan| json!({ "id": plan.id, "name": plan.name, "price_cents": plan.price_cents, "computer_hours":if enabled {hours} else {0} })),
+            paid_by => gateway.map(payments::Gateway::name),
+            can => gateway.map(payments::Gateway::abilities),
             unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
             ends => subscription.is_some_and(|subscription| subscription.ends),
             until => standing.until,
@@ -98,26 +101,29 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
     let standing = plans::standing(user.id).await?;
-    let paddle = Paddle::current();
-    let checkout = if paddle.takes_payments() {
-        Some(json!({ "token": paddle.client_token, "buyer": paddle::buyer(user.id)?, "email": user.email }))
-    } else {
-        None
-    };
+    let gateway = standing.subscription.and_then(|subscription| subscription.gateway());
 
     Ok(inertia::render(
         "Plans",
         props! {
             plans => plans::cards().await?,
             current_id => standing.plan.as_ref().map(|plan| plan.id),
-            paid => standing.subscription.is_some_and(|subscription| subscription.source == "paddle"),
+            paid => gateway.is_some(),
+            changes => gateway.is_some_and(|gateway| gateway.abilities().change),
             model => AiModel::pick(None).await.ok().map(|model| model.name),
-            checkout,
+            open => payments::are_open().await?,
         },
     ))
 }
 
-/// Paddle tells us about the payment a few seconds after it tells the person.
+pub async fn checkout(user: Authenticated<User>, input: ValidRequest<PlanChoice>) -> laravel::Result<Json<Checkout>> {
+    let plan = plans::find(input.plan_id).await?;
+    let ip = input.request().ip().to_string();
+
+    Ok(Json(payments::checkout(&user, &plan, &ip).await?))
+}
+
+/// The payment service tells us about the payment a few seconds after it tells the person.
 pub async fn done(user: Authenticated<User>) -> laravel::Result<Page> {
     let plan = plans::standing(user.id).await?.plan.map(|plan| plan.name);
 
@@ -128,31 +134,31 @@ async fn paid(user: &User) -> laravel::Result<plans::Subscription> {
     plans::standing(user.id)
         .await?
         .subscription
-        .filter(|subscription| subscription.source == "paddle")
+        .filter(|subscription| subscription.gateway().is_some())
         .or_abort(404)
 }
 
 pub async fn change(user: Authenticated<User>, Valid(form): Valid<PlanChoice>) -> laravel::Result<Redirect> {
     let subscription = paid(&user).await?;
-    paddle::change(&subscription, &plans::find(form.plan_id).await?).await?;
+    payments::change(&subscription, &plans::find(form.plan_id).await?).await?;
 
     Ok(Redirect::to("/settings/plan"))
 }
 
 pub async fn end(user: Authenticated<User>) -> laravel::Result<Redirect> {
-    paddle::end(&paid(&user).await?).await?;
+    payments::end(&paid(&user).await?).await?;
 
     Ok(Redirect::back())
 }
 
 pub async fn go_on(user: Authenticated<User>) -> laravel::Result<Redirect> {
-    paddle::go_on(&paid(&user).await?).await?;
+    payments::go_on(&paid(&user).await?).await?;
 
     Ok(Redirect::back())
 }
 
 pub async fn portal(user: Authenticated<User>) -> laravel::Result<Response> {
-    Ok(inertia::location(paddle::portal(&paid(&user).await?).await?).into_response())
+    Ok(inertia::location(payments::portal(&paid(&user).await?).await?).into_response())
 }
 
 async fn must_be_open() -> laravel::Result<()> {
