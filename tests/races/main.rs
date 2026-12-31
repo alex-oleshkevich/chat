@@ -876,6 +876,45 @@ async fn words_and_pages_do_not_wait_for_a_decision() -> laravel::Result<()> {
 }
 
 #[tokio::test]
+async fn an_answer_outlives_a_lock_held_longer_than_it_may_wait() -> laravel::Result<()> {
+    let races = Races::new().await?;
+    let user = races
+        .first(async || {
+            connect_model().await;
+
+            person("ann@example.com").await
+        })
+        .await;
+    let [first, _] = &races.applications;
+    let uid = start_chat(first, &user, "word by word").await;
+    while opened(first, &user, &uid).await.0.is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    races
+        .second(async || {
+            db::transaction(async |_| {
+                db::query!("UPDATE chats SET title = title WHERE uid = {uid}")
+                    .update()
+                    .await?;
+                tokio::time::sleep(Duration::from_secs(7)).await;
+
+                Ok(())
+            })
+            .await
+        })
+        .await?;
+
+    let answer = settled(first, &user, &uid).await.swap_remove(1);
+    assert_eq!(
+        (&answer["status"], &answer["content"]),
+        (&json!("done"), &json!(counted()))
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn nothing_waits_for_each_other_forever() -> laravel::Result<()> {
     let races = Races::new().await?;
     let (user, seat, task) = races
