@@ -12,8 +12,8 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::admins::{admin_id, hired};
-use crate::support::person;
+use crate::admins::hired;
+use crate::support::{admin_id, person};
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
