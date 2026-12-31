@@ -4,6 +4,7 @@ use serde::Serialize;
 
 use crate::models::User;
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// The words of one person that are not sent yet. The version tells whether another device has changed them.
 #[derive(Debug, Default, Serialize, db::FromRow)]
@@ -74,7 +75,7 @@ pub async fn has_taken(user_id: i64, place: Place, client_id: &str) -> laravel::
 
 pub async fn read(user_id: i64, Place { chat_id, folder_id }: Place) -> laravel::Result<Draft> {
     let draft = db::query!(
-        "SELECT content, version FROM drafts WHERE user_id = {user_id} AND chat_id IS {chat_id} AND folder_id IS {folder_id}"
+        "SELECT content, version FROM drafts WHERE user_id = {user_id} AND chat_id IS NOT DISTINCT FROM {chat_id} AND folder_id IS NOT DISTINCT FROM {folder_id}"
     )
     .select_one_as()
     .await?;
@@ -86,15 +87,16 @@ pub async fn read(user_id: i64, Place { chat_id, folder_id }: Place) -> laravel:
 /// words in the answer mean that another device was first and the two texts must be put together.
 pub async fn write(user_id: i64, place: Place, content: &str, base: i64) -> laravel::Result<Draft> {
     let Place { chat_id, folder_id } = place;
+    let content = &content.replace('\0', "");
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let known = read(user_id, place).await?;
-        if known.content == content || (known.version != 0 && known.version != base) {
+        if known.content == *content || (known.version != 0 && known.version != base) {
             return Ok(known);
         }
 
         db::query!(
-            "DELETE FROM drafts WHERE user_id = {user_id} AND chat_id IS {chat_id} AND folder_id IS {folder_id}"
+            "DELETE FROM drafts WHERE user_id = {user_id} AND chat_id IS NOT DISTINCT FROM {chat_id} AND folder_id IS NOT DISTINCT FROM {folder_id}"
         )
         .delete()
         .await?;

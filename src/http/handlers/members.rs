@@ -6,6 +6,7 @@ use serde::Serialize;
 
 use crate::models::{Role, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 #[derive(Serialize, db::FromRow)]
 struct Member {
@@ -97,7 +98,7 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     check_authority(&seat, current)?;
     laravel::abort_if(current == Role::Owner, 422)?;
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!("UPDATE members SET disabled_at = {now} WHERE workspace_id = {workspace_id} AND user_id = {id}")
             .update()
             .await?;

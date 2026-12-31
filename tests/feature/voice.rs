@@ -97,7 +97,7 @@ async fn people_speak_only_when_a_model_is_open(_app: Application) -> laravel::R
     let listener = add_model("listener", "transcription").await;
     assert_eq!(voice::abilities().await?["hears"], true);
 
-    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {listener}")
+    db::query!("UPDATE ai_models SET featured = false WHERE id = {listener}")
         .update()
         .await?;
     assert_eq!(voice::abilities().await?["hears"], false);
@@ -315,4 +315,23 @@ async fn a_description_becomes_a_song(app: Application) {
     assert_eq!(answer["files"][0]["name"], "Jingle.mp3");
     assert_eq!(answer["files"][0]["bytes"], 7);
     assert_eq!(spent("music").await, Some(100_000_000));
+}
+
+#[laravel::test]
+async fn sound_with_no_room_to_keep_it_is_not_paid_for(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("composer", "music").await;
+    add_model("speaker", "speech").await;
+    db::query!("UPDATE platform SET trial_files_bytes = 1000")
+        .update()
+        .await?;
+
+    for wish in ["compose a jingle", "record a greeting"] {
+        let uid = start_chat(&app, &user, wish).await;
+        settled(&app, &user, &uid).await;
+    }
+
+    assert_eq!((spent("music").await, spent("speech").await), (Some(0), Some(0)));
+    Ok(())
 }

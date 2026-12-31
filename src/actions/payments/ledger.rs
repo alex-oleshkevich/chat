@@ -5,6 +5,7 @@ use laravel::time::Timestamp;
 use super::{Gateway, News, Paid, Returned, State, Subscribed};
 use crate::actions::plans;
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// Gives back the subscriptions that lost to another one and still have to be cancelled.
 pub async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<Vec<Former>> {
@@ -47,13 +48,13 @@ impl Former {
 }
 
 pub async fn to_cancel() -> laravel::Result<Vec<Former>> {
-    db::query!("SELECT * FROM former_subscriptions WHERE renews = 1")
+    db::query!("SELECT * FROM former_subscriptions WHERE renews")
         .select_as()
         .await
 }
 
 pub async fn cancelled(former: &Former) -> laravel::Result<()> {
-    db::query!("UPDATE former_subscriptions SET renews = 0 WHERE outer_id = {former.outer_id}")
+    db::query!("UPDATE former_subscriptions SET renews = false WHERE outer_id = {former.outer_id}")
         .update()
         .await?;
 
@@ -161,15 +162,7 @@ async fn subscribed(gateway: Gateway, news: Subscribed) -> laravel::Result<Optio
         return Ok(None);
     };
 
-    db::transaction(async |_| {
-        // Two letters about one person wait for each other here.
-        db::query!("UPDATE users SET id = id WHERE id = {user_id}")
-            .update()
-            .await?;
-
-        settle(gateway, user_id, &news).await
-    })
-    .await
+    turn::write(async |_| settle(gateway, user_id, &news).await).await
 }
 
 async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::Result<Option<Former>> {
@@ -268,7 +261,7 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
            {bought_at}, {occurred_at}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = excluded.source, state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
-           shift_nano = excluded.shift_nano, cancel_asked = cancel_asked AND outer_id IS excluded.outer_id,
+           shift_nano = excluded.shift_nano, cancel_asked = subscriptions.cancel_asked AND subscriptions.outer_id IS NOT DISTINCT FROM excluded.outer_id,
            outer_id = excluded.outer_id, outer_customer = excluded.outer_customer, bought_at = excluded.bought_at,
            occurred_at = excluded.occurred_at"
     )
@@ -294,7 +287,15 @@ async fn paid(gateway: Gateway, news: Paid) -> laravel::Result<()> {
         tracing::warn!(%gateway, payment = news.id, "a payment matches no account");
         return Ok(());
     };
-    let plan = plan_of(news.plan_id).await?;
+    // A subscriber keeps a price the plan has since left.
+    let plan = match plan_of(news.plan_id).await? {
+        Some(plan) => Some(plan),
+        None => db::query!(
+            "SELECT p.* FROM plans p JOIN subscriptions s ON s.plan_id = p.id WHERE s.outer_id = {news.subscription}"
+        )
+        .select_one_as()
+        .await?,
+    };
     if let Some(plan) = &plan {
         refuse_hidden(plan, news.subscription.as_deref()).await?;
     }
@@ -337,7 +338,7 @@ pub async fn close_finished(gateway: Gateway) -> laravel::Result<()> {
     let (now, source) = (now_ms(), gateway.id());
     let finished: Vec<i64> = db::query!(
         "UPDATE subscriptions SET state = 'ended'
-         WHERE source = {source} AND state <> 'ended' AND ends = 1 AND period_end <= {now} RETURNING user_id"
+         WHERE source = {source} AND state <> 'ended' AND ends AND period_end <= {now} RETURNING user_id"
     )
     .select()
     .await?

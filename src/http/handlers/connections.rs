@@ -279,7 +279,7 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
     let (id, now) = (connections::mine(&user, &seat, &uid).await?.id, now_ms());
 
     db::query!(
-        "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = 0, status = 'login' WHERE id = {id}"
+        "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = false, status = 'login' WHERE id = {id}"
     )
     .update()
     .await?;

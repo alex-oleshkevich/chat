@@ -76,6 +76,17 @@ export function exact(nano: number) {
 
 export const count = (value: number) => value.toLocaleString(locale());
 
+/** The day, and the time if there is one, that a person chose in a date field: `2026-01-05` or `2026-01-05T10:30`. */
+export function chosenDate(value: string) {
+    const timed = value.includes('T');
+
+    // A day without a time would be read as midnight in London, which is the day before west of it.
+    return new Date(timed ? value : `${value}T00:00`).toLocaleString(locale(), {
+        dateStyle: 'long',
+        timeStyle: timed ? 'short' : undefined,
+    });
+}
+
 /** The price of a plan in the currency it is sold for, without empty cents. */
 export function price(cents: number, currency: string) {
     return (cents / 100).toLocaleString(locale(), {

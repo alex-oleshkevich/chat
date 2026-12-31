@@ -7,6 +7,7 @@ use crate::actions::researches::{self, Asked, Wish};
 use crate::actions::{chats, comparisons};
 use crate::models::{AiModel, Seat, User};
 use crate::support::live::Live;
+use crate::support::turn;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -31,7 +32,7 @@ pub async fn store(
     let seat = Seat::of(&user).await?;
 
     answers::launch(async move {
-        db::transaction(async |_| {
+        turn::write(async |_| {
             if let Some(client_id) = &form.client_id
                 && researches::is_known(user.id, client_id).await?
             {

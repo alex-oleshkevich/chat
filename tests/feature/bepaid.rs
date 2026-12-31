@@ -185,6 +185,28 @@ async fn an_unpaid_renewal_keeps_the_old_period_until_the_money_comes(app: Appli
 }
 
 #[laravel::test(app = belarus)]
+async fn a_plan_that_stopped_for_lack_of_payment_is_bought_anew(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-40, -10))).await;
+    let mut failed = letter(&user, "sbs_1", 2, "failed_attempt", (-9, -10));
+    failed["last_transaction"]["status"] = json!("failed");
+    bepaid_says(&app, &failed).await.assert_ok();
+    assert_eq!(plan_of(&user).await, None);
+
+    // There is no page to change the card, so a new purchase takes the place of the old one.
+    app.get("/plans").acting_as(&user).await.assert_ok();
+    let api = client::fake().with(
+        "https://api.bepaid.by/subscriptions/sbs_1/cancel",
+        json!({ "id": "sbs_1", "state": "canceled" }),
+    );
+    bepaid_says(&app, &letter(&user, "sbs_2", 2, "active", (0, 30))).await;
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sbs_1/cancel"));
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Plus"));
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
 async fn an_ended_subscription_works_until_the_paid_time_is_over(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     set_rate().await;
@@ -253,7 +275,7 @@ async fn a_new_plan_works_at_once_and_the_old_one_is_cancelled_until_it_works(ap
 }
 
 async fn waiting_for_cancel() -> laravel::Result<i64> {
-    Ok(db::query!("SELECT count(*) FROM former_subscriptions WHERE renews = 1")
+    Ok(db::query!("SELECT count(*) FROM former_subscriptions WHERE renews")
         .scalar()
         .await?
         .unwrap_or(0))

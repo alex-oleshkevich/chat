@@ -4,7 +4,7 @@
 
 One workspace for many AI models: chats with branches and versions, folders with their own rules, a queue of questions, artifacts, tasks, skills, connections, shared chats and teams. Live at <https://chat.aresa.me>.
 
-Backend: Rust on [Laravel for Rust](https://laravel.com) 0.5 and SQLite. Frontend: Inertia, React, Tailwind, shadcn. How the parts fit together: [docs/architecture.md](docs/architecture.md).
+Backend: Rust on [Laravel for Rust](https://laravel.com) 0.7 and Postgres 18. Frontend: Inertia, React, Tailwind, shadcn. How the parts fit together: [docs/architecture.md](docs/architecture.md).
 
 ## Run it
 
@@ -70,7 +70,7 @@ just deploy
 just admin you@example.com You
 ```
 
-`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git.
+`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git. It refuses to start when the branch lacks the newest `master` or `DATABASE_URL` is not a Postgres address.
 
 The Firebase key that sends notices to phones is in git, encrypted with [sops](https://github.com/getsops/sops) and [age](https://github.com/FiloSottile/age): `.secrets/firebase-service-account.json`. `just deploy` opens it itself; any other `uc deploy` goes through `just with-secrets`. The machine needs a private key named in `.sops.yaml`: the one of the deploy in `~/.config/chat/age-deploy.txt`, or your own in `SOPS_AGE_KEY_FILE`.
 
@@ -83,4 +83,4 @@ The Firebase key that sends notices to phones is in git, encrypted with [sops](h
 - **Paddle.** Until the three `PADDLE_*` settings are filled in, people see the plans but cannot buy one. Create four monthly prices, put their ids into Plans in the admin area, and send `transaction.completed`, `adjustment.created`, `adjustment.updated` and every `subscription.*` event to `/webhooks/paddle`. A client token that starts with `live_` switches from the sandbox to real money.
 - **bePaid.** It needs `BEPAID_SHOP_ID`, `BEPAID_SECRET_KEY` and `BEPAID_PUBLIC_KEY` from the back office of the shop, and `APP_URL` that bePaid can reach. Then open Plans in the admin area, write the prices in rubles, what a dollar costs and the fee of the contract, and save: nothing is sold before that. Subscriptions report to `/webhooks/bepaid` by themselves; for refunds made in the back office, set the same address as the notification URL of the shop. `BEPAID_TEST=false` takes real money.
 - **A worker** (`chat queue:work`) sends email: invitations and finished tasks. Set `MAIL_MAILER=resend`, `RESEND_API_KEY` and a `MAIL_FROM_ADDRESS` on a domain verified there.
-- **Back up** the `chat-data` volume; the database is one SQLite file in it.
+- **Back up** the `chat-data` volume with the files of people, and the database in the `chat-db` service with `pg_dump`.

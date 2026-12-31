@@ -17,6 +17,7 @@ use self::ledger::Former;
 use crate::actions::plans::{self, Plan, Subscription};
 use crate::config::payments::Payments;
 use crate::models::User;
+use crate::support::clock::now_ms;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -290,8 +291,7 @@ pub async fn are_open() -> laravel::Result<bool> {
 pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Checkout> {
     let gateway = Gateway::current();
     laravel::abort_unless(gateway.sells(plan) && are_open().await?, 404)?;
-    let paid = plans::standing(user.id).await?.subscription;
-    laravel::abort_if(paid.is_some_and(|paid| moves(&paid)), 409)?;
+    laravel::abort_if(plans::standing(user.id).await?.paid().is_some_and(moves), 409)?;
 
     match gateway {
         Gateway::Paddle => paddle::checkout(user, plan),
@@ -305,6 +305,14 @@ pub fn moves(subscription: &Subscription) -> bool {
     subscription
         .gateway()
         .is_some_and(|gateway| gateway == Gateway::current() && gateway.abilities().change)
+}
+
+/// What this person may do with this subscription.
+pub fn abilities(subscription: &Subscription) -> Option<Abilities> {
+    Some(Abilities {
+        change: moves(subscription),
+        ..subscription.gateway()?.abilities()
+    })
 }
 
 /// Whether the prices in the list are what this person pays.
@@ -326,7 +334,7 @@ async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<()> {
 async fn cancel_former(former: &Former) {
     let cancelled = async {
         let gateway: Option<Gateway> = former.source.parse().ok();
-        cancel(gateway.or_abort(500)?, &former.outer_id).await?;
+        cancel(gateway.or_abort(500)?, &former.outer_id, true).await?;
         ledger::cancelled(former).await
     };
     if let Err(error) = cancelled.await {
@@ -363,9 +371,10 @@ pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result
     take(gateway, news).await
 }
 
-async fn cancel(gateway: Gateway, id: &str) -> laravel::Result<Vec<News>> {
+/// Nothing is asked for after it. What is paid for works on, unless it ends `at_once`.
+async fn cancel(gateway: Gateway, id: &str, at_once: bool) -> laravel::Result<Vec<News>> {
     match gateway {
-        Gateway::Paddle => paddle::cancel(id).await,
+        Gateway::Paddle => paddle::cancel(id, at_once).await,
         Gateway::Bepaid => bepaid::cancel(id).await,
     }
 }
@@ -373,7 +382,11 @@ async fn cancel(gateway: Gateway, id: &str) -> laravel::Result<Vec<News>> {
 pub async fn end(subscription: &Subscription) -> laravel::Result<()> {
     let (gateway, id) = gateway_of(subscription)?;
 
-    take(gateway, cancel(gateway, id).await?).await
+    // A lapsed one would be asked for the money until the unpaid period is over.
+    let lapsed =
+        subscription.state == "past_due" && now_ms() >= subscription.period_end.saturating_add(plans::GRACE_MS);
+
+    take(gateway, cancel(gateway, id, lapsed).await?).await
 }
 
 pub async fn go_on(subscription: &Subscription) -> laravel::Result<()> {
@@ -397,7 +410,7 @@ pub async fn portal(subscription: &Subscription) -> laravel::Result<String> {
 /// Ends the subscriptions of people who left and those that were replaced, until the service confirms.
 pub async fn end_abandoned() -> laravel::Result<()> {
     let left: Vec<Subscription> = db::query!(
-        "SELECT * FROM subscriptions WHERE cancel_asked = 1 AND source <> 'gift' AND state <> 'ended' AND ends = 0"
+        "SELECT * FROM subscriptions WHERE cancel_asked AND source <> 'gift' AND state <> 'ended' AND NOT ends"
     )
     .select_as()
     .await?;

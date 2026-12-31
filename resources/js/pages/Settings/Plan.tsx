@@ -18,6 +18,8 @@ interface PlanProps {
     plan: { id: number; computer_hours: number; name: string; price_cents: number | null } | null;
     paid_by: string | null;
     can: { change: boolean; resume: boolean; portal: boolean } | null;
+    /** The plan is over for lack of payment, but the subscription is not. */
+    lapsed: boolean;
     unpaid: boolean;
     ends: boolean;
     until: number | null;
@@ -29,7 +31,8 @@ interface PlanProps {
 }
 
 export default function PlanPage(props: PlanProps) {
-    const { plan, paid_by, can, unpaid, ends, until, closes_at, percent, lasts_until, own_keys, shares } = props;
+    const { plan, paid_by, can, lapsed, unpaid, ends, until, closes_at, percent, lasts_until, own_keys, shares } =
+        props;
     const { currency } = usePage().props;
     const [ending, setEnding] = useState(false);
     const kinds: Record<Kind, string> = {
@@ -64,12 +67,14 @@ export default function PlanPage(props: PlanProps) {
                             <div className="flex flex-col items-start gap-3">
                                 <div>
                                     <h2 className="font-semibold">{t('The payment did not go through')}</h2>
-                                    <p className="text-muted-foreground">
-                                        {t(
-                                            'Everything works until :date. We will try the card again, or you can put in another one.',
-                                            { date: shortDate(closes_at ?? 0) },
-                                        )}
-                                    </p>
+                                    {!lapsed && (
+                                        <p className="text-muted-foreground">
+                                            {t(
+                                                'Everything works until :date. We will try the card again, or you can put in another one.',
+                                                { date: shortDate(closes_at ?? 0) },
+                                            )}
+                                        </p>
+                                    )}
                                 </div>
                                 {can?.portal ? (
                                     <Button size="sm" onClick={() => router.post('/plan/portal')}>
@@ -98,13 +103,15 @@ export default function PlanPage(props: PlanProps) {
                                 </h2>
                                 <p className="mt-1 text-muted-foreground">{when()}</p>
                             </div>
-                            <Button
-                                variant={plan ? 'outline' : 'default'}
-                                nativeButton={false}
-                                render={<Link href="/plans" />}
-                            >
-                                {plan ? t('Change the plan') : t('Choose a plan')}
-                            </Button>
+                            {!(lapsed && can?.change) && (
+                                <Button
+                                    variant={plan ? 'outline' : 'default'}
+                                    nativeButton={false}
+                                    render={<Link href="/plans" />}
+                                >
+                                    {plan ? t('Change the plan') : t('Choose a plan')}
+                                </Button>
+                            )}
                         </header>
                         <div className="flex flex-col gap-2.5">
                             <p className="flex items-baseline justify-between gap-4">
@@ -169,7 +176,11 @@ export default function PlanPage(props: PlanProps) {
                             ) : (
                                 <Line
                                     title={t('End the subscription')}
-                                    about={t('The plan works until :date', { date: shortDate(until ?? 0) })}
+                                    about={
+                                        lapsed
+                                            ? undefined
+                                            : t('The plan works until :date', { date: shortDate(until ?? 0) })
+                                    }
                                 >
                                     <Button variant="outline" size="sm" onClick={() => setEnding(true)}>
                                         {t('End')}
@@ -187,21 +198,23 @@ export default function PlanPage(props: PlanProps) {
                 onConfirm={() => router.post('/plan/end', {}, { preserveScroll: true })}
                 onClose={() => setEnding(false)}
             >
-                {t(
-                    'The plan works until :date, then new answers and tasks stop. Chats, files and everything you made stay here.',
-                    { date: shortDate(until ?? 0) },
-                )}
+                {lapsed
+                    ? t('Chats, files and everything you made stay here.')
+                    : t(
+                          'The plan works until :date, then new answers and tasks stop. Chats, files and everything you made stay here.',
+                          { date: shortDate(until ?? 0) },
+                      )}
             </Confirm>
         </>
     );
 }
 
-function Line({ title, about, children }: { title: string; about: string; children?: ReactNode }) {
+function Line({ title, about, children }: { title: string; about?: string; children?: ReactNode }) {
     return (
         <div className="flex items-center justify-between gap-4 py-3.5">
             <div>
                 <p className="font-medium">{title}</p>
-                <p className="text-[13px] text-muted-foreground">{about}</p>
+                {about && <p className="text-[13px] text-muted-foreground">{about}</p>}
             </div>
             {children}
         </div>

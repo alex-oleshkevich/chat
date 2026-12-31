@@ -108,7 +108,7 @@ async fn a_free_answer_spends_nothing_around_it(app: Application) -> laravel::Re
 #[laravel::test]
 async fn a_free_answer_never_thinks_long(app: Application) -> laravel::Result<()> {
     let (user, _) = guest_of_gemma().await;
-    db::query!("UPDATE ai_models SET thinks = 1").update().await?;
+    db::query!("UPDATE ai_models SET thinks = true").update().await?;
 
     let chat: Value = app
         .post("/chats")

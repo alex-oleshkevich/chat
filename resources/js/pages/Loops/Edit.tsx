@@ -105,6 +105,8 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
     const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
+    /** A new task is saved before its trial, and a second try must not make a second task. */
+    const made = useRef<string>(undefined);
     const [files, setFiles] = useState(attached);
     const [uploading, setUploading] = useState<Record<string, number>>({});
     const fields = skill?.fields ?? [];
@@ -156,9 +158,11 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
 
     async function save(on: boolean) {
         const body = { ...draft, on, files: numbers(files) };
-        const { uid } = item
-            ? await send<{ uid: string }>('PUT', `/loops/${item.uid}`, body)
+        const known = item?.uid ?? made.current;
+        const { uid } = known
+            ? await send<{ uid: string }>('PUT', `/loops/${known}`, body)
             : await send<{ uid: string }>('POST', '/loops', { ...body, skill: skill?.uid });
+        made.current = uid;
 
         return uid;
     }
@@ -260,8 +264,13 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={busy !== undefined}
-                            onClick={() => attempt('run', () => run(item.uid, false))}
+                            disabled={busy !== undefined || (isChanged && unready)}
+                            // What was changed on the page is saved first, or leaving it would lose the changes.
+                            onClick={() =>
+                                attempt('run', async () =>
+                                    run(isChanged ? await save(item.state === 'on') : item.uid, false),
+                                )
+                            }
                         >
                             {busy === 'run' ? <Spinner /> : <PlayIcon className="md:hidden" />}
                             <span className="max-md:sr-only">{t('Run now')}</span>

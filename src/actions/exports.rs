@@ -748,7 +748,7 @@ pub async fn words_of(message: &MessageCard) -> laravel::Result<String> {
     if !message.sources.is_empty() {
         let id = message.id;
         let mut sources: Vec<ReadSource> = db::query!(
-            "SELECT number, url, title, date(read_at / 1000, 'unixepoch') AS read_on FROM sources
+            "SELECT number, url, title, to_char(to_timestamp(read_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS read_on FROM sources
              WHERE message_id = {id} ORDER BY number"
         )
         .select_as()

@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::actions::skills::{self, Draft, Field, Skill};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const MOST_PEOPLE: i64 = 200;
 
@@ -74,7 +75,7 @@ pub async fn close(skill: &Skill) -> laravel::Result<()> {
 /// Lets the owner of this address in. Gives the token for a letter, or nothing when they are on the list already.
 pub async fn invite(skill: &Skill, email: &str) -> laravel::Result<Option<String>> {
     let (id, now) = (skill.id, now_ms());
-    let token = db::query!("SELECT token FROM skill_links WHERE skill_id = {id} AND for_all = 0")
+    let token = db::query!("SELECT token FROM skill_links WHERE skill_id = {id} AND NOT for_all")
         .scalar::<String>()
         .await?
         .or_abort(404)?;
@@ -154,7 +155,7 @@ impl Opened {
             fields: self.fields,
         };
 
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let id = db::query!(
                 "INSERT INTO skills (uid, workspace_id, user_id, taken_from, taken_number, created_at, updated_at)
                  VALUES ({uid}, {workspace_id}, {user_id}, {from}, {number}, {now}, {now})

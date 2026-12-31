@@ -1,4 +1,4 @@
-use crate::support::person;
+use crate::support::{admin_id, person};
 use app::actions::{admins, catalog};
 use app::models::AiModel;
 use laravel::db;
@@ -35,7 +35,7 @@ async fn live_sprite_round_trip(app: Application) -> laravel::Result<()> {
 async fn exercise_sprite(app: Application, name: &str, url: &str, token: &str) -> laravel::Result<()> {
     use app::actions::{accounts, computers, plans, reports};
     hired(&app, "operator@example.com").await;
-    let session = json!({"admin":[1,2,i64::MAX]});
+    let session = json!({"admin": [admin_id().await, 2, i64::MAX]});
     let user = person("customer@example.com").await;
     let id = user.id;
     app.post("/computer")
@@ -203,7 +203,7 @@ async fn a_model_sold_by_its_maker_needs_a_price(app: Application) {
             "sees_images": false, "uses_tools": true,
         })
     };
-    let shift = json!({ "admin": [1, 2, i64::MAX] });
+    let shift = json!({ "admin": [admin_id().await, 2, i64::MAX] });
     let add = async |price| {
         app.post("/admin/models")
             .with_session(shift.clone())
@@ -234,7 +234,7 @@ async fn an_admin_changes_the_trial(app: Application) {
     hired(&app, "rita@example.com").await;
     let plans = serde_json::to_value(app::actions::plans::all().await.unwrap()).unwrap();
     app.put("/admin/plans")
-        .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+        .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
         .json(json!({
             "plans": plans, "markups": [{ "kind": "video", "permille": 1800 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
             "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200, "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": 0, "card_fee_permille": 24,
@@ -260,7 +260,7 @@ async fn a_plan_that_loses_money_is_only_for_gifts(app: Application) -> laravel:
     plan["inside_nano"] = json!(20_000_000_000_i64);
     let save = async |plan: &Value| {
         app.put("/admin/plans")
-            .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+            .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({
                 "plans": [plan], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": false,
                 "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
@@ -282,7 +282,7 @@ async fn monthly_bills_hold_until_they_change(app: Application) -> laravel::Resu
     hired(&app, "rita@example.com").await;
     let save = async |month: &str, cents: i64| {
         app.put("/admin/profit/bills")
-            .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+            .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({ "month": month, "bills": [{ "name": "Server", "cents": cents }] }))
             .await
             .assert_redirect();
@@ -305,7 +305,7 @@ async fn monthly_bills_hold_until_they_change(app: Application) -> laravel::Resu
 #[laravel::test]
 async fn people_get_what_the_admin_opens_from_the_list_of_the_reseller(app: Application) -> laravel::Result<()> {
     hired(&app, "rita@example.com").await;
-    let session = json!({ "admin": [1, 2, i64::MAX] });
+    let session = json!({ "admin": [admin_id().await, 2, i64::MAX] });
     let sold = |slug: &str, name: &str, price: &str| {
         json!({ "id": slug, "name": name, "context_length": 128_000, "pricing": { "prompt": price, "completion": price },
             "architecture": { "input_modalities": ["text"], "output_modalities": ["text"] } })
@@ -394,7 +394,7 @@ async fn people_get_what_the_admin_opens_from_the_list_of_the_reseller(app: Appl
 async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> laravel::Result<()> {
     hired(&app, "operator@example.com").await;
     let user = person("customer@example.com").await;
-    let session = json!({"admin":[1,2,i64::MAX]});
+    let session = json!({"admin": [admin_id().await, 2, i64::MAX]});
     let mut plan = serde_json::to_value(app::actions::plans::find(1).await?)?;
     plan["id"] = json!(0);
     plan["name"] = json!("Studio");

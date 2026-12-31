@@ -229,8 +229,9 @@ pub async fn change(id: &str, now: &Plan, next: &Plan) -> laravel::Result<Vec<Ne
 }
 
 /// A subscription that is already cancelled cannot be cancelled again, and that is no error for us.
-pub async fn cancel(id: &str) -> laravel::Result<Vec<News>> {
-    let body = json!({ "effective_from": "next_billing_period" });
+pub async fn cancel(id: &str, at_once: bool) -> laravel::Result<Vec<News>> {
+    let from = if at_once { "immediately" } else { "next_billing_period" };
+    let body = json!({ "effective_from": from });
     let answer = match ask(Method::POST, &format!("/subscriptions/{id}/cancel"), &body).await {
         Ok(answer) => answer,
         Err(error) => match ask(Method::GET, &format!("/subscriptions/{id}"), &Value::Null).await {

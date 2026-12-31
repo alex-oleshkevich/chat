@@ -16,6 +16,7 @@ mod offers;
 mod photos;
 mod plans;
 mod queue;
+mod reads;
 mod repeats;
 mod researches;
 mod sharing;

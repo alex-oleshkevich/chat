@@ -13,6 +13,7 @@ use crate::actions::{budgets, meanings};
 use crate::models::{AiModel, Job, ProviderKind};
 use crate::support::clock::now_ms;
 use crate::support::price::estimate_tokens;
+use crate::support::turn;
 
 const MOST_TOKENS: u32 = 4_000;
 const SEARCH_NANO: i64 = 10_000_000;
@@ -142,7 +143,7 @@ pub async fn run(model: &AiModel, sample: Sample) -> laravel::Result<Trial> {
 async fn set_aside(model: &AiModel, nano: i64) -> laravel::Result<i64> {
     let now = now_ms();
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         if budgets::left_today().await? < nano {
             laravel::abort!(
                 409,

@@ -83,15 +83,16 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             .await?
             .unwrap_or(false);
     let shares = shares(user.id, &standing).await?;
-    let subscription = standing.subscription.as_ref();
-    let gateway = subscription.and_then(|subscription| subscription.gateway());
+    let subscription = standing.paid();
+    let gateway = subscription.and_then(plans::Subscription::gateway);
 
     Ok(inertia::render(
         "Settings/Plan",
         props! {
             plan => standing.plan.as_ref().map(|plan| json!({ "id": plan.id, "name": plan.name, "price_cents": payments::priced_here(subscription).then_some(plan.price_cents), "computer_hours":if enabled {hours} else {0} })),
             paid_by => gateway.map(payments::Gateway::name),
-            can => gateway.map(payments::Gateway::abilities),
+            can => subscription.and_then(payments::abilities),
+            lapsed => standing.lapsed().is_some(),
             unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
             ends => subscription.is_some_and(|subscription| subscription.ends),
             until => standing.until,
@@ -104,9 +105,12 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Response> {
     let standing = plans::standing(user.id).await?;
-    let subscription = standing.subscription.as_ref();
+    let subscription = standing.paid();
+    if standing.lapsed().is_some_and(payments::moves) {
+        return Ok(Redirect::to("/settings/plan").into_response());
+    }
 
     Ok(inertia::render(
         "Plans",
@@ -118,7 +122,8 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             model => AiModel::pick(None).await.ok().map(|model| model.name),
             open => payments::are_open().await?,
         },
-    ))
+    )
+    .into_response())
 }
 
 pub async fn checkout(user: Authenticated<User>, input: ValidRequest<PlanChoice>) -> laravel::Result<Json<Checkout>> {
@@ -143,11 +148,7 @@ pub async fn done(user: Authenticated<User>, Query(bought): Query<Bought>) -> la
 }
 
 async fn paid(user: &User) -> laravel::Result<plans::Subscription> {
-    plans::standing(user.id)
-        .await?
-        .subscription
-        .filter(|subscription| subscription.gateway().is_some())
-        .or_abort(404)
+    plans::standing(user.id).await?.paid().cloned().or_abort(404)
 }
 
 pub async fn change(user: Authenticated<User>, Valid(form): Valid<PlanChoice>) -> laravel::Result<Redirect> {

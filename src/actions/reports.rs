@@ -14,7 +14,7 @@ pub async fn costs(user_id: Option<i64>, month: &str) -> laravel::Result<Costs> 
     let (start, end) = bounds(month);
     let ai_nano = db::query!(
         "SELECT coalesce(sum(cost_nano),0) FROM all_calls
-         WHERE status='settled' AND funding <> 'own_key' AND kind <> 'computer' AND ({user_id} IS NULL OR user_id={user_id})
+         WHERE status='settled' AND funding <> 'own_key' AND kind <> 'computer' AND ({user_id}::bigint IS NULL OR user_id={user_id})
          AND created_at >= {start} AND created_at < {end}"
     )
     .scalar::<i64>()
@@ -71,20 +71,20 @@ pub async fn month(workspace_id: Option<i64>, user_id: Option<i64>, month: &str)
     let us = lang::get!("Service").to_string();
 
     let lines = db::query!(
-        "SELECT CASE WHEN {workspace_id} IS NULL THEN coalesce(w.name, {us}) ELSE u.name END AS who, c.model_name, c.kind, count(*) AS calls,
+        "SELECT CASE WHEN {workspace_id}::bigint IS NULL THEN coalesce(w.name, {us}) ELSE u.name END AS who, c.model_name, c.kind, count(*) AS calls,
            sum(c.cost_nano) AS cost_nano,
            coalesce(sum(c.cost_nano) FILTER (WHERE c.cost_source = 'estimated'), 0) AS estimated_nano
          FROM all_calls c LEFT JOIN users u ON u.id = c.user_id LEFT JOIN workspaces w ON w.id = c.workspace_id
-         WHERE ({workspace_id} IS NULL OR c.workspace_id = {workspace_id}) AND ({user_id} IS NULL OR c.user_id = {user_id})
+         WHERE ({workspace_id}::bigint IS NULL OR c.workspace_id = {workspace_id}) AND ({user_id}::bigint IS NULL OR c.user_id = {user_id})
            AND c.created_at >= {start} AND c.created_at < {end} AND c.status = 'settled' AND c.kind <> 'computer'
-         GROUP BY CASE WHEN {workspace_id} IS NULL THEN c.workspace_id ELSE c.user_id END, c.model_name, c.kind
+         GROUP BY CASE WHEN {workspace_id}::bigint IS NULL THEN c.workspace_id ELSE c.user_id END, who, c.model_name, c.kind
          ORDER BY cost_nano DESC"
     )
     .select_as()
     .await?;
     let days = db::query!(
-        "SELECT date(created_at / 1000, 'unixepoch') AS day, sum(cost_nano) AS cost_nano FROM all_calls
-         WHERE ({workspace_id} IS NULL OR workspace_id = {workspace_id}) AND ({user_id} IS NULL OR user_id = {user_id})
+        "SELECT to_char(to_timestamp(created_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, sum(cost_nano) AS cost_nano FROM all_calls
+         WHERE ({workspace_id}::bigint IS NULL OR workspace_id = {workspace_id}) AND ({user_id}::bigint IS NULL OR user_id = {user_id})
            AND created_at >= {start} AND created_at < {end} AND status = 'settled' AND kind <> 'computer'
          GROUP BY day ORDER BY day"
     )
@@ -114,10 +114,10 @@ pub async fn csv(workspace_id: Option<i64>, month: &str) -> laravel::Result<Stri
 
     let mut csv = String::from("\u{feff}time,workspace,person,kind,provider,model,dollars,source\n");
     for row in db::query!(
-        "SELECT strftime('%Y-%m-%d %H:%M:%S', c.created_at / 1000, 'unixepoch') AS at, coalesce(w.name, {us}) AS workspace, coalesce(u.name, {us}) AS person,
-           c.kind, c.provider_name, c.model_name, printf('%.9f', c.cost_nano / 1e9) AS dollars, coalesce(c.cost_source, '') AS source
+        "SELECT to_char(to_timestamp(c.created_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS') AS at, coalesce(w.name, {us}) AS workspace, coalesce(u.name, {us}) AS person,
+           c.kind, c.provider_name, c.model_name, (c.cost_nano * 0.000000001)::text AS dollars, coalesce(c.cost_source, '') AS source
          FROM all_calls c LEFT JOIN users u ON u.id = c.user_id LEFT JOIN workspaces w ON w.id = c.workspace_id
-         WHERE ({workspace_id} IS NULL OR c.workspace_id = {workspace_id})
+         WHERE ({workspace_id}::bigint IS NULL OR c.workspace_id = {workspace_id})
            AND c.created_at >= {start} AND c.created_at < {end} AND c.status = 'settled' AND c.kind <> 'computer' ORDER BY c.id"
     )
     .select()

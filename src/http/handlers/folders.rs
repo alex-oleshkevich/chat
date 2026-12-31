@@ -9,6 +9,7 @@ use crate::actions::folders::{self, FolderMemory};
 use crate::http::handlers;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -35,7 +36,7 @@ pub async fn make(user: &User, form: &FolderForm) -> laravel::Result<i64> {
         None => None,
     };
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let id = db::query!(
             "INSERT INTO folders (workspace_id, user_id, name, instructions, created_at)
              VALUES ({workspace_id}, {user_id}, {name}, {instructions}, {now}) RETURNING id"
@@ -78,7 +79,7 @@ pub async fn update(
         sees_common: form.sees_common.unwrap_or(true),
         updated_at,
     });
-    db::transaction(async |_| {
+    turn::write(async |_| {
         if let Some(memory) = &memory
             && !memory.save(id).await?
         {
@@ -118,7 +119,7 @@ pub async fn destroy(user: Authenticated<User>, Params(id): Params<i64>) -> lara
     if folders::is_answering(id).await? {
         return Err(refusal("folder", lang::get!("Wait for the answer or stop it.")));
     }
-    db::transaction(async |_| {
+    turn::write(async |_| {
         drafts::leave_folder(user.id, id).await?;
 
         folders::delete(id).await

@@ -78,7 +78,7 @@ pub async fn invite(email: &str, name: &str) -> laravel::Result<String> {
     let (email, now) = (email.trim().to_lowercase(), now_ms());
     let row = db::query!(
         "INSERT INTO admins (name, email, created_at) VALUES ({name}, {email}, {now})
-         ON CONFLICT (email) DO UPDATE SET password = NULL, version = version + 1, disabled_at = NULL
+         ON CONFLICT (email) DO UPDATE SET password = NULL, version = admins.version + 1, disabled_at = NULL
          RETURNING id, version"
     )
     .select_one()

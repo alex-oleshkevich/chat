@@ -41,9 +41,11 @@ impl Brand {
 
     pub async fn save(&self, workspace_id: i64) -> laravel::Result<()> {
         db::query!(
-            "INSERT OR REPLACE INTO brands (workspace_id, main, accent, words, background, font, voice, logo)
+            "INSERT INTO brands (workspace_id, main, accent, words, background, font, voice, logo)
              VALUES ({workspace_id}, {self.main}, {self.accent}, {self.words}, {self.background}, {self.font},
-               {self.voice}, {self.logo})"
+               {self.voice}, {self.logo})
+             ON CONFLICT (workspace_id) DO UPDATE SET main = excluded.main, accent = excluded.accent, words = excluded.words,
+               background = excluded.background, font = excluded.font, voice = excluded.voice, logo = excluded.logo"
         )
         .insert()
         .await?;

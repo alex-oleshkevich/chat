@@ -48,6 +48,7 @@ async fn find(token: &str) -> laravel::Result<Opened> {
         "SELECT l.chat_id, c.title, l.with_files, CASE WHEN l.live THEN c.head_id ELSE l.message_id END AS until, l.live,
            CASE WHEN l.live THEN c.updated_at ELSE l.created_at END AS updated_at
          FROM chat_links l JOIN chats c ON c.id = l.chat_id JOIN users u ON u.id = c.user_id AND u.blocked_at IS NULL
+           JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
          WHERE l.token = {token} AND l.expires_at > {now} AND c.deleted_at IS NULL"
     )
     .select_one_as()

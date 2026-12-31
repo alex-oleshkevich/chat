@@ -1522,7 +1522,7 @@
     "There is news for you.": "Są dla ciebie nowości.",
     "There is no connector at this address. Check it with the service.": "Pod tym adresem nie ma czego połączyć. Sprawdź go w pomocy usługi.",
     "There is no model list at this address. It usually ends with /v1.": "Pod tym adresem nie ma listy modeli. Zwykle kończy się na /v1.",
-    "There is no room left for files. Delete some or choose a larger plan.": "Nie ma już miejsca na pliki. Usuń część albo wybierz większy plan.",
+    "There is no room left for files. Deleted files keep their room for 30 days. A larger plan has more.": "Nie ma już miejsca na pliki. Usunięte pliki zajmują miejsce przez 30 dni. Większy plan daje go więcej.",
     "There is no such site.": "Nie ma takiej strony.",
     "There is not enough left to ask all these models. Choose fewer or lighter ones.": "Pozostały limit nie wystarczy na wszystkie te modele. Wybierz mniej modeli albo lżejsze.",
     "These credentials do not match our records.": "E-mail lub hasło się nie zgadza.",
@@ -1983,5 +1983,6 @@
     "Its results stay in your chats.": "Wyniki zostaną w czatach.",
     "Fill in “:field”.": "Uzupełnij „:field”.",
     "The fields are too long.": "Pola są zbyt długie.",
-    "No more than :count files": "Najwyżej :count plików"
+    "No more than :count files": "Najwyżej :count plików",
+    "Chats, files and everything you made stay here.": "Czaty, pliki i wszystko, co zrobiono, zostaną."
 }

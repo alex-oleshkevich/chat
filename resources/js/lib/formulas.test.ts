@@ -82,3 +82,22 @@ test('a formula stays blank until it can be counted', () => {
 
     expect([read('A', 1, 1), read('A', 1, 2)]).toEqual([2, null]);
 });
+
+test('a long chain of savings by month is counted at once', async () => {
+    const months: Cell[][] = [[100, '=A1']];
+    for (let month = 2; month <= 1000; month++) {
+        months.push([100, `=B${month - 1}+A${month}`]);
+    }
+    const started = performance.now();
+
+    const [sheet] = await count({ sheets: [{ name: 'A', rows: months }] });
+
+    expect(sheet[999][1]).toBe(100_000);
+    expect(performance.now() - started).toBeLessThan(1000);
+});
+
+test('cells that need one another say so', async () => {
+    const [sheet] = await count({ sheets: [{ name: 'A', rows: [['=B1', '=A1+1', '=A1']] }] });
+
+    expect(sheet[0]).toEqual(['↻', '↻', '↻']);
+});
