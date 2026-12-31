@@ -19,8 +19,10 @@ pub struct OldChat {
     /// The id it had there, so a second import does not repeat it.
     #[validate(required, max_length(100))]
     id: String,
+    /// A chat without a name arrives as nothing.
     #[validate(max_length(300))]
-    title: String,
+    #[serde(default)]
+    title: Option<String>,
     #[validate(required, max_items(5000))]
     messages: Vec<OldMessage>,
 }
@@ -70,7 +72,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let uid = str::ulid().to_string().to_lowercase();
     let client_id = format!("import:{from}:{}", chat.id);
-    let title: String = match chat.title.trim() {
+    let title: String = match chat.title.as_deref().unwrap_or_default().trim() {
         "" => from.to_owned(),
         title => title.chars().take(120).collect(),
     };

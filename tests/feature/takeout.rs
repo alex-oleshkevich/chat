@@ -113,3 +113,20 @@ async fn a_chat_that_came_halfway_is_brought_anew(app: Application) {
     let messages = settled(&app, &user, hits[0]["uid"].as_str().unwrap()).await;
     assert_eq!(messages.len(), 2);
 }
+
+#[laravel::test]
+async fn a_chat_without_a_name_is_brought(app: Application) {
+    let user = person("ann@example.com").await;
+    let mut chats = old_chats();
+    chats["chats"][0]["title"] = json!("");
+
+    let answer: Value = app
+        .post("/import")
+        .json(chats)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .json();
+
+    assert_eq!(answer["added"], 1);
+}
