@@ -75,7 +75,7 @@ pub async fn connect_model() -> i64 {
 
     db::query!(
         "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico, is_default, created_at)
-         VALUES ({provider}, 'test-model', 'Test model', 1000000, 5000000, 100000, 1250000, 1, 1) RETURNING id"
+         VALUES ({provider}, 'test-model', 'Test model', 1000000, 5000000, 100000, 1250000, true, 1) RETURNING id"
     )
     .insert_returning_id()
     .await
