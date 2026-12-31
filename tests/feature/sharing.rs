@@ -329,3 +329,23 @@ async fn the_owner_does_not_use_up_their_own_invitation(app: Application) {
     app.post(&link).acting_as(&guest).await.assert_redirect_to(&base);
     app.get(&base).acting_as(&guest).await.assert_ok();
 }
+
+#[laravel::test]
+async fn a_service_that_fails_once_stays_at_hand(_app: Application) {
+    let owner = person("ann@example.com").await;
+    let seat = Seat::of(&owner).await.unwrap();
+    let (owner_id, workspace_id) = (owner.id, seat.workspace_id);
+    db::query!(
+        "INSERT INTO connections (uid, workspace_id, user_id, name, url, icon, auth, status, created_at)
+         VALUES ('notes', {workspace_id}, {owner_id}, 'Notes', 'http://127.0.0.1:1/mcp', '', 'none', 'ok', 0)"
+    )
+    .insert()
+    .await
+    .unwrap();
+    let connection = connections::find(&owner, &seat, "notes").await.unwrap();
+
+    assert!(connections::enter(&connection).await.is_err());
+
+    let at_hand = connections::at_hand(&desk(&owner, &seat, false)).await.unwrap();
+    assert_eq!(at_hand.len(), 1);
+}
