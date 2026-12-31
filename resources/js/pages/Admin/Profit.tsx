@@ -149,7 +149,7 @@ export default function Profit({ profit }: ProfitProps) {
                             >
                                 <Link
                                     href={`/admin/accounts/${person.id}`}
-                                    className="font-medium hover:underline pointer-coarse:leading-10"
+                                    className="font-medium hover:underline pointer-coarse:min-w-10 pointer-coarse:leading-10"
                                 >
                                     {person.name}
                                 </Link>

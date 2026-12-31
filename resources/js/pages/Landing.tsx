@@ -397,7 +397,7 @@ function Comparison() {
                 </table>
             </div>
             <details className="mt-5 text-sm text-muted-foreground">
-                <summary className="w-fit cursor-pointer hover:text-foreground">
+                <summary className="w-fit cursor-pointer hover:text-foreground pointer-coarse:py-2.5">
                     {t('Checked on 26 December 2026 in the help pages of these services')}
                 </summary>
                 <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
