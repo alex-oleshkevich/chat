@@ -867,3 +867,31 @@ async fn a_new_chat_offers_ready_skills_to_a_newcomer(app: Application) {
         .has_count("own", 0)
         .has_count("ready", 4);
 }
+
+#[laravel::test]
+async fn the_stream_of_an_erased_chat_gives_nothing_of_the_next_one(app: Application) -> laravel::Result<()> {
+    let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_temporary(&app, &ann, "Passing thought").await;
+    settled(&app, &ann, &uid).await;
+
+    let stream = async { app.get(format!("/c/{uid}/events")).acting_as(&ann).await };
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        app.delete(format!("/c/{uid}")).acting_as(&ann).await.assert_status(204);
+        upkeep::forget_temporary().await.unwrap();
+        // It gets the number the erased chat had.
+        let next = start_chat(&app, &bob, "The words of Bob").await;
+        settled(&app, &bob, &next).await;
+    };
+    let (seen, ()) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(stream, meanwhile)
+    })
+    .await
+    .expect("the stream of an erased chat goes on");
+
+    let seen = seen.text();
+    assert!(seen.contains("event: gone"), "{seen}");
+    assert!(!seen.contains("words of Bob"), "{seen}");
+    Ok(())
+}

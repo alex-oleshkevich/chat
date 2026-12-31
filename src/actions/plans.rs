@@ -70,6 +70,8 @@ pub struct Rules {
 pub struct Standing {
     pub plan: Option<Plan>,
     pub subscription: Option<Subscription>,
+    /// The subscription Paddle has not ended yet, whether or not it still gives its plan.
+    pub in_paddle: Option<Subscription>,
     pub own_keys: bool,
     pub inside_nano: i64,
     /// Together with the money set aside for work that is still running.
@@ -93,6 +95,24 @@ impl Standing {
 
     pub fn percent(&self) -> i64 {
         percent(self.settled_nano, self.inside_nano)
+    }
+
+    /// Its renewal stayed unpaid past the grace time, yet Paddle may still take the money. A second one must not be
+    /// bought beside it.
+    pub fn lapsed(&self) -> Option<&Subscription> {
+        let now = now_ms();
+
+        self.in_paddle
+            .as_ref()
+            .filter(|subscription| self.plan.is_none() && !(subscription.ends && now >= subscription.period_end))
+    }
+
+    /// The Paddle subscription a person can still pay for or end.
+    pub fn paid(&self) -> Option<&Subscription> {
+        self.subscription
+            .as_ref()
+            .filter(|subscription| subscription.source == "paddle")
+            .or_else(|| self.lapsed())
     }
 }
 
@@ -139,6 +159,9 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
             .select_one_as()
             .await?;
     let own_keys = rules.own_keys_open && own_keys::any(user_id).await?;
+    let in_paddle = subscription
+        .clone()
+        .filter(|subscription| subscription.source == "paddle");
 
     let mut current = None;
     if let Some(mut subscription) = subscription {
@@ -198,6 +221,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         until: subscription.as_ref().map(|subscription| subscription.period_end),
         plan,
         subscription,
+        in_paddle,
         own_keys,
         inside_nano: inside + extra,
         spent_nano: spent + promised,

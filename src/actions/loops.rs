@@ -6,7 +6,7 @@ use laravel::{db, lang, str};
 use serde::Serialize;
 
 use crate::actions::answers::{self, Terms};
-use crate::actions::budgets::month_start_ms;
+use crate::actions::budgets::{self, month_start_ms};
 use crate::actions::cadence::Cadence;
 use crate::actions::chats;
 use crate::actions::files;
@@ -405,12 +405,14 @@ async fn answer(run_id: i64, shown: bool) -> laravel::Result<()> {
     if let Err(error) = begin(run_id, shown).await {
         tracing::info!(%error, run_id, "a loop run did not start");
         // Only a refusal speaks to the person; a fault inside stays in the log.
-        let reason = if error.status().is_client_error() {
+        let refused = error.status().is_client_error();
+        let reason = if refused {
             error.to_string()
         } else {
             lang::get!("Something went wrong on our side.").to_string()
         };
-        finish(run_id, "failed", &reason).await?;
+        // The faults of the service, its daily limit among them, never turn a task off.
+        finish(run_id, "failed", &reason, refused && reason != budgets::at_capacity()).await?;
     }
 
     Ok(())
@@ -636,8 +638,10 @@ async fn close_runs(of: Option<i64>) -> laravel::Result<()> {
         let id = run.id;
         lang::set_locale(&run.locale);
         match run.status.as_str() {
-            "done" if run.content.trim().trim_matches(['*', '`', '.']) == NOTHING_NEW => finish(id, "same", "").await?,
-            "done" | "truncated" => finish(id, "done", "").await?,
+            "done" if run.content.trim().trim_matches(['*', '`', '.']) == NOTHING_NEW => {
+                finish(id, "same", "", true).await?
+            }
+            "done" | "truncated" => finish(id, "done", "", true).await?,
             // The server was restarted in the middle of the answer.
             "interrupted" if !run.retried => {
                 let cut = run.message_id;
@@ -655,8 +659,14 @@ async fn close_runs(of: Option<i64>) -> laravel::Result<()> {
             "stopped" => {
                 close(id, "failed", &lang::get!("Stopped by hand."), false).await?;
             }
-            _ => {
+            status => {
                 let code = run.error_code.unwrap_or_default();
+                // A provider that fails, limits us or refuses our key says nothing about the task.
+                let ours = status == "interrupted"
+                    || matches!(
+                        code.as_str(),
+                        "provider_down" | "rate_limited" | "no_credit" | "key_rejected" | "model_missing"
+                    );
                 let reason = match code.as_str() {
                     "refused" => lang::get!("The model declined to answer this."),
                     "used_up" => lang::get!("This answer took all it may spend, so it stopped here."),
@@ -666,7 +676,7 @@ async fn close_runs(of: Option<i64>) -> laravel::Result<()> {
                         .unwrap_or_else(|| lang::get!("The model returned nothing.")),
                     _ => lang::get!("The model does not respond. Try again or choose another one."),
                 };
-                finish(id, "failed", &reason).await?;
+                finish(id, "failed", &reason, !ours).await?;
             }
         }
     }
@@ -795,8 +805,8 @@ async fn say_nothing_changed(chat_id: i64, message_id: i64) -> laravel::Result<(
     chats::publish_message(chat_id, message_id).await
 }
 
-async fn finish(run_id: i64, status: &str, reason: &str) -> laravel::Result<()> {
-    let Some((run, stopped)) = close(run_id, status, reason, true).await? else {
+async fn finish(run_id: i64, status: &str, reason: &str, counted: bool) -> laravel::Result<()> {
+    let Some((run, stopped)) = close(run_id, status, reason, counted).await? else {
         return Ok(());
     };
     if run.rehearsal || run.gone {

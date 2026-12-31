@@ -2,10 +2,14 @@ use laravel::db;
 use laravel::http::UploadedFile;
 use laravel::prelude::*;
 use laravel::{lang, storage};
+use tokio::sync::Semaphore;
 
 use crate::actions::files::{self, FileCard, FileKind, Origin};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+
+/// A file is held in memory while it is read, so only so many megabytes are at once and the rest wait on the disk.
+static HELD_MEGABYTES: Semaphore = Semaphore::const_new(64);
 
 const POLICY: &str = "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'";
 
@@ -48,7 +52,10 @@ pub async fn store(
         form.file.client_name().to_owned(),
         form.file.content_type().map(ToString::to_string),
     );
-    let bytes = form.file.bytes().await?.to_vec();
+    let _held = HELD_MEGABYTES
+        .acquire_many(u32::try_from(form.file.size().div_ceil(1024 * 1024))?)
+        .await?;
+    let bytes = form.file.bytes().await?;
     if bytes.is_empty() {
         laravel::abort!(422, "{}", lang::get!("The file is empty."));
     }

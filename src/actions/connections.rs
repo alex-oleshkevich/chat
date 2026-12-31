@@ -601,7 +601,11 @@ pub async fn enter(connection: &Connection) -> laravel::Result<Client> {
 }
 
 async fn out_of_reach(connection: &Connection, trouble: &Trouble) -> laravel::Result<laravel::Error> {
-    note_trouble(connection, trouble).await?;
+    // A refused access stays refused until the person signs in. A failure that passes, such as a limit or a timeout,
+    // must not take the service away until somebody presses "Check".
+    if matches!(trouble, Trouble::Login(_)) {
+        note_trouble(connection, trouble).await?;
+    }
     let words = match trouble {
         Trouble::Login(_) => lang::get!(
             "Sign in to :name again: the service no longer accepts the saved access.",

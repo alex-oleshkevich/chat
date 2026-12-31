@@ -99,6 +99,8 @@ pub fn routes(route: &mut Router) {
             route
                 .post("/files", files::store)
                 .middleware(LimitUploads::megabytes(55))
+                // The time counts while the file comes: 50 MB at 1 Mbit a second take seven minutes.
+                .middleware(Timeout::after(10.minutes()))
                 .middleware(Throttle::per_minute(120).bucket("uploads"));
             route.get("/files/{uid}", files::show);
             route.patch("/files/{uid}", files::update);

@@ -164,11 +164,15 @@ pub async fn store(
 
         read
     } else {
-        storage::put(&path(&uid), bytes.clone()).await?;
+        // The bytes go to the reader and come back, as a copy of them would take as much memory again.
         let label = name.clone();
-        spawn_blocking(move || std::panic::catch_unwind(|| read(kind, &label, &bytes)))
-            .await?
-            .unwrap_or_default()
+        let (read, bytes) = spawn_blocking(move || {
+            let read = std::panic::catch_unwind(|| read(kind, &label, &bytes)).unwrap_or_default();
+            (read, bytes)
+        })
+        .await?;
+        storage::put(&path(&uid), bytes).await?;
+        read
     };
     let (width, height) = read.size.unzip();
     let (text, note, now) = (read.text.map(|text| text.replace('\0', "")), read.note, now_ms());

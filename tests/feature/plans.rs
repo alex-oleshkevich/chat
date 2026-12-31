@@ -825,3 +825,53 @@ async fn only_closing_an_account_removes_its_computer(_app: Application) -> lara
     api.assert_sent_count(1);
     Ok(())
 }
+
+#[laravel::test]
+async fn a_plan_that_stopped_for_lack_of_payment_is_not_bought_twice(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &renewed(&user, "pri_plus", "past_due", 1, (-40, -10))).await;
+    assert_eq!(plan_of(&user).await, None);
+
+    app.get("/plans")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/settings/plan");
+    app.get("/settings/plan")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("paid", true)
+        .equals("lapsed", true);
+
+    let mut canceled = renewed(&user, "pri_plus", "canceled", 2, (-40, -10))["data"].clone();
+    canceled["updated_at"] = json!(text_of(3));
+    let api = client::fake().with(
+        "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
+        json!({ "data": canceled }),
+    );
+    app.post("/plan/end").acting_as(&user).await.assert_redirect();
+    api.assert_sent(|request| request.data()["effective_from"] == "immediately");
+    app.get("/plans").acting_as(&user).await.assert_ok();
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_subscriber_on_the_old_price_of_a_plan_keeps_it(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 1, (-32, -2))).await;
+    db::query!("UPDATE plans SET paddle_price = 'pri_plus_new' WHERE name = 'Plus'")
+        .update()
+        .await?;
+
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 2, (-2, 28)))
+        .await
+        .assert_no_content();
+
+    let standing = plans::standing(user.id).await?;
+    assert_eq!(standing.plan.map(|plan| plan.name).as_deref(), Some("Plus"));
+    assert_eq!(standing.until, Some(ms_of(28)));
+    Ok(())
+}

@@ -34,8 +34,11 @@ export function calculator(book: Book, functions: Functions | undefined) {
     const parsers: FormulaParser[] = [];
     let depth = 0;
 
+    const rowsOf = (sheet: string) => book.sheets.find((item) => item.name === sheet)?.rows;
+    const at = (sheet: string, row: number, col: number) => rowsOf(sheet)?.[row - 1]?.[col - 1] ?? null;
+
     function read(sheet: string, row: number, column: number): Cell | Error {
-        const cell = book.sheets.find((item) => item.name === sheet)?.rows[row - 1]?.[column - 1] ?? null;
+        const cell = at(sheet, row, column);
         if (!isFormula(cell)) {
             return cell;
         }
@@ -43,26 +46,86 @@ export function calculator(book: Book, functions: Functions | undefined) {
         if (!functions) {
             return null;
         }
-        const key = `${sheet}!${row}:${column}`;
+        const key = keyOf({ sheet, row, col: column });
         if (!done.has(key)) {
-            done.set(key, new functions.FormulaError('↻'));
-            const parser = (parsers[depth] ??= functions.parserFor({ onCell, onRange }));
-            depth++;
-            try {
-                done.set(key, parser.parse(cell.slice(1), { sheet, row, col: column }) as Cell | Error);
-            } catch (error) {
-                done.set(key, error instanceof Error ? error : new functions.FormulaError('#ERROR!'));
-            }
-            depth--;
+            settle({ sheet, row, col: column }, functions);
         }
 
         return done.get(key) ?? null;
     }
 
+    const keyOf = ({ sheet, row, col }: Position) => `${sheet}!${row}:${col}`;
+
+    /**
+     * Counts a cell after those it names, on a stack of its own: one formula calling the next would end the stack of the
+     * browser after a few hundred cells, and each depth costs a parser.
+     */
+    function settle(first: Position, functions: Functions) {
+        const waiting = [first];
+        const opened = new Set<string>();
+        for (let next = waiting.at(-1); next; next = waiting.at(-1)) {
+            const key = keyOf(next);
+            if (opened.delete(key)) {
+                waiting.pop();
+                evaluate(next, functions);
+            } else if (done.has(key)) {
+                waiting.pop();
+            } else {
+                opened.add(key);
+                // Until it is counted, so a cell that needs itself shows it.
+                done.set(key, new functions.FormulaError('↻'));
+                for (const cell of named(next, functions)) {
+                    if (!done.has(keyOf(cell))) {
+                        waiting.push(cell);
+                    }
+                }
+            }
+        }
+    }
+
+    function named(position: Position, functions: Functions) {
+        const formula = String(at(position.sheet, position.row, position.col)).slice(1);
+        const cells: Position[] = [];
+        const add = (sheet: string, row: number, col: number) => {
+            if (isFormula(at(sheet, row, col))) {
+                cells.push({ sheet, row, col });
+            }
+        };
+        for (const reference of functions.referencesOf(formula, position)) {
+            if ('from' in reference) {
+                const { sheet, from, to } = reference;
+                for (let row = from.row; row <= Math.min(to.row, rowsOf(sheet)?.length ?? 0); row++) {
+                    for (let col = from.col; col <= Math.min(to.col, 200); col++) {
+                        add(sheet, row, col);
+                    }
+                }
+            } else {
+                add(reference.sheet, reference.row, reference.col);
+            }
+        }
+
+        // The last is counted first, and a column that adds up its own upper part is read from the top.
+        return cells.reverse();
+    }
+
+    function evaluate(position: Position, functions: Functions) {
+        const { sheet, row, col } = position;
+        const key = keyOf(position);
+        const parser = (parsers[depth] ??= functions.parserFor({ onCell, onRange }));
+        depth++;
+        try {
+            const formula = String(at(sheet, row, col)).slice(1);
+            done.set(key, parser.parse(formula, { sheet, row, col }) as Cell | Error);
+        } catch (error) {
+            done.set(key, error instanceof Error ? error : new functions.FormulaError('#ERROR!'));
+        }
+        depth--;
+    }
+
     const onCell = ({ sheet, row, col }: Position) => read(sheet, row, col);
 
     function onRange({ sheet, from, to }: { sheet: string; from: Position; to: Position }) {
-        const rows = book.sheets.find((item) => item.name === sheet)?.rows.length ?? 0;
+        const rows = rowsOf(sheet)?.length ?? 0;
         const values: (Cell | Error)[][] = [];
         for (let row = from.row; row <= Math.min(to.row, rows); row++) {
             values.push([]);

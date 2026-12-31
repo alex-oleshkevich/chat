@@ -312,6 +312,13 @@ pub async fn show(_: Authenticated<User>, Params(token): Params<String>) -> lara
 pub async fn accept(user: Authenticated<User>, Params(token): Params<String>) -> laravel::Result<Redirect> {
     let open = find_open(&token).await?.or_abort(404)?;
     let user_id = user.id;
+    // The owner comes to their own chat, and the link stays for the person it was made for.
+    let seat = Seat::of(&user).await?;
+    match chats::find(&user, &seat, &open.uid).await {
+        Ok(chat) if chat.role == "owner" => return Ok(Redirect::to(format!("/c/{}", open.uid))),
+        Err(error) if error.status() != StatusCode::NOT_FOUND => return Err(error),
+        _ => {}
+    }
 
     turn::write(async |_| {
         let taken = db::query!("DELETE FROM chat_invites WHERE token = {token}")

@@ -1,4 +1,4 @@
-import { send } from '@/lib/http';
+import { RefusedError, send } from '@/lib/http';
 
 interface OldMessage {
     asked: boolean;
@@ -51,6 +51,10 @@ const MOST_CHATS = 100;
 const MOST_LETTERS = 2_000_000;
 const LONGEST_TEXT = 400_000;
 const MOST_MESSAGES = 5000;
+
+/** The server takes a number of portions a minute, so a long history waits for the next minute. */
+const PAUSE_MS = 10_000;
+const MOST_PAUSES = 12;
 
 const END_OF_ZIP = 0x06054b50;
 const ZIP_ENTRY = 0x02014b50;
@@ -163,6 +167,19 @@ export async function read(file: File): Promise<Found | null> {
     }
 }
 
+async function portion(found: Found) {
+    for (let pauses = 0; ; pauses++) {
+        try {
+            return await send<{ added: number }>('POST', '/import', found);
+        } catch (error) {
+            if (!(error instanceof RefusedError && error.status === 429 && pauses < MOST_PAUSES)) {
+                throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
+        }
+    }
+}
+
 /** Sends the chats in portions and tells how many are done. Gives the number of new ones. */
 export async function bring({ from, chats }: Found, onProgress: (done: number) => void) {
     let added = 0;
@@ -172,7 +189,7 @@ export async function bring({ from, chats }: Found, onProgress: (done: number) =
             letters += chats[end].messages.reduce((sum, { text }) => sum + text.length, 0);
             end++;
         } while (end < chats.length && end - start < MOST_CHATS && letters < MOST_LETTERS);
-        const result = await send<{ added: number }>('POST', '/import', { from, chats: chats.slice(start, end) });
+        const result = await portion({ from, chats: chats.slice(start, end) });
         added += result.added;
         onProgress(end);
         start = end;
