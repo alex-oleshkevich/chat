@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author};
 use crate::actions::brands::Brand;
-use crate::actions::exports;
+use crate::actions::{exports, plans};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
@@ -228,6 +228,7 @@ pub async fn store(
         exports::read_sheets(&form.content)?;
     }
     let content = artifacts::undressed(form.content, &found).await?;
+    plans::check_space(user.id, i64::try_from(content.len())?).await?;
     let author = Author {
         name: &user.name,
         message_id: None,

@@ -897,6 +897,7 @@ async fn edit_artifact(
         name: &agent.model_name,
         message_id: Some(desk.answer_id),
     };
+    plans::check_space(desk.user.id, i64::try_from(text.len())?).await?;
     let number = artifacts::save(&found, &text, &note, author).await?;
 
     Ok(json!({ "artifact": found.uid, "version": number, "shown_to_person": true }))

@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::{db, str};
 
+use crate::actions::plans;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
@@ -39,6 +40,13 @@ pub struct Import {
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<Import>) -> laravel::Result<Json<serde_json::Value>> {
     let seat = Seat::of(&user).await?;
     let mut added = 0;
+    let letters: usize = form
+        .chats
+        .iter()
+        .flat_map(|chat| &chat.messages)
+        .map(|message| message.text.len())
+        .sum();
+    plans::check_space(user.id, i64::try_from(letters)?).await?;
 
     let folder_id = folder(&user, &seat, &form.from).await?;
     for chat in &form.chats {

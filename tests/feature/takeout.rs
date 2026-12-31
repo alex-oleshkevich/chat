@@ -130,3 +130,28 @@ async fn a_chat_without_a_name_is_brought(app: Application) {
 
     assert_eq!(answer["added"], 1);
 }
+
+#[laravel::test]
+async fn a_full_quota_takes_no_import_and_no_new_version(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "make a page").await;
+    settled(&app, &user, &uid).await;
+    let artifact = db::query!("SELECT uid FROM artifacts")
+        .scalar::<String>()
+        .await?
+        .unwrap();
+    db::query!("UPDATE platform SET trial_files_bytes = 0").update().await?;
+
+    app.post("/import")
+        .acting_as(&user)
+        .json(old_chats())
+        .await
+        .assert_status(402);
+    app.post(format!("/artifacts/{artifact}/versions"))
+        .acting_as(&user)
+        .json(json!({ "content": "<h1>Mugs</h1>" }))
+        .await
+        .assert_status(402);
+    Ok(())
+}
