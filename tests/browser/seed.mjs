@@ -33,8 +33,8 @@ for (const [purpose, name, price] of [['Voice', 'Fake Voice', '1000 letters, $']
     await office.getByRole('button', { name: 'Add', exact: true }).click();
     await office.getByRole('dialog').waitFor({ state: 'hidden' });
 }
-await office.getByRole('combobox', { name: 'Internet search', exact: true }).click();
+await office.getByRole('button', { name: 'Internet search: not chosen', exact: true }).click();
 await office.getByRole('option', { name: 'Fake Small' }).click();
-await office.waitForTimeout(1500);
+await office.getByRole('button', { name: 'Internet search: Fake Small', exact: true }).waitFor();
 await browser.close();
 console.log('seeded');
