@@ -28,6 +28,8 @@ use crate::support::{connect_model, counted, free_model, person, settled, start_
 
 const DATABASE: &str = "chat_races";
 const TIMES: i64 = 20;
+/// The two applications stand for one site, so they have one key.
+const KEY: &str = "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 
 /// The tests share one database, and each begins with an empty one.
 static ALONE: Mutex<()> = Mutex::const_new(());
@@ -41,6 +43,8 @@ fn application(url: &str) -> Arc<Application> {
         app::configure()
             .with_envs([
                 ("APP_ENV", "testing"),
+                ("APP_DEBUG", "true"),
+                ("APP_KEY", KEY),
                 ("BROADCAST_CONNECTION", "discard"),
                 ("CACHE_STORE", "memory"),
                 ("DB_CONNECTION", "postgres"),
@@ -917,15 +921,15 @@ async fn an_answer_outlives_a_lock_held_longer_than_it_may_wait() -> laravel::Re
 #[tokio::test]
 async fn nothing_waits_for_each_other_forever() -> laravel::Result<()> {
     let races = Races::new().await?;
-    let (user, seat, task) = races
+    let (user, seat) = races
         .first(async || {
             let user = person("ann@example.com").await;
             connect_model().await;
             enough_money().await?;
             let seat = Seat::of(&user).await?;
-            let task = plan(&user, &seat, true).await?;
+            plan(&user, &seat, true).await?;
 
-            Ok::<_, laravel::Error>((user, seat, task))
+            Ok::<_, laravel::Error>((user, seat))
         })
         .await?;
 
@@ -965,7 +969,7 @@ async fn nothing_waits_for_each_other_forever() -> laravel::Result<()> {
                     ticked.unwrap();
                     closed.unwrap();
 
-                    app.get(format!("/loops/{}", task.uid)).acting_as(&user).await
+                    app.get(format!("/c/{}/messages", uids[0])).acting_as(&user).await
                 }
             })
             .await;

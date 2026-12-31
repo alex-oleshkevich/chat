@@ -70,7 +70,7 @@ just deploy
 just admin you@example.com You
 ```
 
-`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git.
+`just deploy` builds here, packs the image on the server and rolls it out with [Uncloud](https://uncloud.run), then pushes the released commit to `master` on GitHub. Settings come from `.env.production`, which is not in git. It refuses to start when the branch lacks the newest `master` or `DATABASE_URL` is not a Postgres address.
 
 The Firebase key that sends notices to phones is in git, encrypted with [sops](https://github.com/getsops/sops) and [age](https://github.com/FiloSottile/age): `.secrets/firebase-service-account.json`. `just deploy` opens it itself; any other `uc deploy` goes through `just with-secrets`. The machine needs a private key named in `.sops.yaml`: the one of the deploy in `~/.config/chat/age-deploy.txt`, or your own in `SOPS_AGE_KEY_FILE`.
 
