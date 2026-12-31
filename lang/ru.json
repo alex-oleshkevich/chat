@@ -1515,7 +1515,7 @@
     "There is news for you.": "Для вас есть новости.",
     "There is no connector at this address. Check it with the service.": "По этому адресу нечего подключить. Проверьте его в справке сервиса.",
     "There is no model list at this address. It usually ends with /v1.": "По этому адресу нет списка моделей. Обычно он заканчивается на /v1.",
-    "There is no room left for files. Delete some or choose a larger plan.": "Для файлов больше нет места. Удалите лишние или выберите тариф больше.",
+    "There is no room left for files. Deleted files keep their room for 30 days. A larger plan has more.": "Для файлов больше нет места. Удалённые файлы занимают место ещё 30 дней. На тарифе побольше места больше.",
     "There is no such site.": "Такого сайта нет.",
     "There is not enough left to ask all these models. Choose fewer or lighter ones.": "Остатка не хватит на все эти модели. Выберите меньше моделей или модели полегче.",
     "These credentials do not match our records.": "Почта или пароль не подходят.",

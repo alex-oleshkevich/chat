@@ -122,16 +122,24 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
             .await?;
     }
 
-    let made: Vec<Artifact> = db::query!(
-        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, true AS mine,
-           v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+    let made: Vec<(i64, i64)> = db::query!(
+        "SELECT a.id, v.number FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL
            AND coalesce(a.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY a.id, v.number DESC"
     )
     .select_as()
     .await?;
     let mut newest = None;
-    for artifact in made {
+    for (id, number) in made {
+        // Their texts may take more memory than the server has, so only one is held at a time.
+        let artifact: Option<Artifact> = db::query!(
+            "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, true AS mine,
+               v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+             WHERE a.id = {id} AND v.number = {number}"
+        )
+        .select_one_as()
+        .await?;
+        let Some(artifact) = artifact else { continue };
         let (bytes, ending) = exports::artifact(&artifact, "").await?;
         if newest.replace(artifact.id) == Some(artifact.id) {
             let name = format!("{} v{}", artifact.title, artifact.number);

@@ -40,10 +40,25 @@ pub async fn register(profile: &Profile) -> laravel::Result<User> {
         .await?;
 
         update!(user { workspace_id }).await?;
+        db::query!(
+            "UPDATE users SET trial_used = true WHERE id = {user_id}
+               AND EXISTS (SELECT 1 FROM closed_emails WHERE hash = sha256(convert_to(lower(users.email), 'UTF8')))"
+        )
+        .update()
+        .await?;
 
         Ok(user)
     })
     .await
+}
+
+/// The person had an account before and closed it.
+pub async fn has_used_trial(user_id: i64) -> laravel::Result<bool> {
+    let used = db::query!("SELECT trial_used FROM users WHERE id = {user_id}")
+        .scalar::<bool>()
+        .await?;
+
+    Ok(used.unwrap_or(false))
 }
 
 /// The account of this person. A new one is made only while signing up is open.
@@ -91,6 +106,11 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
             db::query!(
                 "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = false, status = 'login'
                  WHERE user_id = {user_id}"
+            ),
+            // A new account with this address gets no second trial.
+            db::query!(
+                "INSERT INTO closed_emails (hash) SELECT sha256(convert_to(lower(email), 'UTF8')) FROM users WHERE id = {user_id}
+                 ON CONFLICT DO NOTHING"
             ),
             // The address may later belong to somebody else, who must not get this account with it.
             db::query!("UPDATE users SET computer_closed = true, email = {gone} WHERE id = {user_id}"),

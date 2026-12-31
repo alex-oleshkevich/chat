@@ -355,6 +355,7 @@ pub async fn destroy(
         .delete()
         .await?;
     notices::forget(&format!("/c/{uid}")).await?;
+    live.wake(chat_id);
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -419,11 +420,11 @@ pub async fn events(
                 return Ok(());
             }
             changes.borrow_and_update();
-            // Access may be taken away, and the number of an erased chat is given to a new one. Its uid never is.
+            // Access may be taken away, and the chat may be deleted.
             match chats::find(&user, &seat, &uid).await {
-                Ok(chat) if chat.id == chat_id => {}
+                Ok(_) => {}
                 Err(error) if error.status() != StatusCode::NOT_FOUND => return Err(error),
-                _ => {
+                Err(_) => {
                     sender.send(sse::Event::new("gone", "")).await?;
                     return Ok(());
                 }

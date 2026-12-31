@@ -279,7 +279,9 @@ async fn find_open(token: &str) -> laravel::Result<Option<Open>> {
 
     db::query!(
         "SELECT i.chat_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
-         JOIN users u ON u.id = c.user_id WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
+         JOIN users u ON u.id = c.user_id
+         JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
+         WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
     )
     .select_one()
     .await?

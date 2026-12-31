@@ -387,8 +387,8 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
                row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
              FROM chats c LEFT JOIN mains u ON u.chat_id = c.id
              WHERE c.kind = 'chat' AND NOT c.temporary AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
-               AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-                 OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))))
+               AND c.id IN (SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+                 UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id} AND NOT {trashed}))
          SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests, forked, by_task,
            (SELECT o.uid FROM chats o WHERE o.id = main_id) AS under
          FROM shown
@@ -693,15 +693,6 @@ pub async fn attach(user: &User, chat_id: i64, message_id: i64, uids: &[String])
     Ok(())
 }
 
-pub async fn may_enter(chat_id: i64, user_id: i64) -> laravel::Result<bool> {
-    let found =
-        db::query!("SELECT EXISTS (SELECT 1 FROM chat_access WHERE chat_id = {chat_id} AND user_id = {user_id})")
-            .scalar::<bool>()
-            .await?;
-
-    Ok(found.unwrap_or(false))
-}
-
 /// More than one person is in the chat.
 pub async fn is_room(chat_id: i64) -> laravel::Result<bool> {
     let found = db::query!("SELECT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = {chat_id})")
@@ -836,22 +827,26 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
              'HighlightAll=true, StartSel=' || chr(2) || ', StopSel=' || chr(3)) AS title,
            NULL::bigint AS message_id, '' AS snippet, c.updated_at, 0 AS more
          FROM chats c
-         WHERE to_tsvector('words', translate(c.title, '@./-_', '     ')) @@ to_tsquery('words', {words}) AND c.deleted_at IS NULL AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-             OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
+         WHERE to_tsvector('words', translate(c.title, '@./-_', '     ')) @@ to_tsquery('words', {words}) AND c.deleted_at IS NULL
+           AND c.id IN (SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+               UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id})
            AND c.kind = 'chat' AND NOT c.temporary
          ORDER BY c.updated_at DESC LIMIT 8"
     )
     .select_as()
     .await?;
 
+    // `OFFSET 0` keeps the match behind the person's own chats: a common word stands in the messages of everybody.
     let messages: Vec<Hit> = db::query!(
-        "WITH found AS MATERIALIZED (
+        "WITH mine AS MATERIALIZED (
+           SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+           UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id}
+         ), found AS MATERIALIZED (
            SELECT m.id, m.chat_id, coalesce(m.copied_from, m.id) AS original,
              -ts_rank(s.tsv, to_tsquery('words', {words}), 1) AS place
-           FROM message_search s JOIN messages m ON m.id = s.message_id JOIN chats c ON c.id = m.chat_id
-           WHERE s.tsv @@ to_tsquery('words', {words}) AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-               OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
-             AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
+           FROM mine JOIN chats c ON c.id = mine.id JOIN messages m ON m.chat_id = c.id
+             CROSS JOIN LATERAL (SELECT tsv FROM message_search WHERE message_id = m.id OFFSET 0) AS s
+           WHERE s.tsv @@ to_tsquery('words', {words}) AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
          ), once AS (
            SELECT *, row_number() OVER (PARTITION BY original ORDER BY id) AS twin FROM found
          ), best AS (

@@ -216,6 +216,13 @@ pub async fn ask(
                 .await?;
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
+            } else if let Some(old) = replaces {
+                db::query!(
+                    "INSERT INTO message_skills (message_id, skill_id, number)
+                     SELECT {question_id}, skill_id, number FROM message_skills WHERE message_id = {old}"
+                )
+                .insert()
+                .await?;
             }
             if !calls_ai {
                 chats::set_head(chat_id, question_id).await?;

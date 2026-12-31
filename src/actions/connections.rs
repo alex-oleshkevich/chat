@@ -274,6 +274,7 @@ fn given_name(client: &Client) -> Option<String> {
             .clone()
             .unwrap_or_else(|| about.name.clone())
             .chars()
+            .filter(|letter| *letter != '\0')
             .take(60)
             .collect(),
     )
@@ -349,7 +350,7 @@ async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
 
     turn::write(async |_| {
         let mut names = Vec::new();
-        for tool in listed.iter().take(300) {
+        for tool in listed.iter().filter(|tool| !tool.name.contains('\0')).take(300) {
             let hints = tool.annotations.clone().unwrap_or_default();
             let reads_only = hints.read_only_hint.unwrap_or(false);
             let destroys = !reads_only && hints.destructive_hint.unwrap_or(false);
@@ -361,7 +362,7 @@ async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
             let screen = ui["ui"]["resourceUri"]
                 .as_str()
                 .or(ui["ui/resourceUri"].as_str())
-                .filter(|uri| uri.starts_with("ui://"));
+                .filter(|uri| uri.starts_with("ui://") && !uri.contains('\0'));
             let for_model = ui["ui"]["visibility"]
                 .as_array()
                 .is_none_or(|places| places.iter().any(|place| place == "model"));
@@ -762,6 +763,7 @@ async fn keep_screen(
         })
         .or_abort(422)?;
     laravel::abort_if(html.len() > SCREEN_BYTES, 413)?;
+    let html = html.replace('\0', "");
     let meta = meta
         .map(|meta| Value::Object(meta.0)["ui"].clone())
         .unwrap_or(json!(null))

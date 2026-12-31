@@ -5,8 +5,10 @@ use laravel::{lang, storage};
 use tokio::sync::Semaphore;
 
 use crate::actions::files::{self, FileCard, FileKind, Origin};
+use crate::actions::plans;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// A file is held in memory while it is read, so only so many megabytes are at once and the rest wait on the disk.
 static HELD_MEGABYTES: Semaphore = Semaphore::const_new(64);
@@ -141,13 +143,18 @@ pub async fn destroy(user: Authenticated<User>, Params(uid): Params<String>) -> 
 pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> laravel::Result<StatusCode> {
     let user_id = user.id;
 
-    let restored = db::query!(
-        "UPDATE files SET deleted_at = NULL WHERE uid = {uid} AND user_id = {user_id}
-           AND workspace_id IN (SELECT workspace_id FROM members WHERE user_id = {user_id} AND disabled_at IS NULL)"
-    )
-    .update()
+    turn::write(async |_| {
+        let restored = db::query!(
+            "UPDATE files SET deleted_at = NULL WHERE uid = {uid} AND user_id = {user_id}
+               AND workspace_id IN (SELECT workspace_id FROM members WHERE user_id = {user_id} AND disabled_at IS NULL)"
+        )
+        .update()
+        .await?;
+        laravel::abort_if(restored == 0, 404)?;
+
+        plans::check_space(user_id, 0).await
+    })
     .await?;
-    laravel::abort_if(restored == 0, 404)?;
 
     Ok(StatusCode::NO_CONTENT)
 }

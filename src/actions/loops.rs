@@ -13,6 +13,7 @@ use crate::actions::files;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::plans;
 use crate::actions::skills::{self, Field, FieldKind};
+use crate::config::loops::Loops;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -309,11 +310,23 @@ pub async fn tick() -> laravel::Result<()> {
     Ok(())
 }
 
+/// A run that waits for a decision of its person takes nothing from the server.
+async fn at_work() -> laravel::Result<i64> {
+    let runs = db::query!(
+        "SELECT count(*) FROM loop_runs r WHERE r.status = 'running'
+           AND NOT EXISTS (SELECT 1 FROM message_steps s WHERE s.message_id = r.message_id AND s.status = 'asking')"
+    )
+    .scalar::<i64>()
+    .await?;
+
+    Ok(runs.unwrap_or(0))
+}
+
 // A run is written down before it starts, so a restart finds it, and its time is unique, so it never starts twice.
 async fn claim_due() -> laravel::Result<()> {
-    let now = now_ms();
+    let (now, at_once) = (now_ms(), Loops::current().at_once);
     let due: Vec<Loop> = db::query!(
-        "SELECT * FROM loops WHERE state = 'on' AND deleted_at IS NULL AND next_at <= {now} ORDER BY next_at LIMIT 20"
+        "SELECT * FROM loops WHERE state = 'on' AND deleted_at IS NULL AND next_at <= {now} ORDER BY next_at LIMIT {at_once}"
     )
     .select_as()
     .await?;
@@ -322,6 +335,9 @@ async fn claim_due() -> laravel::Result<()> {
         let next = next_after(&item.cadence, &item.timezone, now).ok();
         let (id, due_at) = (item.id, item.next_at);
         let run_id = turn::write(async |_| {
+            if at_work().await? >= at_once {
+                return Ok(None);
+            }
             let moved = db::query!("UPDATE loops SET next_at = {next} WHERE id = {id} AND next_at = {due_at}")
                 .update()
                 .await?;

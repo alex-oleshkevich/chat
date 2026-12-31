@@ -10,6 +10,7 @@ use serde_json::json;
 
 use crate::actions::brands;
 use crate::actions::files::{self, StoredFile};
+use crate::actions::plans;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::turn;
@@ -200,7 +201,7 @@ pub async fn create(
         .insert()
         .await?;
 
-        Ok(())
+        plans::check_space(user_id, 0).await
     })
     .await?;
 
@@ -234,6 +235,7 @@ pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
         "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, false AS starred, NULL AS chat_uid, NULL AS token, false AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          JOIN users u ON u.id = a.user_id AND u.blocked_at IS NULL
+         JOIN members m ON m.workspace_id = a.workspace_id AND m.user_id = a.user_id AND m.disabled_at IS NULL
          WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
     )
     .select_one_as()
@@ -245,6 +247,7 @@ pub async fn version(uid: &str, number: i64) -> laravel::Result<Artifact> {
     db::query!(
         "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, false AS starred, NULL AS chat_uid, NULL AS token, false AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         JOIN members m ON m.workspace_id = a.workspace_id AND m.user_id = a.user_id AND m.disabled_at IS NULL
          WHERE a.uid = {uid} AND v.number = {number} AND a.deleted_at IS NULL"
     )
     .select_one_as()
@@ -299,9 +302,11 @@ pub async fn save(artifact: &Artifact, content: &str, note: &str, author: Author
         )
         .insert()
         .await?;
-        db::query!("UPDATE artifacts SET updated_at = {now} WHERE id = {id}")
-            .update()
-            .await?;
+        let owner_id = db::query!("UPDATE artifacts SET updated_at = {now} WHERE id = {id} RETURNING user_id")
+            .scalar::<i64>()
+            .await?
+            .or_abort(404)?;
+        plans::check_space(owner_id, 0).await?;
 
         Ok(number)
     })

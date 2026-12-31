@@ -84,8 +84,12 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
 async fn forget_some(slug: &str) -> laravel::Result<bool> {
     turn::write(async |_| {
         let old: Vec<(Option<i64>, Option<i64>)> = db::query!(
-            "SELECT DISTINCT s.message_id, s.file_id FROM meanings s LEFT JOIN messages m ON m.id = s.message_id
-             WHERE (s.model < {slug} OR s.model > {slug}) AND m.status IS DISTINCT FROM 'streaming' LIMIT {FORGET_AT_ONCE}"
+            "SELECT DISTINCT message_id, file_id FROM (
+               (SELECT s.message_id, s.file_id FROM meanings s LEFT JOIN messages m ON m.id = s.message_id
+                WHERE s.model < {slug} AND m.status IS DISTINCT FROM 'streaming' ORDER BY s.model LIMIT {FORGET_AT_ONCE})
+               UNION ALL
+               (SELECT s.message_id, s.file_id FROM meanings s LEFT JOIN messages m ON m.id = s.message_id
+                WHERE s.model > {slug} AND m.status IS DISTINCT FROM 'streaming' ORDER BY s.model LIMIT {FORGET_AT_ONCE}))"
         )
         .select_as()
         .await?;
@@ -110,7 +114,7 @@ async fn forget_some(slug: &str) -> laravel::Result<bool> {
 /// People whose plan is used up, as a JSON list. Nothing is spent on them, and their texts wait until the plan is there again.
 async fn over() -> laravel::Result<String> {
     let owners: Vec<i64> = db::query!(
-        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE NOT m.understood AND m.copied_from IS NULL
+        "SELECT user_id FROM chats WHERE id = ANY (ARRAY(SELECT DISTINCT chat_id FROM messages WHERE NOT understood AND copied_from IS NULL))
          UNION SELECT user_id FROM files WHERE NOT understood"
     )
     .select_as()

@@ -7,7 +7,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::notices::{self, Kind, Notice};
-use crate::actions::{charges, own_keys};
+use crate::actions::{accounts, charges, own_keys};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 
@@ -159,6 +159,10 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
             .select_one_as()
             .await?;
     let own_keys = rules.own_keys_open && own_keys::any(user_id).await?;
+    let trial_nano = match accounts::has_used_trial(user_id).await? {
+        true => 0,
+        false => rules.trial_nano,
+    };
     let in_paddle = subscription
         .clone()
         .filter(|subscription| subscription.source == "paddle");
@@ -209,11 +213,11 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
     let (inside, files_bytes, loops) = match &current {
         Some((plan, subscription)) => (plan.inside_nano + subscription.shift_nano, plan.files_bytes, plan.loops),
         None if own_keys => (
-            rules.trial_nano,
+            trial_nano,
             rules.own_files_bytes.max(rules.trial_files_bytes),
             rules.own_loops.max(rules.trial_loops),
         ),
-        None => (rules.trial_nano, rules.trial_files_bytes, rules.trial_loops),
+        None => (trial_nano, rules.trial_files_bytes, rules.trial_loops),
     };
     let (plan, subscription) = current.unzip();
 
@@ -444,17 +448,24 @@ pub async fn check_loops(user_id: i64, except: Option<i64>) -> laravel::Result<(
     Ok(())
 }
 
+/// Whether so many more bytes fit beside everything that is kept for the person. What lies in the bin is kept too.
 pub async fn check_space(user_id: i64, bytes: i64) -> laravel::Result<()> {
-    let taken =
-        db::query!("SELECT coalesce(sum(bytes), 0) FROM files WHERE user_id = {user_id} AND deleted_at IS NULL")
-            .scalar::<i64>()
-            .await?
-            .unwrap_or(0);
+    let taken = db::query!(
+        "SELECT (SELECT coalesce(sum(bytes), 0) FROM files WHERE user_id = {user_id})
+           + (SELECT coalesce(sum(octet_length(v.content)), 0) FROM artifacts a
+               JOIN artifact_versions v ON v.artifact_id = a.id WHERE a.user_id = {user_id})
+           + (SELECT coalesce(sum(imported_bytes), 0) FROM chats WHERE user_id = {user_id})"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
     if taken + bytes > standing(user_id).await?.files_bytes {
         laravel::abort!(
             402,
             "{}",
-            lang::get!("There is no room left for files. Delete some or choose a larger plan.")
+            lang::get!(
+                "There is no room left for files. Deleted files keep their room for 30 days. A larger plan has more."
+            )
         );
     }
 

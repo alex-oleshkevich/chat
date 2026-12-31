@@ -67,7 +67,7 @@ pub fn rows_of(input: &Value, schema: &Value) -> Vec<Row> {
                 .as_str()
                 .map_or_else(|| key.replace(['_', '-'], " "), ToOwned::to_owned),
             value: match value {
-                Value::String(text) => text.clone(),
+                Value::String(text) => text.replace('\0', ""),
                 other => serde_json::to_string_pretty(other).unwrap_or_default(),
             },
         })
