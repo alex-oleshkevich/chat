@@ -41,7 +41,7 @@ export function OriginLink({ origin }: { origin: Origin }) {
             href={`/c/${origin.uid}?at=${origin.message_id}`}
             aria-label={label}
             title={label}
-            className="flex h-7 min-w-0 shrink-[2] items-center gap-1.5 rounded-lg bg-muted px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:shrink-0 pointer-coarse:h-11"
+            className="flex h-7 min-w-0 shrink-[2] items-center gap-1.5 rounded-lg bg-muted px-2 text-[13px] text-muted-foreground hover:text-foreground max-sm:shrink-0 pointer-coarse:h-11 pointer-coarse:min-w-11 compact:hidden"
         >
             <CornerUpLeftIcon className="size-3.5 shrink-0" />
             <span className="truncate max-sm:hidden">{origin.title}</span>

@@ -271,7 +271,7 @@ function Pick<K extends string, V extends string | number>({ name, value, option
             <SelectContent
                 align="end"
                 alignItemWithTrigger={false}
-                className="max-h-80 w-auto max-w-[calc(100vw-24px)]"
+                className="max-h-[min(20rem,var(--available-height))] w-auto max-w-[calc(100vw-24px)]"
             >
                 <SelectGroup>
                     {options.map(([key]) => (

@@ -31,7 +31,7 @@ interface FolderDialogProps {
 export function FolderDialog({ folder, moving, onClose }: FolderDialogProps) {
     return (
         <Dialog open={folder !== undefined} onOpenChange={(next) => !next && onClose()}>
-            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl">
+            <DialogContent className="max-h-[min(100dvh-2rem,var(--tall))] overflow-y-auto sm:max-w-2xl">
                 {folder && (
                     <FolderForm existing={folder === 'new' ? undefined : folder} moving={moving} onClose={onClose} />
                 )}

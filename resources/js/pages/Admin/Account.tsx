@@ -42,7 +42,7 @@ export default function AccountPage({
                     <span className="flex items-center gap-2.5">
                         <Link
                             href="/admin/accounts"
-                            className="font-normal text-muted-foreground hover:text-foreground"
+                            className="font-normal text-muted-foreground hover:text-foreground pointer-coarse:leading-10"
                         >
                             {t('Customers')}
                         </Link>

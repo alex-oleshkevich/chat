@@ -101,7 +101,7 @@ export function Contents({ uid, onFind }: ContentsProps) {
             <PopoverContent
                 align="end"
                 aria-label={t('Contents and search in this chat')}
-                className="flex max-h-[60dvh] w-96 max-w-[calc(100vw-24px)] flex-col gap-0 p-0"
+                className="flex max-h-[min(60dvh,var(--available-height))] w-96 max-w-[calc(100vw-24px)] flex-col gap-0 p-0"
             >
                 <div className="relative border-b p-2">
                     <SearchIcon className="pointer-events-none absolute start-4.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
