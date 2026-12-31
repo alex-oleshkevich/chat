@@ -77,9 +77,9 @@ pub struct Reading {
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Json<serde_json::Value>> {
     let user_id = user.id;
     let items: Vec<Item> = db::query!(
-        "SELECT id, kind, title, body, link, ref AS reference, needs = 1 AND done_at IS NULL AS needs, read_at IS NULL AS is_new,
+        "SELECT id, kind, title, body, link, ref AS reference, needs AND done_at IS NULL AS needs, read_at IS NULL AS is_new,
            created_at
-         FROM notices WHERE user_id = {user_id} ORDER BY (needs = 1 AND done_at IS NULL) DESC, created_at DESC LIMIT 100"
+         FROM notices WHERE user_id = {user_id} ORDER BY (needs AND done_at IS NULL) DESC, created_at DESC LIMIT 100"
     )
     .select_as()
     .await?;
@@ -100,7 +100,8 @@ pub async fn read(user: Authenticated<User>, Query(reading): Query<Reading>) -> 
 
     db::query!(
         "UPDATE notices SET read_at = {now} WHERE user_id = {user_id} AND read_at IS NULL
-           AND ({about} IS NULL OR link = {about} OR substr(link, 1, length({about}) + 1) IN ({about} || '?', {about} || '#'))"
+           AND ({about}::text IS NULL OR link = {about}
+             OR substr(link, 1, length({about}::text) + 1) IN ({about}::text || '?', {about}::text || '#'))"
     )
     .update()
     .await?;

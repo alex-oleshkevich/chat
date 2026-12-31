@@ -5,6 +5,7 @@ use crate::actions::identity::Profile;
 use crate::actions::paddle;
 use crate::models::User;
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 pub async fn signup_open() -> laravel::Result<bool> {
     Ok(db::query!("SELECT signup_open FROM platform")
@@ -16,7 +17,7 @@ pub async fn signup_open() -> laravel::Result<bool> {
 pub async fn register(profile: &Profile) -> laravel::Result<User> {
     let Profile { clerk_id, email, name } = profile;
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let mut user = create!(User {
             name,
             email,
@@ -80,7 +81,7 @@ pub async fn of(profile: &Profile) -> laravel::Result<Option<User>> {
 pub async fn close(mut user: User) -> laravel::Result<()> {
     let user_id = user.id;
     let (now, gone) = (now_ms(), format!("closed-{user_id}@example.invalid"));
-    db::transaction(async |_| {
+    turn::write(async |_| {
         for query in [
             db::query!("UPDATE chats SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
             db::query!("UPDATE files SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
@@ -88,14 +89,14 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
             db::query!("UPDATE loops SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
             db::query!("UPDATE skills SET deleted_at = {now} WHERE user_id = {user_id} AND deleted_at IS NULL"),
             db::query!(
-                "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = 0, status = 'login'
+                "UPDATE connections SET deleted_at = {now}, secret_cipher = NULL, shared = false, status = 'login'
                  WHERE user_id = {user_id}"
             ),
             // The address may later belong to somebody else, who must not get this account with it.
-            db::query!("UPDATE users SET computer_closed=1, email = {gone} WHERE id = {user_id}"),
+            db::query!("UPDATE users SET computer_closed = true, email = {gone} WHERE id = {user_id}"),
             db::query!("UPDATE members SET disabled_at = {now} WHERE user_id = {user_id} AND disabled_at IS NULL"),
             db::query!("DELETE FROM chat_members WHERE user_id = {user_id}"),
-            db::query!("UPDATE subscriptions SET cancel_asked = 1 WHERE user_id = {user_id}"),
+            db::query!("UPDATE subscriptions SET cancel_asked = true WHERE user_id = {user_id}"),
             db::query!("DELETE FROM own_keys WHERE user_id = {user_id}"),
             db::query!("DELETE FROM model_choices WHERE user_id = {user_id}"),
             db::query!("DELETE FROM model_picks WHERE user_id = {user_id}"),

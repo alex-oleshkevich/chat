@@ -14,10 +14,11 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tokio::task::spawn_blocking;
 
-use crate::actions::plans;
+use crate::actions::{answers, plans};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::jobs::Job;
+use crate::support::turn;
 
 pub const MAX_BYTES: u64 = 50 * 1024 * 1024;
 const MAX_TEXT: usize = 4_000_000;
@@ -152,7 +153,7 @@ pub async fn store(
     let size = i64::try_from(bytes.len())?;
     plans::check_space(user.id, size).await?;
     let uid = str::ulid().to_string().to_lowercase();
-    let name: String = name.chars().take(200).collect();
+    let name: String = name.chars().filter(|letter| *letter != '\0').take(200).collect();
     let read = if matches!(kind, FileKind::Pdf | FileKind::Sheet | FileKind::Document) {
         storage::put(&path(&uid), bytes).await?;
         let mut read = read_aside(kind, &name, stored(&uid)).await?;
@@ -170,7 +171,7 @@ pub async fn store(
             .unwrap_or_default()
     };
     let (width, height) = read.size.unzip();
-    let (text, note, now) = (read.text, read.note, now_ms());
+    let (text, note, now) = (read.text.map(|text| text.replace('\0', "")), read.note, now_ms());
     let origin = match (&from.prompt, from.edited) {
         (_, true) => "edited",
         (Some(_), _) => "generated",
@@ -178,21 +179,33 @@ pub async fn store(
     };
     let (workspace_id, user_id) = (seat.workspace_id, user.id);
 
-    let kept = db::transaction(async |_| {
-        plans::check_space(user_id, size).await?;
+    // A made picture or song is paid for, so a busy database does not lose it.
+    let since = Instant::now();
+    let kept = loop {
+        let kept = turn::write(async |_| {
+            plans::check_space(user_id, size).await?;
 
-        db::query!(
-        "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
-           prompt, model_name, text, note, with_question, created_at)
-         VALUES ({uid}, {workspace_id}, {user_id}, coalesce({from.chat_id}, (SELECT p.chat_id FROM files p
-             JOIN chats c ON c.id = p.chat_id AND c.temporary WHERE p.id = {from.parent_id})), {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
-           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {from.with_question}, {now}) RETURNING id"
-        )
-        .insert_returning_id()
-        .await?
-        .or_abort(500)
-    })
-    .await;
+            db::query!(
+                "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
+                   prompt, model_name, text, note, with_question, created_at)
+                 VALUES ({uid}, {workspace_id}, {user_id}, coalesce({from.chat_id}, (SELECT p.chat_id FROM files p
+                     JOIN chats c ON c.id = p.chat_id AND c.temporary WHERE p.id = {from.parent_id})), {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
+                   {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {from.with_question}, {now}) RETURNING id"
+            )
+            .insert_returning_id()
+            .await?
+            .or_abort(500)
+        })
+        .await;
+        match kept {
+            Ok(id) => break Ok(id),
+            Err(error) => {
+                if let Err(error) = answers::wait_out(error, since).await {
+                    break Err(error);
+                }
+            }
+        }
+    };
     let id = match kept {
         Ok(id) => id,
         Err(error) => {

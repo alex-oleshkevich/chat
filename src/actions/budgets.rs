@@ -57,7 +57,7 @@ async fn promised(only_trials_at: Option<i64>) -> laravel::Result<i64> {
     let grace = plans::GRACE_MS;
 
     Ok(db::query!(
-        "SELECT coalesce(sum(r.left_nano), 0) FROM research_reserves r WHERE {only_trials_at} IS NULL
+        "SELECT coalesce(sum(r.left_nano), 0) FROM research_reserves r WHERE {only_trials_at}::bigint IS NULL
            OR NOT EXISTS (SELECT 1 FROM subscriptions p WHERE p.user_id = r.user_id AND p.state <> 'ended'
              AND (p.source = 'gift' OR p.period_end + CASE WHEN p.ends THEN 0 ELSE {grace} END > {only_trials_at}))"
     )
@@ -73,7 +73,7 @@ async fn at_cost(nano: i64) -> laravel::Result<i64> {
 
 async fn least_markup() -> laravel::Result<i64> {
     Ok(
-        db::query!("SELECT max(min(permille), 1) FROM markups WHERE kind IN ('text', 'search')")
+        db::query!("SELECT min(permille) FROM markups WHERE kind IN ('text', 'search')")
             .scalar::<i64>()
             .await?
             .unwrap_or(1000),

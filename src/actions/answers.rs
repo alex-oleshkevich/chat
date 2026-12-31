@@ -8,6 +8,7 @@ use laravel::ai::{
     Schema, ToolCall, ToolResult, Usage,
 };
 use laravel::container::Inject;
+use laravel::db::{DatabaseError, ErrorKind};
 use laravel::prelude::*;
 use laravel::{db, lang, task};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,7 @@ use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
 use crate::support::price::{Entry, Price, estimate_tokens};
+use crate::support::turn;
 
 /// The conditions of one answer.
 #[derive(Clone)]
@@ -71,6 +73,8 @@ impl Terms {
 }
 
 const FLUSH_EVERY: Duration = Duration::from_millis(33);
+/// How long a paid answer waits for a busy database.
+const PATIENCE: Duration = Duration::from_secs(60);
 /// Several answers write at once, and every piece of text is a transaction.
 const FLUSH_BESIDE_EVERY: Duration = Duration::from_millis(100);
 const DRAFT_PIECE: usize = 160;
@@ -328,24 +332,31 @@ impl Run {
         }
         let (call_id, more) = (self.call_id, nano - held);
 
-        let grown = db::transaction(async |_| {
-            let mut room = match researches::free(self.answer_id).await? {
-                Some(free) => free * 1000 / self.markup,
-                None => budgets::room(&self.desk.user, &self.model, self.markup).await?.nano,
-            };
-            if let Some(left) = loops::left_in_run(self.answer_id).await? {
-                room = room.min(left);
-            }
-            if room < more {
-                return Ok(false);
-            }
-            db::query!("UPDATE usage_calls SET hold_nano = {nano} WHERE id = {call_id}")
-                .update()
-                .await?;
+        let since = Instant::now();
+        let grown = loop {
+            let grown = turn::write(async |_| {
+                let mut room = match researches::free(self.answer_id).await? {
+                    Some(free) => free * 1000 / self.markup,
+                    None => budgets::room(&self.desk.user, &self.model, self.markup).await?.nano,
+                };
+                if let Some(left) = loops::left_in_run(self.answer_id).await? {
+                    room = room.min(left);
+                }
+                if room < more {
+                    return Ok(false);
+                }
+                db::query!("UPDATE usage_calls SET hold_nano = {nano} WHERE id = {call_id}")
+                    .update()
+                    .await?;
 
-            Ok(true)
-        })
-        .await?;
+                Ok(true)
+            })
+            .await;
+            match grown {
+                Ok(grown) => break grown,
+                Err(error) => wait_out(error, since).await?,
+            }
+        };
         if !grown {
             return Ok(held);
         }
@@ -921,30 +932,37 @@ async fn start_report(run: &Run, searched: &Outcome) -> laravel::Result<Option<R
     }
     let author = choices::available(research.write_model_id).await;
 
-    db::transaction(async |_| {
-        let label = if cut { "cut" } else { "ok" };
-        pay(run, searched, label).await?;
-        close_steps(run.answer_id).await?;
-        let research = researches::write_up(research, cut).await?;
-        let report = match &author {
-            Ok(author) => open_report(run, &research, author.clone()).await?,
-            Err(_) => None,
-        };
-        let report = match report {
-            Some(report) => report,
-            None => {
-                let spare = run.model.clone();
-                let report = open_report(run, &research, spare).await?.ok_or(UsedUp)?;
-                name_author(&report, &run.author_name().await?).await?;
+    let since = Instant::now();
+    loop {
+        let written = turn::write(async |_| {
+            let label = if cut { "cut" } else { "ok" };
+            pay(run, searched, label).await?;
+            close_steps(run.answer_id).await?;
+            let research = researches::write_up(research, cut).await?;
+            let report = match &author {
+                Ok(author) => open_report(run, &research, author.clone()).await?,
+                Err(_) => None,
+            };
+            let report = match report {
+                Some(report) => report,
+                None => {
+                    let spare = run.model.clone();
+                    let report = open_report(run, &research, spare).await?.ok_or(UsedUp)?;
+                    name_author(&report, &run.author_name().await?).await?;
 
-                report
-            }
-        };
-        chats::publish_message(run.chat_id, run.answer_id).await?;
+                    report
+                }
+            };
+            chats::publish_message(run.chat_id, run.answer_id).await?;
 
-        Ok(Some(report))
-    })
-    .await
+            Ok(Some(report))
+        })
+        .await;
+        match written {
+            Ok(report) => return Ok(report),
+            Err(error) => wait_out(error, since).await?,
+        }
+    }
 }
 
 /// The stage of the report with its own line in the bill. None when its author costs more than what is left.
@@ -1028,25 +1046,36 @@ async fn write_again(run: &Run, lost: &Outcome, author: AiModel) -> laravel::Res
     let research = run.research.as_deref().or_abort(500)?;
     let (answer_id, call_id, absent) = (run.answer_id, run.call_id, run.author_name().await?);
 
-    let report = db::transaction(async |_| {
-        db::query!("UPDATE usage_calls SET funding = 'failed' WHERE id = {call_id}")
-            .update()
-            .await?;
-        pay(run, lost, "error").await?;
-        let Some(report) = open_report(run, research, author.clone()).await? else {
-            return Err(UsedUp.into());
-        };
-        db::query!("UPDATE messages SET content = '' WHERE id = {answer_id}")
-            .update()
-            .await?;
-        if report.model.id != run.model.id {
-            name_author(&report, &absent).await?;
-        }
-        chats::publish_message(run.chat_id, answer_id).await?;
+    let since = Instant::now();
+    let report = loop {
+        let report = turn::write(async |_| {
+            db::query!("UPDATE usage_calls SET funding = 'failed' WHERE id = {call_id}")
+                .update()
+                .await?;
+            pay(run, lost, "error").await?;
+            let Some(report) = open_report(run, research, author.clone()).await? else {
+                return Err(UsedUp.into());
+            };
+            db::query!("UPDATE messages SET content = '' WHERE id = {answer_id}")
+                .update()
+                .await?;
+            if report.model.id != run.model.id {
+                name_author(&report, &absent).await?;
+            }
+            chats::publish_message(run.chat_id, answer_id).await?;
 
-        Ok(report)
-    })
-    .await;
+            Ok(report)
+        })
+        .await;
+        match report {
+            Err(error) if passes(&error) => {
+                if let Err(error) = wait_out(error, since).await {
+                    break Err(error);
+                }
+            }
+            report => break report,
+        }
+    };
 
     match report {
         Ok(report) => Ok(Some(report)),
@@ -1159,22 +1188,29 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     tracing::warn!(%error, failed = run.model.slug, spare = spare.slug, "another model stands in");
 
     let (chat_id, answer_id, call_id, absent) = (run.chat_id, run.answer_id, run.call_id, &run.model.name);
-    db::transaction(async |_| {
-        db::query!(
-            "UPDATE messages SET model_id = {spare.id}, model_name = {spare.name}, stands_in_for = {absent} WHERE id = {answer_id}"
-        )
-        .update()
-        .await?;
-        db::query!(
-            "UPDATE usage_calls SET provider_kind = {spare.kind}, provider_name = {spare.provider_name},
-               model_slug = {spare.slug}, model_name = {spare.name} WHERE id = {call_id}"
-        )
-        .update()
-        .await?;
+    let since = Instant::now();
+    loop {
+        let named = turn::write(async |_| {
+            db::query!(
+                "UPDATE messages SET model_id = {spare.id}, model_name = {spare.name}, stands_in_for = {absent} WHERE id = {answer_id}"
+            )
+            .update()
+            .await?;
+            db::query!(
+                "UPDATE usage_calls SET provider_kind = {spare.kind}, provider_name = {spare.provider_name},
+                   model_slug = {spare.slug}, model_name = {spare.name} WHERE id = {call_id}"
+            )
+            .update()
+            .await?;
 
-        chats::publish_message(chat_id, answer_id).await
-    })
-    .await?;
+            chats::publish_message(chat_id, answer_id).await
+        })
+        .await;
+        match named {
+            Ok(()) => break,
+            Err(error) => wait_out(error, since).await?,
+        }
+    }
 
     Ok(Some(Run {
         model: spare,
@@ -1189,7 +1225,7 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
     // In a comparison the last answer may have failed when others are fine.
     let ready = db::query!(
         "SELECT m.id FROM chats c JOIN messages m ON m.parent_id = {question_id} AND m.role = 'assistant' AND m.status = 'done'
-         WHERE c.id = {chat_id} AND c.named = 0 AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')
+         WHERE c.id = {chat_id} AND NOT c.named AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')
          ORDER BY m.id = {answer_id} DESC, m.id LIMIT 1"
     )
     .scalar::<i64>()
@@ -1198,7 +1234,7 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
         return Ok(());
     };
     let words = db::query!(
-        "SELECT substr(q.content, 1, 2000) || char(10) || substr(a.content, 1, 1000) FROM messages q JOIN messages a ON a.id = {answer_id}
+        "SELECT substr(q.content, 1, 2000) || chr(10) || substr(a.content, 1, 1000) FROM messages q JOIN messages a ON a.id = {answer_id}
          WHERE q.id = {question_id}"
     )
     .scalar::<String>()
@@ -1217,8 +1253,8 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
         return Ok(());
     }
 
-    db::transaction(async |_| {
-        let named = db::query!("UPDATE chats SET title = {title}, named = 1 WHERE id = {chat_id} AND named = 0")
+    turn::write(async |_| {
+        let named = db::query!("UPDATE chats SET title = {title}, named = true WHERE id = {chat_id} AND NOT named")
             .update()
             .await?;
         if named == 0 {
@@ -1287,7 +1323,7 @@ async fn fold(run: &Run) -> laravel::Result<()> {
     };
     let (chat_id, message_id, now) = (run.chat_id, older[last].id, now_ms());
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!(
             "INSERT INTO summaries (message_id, text, created_at) VALUES ({message_id}, {summary}, {now})
              ON CONFLICT (message_id) DO UPDATE SET text = excluded.text"
@@ -1312,7 +1348,7 @@ pub async fn earlier(chat_id: i64, tip: i64) -> laravel::Result<Option<String>> 
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
          SELECT CASE m.role WHEN 'user' THEN coalesce(u.name, 'Person') ELSE 'Assistant' END AS who,
-           iif(m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt)
+           CASE WHEN m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id) THEN m.content ELSE m.prompt END
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          WHERE p.depth >= (SELECT min(f.depth) FROM path f JOIN summaries s ON s.message_id = f.id) ORDER BY p.depth DESC"
     )
@@ -1438,7 +1474,7 @@ async fn turns(
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
-         SELECT m.id, m.role, iif(m.prompt IS NULL OR NOT {with_skills} OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt) AS content,
+         SELECT m.id, m.role, CASE WHEN m.prompt IS NULL OR NOT {with_skills} OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id) THEN m.content ELSE m.prompt END AS content,
            coalesce(u.name, '') AS author, s.text AS summary, m.pointed
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN summaries s ON s.message_id = m.id ORDER BY p.depth DESC"
@@ -1855,11 +1891,22 @@ impl Run {
             return Ok(());
         };
         let (call_id, raw) = (self.call_id, serde_json::to_string(&outcome.usage)?);
-        db::query!("UPDATE usage_calls SET raw_usage = {raw} WHERE id = {call_id}")
-            .update()
-            .await?;
+        let since = Instant::now();
+        loop {
+            let kept = async {
+                db::query!("UPDATE usage_calls SET raw_usage = {raw} WHERE id = {call_id}")
+                    .update()
+                    .await?;
 
-        researches::worked(research, self.started_at).await
+                researches::worked(research, self.started_at).await?;
+
+                Ok::<_, laravel::Error>(())
+            };
+            match kept.await {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
+            }
+        }
     }
 }
 
@@ -1969,6 +2016,10 @@ struct Writer<'a> {
     labels: Labels,
     buffer: String,
     written: usize,
+    /// The bytes the answer had before this writer.
+    before: Option<i64>,
+    /// The length of a piece whose saving failed, and may have happened all the same.
+    doubt: Option<usize>,
     flushed_at: Option<Instant>,
     /// The call making an artifact now and its words not shown yet.
     draft: Option<(String, String)>,
@@ -1994,36 +2045,47 @@ impl Writer<'_> {
         let (chat_id, id, seq) = (self.run.chat_id, self.run.answer_id, outcome.steps);
         let sealed = detail.as_ref().map(ToString::to_string);
 
-        db::transaction(async |_| {
-            let row = db::query!(
-                "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
-                 VALUES ({id}, {call_id}, {seq}, {tool}, {title}, {status}, {sealed})
-                 ON CONFLICT (message_id, call_id) DO UPDATE SET
-                   detail = CASE WHEN status = 'asking' AND excluded.status = 'running' THEN detail ELSE excluded.detail END,
-                   status = CASE WHEN status = 'asking' AND excluded.status = 'running' THEN status ELSE excluded.status END,
-                   title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END
-                 RETURNING seq, title, status"
-            )
-            .select_one()
-            .await?
-            .or_abort(500)?;
-            let step = Step {
-                call_id: call_id.to_owned(),
-                seq: row.try_get("seq")?,
-                tool: tool.to_owned(),
-                title: row.try_get("title")?,
-                status: row.try_get("status")?,
-                detail: None,
-            };
+        let title = title.replace('\0', "");
 
-            // A finished step may have brought pictures, sources or artifacts, which only the whole message shows.
-            if step.status == "running" {
-                chats::publish(chat_id, &ChatEvent::Step { id, step }).await
-            } else {
-                chats::publish_message(chat_id, id).await
+        let since = Instant::now();
+        loop {
+            let saved = turn::write(async |_| {
+                let row = db::query!(
+                    "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
+                     VALUES ({id}, {call_id}, {seq}, {tool}, {title}, {status}, {sealed})
+                     ON CONFLICT (message_id, call_id) DO UPDATE SET
+                       detail = CASE WHEN message_steps.status = 'asking' AND excluded.status = 'running'
+                         THEN message_steps.detail ELSE excluded.detail END,
+                       status = CASE WHEN message_steps.status = 'asking' AND excluded.status = 'running'
+                         THEN message_steps.status ELSE excluded.status END,
+                       title = CASE WHEN excluded.title = '' THEN message_steps.title ELSE excluded.title END
+                     RETURNING seq, title, status"
+                )
+                .select_one()
+                .await?
+                .or_abort(500)?;
+                let step = Step {
+                    call_id: call_id.to_owned(),
+                    seq: row.try_get("seq")?,
+                    tool: tool.to_owned(),
+                    title: row.try_get("title")?,
+                    status: row.try_get("status")?,
+                    detail: None,
+                };
+
+                // A finished step may have brought pictures, sources or artifacts, which only the whole message shows.
+                if step.status == "running" {
+                    chats::publish(chat_id, &ChatEvent::Step { id, step }).await
+                } else {
+                    chats::publish_message(chat_id, id).await
+                }
+            })
+            .await;
+            match saved {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
             }
-        })
-        .await
+        }
     }
 
     async fn show_draft(&mut self, delta: &str) -> laravel::Result<()> {
@@ -2037,31 +2099,112 @@ impl Writer<'_> {
         let event = ChatEvent::Draft {
             id: self.run.answer_id,
             call_id: call_id.clone(),
-            text: std::mem::take(words),
+            text: words.clone(),
         };
 
-        chats::publish(self.run.chat_id, &event).await
+        match chats::publish(self.run.chat_id, &event).await {
+            // The words go out with the next piece.
+            Err(error) if passes(&error) => Ok(()),
+            published => {
+                words.clear();
+
+                published
+            }
+        }
     }
 
+    /// Saves the words while more of them come. A busy database leaves them for the next time.
+    async fn tick(&mut self) -> laravel::Result<()> {
+        match self.save().await {
+            Err(error) if passes(&error) => Ok(()),
+            saved => saved,
+        }
+    }
+
+    /// Saves the words when nothing comes after them.
     async fn flush(&mut self) -> laravel::Result<()> {
+        let since = Instant::now();
+        loop {
+            match self.save().await {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
+            }
+        }
+    }
+
+    async fn save(&mut self) -> laravel::Result<()> {
         if self.buffer.is_empty() {
             return Ok(());
         }
 
-        let text = std::mem::take(&mut self.buffer);
-        self.written += text.len();
         self.flushed_at = Some(Instant::now());
         let (chat_id, id) = (self.run.chat_id, self.run.answer_id);
+        let before = match self.before {
+            Some(before) => before,
+            None => stored_bytes(id).await?,
+        };
+        self.before = Some(before);
+        // A connection lost at the commit may have kept the words.
+        if let Some(piece) = self.doubt {
+            if stored_bytes(id).await? >= before + i64::try_from(self.written + piece)? {
+                self.written += piece;
+                self.buffer.drain(..piece);
+            }
+            self.doubt = None;
+            if self.buffer.is_empty() {
+                return Ok(());
+            }
+        }
 
-        db::transaction(async |_| {
+        let text = self.buffer.clone();
+        let saved = db::transaction(async |_| {
+            db::query!("SET LOCAL synchronous_commit = off").statement().await?;
             db::query!("UPDATE messages SET content = content || {text} WHERE id = {id}")
                 .update()
                 .await?;
 
             chats::publish(chat_id, &ChatEvent::Delta { id, text: text.clone() }).await
         })
-        .await
+        .await;
+        match saved {
+            Ok(()) => {
+                self.written += self.buffer.len();
+                self.buffer.clear();
+            }
+            Err(_) => self.doubt = Some(self.buffer.len()),
+        }
+
+        saved
     }
+}
+
+async fn stored_bytes(answer_id: i64) -> laravel::Result<i64> {
+    let bytes = db::query!("SELECT octet_length(content) FROM messages WHERE id = {answer_id}")
+        .scalar::<i64>()
+        .await?;
+
+    Ok(bytes.unwrap_or(0))
+}
+
+/// A busy lock, a deadlock and a lost connection pass by themselves.
+fn passes(error: &laravel::Error) -> bool {
+    error.downcast_ref::<DatabaseError>().is_some_and(|error| {
+        error.is_lost_connection()
+            || error
+                .as_server_error()
+                .is_some_and(|server| server.kind == ErrorKind::Deadlock || server.code.as_deref() == Some("55P03"))
+    })
+}
+
+/// Lets a paid answer wait for the database. Any other error would only cost more.
+pub(super) async fn wait_out(error: laravel::Error, since: Instant) -> laravel::Result<()> {
+    if !passes(&error) || since.elapsed() >= PATIENCE {
+        return Err(error);
+    }
+    tracing::warn!(%error, "the database is busy, trying again");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    Ok(())
 }
 
 /// The words that tell a person what this step is about.
@@ -2112,6 +2255,8 @@ async fn write(
         labels,
         buffer: String::new(),
         written: 0,
+        before: None,
+        doubt: None,
         flushed_at: None,
         draft: None,
     };
@@ -2133,7 +2278,7 @@ async fn write(
                 ending = Ending::Cancelled;
                 break;
             }
-            () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.flush().await?,
+            () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.tick().await?,
             event = stream.next() => {
               if run.research.is_some() {
                   heard_at = tokio::time::Instant::now();
@@ -2154,7 +2299,7 @@ async fn write(
                     }
                     outcome.answer_chars += count;
                     outcome.open_chars += count;
-                    writer.buffer.push_str(&delta);
+                    writer.buffer.push_str(&delta.replace('\0', ""));
 
                     let too_long =
                         run.counts_itself() && estimate_tokens(outcome.written()) > u64::from(run.max_tokens);
@@ -2167,7 +2312,10 @@ async fn write(
                 Some(Ok(Event::ReasoningStart { .. })) => {
                     outcome.responded = true;
                     outcome.thinking_since.get_or_insert_with(Instant::now);
-                    chats::publish(run.chat_id, &ChatEvent::Thinking { id: run.answer_id }).await?;
+                    let since = Instant::now();
+                    while let Err(error) = chats::publish(run.chat_id, &ChatEvent::Thinking { id: run.answer_id }).await {
+                        wait_out(error, since).await?;
+                    }
                 }
                 Some(Ok(Event::ReasoningDelta { delta, .. })) => {
                     outcome.thought_chars += delta.chars().count();
@@ -2369,28 +2517,35 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<bool> {
     };
     let (chat_id, answer_id, now) = (run.chat_id, run.answer_id, now_ms());
 
-    db::transaction(async |_| {
-        if !finish(answer_id, status, error_code).await? {
-            return Ok(true);
+    let since = Instant::now();
+    loop {
+        let settled = turn::write(async |_| {
+            if !finish(answer_id, status, error_code).await? {
+                return Ok(true);
+            }
+            pay(run, &outcome, label).await?;
+            researches::close(answer_id, status).await?;
+            db::query!("UPDATE chats SET updated_at = {now} WHERE id = {chat_id}")
+                .update()
+                .await?;
+
+            close_steps(answer_id).await?;
+
+            chats::publish_message(chat_id, answer_id).await?;
+            let last = chats::active_answers(chat_id).await?.is_empty();
+            if last {
+                comparisons::leave_failed(chat_id, answer_id).await?;
+            }
+            queue::turned(chat_id).await?;
+
+            Ok(last)
+        })
+        .await;
+        match settled {
+            Ok(last) => return Ok(last),
+            Err(error) => wait_out(error, since).await?,
         }
-        pay(run, &outcome, label).await?;
-        researches::close(answer_id, status).await?;
-        db::query!("UPDATE chats SET updated_at = {now} WHERE id = {chat_id}")
-            .update()
-            .await?;
-
-        close_steps(answer_id).await?;
-
-        chats::publish_message(chat_id, answer_id).await?;
-        let last = chats::active_answers(chat_id).await?.is_empty();
-        if last {
-            comparisons::leave_failed(chat_id, answer_id).await?;
-        }
-        queue::turned(chat_id).await?;
-
-        Ok(last)
-    })
-    .await
+    }
 }
 
 async fn charge(call_id: i64, label: &str, bill: Option<(&'static str, Vec<Entry>)>) -> laravel::Result<()> {
@@ -2436,9 +2591,7 @@ async fn finish(id: i64, status: &str, error_code: Option<&str>) -> laravel::Res
         return Ok(false);
     }
 
-    db::query!("INSERT INTO message_fts(rowid, content) SELECT id, content FROM messages WHERE id = {id}")
-        .insert()
-        .await?;
+    chats::index(id).await?;
     asks::close(id).await?;
 
     Ok(true)
@@ -2468,10 +2621,10 @@ pub async fn recover(live: Inject<Live>) -> laravel::Result<()> {
                 Err(error) => tracing::error!(%error, answer = id, "a research cut by a restart cannot go on"),
             }
         }
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let cut: CutAnswer = db::query!(
                 "SELECT m.chat_id, coalesce(m.parent_id, 0) AS question_id, length(m.content) AS written,
-                   coalesce(m.model_id, 0) AS model_id, u.id AS call_id, coalesce(u.status = 'sent', 0) AS sent
+                   coalesce(m.model_id, 0) AS model_id, u.id AS call_id, coalesce(u.status = 'sent', false) AS sent
                  FROM messages m LEFT JOIN usage_calls u ON u.message_id = m.id AND u.status IN ('held', 'sent')
                    AND u.origin IN ('chat', 'research') WHERE m.id = {id}"
             )

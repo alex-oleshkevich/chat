@@ -23,6 +23,7 @@ use crate::actions::skills;
 use crate::actions::tools::Desk;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const CALL_IN: std::time::Duration = std::time::Duration::from_secs(150);
 const RESULT_CHARS: usize = 60_000;
@@ -121,10 +122,10 @@ pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Connection>> {
     let mut connections: Vec<Connection> = db::query!(
         "SELECT c.id, c.uid, c.user_id, c.workspace_id, c.name, c.url, c.icon, c.auth, c.status, c.problem, c.shared, c.in_chats,
            c.in_rooms, c.in_loops, c.checked_at, c.user_id = {user_id} AS mine, u.name AS owner, '' AS logo,
-           0 AS listed
+           false AS listed
          FROM connections c JOIN users u ON u.id = c.user_id
          JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
-         WHERE c.workspace_id = {workspace_id} AND c.deleted_at IS NULL AND (c.user_id = {user_id} OR c.shared = 1)
+         WHERE c.workspace_id = {workspace_id} AND c.deleted_at IS NULL AND (c.user_id = {user_id} OR c.shared)
          ORDER BY c.shared, c.created_at"
     )
     .select_as()
@@ -346,7 +347,7 @@ pub async fn learn(id: i64, client: &Client) -> laravel::Result<()> {
 async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
     let now = now_ms();
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let mut names = Vec::new();
         for tool in listed.iter().take(300) {
             let hints = tool.annotations.clone().unwrap_or_default();
@@ -369,8 +370,9 @@ async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
                 .title
                 .clone()
                 .or(hints.title.clone())
-                .unwrap_or_else(|| name.replace(['_', '-', '.'], " "));
-            let about: String = tool.description.as_deref().unwrap_or_default().chars().take(4_000).collect();
+                .unwrap_or_else(|| name.replace(['_', '-', '.'], " "))
+                .replace('\0', "");
+            let about: String = tool.description.as_deref().unwrap_or_default().chars().filter(|char| *char != '\0').take(4_000).collect();
             let schema = Value::Object((*tool.input_schema).clone()).to_string();
             let permission = if reads_only { "auto" } else { "ask" };
 
@@ -382,9 +384,9 @@ async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
                  ON CONFLICT (connection_id, name) DO UPDATE SET title = excluded.title, about = excluded.about,
                    input_schema = excluded.input_schema, reads_only = excluded.reads_only, destroys = excluded.destroys,
                    screen = excluded.screen, for_model = excluded.for_model,
-                   permission = CASE WHEN permission = 'auto' AND (about <> excluded.about OR input_schema <> excluded.input_schema
-                     OR reads_only <> excluded.reads_only OR destroys <> excluded.destroys) THEN excluded.permission
-                     ELSE permission END"
+                   permission = CASE WHEN connection_tools.permission = 'auto' AND (connection_tools.about <> excluded.about
+                     OR connection_tools.input_schema <> excluded.input_schema OR connection_tools.reads_only <> excluded.reads_only
+                     OR connection_tools.destroys <> excluded.destroys) THEN excluded.permission ELSE connection_tools.permission END"
             )
             .insert()
             .await?;
@@ -392,7 +394,7 @@ async fn keep(id: i64, listed: &[Listed]) -> laravel::Result<()> {
         }
         let known = serde_json::to_string(&names)?;
         db::query!(
-            "DELETE FROM connection_tools WHERE connection_id = {id} AND name NOT IN (SELECT value FROM json_each({known}))"
+            "DELETE FROM connection_tools WHERE connection_id = {id} AND name NOT IN (SELECT json_array_elements_text({known}::json))"
         )
         .delete()
         .await?;

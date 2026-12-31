@@ -437,7 +437,7 @@ async fn a_run_that_needs_a_decision_shows_its_chat_at_once(app: Application) ->
     let user = person("ann@example.com").await;
     connect_model().await;
     let uid = plan(&app, &user, r#"please remember {"text":"Has a cat"}"#, false).await;
-    db::query!("UPDATE chats SET strange = 1").update().await?;
+    db::query!("UPDATE chats SET strange = true").update().await?;
     db::query!("UPDATE loops SET next_at = 1").update().await?;
     loops::tick().await?;
 
@@ -533,7 +533,7 @@ async fn the_next_run_remembers_that_strangers_were_read(app: Application) {
     let uid = plan(&app, &user, "watch the price", true).await;
     run_due(&uid).await;
     let result = results(&uid).await.remove(0);
-    db::query!("UPDATE chats SET heard_strangers = 1 WHERE uid = {result}")
+    db::query!("UPDATE chats SET heard_strangers = true WHERE uid = {result}")
         .update()
         .await
         .unwrap();

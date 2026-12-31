@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::actions::plans::{self, Plan, Subscription};
 use crate::config::paddle::Paddle;
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const SKEW_SECONDS: i64 = 300;
 
@@ -120,6 +121,10 @@ fn shift(from: i64, to: i64, (start, end): (i64, i64), at: i64) -> i64 {
 }
 
 async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
+    turn::write(async |_| write_down(data, occurred_at).await).await
+}
+
+async fn write_down(data: &Value, occurred_at: i64) -> laravel::Result<()> {
     let paddle_id = data["id"].as_str().unwrap_or_default();
     let known = db::query!("SELECT user_id FROM subscriptions WHERE paddle_id = {paddle_id}")
         .scalar::<i64>()
@@ -173,9 +178,10 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
          VALUES ({user_id}, {plan.id}, 'paddle', {state}, {start}, {end}, {ends}, {paddle_id}, {customer}, {shift}, {occurred_at}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'paddle', state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
-           shift_nano = excluded.shift_nano, cancel_asked = cancel_asked AND paddle_id IS excluded.paddle_id,
+           shift_nano = excluded.shift_nano, cancel_asked = subscriptions.cancel_asked AND subscriptions.paddle_id IS NOT DISTINCT FROM excluded.paddle_id,
            paddle_id = excluded.paddle_id, paddle_customer = excluded.paddle_customer, occurred_at = excluded.occurred_at
-         WHERE occurred_at <= excluded.occurred_at AND (paddle_id IS excluded.paddle_id OR excluded.state <> 'ended')"
+         WHERE subscriptions.occurred_at <= excluded.occurred_at
+           AND (subscriptions.paddle_id IS NOT DISTINCT FROM excluded.paddle_id OR excluded.state <> 'ended')"
     )
     .insert()
     .await?;
@@ -334,7 +340,7 @@ pub async fn go_on(subscription: &Subscription) -> laravel::Result<()> {
 /// Ends the subscriptions of people who left, until Paddle confirms.
 pub async fn end_abandoned() -> laravel::Result<()> {
     let left: Vec<Subscription> = db::query!(
-        "SELECT * FROM subscriptions WHERE cancel_asked = 1 AND source = 'paddle' AND state <> 'ended' AND ends = 0"
+        "SELECT * FROM subscriptions WHERE cancel_asked AND source = 'paddle' AND state <> 'ended' AND NOT ends"
     )
     .select_as()
     .await?;

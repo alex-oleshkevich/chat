@@ -12,6 +12,7 @@ use crate::actions::price_list::{self, PriceList, plain};
 use crate::models::{ProviderKind, Purpose};
 use crate::support::clock::now_ms;
 use crate::support::price::Price;
+use crate::support::turn;
 
 #[derive(Debug, Serialize)]
 pub struct CatalogModel {
@@ -453,7 +454,7 @@ pub async fn check_all() -> laravel::Result<()> {
 }
 
 pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel], now: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         if kind == ProviderKind::Openrouter {
             offer(provider_id, found, now).await?;
         }
@@ -520,7 +521,7 @@ pub async fn refresh(provider_id: i64, kind: ProviderKind, found: &[CatalogModel
 async fn price_by_receipts(provider_id: i64) -> laravel::Result<()> {
     db::query!(
         "UPDATE ai_models SET unit_nano = coalesce((
-           SELECT CASE WHEN count(*) >= 3 THEN sum(nano) * CASE ai_models.kind WHEN 'speech' THEN 1000 ELSE 1 END / sum(quantity) END
+           SELECT CASE WHEN count(*) >= 3 THEN sum(nano)::bigint * CASE ai_models.kind WHEN 'speech' THEN 1000 ELSE 1 END / sum(quantity)::bigint END
            FROM (SELECT e.amount_nano AS nano, e.quantity FROM usage_calls c JOIN usage_entries e ON e.call_id = c.id
              WHERE c.model_slug = ai_models.slug AND c.kind = ai_models.kind AND c.cost_source = 'provider'
                AND c.funding = 'platform_key' AND e.quantity > 0 ORDER BY c.id DESC LIMIT 20)), unit_nano)
@@ -565,7 +566,7 @@ async fn offer(provider_id: i64, found: &[CatalogModel], now: i64) -> laravel::R
                unit_nano, lengths, featured, created_at)
              VALUES ({provider_id}, {slug}, {name}, {price.input_pico}, {price.output_pico}, {price.cache_read_pico},
                {price.cache_write_pico}, {price.long_after_tokens}, {price.long_multiplier}, {context_tokens},
-               {max_output_tokens}, {purpose}, {sees_images}, {uses_tools}, {thinks}, {unit_nano}, {lengths}, 0, {now})"
+               {max_output_tokens}, {purpose}, {sees_images}, {uses_tools}, {thinks}, {unit_nano}, {lengths}, false, {now})"
         )
         .insert()
         .await?;
@@ -581,7 +582,8 @@ async fn count(provider_id: i64, used_nano: i64) -> laravel::Result<()> {
         .delete()
         .await?;
     db::query!(
-        "INSERT OR REPLACE INTO provider_counts (provider_id, counted_at, used_nano) VALUES ({provider_id}, {now}, {used_nano})"
+        "INSERT INTO provider_counts (provider_id, counted_at, used_nano) VALUES ({provider_id}, {now}, {used_nano})
+         ON CONFLICT (provider_id, counted_at) DO UPDATE SET used_nano = excluded.used_nano"
     )
     .insert()
     .await?;

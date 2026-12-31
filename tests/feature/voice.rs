@@ -97,7 +97,7 @@ async fn people_speak_only_when_a_model_is_open(_app: Application) -> laravel::R
     let listener = add_model("listener", "transcription").await;
     assert_eq!(voice::abilities().await?["hears"], true);
 
-    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {listener}")
+    db::query!("UPDATE ai_models SET featured = false WHERE id = {listener}")
         .update()
         .await?;
     assert_eq!(voice::abilities().await?["hears"], false);

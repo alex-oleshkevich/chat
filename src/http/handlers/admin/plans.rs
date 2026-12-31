@@ -8,6 +8,7 @@ use crate::actions::{admins, plans};
 use crate::config::paddle::Paddle;
 use crate::http::handlers::admin::overview::Month;
 use crate::models::User;
+use crate::support::turn;
 
 #[derive(Serialize, db::FromRow)]
 struct Rules {
@@ -156,7 +157,7 @@ pub async fn index() -> laravel::Result<Page> {
 }
 
 pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         for plan in &form.plans {
             let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
             if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source='paddle' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {

@@ -3,6 +3,7 @@ use serde::Serialize;
 
 use crate::actions::memory::{self, MOST};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// What is known only inside one folder.
 #[derive(Clone, Debug, Default, Serialize, db::FromRow)]
@@ -40,7 +41,7 @@ impl FolderMemory {
 }
 
 pub async fn remember(folder_id: i64, line: &str) -> laravel::Result<()> {
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = line.replace('\0', "").split_whitespace().collect::<Vec<_>>().join(" ");
     laravel::abort_if(line.is_empty(), 422)?;
     if memory::holds(&FolderMemory::of(folder_id).await?.text, &line) {
         return Ok(());
@@ -48,8 +49,8 @@ pub async fn remember(folder_id: i64, line: &str) -> laravel::Result<()> {
     let (now, most) = (now_ms(), MOST as i64);
 
     let added = db::query!(
-        "UPDATE folders SET memory = ltrim(rtrim(memory, char(10, 13, 32)) || char(10) || {line}, char(10)),
-           memory_at = max({now}, memory_at + 1)
+        "UPDATE folders SET memory = ltrim(rtrim(memory, chr(10) || chr(13) || ' ') || chr(10) || {line}, chr(10)),
+           memory_at = greatest({now}, memory_at + 1)
          WHERE id = {folder_id} AND length(memory) + length({line}) < {most}"
     )
     .update()
@@ -144,7 +145,7 @@ pub async fn may_open_artifact(chat_id: i64, artifact_id: i64) -> laravel::Resul
     let found = db::query!(
         "SELECT EXISTS (SELECT 1 FROM chats c JOIN artifacts a ON a.id = {artifact_id} WHERE c.id = {chat_id} AND (
            a.chat_id = c.id
-           OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.pointed ->> 'artifact' = a.uid)
+           OR EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.pointed::json ->> 'artifact' = a.uid)
            OR (NOT a.apart AND EXISTS (SELECT 1 FROM artifact_borders b WHERE b.artifact_id = a.id AND b.folder_id = c.folder_id))
            OR NOT EXISTS (SELECT 1 FROM artifact_borders b WHERE b.artifact_id = a.id)))"
     )
@@ -167,12 +168,12 @@ pub async fn is_answering(folder_id: i64) -> laravel::Result<bool> {
 
 /// The rules and the memory go away. The chats, tasks and files stay with the person, behind the same border.
 pub async fn delete(folder_id: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
-        db::query!("UPDATE chats SET apart = 1 WHERE folder_id = {folder_id}")
+    turn::write(async |_| {
+        db::query!("UPDATE chats SET apart = true WHERE folder_id = {folder_id}")
             .update()
             .await?;
         db::query!(
-            "UPDATE files SET apart = 1 WHERE id IN (SELECT file_id FROM folder_files WHERE folder_id = {folder_id})"
+            "UPDATE files SET apart = true WHERE id IN (SELECT file_id FROM folder_files WHERE folder_id = {folder_id})"
         )
         .update()
         .await?;
@@ -187,9 +188,9 @@ pub async fn delete(folder_id: i64) -> laravel::Result<()> {
 
 /// A file taken out of the folder is not shown to all other chats by that.
 pub async fn take_out(folder_id: i64, uid: &str) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!(
-            "UPDATE files SET apart = 1 WHERE uid = {uid} AND id IN (SELECT file_id FROM folder_files WHERE folder_id = {folder_id})"
+            "UPDATE files SET apart = true WHERE uid = {uid} AND id IN (SELECT file_id FROM folder_files WHERE folder_id = {folder_id})"
         )
         .update()
         .await?;

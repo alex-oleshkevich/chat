@@ -146,7 +146,7 @@ async fn a_token_not_made_for_this_site_does_not_open_it(app: Application) -> la
 #[laravel::test]
 async fn nobody_new_comes_in_while_signing_up_is_closed(app: Application) -> laravel::Result<()> {
     let clerk = clerk("ann@example.com", "verified");
-    db::query!("UPDATE platform SET signup_open = 0").update().await?;
+    db::query!("UPDATE platform SET signup_open = false").update().await?;
 
     enter(&app, token(&json!({}))).await.assert_redirect_to("/login");
 
@@ -486,7 +486,7 @@ async fn an_app_knows_what_an_answer_of_each_model_takes_from_the_plan(app: Appl
     assert!((taken(0) - share).abs() < 1e-9 && (taken(1) - 3.0 * share).abs() < 1e-9);
 
     let key = laravel::crypt::encrypt_string("sk-own-0123456789")?;
-    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
+    db::query!("UPDATE platform SET own_keys_open = true").update().await?;
     db::query!(
         "INSERT INTO own_keys (user_id, kind, key_cipher, key_hint, created_at) VALUES ({id}, 'compatible', {key}, '6789', 1)"
     )
@@ -599,7 +599,7 @@ async fn a_phone_is_let_go_with_its_sign_in(app: Application) -> laravel::Result
     let event = json!({ "type": "session.ended", "data": { "id": "sess_1", "user_id": "user_1" } });
     tell(&app, &event, b"secret").await.assert_no_content();
 
-    let left = db::query!("SELECT group_concat(token) FROM phones")
+    let left = db::query!("SELECT string_agg(token, ',') FROM phones")
         .scalar::<String>()
         .await?;
     assert_eq!(left.as_deref(), Some(SECOND_PHONE));

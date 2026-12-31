@@ -344,7 +344,7 @@ async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
             .await
             .assert_ok();
     }
-    db::query!("UPDATE connection_tools SET permission = 'auto', reads_only = 1")
+    db::query!("UPDATE connection_tools SET permission = 'auto', reads_only = true")
         .update()
         .await
         .unwrap();
@@ -355,8 +355,8 @@ async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
     }
 
     let used = db::query!(
-        "SELECT group_concat(used, ', ') FROM (SELECT c.name || ' ' || k.status AS used FROM connection_calls k
-         JOIN connections c ON c.id = k.connection_id ORDER BY k.id)"
+        "SELECT string_agg(c.name || ' ' || k.status, ', ' ORDER BY k.id) FROM connection_calls k
+         JOIN connections c ON c.id = k.connection_id"
     )
     .scalar::<String>()
     .await

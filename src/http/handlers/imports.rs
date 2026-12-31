@@ -1,6 +1,7 @@
 use laravel::prelude::*;
 use laravel::{db, str};
 
+use crate::actions::chats;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 
@@ -70,7 +71,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let uid = str::ulid().to_string().to_lowercase();
     let client_id = format!("import:{from}:{}", chat.id);
-    let title: String = match chat.title.trim() {
+    let title: String = match chat.title.replace('\0', "").trim() {
         "" => from.to_owned(),
         title => title.chars().take(120).collect(),
     };
@@ -104,7 +105,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
         parent = db::transaction(async |_| {
             let mut parent = parent;
             for message in portion {
-                let (at, text) = (past(message.at), &message.text);
+                let (at, text) = (past(message.at), message.text.replace('\0', ""));
                 let (role, author, model) = if message.asked {
                     ("user", Some(user_id), None)
                 } else {
@@ -117,9 +118,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
                 .insert_returning_id()
                 .await?
                 .or_abort(500)?;
-                db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {text})")
-                    .insert()
-                    .await?;
+                chats::index(id).await?;
                 parent = Some(id);
             }
 

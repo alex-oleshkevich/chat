@@ -12,6 +12,7 @@ use crate::actions::brands;
 use crate::actions::files::{self, StoredFile};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const MAX_CONTENT: usize = 2_000_000;
 /// Stands in a page before the id of a picture, so versions stay small.
@@ -113,16 +114,21 @@ const POINTED_CHARS: usize = 4_000;
 impl Pointed {
     pub async fn checked(self, user: &User, seat: &Seat) -> laravel::Result<Self> {
         let found = find(user, seat, &self.artifact, None).await?;
+        let kept = |text: String, most: usize| {
+            text.chars()
+                .filter(|letter| *letter != '\0')
+                .take(most)
+                .collect::<String>()
+        };
         let cut = |text: Option<String>, most: usize| {
-            text.map(|text| text.chars().take(most).collect::<String>())
-                .filter(|text| !text.trim().is_empty())
+            text.map(|text| kept(text, most)).filter(|text| !text.trim().is_empty())
         };
 
         Ok(Self {
             artifact: found.uid,
             title: found.title,
             number: found.number,
-            name: self.name.chars().take(200).collect(),
+            name: kept(self.name, 200),
             place: cut(self.place, 1_000),
             html: cut(self.html, POINTED_CHARS),
             words: cut(self.words, POINTED_CHARS),
@@ -174,10 +180,12 @@ pub async fn create(
 ) -> laravel::Result<Artifact> {
     check_size(content)?;
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
-    let (workspace_id, user_id, title) = (seat.workspace_id, user.id, title.chars().take(120).collect::<String>());
+    let title: String = title.chars().filter(|letter| *letter != '\0').take(120).collect();
+    let content = content.replace('\0', "");
+    let (workspace_id, user_id) = (seat.workspace_id, user.id);
     let Author { name, message_id } = author;
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let id = db::query!(
             "INSERT INTO artifacts (uid, workspace_id, user_id, chat_id, kind, title, created_at, updated_at)
              VALUES ({uid}, {workspace_id}, {user_id}, {chat_id}, {kind}, {title}, {now}, {now}) RETURNING id"
@@ -212,7 +220,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> l
            AND ((a.user_id = {user_id} AND EXISTS (SELECT 1 FROM members s WHERE s.workspace_id = a.workspace_id AND s.user_id = {user_id} AND s.disabled_at IS NULL))
              OR (a.access <> 'private' AND a.workspace_id = {workspace_id})
              OR EXISTS (SELECT 1 FROM chat_access c WHERE c.chat_id = a.chat_id AND c.user_id = {user_id}))
-           AND ({number} IS NULL OR v.number = {number} OR NOT (a.user_id = {user_id}
+           AND ({number}::bigint IS NULL OR v.number = {number} OR NOT (a.user_id = {user_id}
              OR EXISTS (SELECT 1 FROM chat_access c WHERE c.chat_id = a.chat_id AND c.user_id = {user_id})))
          ORDER BY v.number DESC LIMIT 1"
     )
@@ -223,7 +231,7 @@ pub async fn find(user: &User, seat: &Seat, uid: &str, number: Option<i64>) -> l
 
 pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
     db::query!(
-        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, false AS starred, NULL AS chat_uid, NULL AS token, false AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          JOIN users u ON u.id = a.user_id AND u.blocked_at IS NULL
          WHERE a.token = {token} AND a.access = 'link' AND a.deleted_at IS NULL ORDER BY v.number DESC LIMIT 1"
@@ -235,7 +243,7 @@ pub async fn by_token(token: &str) -> laravel::Result<Artifact> {
 
 pub async fn version(uid: &str, number: i64) -> laravel::Result<Artifact> {
     db::query!(
-        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, 0 AS starred, NULL AS chat_uid, NULL AS token, 0 AS mine, v.number, v.content, a.updated_at
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, false AS starred, NULL AS chat_uid, NULL AS token, false AS mine, v.number, v.content, a.updated_at
          FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.uid = {uid} AND v.number = {number} AND a.deleted_at IS NULL"
     )
@@ -277,9 +285,10 @@ pub async fn save(artifact: &Artifact, content: &str, note: &str, author: Author
     laravel::abort_unless(artifact.mine, 403)?;
     check_size(content)?;
     let (id, now, Author { name, message_id }) = (artifact.id, now_ms(), author);
-    let note: String = note.chars().take(200).collect();
+    let note: String = note.chars().filter(|letter| *letter != '\0').take(200).collect();
+    let content = content.replace('\0', "");
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let number = db::query!("SELECT max(number) + 1 FROM artifact_versions WHERE artifact_id = {id}")
             .scalar::<i64>()
             .await?

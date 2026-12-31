@@ -4,6 +4,7 @@ use laravel::{db, lang};
 use crate::actions::{budgets, loops, researches};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// Money set aside for one paid call that is not a chat answer. It must be closed with `paid` or `free`.
 pub struct Hold {
@@ -89,7 +90,7 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
     let markup = markup(kind, model).await?;
 
     check(work, model, nano).await?;
-    let call_id = db::transaction(async |_| {
+    let call_id = turn::write(async |_| {
         fits(work, model, nano).await?;
 
         db::query!(
@@ -112,7 +113,7 @@ pub async fn hold(work: &Work<'_>, model: &AiModel, nano: i64) -> laravel::Resul
 pub async fn hold_computer(user_id: i64, nano: i64) -> laravel::Result<Hold> {
     let (markup, now) = (markup_of("computer").await?, now_ms());
 
-    let call_id = db::transaction(async |_| {
+    let call_id = turn::write(async |_| {
         let room = budgets::room_in_plan(user_id, markup).await?;
         if room.nano < nano {
             laravel::abort!(room.status, "{}", room.refusal_of(nano));
@@ -159,7 +160,7 @@ impl Hold {
         let (call_id, now) = (self.call_id, now_ms());
         let (nano, source) = cost.map_or((self.nano, "estimated"), |cost| (cost, "provider"));
 
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let closed = db::query!(
                 "UPDATE usage_calls SET status = 'settled', outcome = {outcome}, cost_nano = {nano}, cost_source = {source},
                    finished_at = {now} WHERE id = {call_id} AND status = 'sent'"
@@ -202,6 +203,7 @@ const ABANDONED_MS: i64 = 30 * 60 * 1000;
 /// Videos in the making are watched by their own clock.
 pub async fn release_abandoned() -> laravel::Result<()> {
     let (now, before) = (now_ms(), now_ms() - ABANDONED_MS);
+    turn::write(async |_| {
     db::query!(
         "UPDATE usage_calls SET outcome = 'interrupted', finished_at = {now},
            status = CASE funding WHEN 'own_key' THEN 'void' ELSE 'settled' END,
@@ -222,4 +224,6 @@ pub async fn release_abandoned() -> laravel::Result<()> {
     .await?;
 
     Ok(())
+    })
+    .await
 }

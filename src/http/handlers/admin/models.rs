@@ -8,6 +8,7 @@ use crate::actions::catalog;
 use crate::http::handlers::admin::plans;
 use crate::models::{AiModel, Job, ProviderKind, Purpose};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 #[derive(Serialize, db::FromRow)]
 struct Provider {
@@ -139,12 +140,12 @@ pub async fn show_catalog(Params(id): Params<i64>) -> laravel::Result<Json<Vec<c
 pub async fn destroy_provider(Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let now = now_ms();
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!("UPDATE providers SET deleted_at = {now}, key_cipher = NULL WHERE id = {id}")
             .update()
             .await?;
         db::query!(
-            "UPDATE ai_models SET deleted_at = {now}, is_default = 0 WHERE provider_id = {id} AND deleted_at IS NULL"
+            "UPDATE ai_models SET deleted_at = {now}, is_default = false WHERE provider_id = {id} AND deleted_at IS NULL"
         )
         .update()
         .await?;
@@ -169,7 +170,7 @@ async fn leave_roles() -> laravel::Result<()> {
 }
 
 pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redirect> {
-    let (provider_id, slug, now) = (form.provider_id, &form.slug, now_ms());
+    let (provider_id, now) = (form.provider_id, now_ms());
     let seller = db::query!("SELECT kind FROM providers WHERE id = {provider_id} AND deleted_at IS NULL")
         .scalar::<ProviderKind>()
         .await?
@@ -179,6 +180,13 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
         invalid!(input_pico => "Set the price, or the answers of this model would count as free.");
     }
 
+    turn::write(async |_| connect(&form, now).await).await?;
+
+    Ok(Redirect::back())
+}
+
+async fn connect(form: &ModelForm, now: i64) -> laravel::Result<()> {
+    let (provider_id, slug) = (form.provider_id, &form.slug);
     let known = db::query!("SELECT featured FROM available_models WHERE provider_id = {provider_id} AND slug = {slug}")
         .scalar::<bool>()
         .await?;
@@ -187,8 +195,8 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
     }
     if known.is_some() {
         db::query!(
-            "UPDATE ai_models SET featured = 1, name = {form.name},
-               is_default = kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL)
+            "UPDATE ai_models SET featured = true, name = {form.name},
+               is_default = (kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default AND deleted_at IS NULL))
              WHERE provider_id = {provider_id} AND slug = {slug} AND deleted_at IS NULL"
         )
         .update()
@@ -201,7 +209,7 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
          SELECT id, {slug}, {form.name}, {form.input_pico}, {form.output_pico}, {form.cache_read_pico}, {form.cache_write_pico},
            {form.long_after_tokens}, {form.long_multiplier}, {form.context_tokens}, {form.max_output_tokens},
            {form.purpose}, {form.sees_images}, {form.uses_tools}, {form.thinks}, {form.unit_nano}, {now},
-           {form.purpose} = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL), {now}
+           {form.purpose} = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default AND deleted_at IS NULL), {now}
          FROM providers WHERE id = {provider_id} AND deleted_at IS NULL"
     )
     .insert()
@@ -216,7 +224,7 @@ pub async fn store_model(Valid(form): Valid<ModelForm>) -> laravel::Result<Redir
     .insert()
     .await?;
 
-    Ok(Redirect::back())
+    Ok(())
 }
 
 pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>) -> laravel::Result<Redirect> {
@@ -225,7 +233,7 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
     laravel::abort_if(role == Job::Chat && model_id.is_none(), 422)?;
     // The model of the usual chat is the default one, and only its spare is written here.
     let own = model_id.filter(|_| role != Job::Chat);
-    db::transaction(async |_| {
+    turn::write(async |_| {
         for id in [model_id, spare_id].into_iter().flatten() {
             let fits = db::query!(
                 "SELECT id FROM available_models WHERE id = {id} AND purpose = {purpose}
@@ -244,14 +252,14 @@ pub async fn update_role(Params(role): Params<Job>, Valid(form): Valid<RoleForm>
         )
         .insert()
         .await?;
-        db::query!("UPDATE ai_models SET featured = 1 WHERE id IN ({model_id}, {spare_id})")
+        db::query!("UPDATE ai_models SET featured = true WHERE id IN ({model_id}, {spare_id})")
             .update()
             .await?;
         if role == Job::Chat {
-            db::query!("UPDATE ai_models SET is_default = 0 WHERE is_default = 1 AND id <> {model_id}")
+            db::query!("UPDATE ai_models SET is_default = false WHERE is_default AND id <> {model_id}")
                 .update()
                 .await?;
-            db::query!("UPDATE ai_models SET is_default = 1 WHERE id = {model_id}")
+            db::query!("UPDATE ai_models SET is_default = true WHERE id = {model_id}")
                 .update()
                 .await?;
         }
@@ -273,18 +281,18 @@ pub async fn check() -> laravel::Result<Redirect> {
 pub async fn open(Params(id): Params<i64>, Valid(form): Valid<OpenForm>) -> laravel::Result<Redirect> {
     let change = if form.open {
         db::query!(
-            "UPDATE ai_models SET featured = 1,
-               is_default = is_default OR (kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default = 1 AND deleted_at IS NULL))
+            "UPDATE ai_models SET featured = true,
+               is_default = is_default OR (kind = 'chat' AND NOT EXISTS (SELECT 1 FROM ai_models WHERE is_default AND deleted_at IS NULL))
              WHERE id = {id} AND deleted_at IS NULL"
         )
     } else {
         db::query!(
-            "UPDATE ai_models SET featured = 0 WHERE id = {id} AND is_default = 0 AND deleted_at IS NULL
+            "UPDATE ai_models SET featured = false WHERE id = {id} AND NOT is_default AND deleted_at IS NULL
                AND kind NOT IN ('transcription', 'embedding')
-               AND id NOT IN (SELECT value FROM model_roles, json_each(json_array(model_id, spare_id)) WHERE value IS NOT NULL)"
+               AND NOT EXISTS (SELECT 1 FROM model_roles r WHERE ai_models.id IN (r.model_id, r.spare_id))"
         )
     };
-    if change.update().await? == 0 {
+    if turn::write(async |_| change.update().await).await? == 0 {
         invalid!(open => "The model is in use or already removed.");
     }
 
@@ -294,8 +302,8 @@ pub async fn open(Params(id): Params<i64>, Valid(form): Valid<OpenForm>) -> lara
 pub async fn destroy_model(Params(id): Params<i64>) -> laravel::Result<Redirect> {
     let now = now_ms();
 
-    db::transaction(async |_| {
-        db::query!("UPDATE ai_models SET deleted_at = {now}, is_default = 0 WHERE id = {id}")
+    turn::write(async |_| {
+        db::query!("UPDATE ai_models SET deleted_at = {now}, is_default = false WHERE id = {id}")
             .update()
             .await?;
 

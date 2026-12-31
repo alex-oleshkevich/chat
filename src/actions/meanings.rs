@@ -10,11 +10,14 @@ use crate::actions::{budgets, media, plans};
 use crate::models::{AiModel, Job, Purpose};
 use crate::support::clock::now_ms;
 use crate::support::price::estimate_tokens;
+use crate::support::turn;
 
 const PART_CHARS: usize = 1200;
 const MOST_PARTS: usize = 400;
 const AT_ONCE: usize = 64;
 const ROUNDS: usize = 20;
+/// Everybody who decides something waits for one portion.
+const FORGET_AT_ONCE: i64 = 50;
 /// Texts further from the question than this have nothing in common with it.
 const LEAST_ALIKE: f32 = 0.45;
 /// How much worse than the best one a find may be.
@@ -28,7 +31,7 @@ pub async fn model() -> laravel::Result<Option<AiModel>> {
 
     db::query!(
         "SELECT m.* FROM available_models m LEFT JOIN model_roles r ON r.role = {job}
-         WHERE m.purpose = {purpose} ORDER BY m.id IS r.model_id DESC, m.id LIMIT 1"
+         WHERE m.purpose = {purpose} ORDER BY m.id IS NOT DISTINCT FROM r.model_id DESC, m.id LIMIT 1"
     )
     .select_one_as()
     .await
@@ -71,19 +74,35 @@ pub async fn understand() -> laravel::Result<()> {
 }
 
 async fn forget_other_models(slug: &str) -> laravel::Result<()> {
-    let old = db::query!("SELECT id FROM meanings WHERE model <> {slug} LIMIT 1")
-        .scalar::<i64>()
+    while forget_some(slug).await? {}
+
+    Ok(())
+}
+
+/// Every text loses its vectors and waits to be understood again in one step, so a failure leaves none without both.
+/// An answer that is being written is left for the next time: nothing else may hold its row.
+async fn forget_some(slug: &str) -> laravel::Result<bool> {
+    turn::write(async |_| {
+        let old: Vec<(Option<i64>, Option<i64>)> = db::query!(
+            "SELECT DISTINCT s.message_id, s.file_id FROM meanings s LEFT JOIN messages m ON m.id = s.message_id
+             WHERE (s.model < {slug} OR s.model > {slug}) AND m.status IS DISTINCT FROM 'streaming' LIMIT {FORGET_AT_ONCE}"
+        )
+        .select_as()
         .await?;
-    if old.is_none() {
-        return Ok(());
-    }
 
-    db::transaction(async |_| {
-        db::query!("DELETE FROM meanings").delete().await?;
-        db::query!("UPDATE messages SET understood = 0").update().await?;
-        db::query!("UPDATE files SET understood = 0").update().await?;
+        for (message_id, file_id) in &old {
+            db::query!("DELETE FROM meanings WHERE message_id = {message_id} OR file_id = {file_id}")
+                .delete()
+                .await?;
+            db::query!("UPDATE messages SET understood = false WHERE id = {message_id}")
+                .update()
+                .await?;
+            db::query!("UPDATE files SET understood = false WHERE id = {file_id}")
+                .update()
+                .await?;
+        }
 
-        Ok(())
+        Ok(!old.is_empty())
     })
     .await
 }
@@ -91,8 +110,8 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
 /// People whose plan is used up, as a JSON list. Nothing is spent on them, and their texts wait until the plan is there again.
 async fn over() -> laravel::Result<String> {
     let owners: Vec<i64> = db::query!(
-        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0
-         UNION SELECT user_id FROM files WHERE understood = 0"
+        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE NOT m.understood AND m.copied_from IS NULL
+         UNION SELECT user_id FROM files WHERE NOT understood"
     )
     .select_as()
     .await?;
@@ -108,14 +127,14 @@ async fn over() -> laravel::Result<String> {
 
 async fn waiting(over: &str) -> laravel::Result<Vec<Waiting>> {
     db::query!(
-        "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
+        "SELECT * FROM (SELECT m.id AS message_id, NULL::bigint AS file_id, c.user_id, c.workspace_id, m.content AS text
            FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
-           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND m.copied_from IS NULL AND m.status <> 'streaming' AND NOT c.temporary AND u.blocked_at IS NULL
+           WHERE c.user_id NOT IN (SELECT json_array_elements_text({over}::json)::bigint) AND NOT m.understood AND m.copied_from IS NULL AND m.status <> 'streaming' AND NOT c.temporary AND u.blocked_at IS NULL
              AND (c.deleted_at IS NULL OR EXISTS (SELECT 1 FROM messages k JOIN chats l ON l.id = k.chat_id
                WHERE k.copied_from = m.id AND l.deleted_at IS NULL)) ORDER BY m.id LIMIT 32)
          UNION ALL
-         SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
-           JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT value FROM json_each({over})) AND f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL
+         SELECT * FROM (SELECT NULL::bigint, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
+           JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT json_array_elements_text({over}::json)::bigint) AND NOT f.understood AND f.deleted_at IS NULL AND u.blocked_at IS NULL
              AND coalesce(f.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY f.id LIMIT 4)"
     )
     .select_as()
@@ -179,7 +198,7 @@ async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
     }
 
     let (user_id, workspace_id, now) = (batch.user_id, batch.workspace_id, now_ms());
-    db::transaction(async |_| {
+    turn::write(async |_| {
         for (part, vector) in batch.parts.iter().zip(&vectors) {
             let packed = pack(vector);
             db::query!(
@@ -190,12 +209,12 @@ async fn learn(model: &AiModel, batch: Batch) -> laravel::Result<()> {
             .await?;
         }
         for id in &batch.messages {
-            db::query!("UPDATE messages SET understood = 1 WHERE id = {id}")
+            db::query!("UPDATE messages SET understood = true WHERE id = {id}")
                 .update()
                 .await?;
         }
         for id in &batch.files {
-            db::query!("UPDATE files SET understood = 1 WHERE id = {id}").update().await?;
+            db::query!("UPDATE files SET understood = true WHERE id = {id}").update().await?;
         }
         if cost > 0 {
             // The service pays for this itself: a person did not ask for it, so it does not touch their plan.
@@ -361,18 +380,18 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
     let (wanted, nonsense) = (pack(&vectors[0]), pack(&vectors[1]));
     let floor = LEAST_ALIKE.max(alike(&wanted, &nonsense) - DOUBT);
 
-    // shortcut: every vector of the person is compared, a few milliseconds for ten thousand texts; take sqlite-vec when it is felt.
+    // shortcut: every vector of the person is compared, a few milliseconds for ten thousand texts; take pgvector when it is felt.
     let known: Vec<Known> = match shelf {
         Shelf::Everything { workspace_id } => {
             db::query!(
                 "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c
                    JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id} JOIN messages m ON m.chat_id = c.id
                    JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
-                 WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
+                 WHERE s.model = {model.slug} AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
                  GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
-                 WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
+                 WHERE s.model = {model.slug} AND f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM chats t WHERE t.id = f.chat_id AND t.temporary)"
             )
             .select_as()
@@ -383,12 +402,12 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
                 "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c
                    JOIN chat_access a ON a.chat_id = c.id AND a.user_id = {user_id} JOIN messages m ON m.chat_id = c.id
                    JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
-                 WHERE c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
+                 WHERE s.model = {model.slug} AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary AND (a.role <> 'owner' OR c.workspace_id = {workspace_id})
                    AND c.folder_id IS NULL AND NOT c.apart
                  GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
-                 WHERE f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
+                 WHERE s.model = {model.slug} AND f.user_id = {user_id} AND f.workspace_id = {workspace_id} AND f.deleted_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id)"
             )
             .select_as()
@@ -398,11 +417,11 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
             db::query!(
                 "SELECT min(m.id) AS message_id, s.file_id, s.part, s.vector FROM chats c JOIN messages m ON m.chat_id = c.id
                    JOIN meanings s ON s.message_id = coalesce(m.copied_from, m.id)
-                 WHERE c.folder_id = {folder_id} AND c.user_id = {user_id} AND c.deleted_at IS NULL AND c.kind = 'chat'
+                 WHERE s.model = {model.slug} AND c.folder_id = {folder_id} AND c.user_id = {user_id} AND c.deleted_at IS NULL AND c.kind = 'chat'
                  GROUP BY s.id
                  UNION ALL
                  SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
-                 WHERE f.user_id = {user_id} AND f.deleted_at IS NULL
+                 WHERE s.model = {model.slug} AND f.user_id = {user_id} AND f.deleted_at IS NULL
                    AND (EXISTS (SELECT 1 FROM file_borders b WHERE b.file_id = f.id AND b.folder_id = {folder_id})
                      OR EXISTS (SELECT 1 FROM message_files t JOIN messages m ON m.id = t.message_id JOIN chats c ON c.id = m.chat_id
                        WHERE t.file_id = f.id AND c.folder_id = {folder_id} AND c.deleted_at IS NULL))"
@@ -414,7 +433,7 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
             db::query!(
                 "SELECT s.message_id, s.file_id, s.part, s.vector FROM meanings s JOIN files f ON f.id = s.file_id
                    JOIN folder_files k ON k.file_id = f.id JOIN folders o ON o.id = k.folder_id
-                 WHERE k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL
+                 WHERE s.model = {model.slug} AND k.folder_id = {folder_id} AND o.user_id = {user_id} AND f.deleted_at IS NULL
                    AND ((f.user_id = {user_id} AND EXISTS (SELECT 1 FROM members w
                      WHERE w.workspace_id = f.workspace_id AND w.user_id = {user_id} AND w.disabled_at IS NULL)) OR EXISTS (
                      SELECT 1 FROM message_files mf JOIN messages m ON m.id = mf.message_id

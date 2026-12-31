@@ -10,6 +10,7 @@ use crate::actions::loops;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::tools::Desk;
 use crate::support::live::Live;
+use crate::support::turn;
 
 const IN_CHAT: Duration = Duration::from_secs(30 * 60);
 const UNATTENDED: Duration = Duration::from_secs(8 * 60 * 60);
@@ -156,7 +157,7 @@ async fn show(desk: &Desk, call_id: &str, tool: &str, status: &str, detail: Opti
     let (chat_id, answer_id) = (desk.chat_id, desk.answer_id);
     let detail = detail.map(ToString::to_string);
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!(
             "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
              SELECT {answer_id}, {call_id}, coalesce(max(seq), 0) + 1, {tool}, '', {status}, {detail}

@@ -11,6 +11,7 @@ use crate::actions::queue;
 use crate::models::{Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::live::Live;
+use crate::support::turn;
 
 const INVITE_DAYS: i64 = 14;
 
@@ -86,7 +87,7 @@ async fn described(chat: &Chat) -> laravel::Result<Value> {
                 .select_one_as()
                 .await?,
             db::query!(
-                "SELECT u.id, u.name, u.email, m.role, 1 AS colleague FROM members m JOIN users u ON u.id = m.user_id
+                "SELECT u.id, u.name, u.email, m.role, true AS colleague FROM members m JOIN users u ON u.id = m.user_id
                  WHERE m.workspace_id = {workspace_id} AND m.disabled_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM chat_access a WHERE a.chat_id = {chat_id} AND a.user_id = u.id)
                  ORDER BY u.name LIMIT 100"
@@ -312,7 +313,7 @@ pub async fn accept(user: Authenticated<User>, Params(token): Params<String>) ->
     let open = find_open(&token).await?.or_abort(404)?;
     let user_id = user.id;
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let taken = db::query!("DELETE FROM chat_invites WHERE token = {token}")
             .delete()
             .await?;

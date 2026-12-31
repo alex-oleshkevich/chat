@@ -279,7 +279,7 @@ pub async fn show(user: Authenticated<User>, Params(uid): Params<String>) -> lar
     let item = loops::find(&user, &uid).await?;
     let id = item.id;
     let mut runs: Vec<Ran> = db::query!(
-        "SELECT r.id, r.status, r.reason, r.created_at, coalesce(substr(m.content, 1, {GIST_FROM}), '') AS gist, c.uid AS chat
+        "SELECT r.id, r.status, r.reason, r.created_at, coalesce(substr(m.content, 1, {GIST_FROM}::int), '') AS gist, c.uid AS chat
          FROM loop_runs r LEFT JOIN messages m ON m.id = r.message_id
            LEFT JOIN chats c ON c.id = r.chat_id AND c.kind = 'chat' AND c.deleted_at IS NULL
          WHERE r.loop_id = {id} ORDER BY r.id DESC LIMIT {HISTORY}"

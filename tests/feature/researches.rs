@@ -365,7 +365,7 @@ async fn a_question_is_split_before_the_start(app: Application) -> laravel::Resu
 async fn cut(answer: &Value, state: &str, attempt: i64) -> laravel::Result<i64> {
     let (id, before) = (answer["id"].as_i64().unwrap(), now_ms() - 60_000);
     let origin = if state == "searching" { "research" } else { "chat" };
-    db::query!("DELETE FROM message_fts WHERE rowid = {id}")
+    db::query!("DELETE FROM message_search WHERE message_id = {id}")
         .delete()
         .await?;
     db::query!("UPDATE messages SET status = 'streaming', content = 'Half of', finished_at = NULL, created_at = {before} WHERE id = {id}")
@@ -422,7 +422,7 @@ async fn a_restart_does_not_lose_the_work(app: Application) -> laravel::Result<(
     let answer = ended(&app, &user, &uid).await;
     assert_eq!(answer["content"], "Report by test-model from notes [1]", "{answer}");
     let requests = db::query!(
-        "SELECT json_array_length(raw_usage) FROM usage_calls WHERE message_id = {id} AND origin = 'research'"
+        "SELECT json_array_length(raw_usage::json) FROM usage_calls WHERE message_id = {id} AND origin = 'research'"
     )
     .scalar::<i64>()
     .await?;
@@ -438,10 +438,10 @@ async fn a_research_is_finished_by_models_closed_on_the_way(app: Application) ->
     let (user, _) = prepare("ann@example.com").await?;
 
     for state in ["searching", "writing"] {
-        db::query!("UPDATE ai_models SET featured = 1").update().await?;
+        db::query!("UPDATE ai_models SET featured = true").update().await?;
         let uid = started(&app, &user, &format!("Kilns closed while {state}")).await;
         cut(&ended(&app, &user, &uid).await, state, 1).await?;
-        db::query!("UPDATE ai_models SET featured = 0").update().await?;
+        db::query!("UPDATE ai_models SET featured = false").update().await?;
 
         answers::recover(app.resolve().await).await?;
 

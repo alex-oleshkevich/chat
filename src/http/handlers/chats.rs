@@ -21,6 +21,7 @@ use crate::config::paddle::Paddle;
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::{Live, TYPING};
+use crate::support::turn;
 
 const SKILLS_AT_HAND: usize = 4;
 
@@ -170,7 +171,7 @@ pub async fn store(
     let seat = Seat::of(&user).await?;
 
     let uid = answers::launch(async move {
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let NewChat { free, client_id, content, files, skill, web, aloud, connections, folder_id, model_id, depth, research, compare, temporary } = &form;
             let connections = connections.as_ref().map(serde_json::to_string).transpose()?;
             laravel::abort_if(content.trim().is_empty() && files.is_empty(), 422)?;
@@ -286,9 +287,9 @@ pub async fn update(
     let chat = chats::own(&user, &seat, &uid).await?;
     let (chat_id, now) = (chat.id, now_ms());
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         if let Some(title) = patch.title.as_deref().map(str::trim).filter(|title| !title.is_empty()) {
-            db::query!("UPDATE chats SET title = {title}, named = 1 WHERE id = {chat_id}")
+            db::query!("UPDATE chats SET title = {title}, named = true WHERE id = {chat_id}")
                 .update()
                 .await?;
         }
@@ -309,7 +310,7 @@ pub async fn update(
             chats::move_to(&user, &seat, &chat, (folder_id != 0).then_some(folder_id)).await?;
         }
         if patch.temporary == Some(false) {
-            db::query!("UPDATE chats SET temporary = 0, named = 0 WHERE id = {chat_id} AND temporary = 1")
+            db::query!("UPDATE chats SET temporary = false, named = false WHERE id = {chat_id} AND temporary")
                 .update()
                 .await?;
         }

@@ -272,7 +272,7 @@ async fn accounts_of_one_service_have_their_own_tools(_app: Application) {
         .unwrap();
         db::query!(
             "INSERT INTO connection_tools (connection_id, name, title, about, input_schema, reads_only, destroys, permission)
-             VALUES ({id}, 'search', 'Search', 'Finds pages', '{{}}', 1, 0, 'auto')"
+             VALUES ({id}, 'search', 'Search', 'Finds pages', '{{}}', true, false, 'auto')"
         )
         .insert()
         .await
@@ -308,7 +308,7 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     assert_eq!(at_hand(&owner, &seat, false).await, 1);
     assert_eq!(at_hand(&owner, &seat, true).await, 0);
 
-    db::query!("UPDATE connections SET in_rooms = 1")
+    db::query!("UPDATE connections SET in_rooms = true")
         .update()
         .await
         .unwrap();

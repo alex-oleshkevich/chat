@@ -314,7 +314,7 @@ pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
          VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
-           period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
+           period_start = excluded.period_start, period_end = excluded.period_end, ends = false,
            paddle_id = NULL, shift_nano = 0, occurred_at = excluded.occurred_at
          WHERE subscriptions.source <> 'paddle' OR subscriptions.state = 'ended' RETURNING user_id"
     )
@@ -388,7 +388,7 @@ pub struct Event {
 
 pub async fn history(user_id: i64) -> laravel::Result<Vec<Event>> {
     db::query!(
-        "SELECT created_at AS at, what, plan_name, CAST(NULL AS INTEGER) AS nano, CAST(NULL AS TEXT) AS who
+        "SELECT created_at AS at, what, plan_name, NULL::bigint AS nano, NULL AS who
            FROM plan_notes WHERE user_id = {user_id}
          UNION ALL SELECT p.created_at, CASE WHEN p.total_cents < 0 THEN 'refund' ELSE 'payment' END, plans.name, p.total_cents * 10000000, NULL
            FROM payments p LEFT JOIN plans ON plans.id = p.plan_id WHERE p.user_id = {user_id}
@@ -401,7 +401,7 @@ pub async fn history(user_id: i64) -> laravel::Result<Vec<Event>> {
 
 /// Whether one more loop may work, not counting `except`.
 pub async fn check_loops(user_id: i64, except: Option<i64>) -> laravel::Result<()> {
-    let working = db::query!("SELECT count(*) FROM loops WHERE user_id = {user_id} AND state = 'on' AND deleted_at IS NULL AND id IS NOT {except}")
+    let working = db::query!("SELECT count(*) FROM loops WHERE user_id = {user_id} AND state = 'on' AND deleted_at IS NULL AND id IS DISTINCT FROM {except}")
         .scalar::<i64>()
         .await?
         .unwrap_or(0);

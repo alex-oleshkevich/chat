@@ -1,6 +1,7 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
 use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, profit, reports, stats};
 use app::models::{AiModel, Seat, User};
+use app::support::clock::now_ms;
 use laravel::db;
 use laravel::http::client;
 use laravel::testing::TestResponse;
@@ -317,7 +318,7 @@ async fn a_smaller_plan_returns_no_money(_app: Application) -> laravel::Result<(
 #[laravel::test]
 async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
-    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
+    db::query!("UPDATE platform SET own_keys_open = true").update().await?;
     let _provider = client::fake().with(
         "https://api.openai.com/v1/models",
         json!({ "data": [{ "id": "gpt-5.5" }] }),
@@ -332,12 +333,12 @@ async fn work_on_an_own_key_does_not_touch_the_plan(app: Application) -> laravel
     page.assert_ok().assert_see("6789");
     assert!(!page.text().contains("sk-own"));
 
-    let id = user.id;
+    let (id, now) = (user.id, now_ms());
     db::query!(
         "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
            model_name, status, hold_nano, cost_nano, created_at)
          SELECT workspace_id, id, 'chat', 'own_key', 'text', 'openai', 'OpenAI', 'gpt-5.5', 'GPT-5.5', 'settled', 0, 5000,
-           unixepoch() * 1000 FROM users WHERE id = {id}"
+           {now} FROM users WHERE id = {id}"
     )
     .insert()
     .await?;
@@ -375,7 +376,7 @@ async fn paid_work_takes_its_cost_with_the_markup_from_the_plan(_app: Applicatio
     assert_eq!((standing.spent_nano, standing.settled_nano), (21_000_000, 21_000_000));
     assert_eq!(reports::costs(Some(id), "").await?.ai_nano, 7_000_000);
 
-    db::query!("UPDATE platform SET trial_nano = 21000000 + 29999999, own_keys_open = 1")
+    db::query!("UPDATE platform SET trial_nano = 21000000 + 29999999, own_keys_open = true")
         .update()
         .await?;
     assert!(media::search(&work, "weather").await.is_err());
@@ -467,7 +468,7 @@ async fn own_keys_are_hidden_and_unused_until_they_are_switched_on(app: Applicat
     assert!(!own_keys::prefer(id, model.clone()).await?.on_own_key);
     assert!(!plans::standing(id).await?.own_keys);
 
-    db::query!("UPDATE platform SET own_keys_open = 1").update().await?;
+    db::query!("UPDATE platform SET own_keys_open = true").update().await?;
     app.get("/settings/keys")
         .acting_as(&user)
         .await
@@ -480,12 +481,12 @@ async fn own_keys_are_hidden_and_unused_until_they_are_switched_on(app: Applicat
 #[laravel::test]
 async fn money_set_aside_limits_but_does_not_show(_app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
-    let id = user.id;
+    let (id, now) = (user.id, now_ms());
     db::query!(
         "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
            model_name, status, hold_nano, created_at)
          SELECT workspace_id, id, 'chat', 'platform_key', 'text', 'openai', 'OpenAI', 'gpt-5.5', 'GPT-5.5', 'sent',
-           200000000, unixepoch() * 1000 FROM users WHERE id = {id}"
+           200000000, {now} FROM users WHERE id = {id}"
     )
     .insert()
     .await?;
@@ -529,7 +530,7 @@ async fn plans_promise_as_many_answers_as_real_chats_take(_app: Application) -> 
 
 #[laravel::test]
 async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) -> laravel::Result<()> {
-    let id = person("ann@example.com").await.id;
+    let (id, now) = (person("ann@example.com").await.id, now_ms());
     db::query!(
         "INSERT INTO providers (kind, name, base_url, key_hint, created_at)
          VALUES ('openrouter', 'OpenRouter', 'https://openrouter.ai/api/v1', '', 1)"
@@ -541,9 +542,9 @@ async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) ->
            model_name, status, hold_nano, cost_nano, created_at, finished_at)
          SELECT u.workspace_id, u.id, 'chat', c.funding, 'text', 'openrouter', 'OpenRouter', 'm', 'M', 'settled', 0, c.cost,
            c.finished, c.finished
-         FROM users u, (SELECT 'platform_key' AS funding, 700 AS cost, unixepoch() * 1000 - 500 AS finished
-           UNION ALL SELECT 'own_key', 50, unixepoch() * 1000 - 500
-           UNION ALL SELECT 'platform_key', 9, unixepoch() * 1000 - 5000) c
+         FROM users u, (SELECT 'platform_key' AS funding, 700 AS cost, {now} - 500 AS finished
+           UNION ALL SELECT 'own_key', 50, {now} - 500
+           UNION ALL SELECT 'platform_key', 9, {now} - 5000) c
          WHERE u.id = {id}"
     )
     .insert()
@@ -551,7 +552,7 @@ async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) ->
     let count = async |used: i64, ago: i64| {
         db::query!(
             "INSERT INTO provider_counts (provider_id, counted_at, used_nano)
-             SELECT id, unixepoch() * 1000 - {ago}, {used} FROM providers"
+             SELECT id, {now} - {ago}, {used} FROM providers"
         )
         .insert()
         .await
@@ -569,7 +570,7 @@ async fn our_count_stands_beside_the_count_of_the_reseller(_app: Application) ->
 async fn hidden_plans_are_only_given_by_hand(app: Application) -> laravel::Result<()> {
     let user = person("private@example.com").await;
     price_plans().await;
-    db::query!("UPDATE plans SET hidden=1 WHERE id=1").update().await?;
+    db::query!("UPDATE plans SET hidden=true WHERE id=1").update().await?;
     assert!(!plans::cards().await?.iter().any(|p| p.id == 1));
     paddle_says(&app, &subscription(&user, "sub_private", "pri_start", "active", 1))
         .await
@@ -606,10 +607,10 @@ async fn computers_require_a_plan_an_enabled_provider_and_remaining_time(app: Ap
         .await
         .assert_status(403);
     let sealed = laravel::crypt::encrypt_string("test-token")?;
-    db::query!("UPDATE platform SET computers_enabled=1, sprites_token={sealed}")
+    db::query!("UPDATE platform SET computers_enabled=true, sprites_token={sealed}")
         .update()
         .await?;
-    let now = app::support::clock::now_ms();
+    let now = now_ms();
     db::query!("INSERT INTO computer_runs(user_id,started_at,seconds) VALUES ({id},{now},3600)")
         .insert()
         .await?;
@@ -629,9 +630,11 @@ async fn interrupted_commands_retry_shutdown_and_keep_the_usage_link(_app: Appli
     db::query!("UPDATE platform SET sprites_token={token},sprites_usage_token={usage}")
         .update()
         .await?;
-    db::query!("INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending) VALUES ({id},1,60,'chat-old',1)")
-        .insert()
-        .await?;
+    db::query!(
+        "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending) VALUES ({id},1,60,'chat-old',true)"
+    )
+    .insert()
+    .await?;
     let api = client::fake()
         .with("https://api.sprites.dev/v1/sprites/chat-old/stop",client::sequence().push(503).push(200))
         .with("https://api.sprites.dev/v1/usage*",json!({"partial":false,"usage":[{"sprite_ref":"default/chat-old","cpu_time_sec":3600,"reserved_memory_byte_sec":0}]}));
@@ -640,7 +643,7 @@ async fn interrupted_commands_retry_shutdown_and_keep_the_usage_link(_app: Appli
     }
     api.assert_sent_count(2);
     assert_eq!(
-        db::query!("SELECT seconds FROM computer_runs WHERE user_id={id} AND pending=0")
+        db::query!("SELECT seconds FROM computer_runs WHERE user_id={id} AND pending=false")
             .scalar::<i64>()
             .await?,
         Some(60)
@@ -652,7 +655,7 @@ async fn interrupted_commands_retry_shutdown_and_keep_the_usage_link(_app: Appli
 
 #[laravel::test]
 async fn project_costs_include_only_linked_sprites_and_project_keys(_app: Application) -> laravel::Result<()> {
-    let id = person("costs@example.com").await.id;
+    let (id, now) = (person("costs@example.com").await.id, now_ms());
     let other = person("other-costs@example.com").await.id;
     let token = laravel::crypt::encrypt_string("test-token")?;
     db::query!("UPDATE platform SET sprites_token={token}").update().await?;
@@ -666,7 +669,7 @@ async fn project_costs_include_only_linked_sprites_and_project_keys(_app: Applic
         "INSERT INTO usage_calls (workspace_id, user_id, origin, funding, kind, provider_kind, provider_name, model_slug,
            model_name, status, hold_nano, cost_nano, created_at, finished_at)
          SELECT u.workspace_id, u.id, 'chat', c.funding, 'text', 'openrouter', 'OpenRouter', 'm', 'M', 'settled', 0,
-           500, unixepoch()*1000, unixepoch()*1000 FROM users u,
+           500, {now}, {now} FROM users u,
            (SELECT 'platform_key' AS funding UNION ALL SELECT 'own_key') c WHERE u.id IN ({id},{other})"
     ).insert().await?;
     let api = client::fake().with(
@@ -704,7 +707,7 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
     let user = person("persistent@example.com").await;
     let id = user.id;
     let sealed = laravel::crypt::encrypt_string("test-token")?;
-    db::query!("UPDATE platform SET computers_enabled=1, sprites_token={sealed}")
+    db::query!("UPDATE platform SET computers_enabled=true, sprites_token={sealed}")
         .update()
         .await?;
     db::query!("UPDATE plans SET computer_hours=2 WHERE id=1")
@@ -774,7 +777,7 @@ async fn computer_reuses_the_same_private_sprite(app: Application) -> laravel::R
     api.assert_sent_count(12);
     api.assert_sent(|r| r.url().ends_with("/stop") && r.data()["cold"] == true);
     assert_eq!(
-        db::query!("SELECT count(*) FROM computer_runs WHERE user_id={id} AND seconds=0 AND pending=0")
+        db::query!("SELECT count(*) FROM computer_runs WHERE user_id={id} AND seconds=0 AND pending=false")
             .scalar::<i64>()
             .await?,
         Some(2)

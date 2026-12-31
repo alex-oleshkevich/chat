@@ -10,6 +10,7 @@ use crate::actions::skills;
 use crate::http::handlers::messages;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const MOST: i64 = 100;
 
@@ -63,10 +64,10 @@ pub async fn add(user: &User, seat: &Seat, chat: &Chat, question: Value, paused:
     if let Some(skill) = &asked.skill {
         skills::find(user, seat, skill).await?;
     }
-    let question = question.to_string();
+    let question = without_nul(question).to_string();
     let held = paused.then_some("");
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let known = db::query!(
             "SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND client_id = {client_id})
                OR EXISTS (SELECT 1 FROM queued_questions WHERE chat_id = {chat_id} AND client_id = {client_id})"
@@ -95,9 +96,24 @@ pub async fn add(user: &User, seat: &Seat, chat: &Chat, question: Value, paused:
     .await
 }
 
+/// Postgres reads no JSON with the character of code 0 in it.
+fn without_nul(value: Value) -> Value {
+    match value {
+        Value::String(text) => Value::String(text.replace('\0', "")),
+        Value::Array(values) => values.into_iter().map(without_nul).collect(),
+        Value::Object(fields) => Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, without_nul(value)))
+                .collect(),
+        ),
+        other => other,
+    }
+}
+
 /// False when the question is not in the line any more: it has gone to the chat or was removed elsewhere.
 pub async fn remove(chat_id: i64, user_id: i64, client_id: &str) -> laravel::Result<bool> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let removed = db::query!(
             "DELETE FROM queued_questions WHERE chat_id = {chat_id} AND user_id = {user_id} AND client_id = {client_id}"
         )
@@ -114,7 +130,7 @@ pub async fn remove(chat_id: i64, user_id: i64, client_id: &str) -> laravel::Res
 
 /// The person has gone from the chat, and their questions go with them.
 pub async fn clear(chat_id: i64, user_id: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let removed = db::query!("DELETE FROM queued_questions WHERE chat_id = {chat_id} AND user_id = {user_id}")
             .delete()
             .await?;
@@ -135,12 +151,12 @@ pub async fn resume(
     web: Option<bool>,
     free: bool,
 ) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!(
-            "UPDATE queued_questions SET held = NULL, held_status = NULL, question = json_set(question,
-               '$.free', json(CASE WHEN {free} THEN 'true' ELSE 'false' END),
-               '$.model_id', coalesce({model_id}, json_extract(question, '$.model_id')),
-               '$.web', json(CASE coalesce({web}, json_extract(question, '$.web')) WHEN 1 THEN 'true' WHEN 0 THEN 'false' ELSE 'null' END))
+            "UPDATE queued_questions SET held = NULL, held_status = NULL, question = (question::jsonb || jsonb_build_object(
+               'free', {free}::boolean,
+               'model_id', coalesce(to_jsonb({model_id}::bigint), question::jsonb -> 'model_id'),
+               'web', coalesce(to_jsonb({web}::boolean), question::jsonb -> 'web')))::text
              WHERE chat_id = {chat_id} AND user_id = {user_id}"
         )
         .update()
@@ -289,7 +305,7 @@ async fn next(chat_id: i64, insisted_by: Option<i64>) -> laravel::Result<Option<
         "SELECT q.id, q.user_id, c.workspace_id, c.uid, q.question, q.created_at
          FROM queued_questions q JOIN chats c ON c.id = q.chat_id JOIN users u ON u.id = q.user_id
          JOIN chat_access a ON a.chat_id = q.chat_id AND a.user_id = q.user_id
-         WHERE q.chat_id = {chat_id} AND u.blocked_at IS NULL AND ({only} IS NULL OR q.user_id = {only})
+         WHERE q.chat_id = {chat_id} AND u.blocked_at IS NULL AND ({only}::bigint IS NULL OR q.user_id = {only})
            AND NOT EXISTS (SELECT 1 FROM queued_questions h
              WHERE h.chat_id = q.chat_id AND h.user_id = q.user_id AND h.held IS NOT NULL)
          ORDER BY q.id LIMIT 1"
@@ -357,7 +373,7 @@ async fn send(next: Next) -> laravel::Result<()> {
 }
 
 async fn hold(chat_id: i64, id: i64, reason: &str, status: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!("UPDATE queued_questions SET held = {reason}, held_status = {status} WHERE id = {id}")
             .update()
             .await?;

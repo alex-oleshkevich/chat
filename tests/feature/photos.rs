@@ -129,7 +129,7 @@ async fn ask_about(app: &Application, user: &User, file: &Value) -> String {
 async fn a_photo_of_an_iphone_becomes_a_picture_everybody_opens(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    db::query!("UPDATE ai_models SET sees_images = 1")
+    db::query!("UPDATE ai_models SET sees_images = true")
         .update()
         .await
         .unwrap();
@@ -158,7 +158,7 @@ async fn a_broken_photo_of_an_iphone_is_told_apart(app: Application) {
 async fn a_scan_reaches_the_model_as_pictures(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    db::query!("UPDATE ai_models SET sees_images = 1")
+    db::query!("UPDATE ai_models SET sees_images = true")
         .update()
         .await
         .unwrap();

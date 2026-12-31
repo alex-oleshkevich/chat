@@ -123,7 +123,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
     }
 
     let made: Vec<Artifact> = db::query!(
-        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, 1 AS mine,
+        "SELECT a.id, a.workspace_id, a.uid, a.kind, a.title, a.access, a.starred, NULL AS chat_uid, NULL AS token, true AS mine,
            v.number, v.content, a.updated_at FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
          WHERE a.user_id = {user_id} AND a.workspace_id = {workspace_id} AND a.deleted_at IS NULL
            AND coalesce(a.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY a.id, v.number DESC"
@@ -197,7 +197,7 @@ pub async fn send(user: &User, seat: &Seat, sender: Sender) -> laravel::Result<(
         "SELECT c.title, w.content FROM (
            SELECT chat_id, content, 1 AS step, id FROM drafts WHERE user_id = {user_id}
            UNION ALL
-           SELECT chat_id, json_extract(question, '$.content'), 0, id FROM queued_questions WHERE user_id = {user_id}) w
+           SELECT chat_id, question::json ->> 'content', 0, id FROM queued_questions WHERE user_id = {user_id}) w
          LEFT JOIN chats c ON c.id = w.chat_id
          WHERE w.chat_id IS NULL OR (c.deleted_at IS NULL AND (c.workspace_id = {workspace_id} OR c.user_id <> {user_id}) AND NOT c.temporary)
          ORDER BY w.chat_id, w.step, w.id"

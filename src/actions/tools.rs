@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Instant;
 
 use laravel::ai::{self, ToolContext, Tools};
 use laravel::{db, lang};
@@ -25,6 +26,7 @@ use crate::actions::videos::{self, Scene};
 use crate::actions::{chats, code, computers, files, forms, memory, skills, voice, web};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const PAGE_CHARS: usize = 24_000;
 pub const RUN_CODE: &str = "run_code";
@@ -260,8 +262,8 @@ impl Desk {
         let of_stranger = db::query!(
             "SELECT EXISTS (SELECT 1 FROM chats c JOIN skills s ON s.workspace_id = c.workspace_id AND s.taken_from IS NOT NULL
                JOIN skill_versions v ON v.skill_id = s.id AND v.number = 1
-               WHERE c.id = {chat_id} AND c.strange = 1
-                 AND (instr(v.title, {url}) > 0 OR instr(v.instructions, {url}) > 0 OR instr(v.fields, {url}) > 0))"
+               WHERE c.id = {chat_id} AND c.strange
+                 AND (strpos(v.title, {url}) > 0 OR strpos(v.instructions, {url}) > 0 OR strpos(v.fields, {url}) > 0))"
         )
         .scalar::<bool>()
         .await?
@@ -273,14 +275,15 @@ impl Desk {
                SELECT m.chat_id FROM line l JOIN chats c ON c.id = l.id JOIN messages m ON m.id = c.forked_from
              )
              SELECT coalesce(m.prompt, m.content) AS text FROM messages m
-             WHERE m.chat_id IN line AND m.role = 'user' AND instr(coalesce(m.prompt, m.content), {url}) > 0 AND NOT ({of_stranger}
+             WHERE m.chat_id IN (SELECT id FROM line) AND m.role = 'user' AND strpos(coalesce(m.prompt, m.content), {url}) > 0 AND NOT ({of_stranger}
                AND (m.from_skill OR m.prompt IS NOT NULL OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
              UNION ALL
              SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
-             WHERE m.chat_id IN line AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
+             WHERE m.chat_id IN (SELECT id FROM line) AND (strpos(s.url, {url}) > 0 OR strpos(s.text, {url}) > 0)
              UNION ALL
-             SELECT f.text FROM files f WHERE f.origin = 'upload' AND instr(f.text, {url}) > 0 AND (f.chat_id IN line
-               OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id WHERE m.chat_id IN line))"
+             SELECT f.text FROM files f WHERE f.origin = 'upload' AND strpos(f.text, {url}) > 0 AND (f.chat_id IN (SELECT id FROM line)
+               OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id
+                 WHERE m.chat_id IN (SELECT id FROM line)))"
         )
         .select()
         .await?;
@@ -345,42 +348,51 @@ fn piece(text: &str, from: usize) -> (String, Option<usize>) {
 async fn note_source(message_id: i64, url: &str, title: &str, text: &str, opened: bool) -> laravel::Result<i64> {
     let now = now_ms();
     let opened_at = opened.then_some(now);
+    let (url, title, text) = (url.replace('\0', ""), title.replace('\0', ""), text.replace('\0', ""));
 
-    db::transaction(async |_| {
-        let known = db::query!("SELECT number FROM sources WHERE message_id = {message_id} AND url = {url}")
-            .scalar::<i64>()
-            .await?;
-        if let Some(number) = known {
+    // The search that found it is paid for.
+    let since = Instant::now();
+    loop {
+        let noted = turn::write(async |_| {
+            let known = db::query!("SELECT number FROM sources WHERE message_id = {message_id} AND url = {url}")
+                .scalar::<i64>()
+                .await?;
+            if let Some(number) = known {
+                db::query!(
+                    "UPDATE sources SET text = {text}, title = {title}, read_at = {now}
+                     WHERE message_id = {message_id} AND number = {number} AND length(text) < length({text})"
+                )
+                .update()
+                .await?;
+                db::query!(
+                    "UPDATE sources SET opened_at = {opened_at}
+                     WHERE message_id = {message_id} AND number = {number} AND {opened_at}::bigint IS NOT NULL"
+                )
+                .update()
+                .await?;
+
+                return Ok(number);
+            }
+
+            let number = db::query!("SELECT coalesce(max(number), 0) + 1 FROM sources WHERE message_id = {message_id}")
+                .scalar::<i64>()
+                .await?
+                .unwrap_or(1);
             db::query!(
-                "UPDATE sources SET text = {text}, title = {title}, read_at = {now}
-                 WHERE message_id = {message_id} AND number = {number} AND length(text) < length({text})"
+                "INSERT INTO sources (message_id, number, url, title, text, read_at, opened_at)
+                 VALUES ({message_id}, {number}, {url}, {title}, {text}, {now}, {opened_at})"
             )
-            .update()
-            .await?;
-            db::query!(
-                "UPDATE sources SET opened_at = {opened_at}
-                 WHERE message_id = {message_id} AND number = {number} AND {opened_at} IS NOT NULL"
-            )
-            .update()
+            .insert()
             .await?;
 
-            return Ok(number);
+            Ok(number)
+        })
+        .await;
+        match noted {
+            Ok(number) => return Ok(number),
+            Err(error) => answers::wait_out(error, since).await?,
         }
-
-        let number = db::query!("SELECT coalesce(max(number), 0) + 1 FROM sources WHERE message_id = {message_id}")
-            .scalar::<i64>()
-            .await?
-            .unwrap_or(1);
-        db::query!(
-            "INSERT INTO sources (message_id, number, url, title, text, read_at, opened_at)
-             VALUES ({message_id}, {number}, {url}, {title}, {text}, {now}, {opened_at})"
-        )
-        .insert()
-        .await?;
-
-        Ok(number)
-    })
-    .await
+    }
 }
 
 /// Search the files the person put into the folder of this chat: rules, price lists, contracts, notes. Use it before
