@@ -67,6 +67,22 @@ async fn plan_of(data: &Value) -> laravel::Result<Option<Plan>> {
         .await
 }
 
+/// The plan of the price. A subscriber keeps a price the plan has since left, so theirs is found by the subscription.
+async fn plan_for(data: &Value, user_id: i64, paddle_id: Option<&str>) -> laravel::Result<Option<Plan>> {
+    if let Some(plan) = plan_of(data).await? {
+        return Ok(Some(plan));
+    }
+    let known = plans::standing(user_id)
+        .await?
+        .in_paddle
+        .filter(|subscription| paddle_id.is_some() && subscription.paddle_id.as_deref() == paddle_id);
+
+    match known {
+        Some(subscription) => Ok(Some(plans::find(subscription.plan_id).await?)),
+        None => Ok(None),
+    }
+}
+
 pub async fn take(event: &Value) -> laravel::Result<()> {
     let data = &event["data"];
     match event["event_type"].as_str().unwrap_or_default() {
@@ -124,8 +140,12 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<()> {
     let known = db::query!("SELECT user_id FROM subscriptions WHERE paddle_id = {paddle_id}")
         .scalar::<i64>()
         .await?;
-    let (Some(user_id), Some(plan)) = (known.or_else(|| read_buyer(data)), plan_of(data).await?) else {
-        tracing::warn!(paddle_id, "a Paddle subscription matches no account or no plan");
+    let Some(user_id) = known.or_else(|| read_buyer(data)) else {
+        tracing::warn!(paddle_id, "a Paddle subscription matches no account");
+        return Ok(());
+    };
+    let Some(plan) = plan_for(data, user_id, Some(paddle_id)).await? else {
+        tracing::warn!(paddle_id, "a Paddle subscription matches no plan");
         return Ok(());
     };
     if plan.hidden
@@ -204,7 +224,7 @@ async fn paid(data: &Value) -> laravel::Result<()> {
         tracing::warn!(paddle_id, "a Paddle payment matches no account");
         return Ok(());
     };
-    let plan = plan_of(data).await?;
+    let plan = plan_for(data, user_id, subscription).await?;
     if let Some(hidden) = plan.as_ref().filter(|plan| plan.hidden)
         && db::query!("SELECT 1 FROM subscriptions WHERE paddle_id={subscription} AND plan_id={hidden.id} AND user_id={user_id} AND state<>'ended'")
             .scalar::<i64>().await?.is_none()

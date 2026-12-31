@@ -853,3 +853,22 @@ async fn a_plan_that_stopped_for_lack_of_payment_is_not_bought_twice(app: Applic
 
     Ok(())
 }
+
+#[laravel::test]
+async fn a_subscriber_on_the_old_price_of_a_plan_keeps_it(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 1, (-32, -2))).await;
+    db::query!("UPDATE plans SET paddle_price = 'pri_plus_new' WHERE name = 'Plus'")
+        .update()
+        .await?;
+
+    paddle_says(&app, &renewed(&user, "pri_plus", "active", 2, (-2, 28)))
+        .await
+        .assert_no_content();
+
+    let standing = plans::standing(user.id).await?;
+    assert_eq!(standing.plan.map(|plan| plan.name).as_deref(), Some("Plus"));
+    assert_eq!(standing.until, Some(ms_of(28)));
+    Ok(())
+}
