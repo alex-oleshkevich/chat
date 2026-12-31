@@ -22,6 +22,7 @@ pub fn configure() -> ApplicationBuilder {
             ("FEATURE_STORE", "memory"),
             ("INERTIA_SSR", "false"),
             ("COMPARISON_PATIENCE", "3"),
+            ("LOOP_PATIENCE", "5"),
             ("COMPANY_NAME", "Cups Ltd"),
             ("COMPANY_ADDRESS", "1 Clay street"),
             ("COMPANY_EMAIL", "help@cups.test"),

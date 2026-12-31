@@ -115,6 +115,7 @@ A person hears that an answer is ready when they waited for half a minute or lon
 
 `loops` are the tasks in the settings, `loop_runs` what they did. `loops.chat_id` is a hidden chat without messages: the pattern that gives every run its folder, its border and `strange`.
 
+- Two failed runs in a row turn a task off, but a failure of the service (the provider, its limit or key, the daily limit, a fault of ours) is not counted. A provider that sends nothing for `LOOP_PATIENCE` seconds ends the run.
 - Every run writes in a chat of its own (`loop_runs.chat_id`), which is hidden (`kind = 'loop'`) until there is something to read. A result, or a question the run cannot go on without, turns it into an ordinary chat (`loops::reveal`), and the notice leads there. A run that brought nothing new or failed takes its chat to the trash.
 - Of the results of one task only the newest stays in the list of chats. The older ones go to the archive, unread ones too, unless the person wrote in them, pinned or shared them. The history of the task leads to all of them.
 - A run started by hand is shown at once and always brings the whole result: only a hidden one is told the previous result and may answer `NOTHING_NEW`. Starting a task that already works by schedule leads to that run.

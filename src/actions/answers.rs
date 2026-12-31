@@ -28,6 +28,7 @@ use crate::actions::tools::{Desk, Labels, RUN_CODE};
 use crate::actions::{asks, cards, choices, connections, folders, forms, memory, own_keys, skills};
 use crate::actions::{budgets, charges, comparisons, free};
 use crate::config::comparison::Comparison;
+use crate::config::loops::Loops;
 use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -2120,6 +2121,7 @@ async fn write(
     let patience = match &run.research {
         Some(_) if run.searches() => Some(QUIET_SEARCH),
         Some(_) => Some(QUIET_REPORT),
+        None if run.desk.unattended => Some(*Loops::current().patience),
         None => run.desk.reads_only.then(|| *Comparison::current().patience),
     };
     let (mut heard_at, mut at_work) = (tokio::time::Instant::now(), 0_usize);
@@ -2135,7 +2137,7 @@ async fn write(
             }
             () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.flush().await?,
             event = stream.next() => {
-              if run.research.is_some() {
+              if run.research.is_some() || run.desk.unattended {
                   heard_at = tokio::time::Instant::now();
               }
               match event {
@@ -2218,7 +2220,9 @@ async fn write(
             },
             // In a comparison only the first word is waited for.
             () = tokio::time::sleep_until(heard_at + patience.unwrap_or_default()),
-                if patience.is_some() && at_work == 0 && !(run.desk.reads_only && outcome.responded) => {
+                if patience.is_some()
+                    && at_work == 0
+                    && !(run.desk.reads_only && !run.desk.unattended && outcome.responded) => {
                 failure = Some(Silent.into());
                 break;
             }

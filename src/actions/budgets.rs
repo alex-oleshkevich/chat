@@ -183,12 +183,17 @@ pub async fn room_in_plan(user_id: i64, markup: i64) -> laravel::Result<Room> {
     Ok(narrowest(left, day, standing.plan))
 }
 
+/// The refusal of the daily limit of the service, which is nothing the person did.
+pub fn at_capacity() -> String {
+    lang::get!("The service is at capacity today. Please try again later.").to_string()
+}
+
 fn narrowest(left: i64, day: i64, plan: Option<Plan>) -> Room {
     if left > day.max(0) {
         return Room {
             nano: day,
             status: 409,
-            refusal: lang::get!("The service is at capacity today. Please try again later.").to_string(),
+            refusal: at_capacity(),
         };
     }
 

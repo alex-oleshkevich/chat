@@ -151,7 +151,7 @@ async fn a_loop_reports_news_and_keeps_silent_without_changes(app: Application) 
 async fn two_failures_in_a_row_stop_a_loop(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    let uid = plan(&app, &user, "broken", false).await;
+    let uid = plan(&app, &user, "say nothing and look into prices", false).await;
 
     run_due(&uid).await;
     run_due(&uid).await;
@@ -662,7 +662,7 @@ async fn news_wait_until_they_are_opened_or_decided(app: Application) {
         .json(json!({ "on": false }))
         .await
         .assert_no_content();
-    let bad = plan(&app, &user, "broken", false).await;
+    let bad = plan(&app, &user, "say nothing and look into prices", false).await;
     run_due(&bad).await;
     run_due(&bad).await;
     let waiting = async || {
@@ -1095,4 +1095,32 @@ async fn a_task_can_run_as_soon_as_its_try_has_answered(app: Application) {
     let next = run_now(&app, &user, &uid).await;
 
     assert_ne!(next, tried["chat"].as_str().unwrap());
+}
+
+#[laravel::test]
+async fn failures_of_the_provider_do_not_stop_a_loop(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "broken", false).await;
+
+    run_due(&uid).await;
+    run_due(&uid).await;
+
+    assert_eq!(runs(&uid).await, ["failed", "failed"]);
+    let state = db::query!("SELECT state FROM loops WHERE uid = {uid}")
+        .scalar::<String>()
+        .await
+        .unwrap();
+    assert_eq!(state.as_deref(), Some("on"));
+}
+
+#[laravel::test]
+async fn a_run_with_a_silent_provider_ends(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "silent", false).await;
+
+    run_due(&uid).await;
+
+    assert_eq!(runs(&uid).await, ["failed"]);
 }
