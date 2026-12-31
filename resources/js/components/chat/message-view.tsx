@@ -373,7 +373,7 @@ export function Answer(props: MessageViewProps) {
             {!growing && <SpeechBar url={`${base}/voice`} />}
             {!beside && forks && <Forks forks={forks} />}
             {message.summary && (
-                <Summary text={message.summary} url={keepsSummary ? `${base}/summary` : undefined} busy={busy} />
+                <Summary text={message.summary} url={`${base}/summary`} editable={keepsSummary} busy={busy} />
             )}
         </div>
     );

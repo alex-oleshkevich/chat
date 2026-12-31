@@ -10,19 +10,20 @@ import { t } from '@/lib/i18n';
 
 interface SummaryProps {
     text: string;
-    /** Set when the person may correct it and the model still reads it. */
-    url?: string;
+    url: string;
+    /** The person may correct it, and the model still reads it. */
+    editable?: boolean;
     busy: boolean;
 }
 
-export function Summary({ text, url, busy }: SummaryProps) {
+export function Summary({ text, url, editable, busy }: SummaryProps) {
     const [draft, setDraft] = useState<string>();
     const [saving, setSaving] = useState(false);
 
     async function save() {
         setSaving(true);
         try {
-            await send('PUT', url!, { text: draft!.trim() });
+            await send('PUT', url, { text: draft!.trim() });
             setDraft(undefined);
         } catch (error) {
             toast.error(reason(error));
@@ -40,7 +41,7 @@ export function Summary({ text, url, busy }: SummaryProps) {
                 {draft === undefined ? (
                     <>
                         <Markdown text={text} growing={false} />
-                        {url && (
+                        {editable && (
                             <Button variant="outline" size="sm" disabled={busy} onClick={() => setDraft(text)}>
                                 <PencilIcon />
                                 {t('Edit')}

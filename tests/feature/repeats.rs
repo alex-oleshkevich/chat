@@ -1133,6 +1133,17 @@ async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Res
     assert_eq!(support::told().await, "", "nobody pays a model for the same page");
     assert_eq!(runs(&uid).await, ["done", "same"]);
 
+    // The page is the same, but the course on the card may have moved.
+    let card = r#"{"card":{"card":"rates","base":"EUR","quote":"PLN"}}"#;
+    db::query!(
+        "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
+         SELECT id, 'card', 90, 'show_card', '', 'done', {card} FROM messages WHERE role = 'assistant'"
+    )
+    .insert()
+    .await?;
+    run_due(&uid).await;
+    assert_ne!(support::told().await, "", "a model looks at the course again");
+
     price.store(6, Ordering::SeqCst);
     run_due(&uid).await;
     assert!(support::told().await.contains("A cup costs 6 zloty"));

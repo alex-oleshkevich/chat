@@ -2,7 +2,7 @@ use laravel::db;
 
 use crate::support::clock::{DAY_MS, now_ms};
 
-const ERROR_CHARS: usize = 200;
+const NAME_CHARS: usize = 40;
 /// Anyone signed in can send them, so the table must not grow without end.
 const MOST: i64 = 500;
 const KEEP_MS: i64 = 30 * DAY_MS;
@@ -23,7 +23,7 @@ pub async fn note(page: &str, error: &str, stack: &str) -> laravel::Result<()> {
         .chars()
         .filter(|sign| sign.is_ascii_alphanumeric() || *sign == '/')
         .collect();
-    let (error, place, now, old) = (without_quotes(error), place(stack), now_ms(), now_ms() - KEEP_MS);
+    let (error, place, now, old) = (kind(error), place(stack), now_ms(), now_ms() - KEEP_MS);
 
     db::transaction(async |_| {
         db::query!("DELETE FROM crashes WHERE last_at < {old}").delete().await?;
@@ -51,15 +51,18 @@ pub async fn fresh() -> laravel::Result<Vec<Crash>> {
     .await
 }
 
-/// A browser repeats in double quotes the text it could not read, and that may be a piece of a chat.
-fn without_quotes(error: &str) -> String {
-    let line = error.lines().next().unwrap_or_default();
-    let kept = match (line.find('"'), line.rfind('"')) {
-        (Some(first), Some(last)) => format!("{}…{}", &line[..first], &line[last + 1..]),
-        _ => line.to_owned(),
-    };
+/// Only the kind of the error and the number React gives it. The rest of a message may repeat a piece of a chat.
+fn kind(error: &str) -> String {
+    let name = error.split(':').next().unwrap_or_default();
+    let known =
+        name.len() <= NAME_CHARS && name.ends_with("Error") && name.bytes().all(|sign| sign.is_ascii_alphabetic());
+    let mut kind = if known { name } else { "Error" }.to_owned();
+    if let Some((_, rest)) = error.split_once("Minified React error #") {
+        let number: String = rest.chars().take_while(char::is_ascii_digit).take(4).collect();
+        kind.push_str(&format!(" (React {number})"));
+    }
 
-    kept.chars().take(ERROR_CHARS).collect()
+    kind
 }
 
 /// The first file of ours in the stack, like `Show-B2xk.js:12:3456`. Its name also tells the version of the site.
@@ -72,7 +75,10 @@ fn place(stack: &str) -> String {
                 .find(|sign: char| !(sign.is_ascii_alphanumeric() || "._-:".contains(sign)))
                 .unwrap_or(address.len());
 
-            Some(address[..end].chars().take(120).collect())
+            let (file, at) = address[..end].split_once(".js:")?;
+            let is_ours = file.len() <= 100 && at.bytes().all(|sign| sign.is_ascii_digit() || sign == b':');
+
+            is_ours.then(|| format!("{file}.js:{at}"))
         })
         .next()
         .unwrap_or_default()
@@ -84,10 +90,23 @@ mod tests {
 
     #[test]
     fn a_crash_tells_the_place_and_no_words_of_a_chat() {
-        assert_eq!(
-            without_quotes("Unexpected token 'M', \"My secret\" is not valid JSON\nmore"),
-            "Unexpected token 'M', … is not valid JSON"
-        );
+        for (error, told) in [
+            (
+                "SyntaxError: Unexpected token 'h', \"hello\nMy s\"... is not valid JSON",
+                "SyntaxError",
+            ),
+            (
+                "TypeError: Cannot create property 'card' on string 'My secret'",
+                "TypeError",
+            ),
+            ("My secret", "Error"),
+            (
+                "Error: Minified React error #418; visit https://react.dev/errors/418?args[]=secret",
+                "Error (React 418)",
+            ),
+        ] {
+            assert_eq!(kind(error), told);
+        }
         assert_eq!(
             place("TypeError: x\n    at ue (https://chat.test/build/assets/Show-B2_k.js:12:3456)\n    at b"),
             "Show-B2_k.js:12:3456"

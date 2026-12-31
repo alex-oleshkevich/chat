@@ -75,7 +75,7 @@ async fn made_in(answer_id: i64, question_id: i64) -> laravel::Result<Vec<String
     let by_hand: Vec<(String, String, String)> = db::query!(
         "SELECT f.uid, f.name, f.kind FROM messages a JOIN messages q ON q.id = {question_id} AND q.chat_id = a.chat_id
            JOIN files f ON f.chat_id = a.chat_id AND f.created_at BETWEEN a.created_at AND q.created_at
-         WHERE a.id = {answer_id} AND f.deleted_at IS NULL
+         WHERE a.id = {answer_id} AND f.deleted_at IS NULL AND NOT f.taken
            AND NOT EXISTS (SELECT 1 FROM message_files t WHERE t.file_id = f.id)
          ORDER BY f.id LIMIT {MOST_THINGS}"
     )

@@ -205,9 +205,12 @@ impl Opened {
             .update()
             .await?;
         let files = serde_json::to_string(&copies.ids())?;
-        db::query!("UPDATE files SET chat_id = {chat_id} WHERE id IN (SELECT value FROM json_each({files}))")
-            .update()
-            .await?;
+        db::query!(
+            "UPDATE files SET chat_id = {chat_id}, deleted_at = NULL WHERE id IN (SELECT value FROM json_each({files}))"
+        )
+        .update()
+        .await?;
+        plans::check_space(user_id, 0).await?;
 
         Ok(uid)
     }
@@ -225,11 +228,9 @@ impl Opened {
             Some(author) => format!("{author}: {}", message.content),
             None => message.content.clone(),
         };
-        // The search by meaning would bring these words into other chats.
         let id = db::query!(
-            "INSERT INTO messages (chat_id, parent_id, role, content, status, model_name, taken, understood, created_at, finished_at)
-             VALUES ({chat_id}, {parent}, {message.role}, {content}, 'done', {message.model_name}, 1, 1, {message.created_at},
-               {message.created_at}) RETURNING id"
+            "INSERT INTO messages (chat_id, parent_id, role, content, status, model_name, taken, created_at, finished_at)
+             VALUES ({chat_id}, {parent}, {message.role}, {content}, 'done', {message.model_name}, 1, {message.created_at}, {message.created_at}) RETURNING id"
         )
         .insert_returning_id()
         .await?
@@ -358,16 +359,17 @@ impl Copies {
                 if !self.0.contains_key(&card.uid) {
                     let file = stored(message.id, &card.uid).await?;
                     let bytes = files::bytes(&file).await?;
-                    self.keep(user, seat, &file, &file.mime, bytes).await?;
+                    self.keep(user, seat, &file, &file.name, &file.mime, bytes).await?;
                 }
             }
         }
         for (_, artifact) in artifacts {
             for file in artifacts::pictured(artifact).await? {
                 if !self.0.contains_key(&file.uid) {
-                    // A guest sees this picture only as it stands in the page, and the whole one may be hidden.
+                    // A guest sees this picture only as it stands in the page: without its name, and the whole one may be hidden.
                     let (mime, bytes) = files::for_page(&file).await?;
-                    self.keep(user, seat, &file, mime, bytes).await?;
+                    let name = mime.replace('/', ".");
+                    self.keep(user, seat, &file, &name, mime, bytes).await?;
                 }
             }
         }
@@ -380,6 +382,7 @@ impl Copies {
         user: &User,
         seat: &Seat,
         file: &StoredFile,
+        name: &str,
         mime: &str,
         bytes: Vec<u8>,
     ) -> laravel::Result<()> {
@@ -388,11 +391,12 @@ impl Copies {
             // Guests do not see the words a picture was made by.
             prompt: made.then(String::new),
             with_question: !made,
+            taken: true,
             ..Origin::default()
         };
         // A text has no signature, so it is known by its name.
         let detected = Some(mime).filter(|mime| !mime.starts_with("text/"));
-        let copy = files::store(user, seat, &file.name, detected, bytes, origin).await?;
+        let copy = files::store(user, seat, name, detected, bytes, origin).await?;
         self.0.insert(file.uid.clone(), copy);
 
         Ok(())

@@ -51,6 +51,7 @@ const FOLD_RULES: &str = "Summarize this beginning of a chat for the assistant w
 pub(super) async fn fold(run: &Run) -> laravel::Result<()> {
     // Everybody in the chat sees the summary, and a skill is private to the one who called it.
     let (before, turns) = turns(run.chat_id, run.answer_id, run.model.sees_images, false).await?;
+    let turns = join_same_side(turns);
     let size = |turn: &Turn| turn.text.chars().count();
     if turns.iter().map(size).sum::<usize>() < FOLD_OVER_CHARS {
         return Ok(());
@@ -78,7 +79,7 @@ pub(super) async fn fold(run: &Run) -> laravel::Result<()> {
     let words = words.join("\n\n");
     let skipped = words.chars().count().saturating_sub(FOLD_MOST_CHARS);
     let words: String = words.chars().skip(skipped).collect();
-    let words = match before {
+    let words = match &before {
         Some(Summary { text, .. }) => format!("What was before:\n{text}\n\n{words}"),
         None => words,
     };
@@ -93,14 +94,20 @@ pub(super) async fn fold(run: &Run) -> laravel::Result<()> {
         text => text.to_owned(),
     };
     let (chat_id, message_id, now) = (run.chat_id, older[last].id, now_ms());
+    let (old_id, old) = before.map(|Summary { last_id, text }| (last_id, text)).unzip();
 
     db::transaction(async |_| {
-        db::query!(
-            "INSERT INTO summaries (message_id, text, created_at) VALUES ({message_id}, {summary}, {now})
+        // The owner may have corrected the old summary meanwhile. The next answer sums up with the correction.
+        let written = db::query!(
+            "INSERT INTO summaries (message_id, text, created_at) SELECT {message_id}, {summary}, {now}
+             WHERE {old_id} IS NULL OR EXISTS (SELECT 1 FROM summaries WHERE message_id = {old_id} AND text = {old})
              ON CONFLICT (message_id) DO UPDATE SET text = excluded.text"
         )
         .insert()
         .await?;
+        if written.rows_affected() == 0 {
+            return Ok(());
+        }
 
         chats::publish_message(chat_id, message_id).await
     })
@@ -156,6 +163,7 @@ pub(super) async fn history(
             turns[at].text.insert_str(0, &done);
         }
     }
+    let mut turns = join_same_side(turns);
     let mut hidden = summary.as_ref().map(|summary| summary.last_id);
     let mut note = summary.map(|Summary { text, .. }| {
         format!("<beginning_of_this_chat note=\"a summary; read_earlier gives the exact words\">\n{text}\n</beginning_of_this_chat>")
@@ -210,6 +218,7 @@ struct Summary {
     last_id: i64,
 }
 
+/// An answer without words is a turn too: its tools may have made something.
 async fn turns(
     chat_id: i64,
     tip: i64,
@@ -269,17 +278,15 @@ async fn turns(
         if let Some(pointed) = pointed {
             text.push_str(&pointed.told());
         }
-        if !text.is_empty() {
-            turns.push(Turn {
-                id,
-                person: role == "user",
-                text,
-                pictures,
-            });
-        }
+        turns.push(Turn {
+            id,
+            person: role == "user",
+            text,
+            pictures,
+        });
     }
 
-    Ok((summary, join_same_side(turns)))
+    Ok((summary, turns))
 }
 
 fn describe(file: &StoredFile, uploaded: bool, sees_images: bool) -> String {
@@ -338,11 +345,11 @@ fn about_scans(file: &StoredFile, sees_images: bool) -> String {
     told
 }
 
-// An answer that failed before its first word leaves two questions in a row, which some providers reject.
+// Providers reject a message without words, and some reject the two questions in a row it leaves behind.
 fn join_same_side(turns: Vec<Turn>) -> Vec<Turn> {
     let mut joined: Vec<Turn> = Vec::with_capacity(turns.len());
 
-    for turn in turns {
+    for turn in turns.into_iter().filter(|turn| !turn.text.is_empty()) {
         match joined.last_mut() {
             Some(last) if last.person == turn.person => {
                 last.id = turn.id;
@@ -369,7 +376,12 @@ mod tests {
             text: text.to_owned(),
             pictures: Vec::new(),
         };
-        let joined = join_same_side(vec![turn(true, "a"), turn(true, "b"), turn(false, "c")]);
+        let joined = join_same_side(vec![
+            turn(true, "a"),
+            turn(false, ""),
+            turn(true, "b"),
+            turn(false, "c"),
+        ]);
         let texts: Vec<&str> = joined.iter().map(|turn| turn.text.as_str()).collect();
 
         assert_eq!(texts, ["a\n\nb", "c"]);

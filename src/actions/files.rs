@@ -102,6 +102,9 @@ pub struct Origin {
     pub edited: bool,
     /// It was put into a question at once and never into the library.
     pub with_question: bool,
+    /// It comes from a chat of another person. Until that chat is copied whole the file lies in the trash, so a copy that
+    /// was cut off leaves nothing behind.
+    pub taken: bool,
 }
 
 fn path(uid: &str) -> String {
@@ -178,15 +181,17 @@ pub async fn store(
     };
     let (workspace_id, user_id) = (seat.workspace_id, user.id);
 
+    let deleted_at = from.taken.then_some(now);
+
     let kept = db::transaction(async |_| {
         plans::check_space(user_id, size).await?;
 
         db::query!(
         "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
-           prompt, model_name, text, note, with_question, created_at)
+           prompt, model_name, text, note, with_question, taken, deleted_at, created_at)
          VALUES ({uid}, {workspace_id}, {user_id}, coalesce({from.chat_id}, (SELECT p.chat_id FROM files p
              JOIN chats c ON c.id = p.chat_id AND c.temporary WHERE p.id = {from.parent_id})), {from.parent_id}, {name}, {mime}, {kind}, {origin}, {size},
-           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {from.with_question}, {now}) RETURNING id"
+           {width}, {height}, {from.prompt}, {from.model_name}, {text}, {note}, {from.with_question}, {from.taken}, {deleted_at}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?

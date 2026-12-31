@@ -5,10 +5,12 @@ use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::{db, lang, str};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::budgets::month_start_ms;
 use crate::actions::cadence::Cadence;
+use crate::actions::cards;
 use crate::actions::chats;
 use crate::actions::files;
 use crate::actions::notices::{self, Kind, Notice};
@@ -482,12 +484,18 @@ async fn pages_are_the_same(item: &Loop) -> laravel::Result<bool> {
     let Some(answer_id) = last else {
         return Ok(false);
     };
-    let read_only_pages = db::query!(
-        "SELECT count(*) > 0 AND min(status = 'done' AND tool IN ('read_page', 'show_card')) FROM message_steps WHERE message_id = {answer_id}"
-    )
-    .scalar::<bool>()
-    .await?
-    .unwrap_or(false);
+    let steps: Vec<(String, String, Option<String>)> =
+        db::query!("SELECT tool, status, detail FROM message_steps WHERE message_id = {answer_id}")
+            .select_as()
+            .await?;
+    let read_only_pages = steps.iter().all(|(tool, status, detail)| {
+        let detail: Value = detail
+            .as_deref()
+            .and_then(|detail| serde_json::from_str(detail).ok())
+            .unwrap_or_default();
+
+        status == "done" && (tool == "read_page" || (tool == cards::TOOL && !cards::has_news(&detail)))
+    });
     let pages: Vec<(String, String)> =
         db::query!("SELECT url, text FROM sources WHERE message_id = {answer_id} AND opened_at IS NOT NULL")
             .select_as()

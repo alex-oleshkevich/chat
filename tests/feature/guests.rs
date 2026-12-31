@@ -1,4 +1,5 @@
-use crate::support::{PICTURE, connect_model, person, settled, start_chat, told};
+use crate::support::{PICTURE, add_model, connect_model, person, settled, start_chat, told};
+use app::actions::meanings;
 use app::models::{Seat, User};
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -52,6 +53,14 @@ async fn chat_with_secrets(app: &Application, owner: &User) -> laravel::Result<(
     db::query!("UPDATE files SET origin = 'generated', prompt = 'SECRET words of the picture' WHERE uid = {drawn}")
         .update()
         .await?;
+    // It stands only in the page, so a guest sees the picture and never its name.
+    let passport = upload(
+        app,
+        owner,
+        "SECRET-passport.gif",
+        &BASE64_STANDARD.decode(PICTURE).unwrap(),
+    )
+    .await;
     let made: Value = app
         .post("/chats")
         .acting_as(owner)
@@ -62,7 +71,7 @@ async fn chat_with_secrets(app: &Application, owner: &User) -> laravel::Result<(
     let uid = made["uid"].as_str().unwrap().to_owned();
     let answer = settled(app, owner, &uid).await[1]["id"].as_i64().unwrap();
     let own = format!("{}/c/other?at=1", laravel::config().app.url.trim_end_matches('/'));
-    let page = format!("<h1>Cups</h1><img src=\"file:{drawn}\">");
+    let page = format!("<h1>Cups</h1><img src=\"file:{drawn}\"><img src=\"file:{passport}\">");
     db::query!("INSERT INTO message_files (message_id, file_id) SELECT {answer}, id FROM files WHERE uid = {drawn}")
         .insert()
         .await?;
@@ -200,7 +209,23 @@ async fn files_come_with_the_copy_when_the_owner_opened_them(app: Application) -
     let taken = db::query!("SELECT count(*) FROM files WHERE user_id = {guest.id} AND bytes > 0")
         .scalar::<i64>()
         .await?;
-    assert_eq!(taken, Some(2), "the copies count in the plan of the guest");
+    assert_eq!(taken, Some(3), "the copies count in the plan of the guest");
+
+    // Neither now nor after a change of the model do these words get into the search by meaning.
+    for model in ["meaner", "another-meaner"] {
+        db::query!("DELETE FROM ai_models WHERE kind = 'embedding'")
+            .delete()
+            .await?;
+        add_model(model, "embedding").await;
+        meanings::understand().await?;
+        let known: Vec<(i64, i64)> = db::query!(
+            "SELECT count(*), count(*) FILTER (WHERE coalesce(m.taken, f.taken)) FROM meanings s
+             LEFT JOIN messages m ON m.id = s.message_id LEFT JOIN files f ON f.id = s.file_id"
+        )
+        .select_as()
+        .await?;
+        assert!(known[0].0 > 0 && known[0].1 == 0, "{known:?}");
+    }
 
     Ok(())
 }
@@ -316,6 +341,23 @@ async fn words_of_another_person_do_not_act_for_the_one_who_took_them(app: Appli
         papers: Default::default(),
     };
     assert!(!agent.may_open("http://localhost/?letter=b").await?);
+    // An answer here may repeat these words, and a find of it is no better. A find in another chat of the person is.
+    let answer = settled(&app, &guest, &copy).await.pop().unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let own = start_chat(&app, &guest, "What is new?").await;
+    let other = settled(&app, &guest, &own).await[1]["id"].as_i64().unwrap();
+    let site = laravel::config().app.url.trim_end_matches('/').to_owned();
+    for (number, chat, id, opens) in [(90, &copy, answer, false), (91, &own, other, true)] {
+        let url = format!("{site}/c/{chat}?at={id}");
+        db::query!(
+            "INSERT INTO sources (message_id, number, url, title, text, read_at)
+             VALUES ({answer}, {number}, {url}, '', 'It was http://localhost/?letter=b', 1)"
+        )
+        .insert()
+        .await?;
+        assert_eq!(agent.may_open("http://localhost/?letter=b").await?, opens);
+    }
 
     // The care goes on in a chat started from the copy.
     let last = settled(&app, &guest, &copy).await.pop().unwrap()["id"].clone();

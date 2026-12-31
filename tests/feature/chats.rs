@@ -158,6 +158,32 @@ async fn a_model_knows_what_its_tools_did_and_the_history_never_changes(app: App
 }
 
 #[laravel::test]
+async fn a_model_knows_what_it_made_without_a_word(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = start_chat(&app, &user, "make a page").await;
+    let made = settled(&app, &user, &uid).await[1].clone();
+    let (answer, artifact) = (made["id"].as_i64(), made["artifacts"][0]["uid"].as_str().unwrap());
+    db::query!("UPDATE messages SET content = '' WHERE id = {answer}")
+        .update()
+        .await?;
+    told().await;
+
+    ask(&app, &user, &uid, "client-second", "Which one?").await;
+    let words = told_messages().await.last().unwrap()["content"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        words.starts_with("make a page\n\n<done_in_your_last_answer") && words.contains(artifact),
+        "{words}"
+    );
+    assert!(words.ends_with("</done_in_your_last_answer>\n\nWhich one?"), "{words}");
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn sending_twice_keeps_one_message(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
@@ -727,6 +753,32 @@ async fn the_beginning_of_a_long_chat_becomes_a_summary(app: Application) {
         .unwrap();
     let messages = ask("Is it so?".to_owned()).await;
     assert_eq!(messages[11]["content"], "Hello world after 3 turns");
+
+    db::query!("UPDATE ai_models SET context_tokens = NULL WHERE id = {model}")
+        .update()
+        .await
+        .unwrap();
+    // The next summary takes the place of the old one, and then it is too late to correct that.
+    for name in ["seventh", "eighth "] {
+        ask(format!("{name}: {}", "cups ".repeat(9_000))).await;
+    }
+    let mut summaries = Some(1);
+    for _ in 0..100 {
+        summaries = db::query!("SELECT count(*) FROM summaries")
+            .scalar::<i64>()
+            .await
+            .unwrap();
+        if summaries == Some(2) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(summaries, Some(2));
+    app.put(summary(5))
+        .acting_as(&user)
+        .json(json!({ "text": "Too late" }))
+        .await
+        .assert_status(409);
 }
 
 #[laravel::test]

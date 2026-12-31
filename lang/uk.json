@@ -134,6 +134,7 @@
     "Recognize": "Розпізнати",
     "Record": "Записати",
     "Speech was not written down today: :reason": "Сьогодні не розпізнала мовлення: :reason",
+    "The chat has a newer summary. Copy your text and correct that one.": "У чаті вже є новіший підсумок. Скопіюйте свій текст і виправте його.",
     "The microphone does not respond. Try again.": "Мікрофон не відповідає. Спробуйте ще раз.",
     ":name lets in only registered apps. Add it to the service logins first.": ":name пускає лише зареєстровані застосунки. Спершу додайте його у «Входи в сервіси».",
     "A skill can be shared with :count people at most.": "Умінням можна поділитися щонайбільше з :count людьми.",

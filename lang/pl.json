@@ -134,6 +134,7 @@
     "Recognize": "Rozpoznaj",
     "Record": "Nagraj",
     "Speech was not written down today: :reason": "Dziś nie zapisał mowy: :reason",
+    "The chat has a newer summary. Copy your text and correct that one.": "W czacie jest już nowsze podsumowanie. Skopiuj swój tekst i popraw to nowsze.",
     "The microphone does not respond. Try again.": "Mikrofon nie odpowiada. Spróbuj ponownie.",
     ":name lets in only registered apps. Add it to the service logins first.": ":name wpuszcza tylko zarejestrowane aplikacje. Najpierw dodaj ją w logowaniach do usług.",
     "A skill can be shared with :count people at most.": "Umiejętność można udostępnić najwyżej :count osobom.",

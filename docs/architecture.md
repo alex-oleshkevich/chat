@@ -94,11 +94,11 @@ Every chat is looked up through the signed-in person and their current workspace
 A guest at `/t/{token}` can go on with the chat in a copy of their own. `actions/guests.rs` builds the page of a guest and the copy from the same `Shown`, so the copy cannot hold more than the page showed: no hidden files, steps, prompts, summaries or notes. A new field of a message stays inside until somebody puts it into `Shown`.
 
 - The files of the copy are new files of the guest, paid from their space. An id of the owner would open the file of the owner. The owner cannot open the copy, and closing the link does not take it away.
-- The words in it are of another person. The chat is `strange`, its messages are `taken`: they do not feed the memory or the search by meaning, and an address written in them does not count as one the person gave (`Desk::may_open`). A chat started from the copy keeps all this.
+- The words in it are of another person. The chat is `strange`, its messages and files are `taken`: they do not feed the memory or the search by meaning, and an address written in them does not count as one the person gave (`Desk::may_open`). A chat started from the copy keeps all this.
 
 ## What went wrong
 
-`ratings` holds whether an answer was good, one mark per person and answer. `crashes` holds pages that broke in a browser: the page, the error without quoted words, the place in our code, and never the person or the chat. The first page of the admin area shows both.
+`ratings` holds whether an answer was good, one mark per person and answer. `crashes` holds pages that broke in a browser: the page, the kind of the error without its message, the place in our code, and never the person or the chat. The first page of the admin area shows both.
 
 ## The border of a folder
 

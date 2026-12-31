@@ -256,12 +256,14 @@ impl Desk {
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
     /// only addresses that were written somewhere are opened. The chats this one was started from are such places. A file
     /// of its own program is not, and neither are the words of a taken skill that came into a question or a task: from a
-    /// set of them the model could spell. The same goes for the messages of a chat taken from a link.
+    /// set of them the model could spell. The same goes for what was taken from a link, and for finds in chats with
+    /// such words, where an answer may have repeated them.
     pub async fn may_open(&self, url: &str) -> laravel::Result<bool> {
         if self.errand.is_none() && !chats::has_strange_words(self.chat_id).await? {
             return Ok(true);
         }
         let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
+        let own_chats = format!("{}/c/", laravel::config().app.url.trim_end_matches('/'));
         // The first version of a copy is the stranger's, the later ones are written by the person.
         let of_stranger = db::query!(
             "SELECT EXISTS (SELECT 1 FROM chats c JOIN skills s ON s.workspace_id = c.workspace_id AND s.taken_from IS NOT NULL
@@ -284,10 +286,11 @@ impl Desk {
              UNION ALL
              SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
              WHERE m.chat_id IN line AND NOT m.taken AND (instr(s.url, {url}) > 0 OR instr(s.text, {url}) > 0)
+               AND (instr(s.url, {own_chats}) <> 1 OR EXISTS (SELECT 1 FROM messages t JOIN chats o ON o.id = t.chat_id
+                 WHERE t.id = CAST(substr(s.url, instr(s.url, '?at=') + 4) AS INTEGER) AND NOT o.strange))
              UNION ALL
-             SELECT f.text FROM files f WHERE f.origin = 'upload' AND instr(f.text, {url}) > 0 AND (f.chat_id IN line
-               OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id WHERE m.chat_id IN line))
-               AND NOT EXISTS (SELECT 1 FROM message_files t JOIN messages m ON m.id = t.message_id WHERE t.file_id = f.id AND m.taken)"
+             SELECT f.text FROM files f WHERE f.origin = 'upload' AND NOT f.taken AND instr(f.text, {url}) > 0 AND (f.chat_id IN line
+               OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id WHERE m.chat_id IN line))"
         )
         .select()
         .await?;

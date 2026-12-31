@@ -94,8 +94,8 @@ async fn forget_other_models(slug: &str) -> laravel::Result<()> {
 /// People whose plan is used up, as a JSON list. Nothing is spent on them, and their texts wait until the plan is there again.
 async fn over() -> laravel::Result<String> {
     let owners: Vec<i64> = db::query!(
-        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0
-         UNION SELECT user_id FROM files WHERE understood = 0"
+        "SELECT c.user_id FROM messages m JOIN chats c ON c.id = m.chat_id WHERE m.understood = 0 AND NOT m.taken
+         UNION SELECT user_id FROM files WHERE understood = 0 AND NOT taken"
     )
     .select_as()
     .await?;
@@ -109,16 +109,18 @@ async fn over() -> laravel::Result<String> {
     Ok(json!(over).to_string())
 }
 
+/// Words from a shared link of another person stay out: a find brings them into other chats, where they would look like the
+/// person's own.
 async fn waiting(over: &str) -> laravel::Result<Vec<Waiting>> {
     db::query!(
         "SELECT * FROM (SELECT m.id AS message_id, NULL AS file_id, c.user_id, c.workspace_id, m.content AS text
            FROM messages m JOIN chats c ON c.id = m.chat_id JOIN users u ON u.id = c.user_id
-           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND m.copied_from IS NULL AND m.status <> 'streaming' AND NOT c.temporary AND u.blocked_at IS NULL
+           WHERE c.user_id NOT IN (SELECT value FROM json_each({over})) AND m.understood = 0 AND NOT m.taken AND m.copied_from IS NULL AND m.status <> 'streaming' AND NOT c.temporary AND u.blocked_at IS NULL
              AND (c.deleted_at IS NULL OR EXISTS (SELECT 1 FROM messages k JOIN chats l ON l.id = k.chat_id
                WHERE k.copied_from = m.id AND l.deleted_at IS NULL)) ORDER BY m.id LIMIT 32)
          UNION ALL
          SELECT * FROM (SELECT NULL, f.id, f.user_id, f.workspace_id, coalesce(f.text, '') FROM files f
-           JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT value FROM json_each({over})) AND f.understood = 0 AND f.deleted_at IS NULL AND u.blocked_at IS NULL
+           JOIN users u ON u.id = f.user_id WHERE f.user_id NOT IN (SELECT value FROM json_each({over})) AND f.understood = 0 AND NOT f.taken AND f.deleted_at IS NULL AND u.blocked_at IS NULL
              AND coalesce(f.chat_id, 0) NOT IN (SELECT id FROM chats WHERE temporary) ORDER BY f.id LIMIT 4)"
     )
     .select_as()

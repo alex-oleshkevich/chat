@@ -26,14 +26,17 @@ export class Broken extends Component<BrokenProps, { failed: boolean; url: strin
     }
 
     componentDidCatch(error: unknown) {
-        const { message, stack } = error instanceof Error ? error : { message: String(error), stack: '' };
+        const { name, message, stack } = error instanceof Error ? error : { name: 'Error', message: '', stack: '' };
         if (OLD_PAGE.test(message)) {
             return;
         }
+        // The message may repeat words of a chat, so it stays here.
+        const known = /Minified React error #\d+/.exec(message)?.[0] ?? '';
+        const places = stack?.split('\n').filter((line) => /\/assets\/\S+\.js:\d/.test(line)) ?? [];
         void send('POST', '/crashes', {
             page: this.props.page,
-            error: message.slice(0, 2000) || 'Error',
-            stack: stack?.slice(0, 8000) ?? '',
+            error: `${name}: ${known}`,
+            stack: places.join('\n').slice(0, 8000),
         }).catch(() => undefined);
     }
 
