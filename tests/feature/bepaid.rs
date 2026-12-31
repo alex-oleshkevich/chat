@@ -12,7 +12,7 @@ use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::admins::hired;
+use crate::admins::{admin_id, hired};
 use crate::support::person;
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
@@ -482,7 +482,7 @@ async fn an_admin_cannot_save_prices_without_the_rate(app: Application) -> larav
     hired(&app, "rita@example.com").await;
     let save = async |rate: i64| {
         app.put("/admin/plans")
-            .with_session(json!({ "admin": [1, 2, i64::MAX] }))
+            .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({
                 "plans": [], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5,
                 "own_keys_open": false, "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
