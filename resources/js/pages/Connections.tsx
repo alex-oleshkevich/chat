@@ -598,7 +598,7 @@ function Details({ opened, mayShare }: { opened: Opened; mayShare: boolean }) {
 
 function Toggle({ name, on, onChange }: { name: string; on: boolean; onChange: (on: boolean) => void }) {
     return (
-        <label className="flex min-h-7 items-center justify-between gap-4 text-[14px]">
+        <label className="flex min-h-7 items-center justify-between gap-4 text-[14px] pointer-coarse:min-h-11">
             {name}
             <Switch checked={on} onCheckedChange={onChange} />
         </label>

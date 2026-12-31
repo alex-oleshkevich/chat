@@ -16,7 +16,7 @@ export default function Shared({ token, artifact }: SharedPage) {
     const format = { document: 'pdf', sheet: 'xlsx' }[artifact.kind as string] ?? '';
 
     return (
-        <div className="flex h-dvh flex-col bg-canvas">
+        <div className="flex h-(--full) flex-col bg-canvas">
             <Head title={artifact.title}>
                 <meta name="robots" content="noindex" />
             </Head>

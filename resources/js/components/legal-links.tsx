@@ -8,7 +8,11 @@ export function LegalLinks() {
         ['terms', t('Terms')],
         ['refunds', t('Refunds')],
     ].map(([page, title]) => (
-        <Link key={page} href={`/legal/${page}`} className="hover:text-foreground">
+        <Link
+            key={page}
+            href={`/legal/${page}`}
+            className="hover:text-foreground pointer-coarse:min-w-10 pointer-coarse:py-2.5"
+        >
             {title}
         </Link>
     ));

@@ -2,6 +2,7 @@
 
 import * as React from 'react';
 import { Menu as MenuPrimitive } from '@base-ui/react/menu';
+import { PAGE } from '@/lib/page';
 import { cn } from 'cn';
 import { ChevronRightIcon, CheckIcon } from 'lucide-react';
 
@@ -29,6 +30,7 @@ function DropdownMenuContent({
         <MenuPrimitive.Portal>
             <MenuPrimitive.Positioner
                 className="isolate z-50 outline-none"
+                collisionBoundary={PAGE}
                 align={align}
                 alignOffset={alignOffset}
                 side={side}

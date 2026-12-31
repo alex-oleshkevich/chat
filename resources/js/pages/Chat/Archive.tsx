@@ -22,7 +22,10 @@ export default function Archive({ archived, trashed }: { archived: ChatItem[]; t
                         <ul className="divide-y">
                             {archived.map((chat) => (
                                 <li key={chat.uid} className="flex items-center gap-3 py-2">
-                                    <Link href={`/c/${chat.uid}`} className="min-w-0 flex-1 truncate font-medium">
+                                    <Link
+                                        href={`/c/${chat.uid}`}
+                                        className="min-w-0 flex-1 truncate font-medium pointer-coarse:leading-11"
+                                    >
                                         {chat.title}
                                     </Link>
                                     <time className="text-[13px] text-muted-foreground">

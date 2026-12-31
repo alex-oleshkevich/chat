@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use laravel::ai::Schema;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
@@ -7,8 +9,10 @@ use serde_json::{Value, json};
 
 use crate::actions::cadence::Cadence;
 use crate::actions::charges::Work;
-use crate::actions::loops::{self, Loop, Plan};
-use crate::actions::{notices, skills, small};
+use crate::actions::files::FileCard;
+use crate::actions::loops::{self, Files, Loop, Plan};
+use crate::actions::skills::{self, FieldKind, Skill};
+use crate::actions::{files, notices, small};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -53,6 +57,10 @@ pub struct LoopForm {
     on: bool,
     /// The skill a new task is made from.
     skill: Option<String>,
+    /// What was chosen or written in the fields of the skill, by label.
+    filled: Option<Value>,
+    /// The files chosen for the fields, by label.
+    files: Option<Value>,
 }
 
 #[laravel::input]
@@ -93,12 +101,73 @@ struct Understood {
     only_changes: bool,
 }
 
+const FILLED_CHARS: usize = 20_000;
+const MOST_FILES: usize = 20;
+
 impl LoopForm {
-    fn plan(self, strange: bool) -> laravel::Result<Plan> {
+    /// The fields of the skill, and only they, are kept, and all the required ones must be filled.
+    async fn plan(
+        self,
+        user: &User,
+        skill: Option<&Skill>,
+        known: Option<&Loop>,
+        strange: bool,
+    ) -> laravel::Result<Plan> {
         let cadence: Cadence = serde_json::from_value(self.cadence)
             .ok()
             .filter(Cadence::is_valid)
             .ok_or_else(|| laravel::abort_with(422, laravel::lang::get!("Check the schedule.")))?;
+        let (skill_id, filled, attached) = match skill {
+            Some(skill) => {
+                let said: BTreeMap<String, String> = self
+                    .filled
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .ok()
+                    .or_abort(422)?
+                    .unwrap_or_default();
+                let mut chosen: Files = self
+                    .files
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .ok()
+                    .or_abort(422)?
+                    .unwrap_or_default();
+                let (mut filled, mut attached) = (BTreeMap::new(), Files::new());
+                for field in &skill.fields {
+                    let label = field.label.clone();
+                    if field.kind == FieldKind::File {
+                        if let Some(uids) = chosen.remove(&label) {
+                            attached.insert(label, uids);
+                        }
+                    } else {
+                        let value = said.get(&label).cloned().unwrap_or_default();
+                        filled.insert(label, value);
+                    }
+                }
+                if filled.values().map(|value| value.chars().count()).sum::<usize>() > FILLED_CHARS {
+                    laravel::abort!(422, "{}", laravel::lang::get!("The fields are too long."));
+                }
+                let count = attached.values().map(Vec::len).sum::<usize>();
+                laravel::abort_unless(count <= MOST_FILES, 422)?;
+                let own = loops::own_files(user, &attached).await?;
+                laravel::abort_unless(
+                    attached
+                        .values()
+                        .flatten()
+                        .all(|uid| own.iter().any(|file| &file.uid == uid)),
+                    422,
+                )?;
+                loops::refuse_lacking(loops::lacking(&skill.fields, &filled, &attached), 422)?;
+
+                (Some(skill.id), filled, attached)
+            }
+            // Without its skill the task keeps what it had.
+            None => match known {
+                Some(item) => (item.skill_id, item.filled.clone(), item.files.clone()),
+                None => (None, BTreeMap::new(), Files::new()),
+            },
+        };
 
         Ok(Plan {
             title: self.title,
@@ -111,6 +180,9 @@ impl LoopForm {
             on: self.on,
             strange,
             from_chat: None,
+            skill_id,
+            filled,
+            files: attached,
         })
     }
 }
@@ -142,10 +214,25 @@ pub async fn create(user: Authenticated<User>, Query(query): Query<NewLoop>) -> 
     Ok(inertia::render(
         "Loops/Edit",
         props! {
+            attached => BTreeMap::<String, Vec<FileCard>>::new(),
             item => None::<Loop>, runs => Vec::<Ran>::new(), models => AiModel::for_chat(Some(user.id)).await?, text => query.text,
-            skill => skill.map(|skill| json!({ "uid": skill.uid, "title": skill.title, "instructions": skill.instructions })),
+            skill => skill.as_ref().map(on_form),
         },
     ))
+}
+
+fn on_form(skill: &Skill) -> Value {
+    json!({ "uid": skill.uid, "title": skill.title, "instructions": skill.instructions, "fields": skill.fields })
+}
+
+/// The skill of a task, while the person can still use it.
+async fn skill_of(user: &User, item: &Loop) -> laravel::Result<Option<Skill>> {
+    let Some(id) = item.skill_id else {
+        return Ok(None);
+    };
+    let seat = Seat::in_workspace(user, item.workspace_id).await?;
+
+    Ok(skills::all(user, &seat).await?.into_iter().find(|skill| skill.id == id))
 }
 
 const UNDERSTAND: &str = "The person describes a task that must repeat by itself. Split it into the task for one run and the \
@@ -177,11 +264,13 @@ pub async fn understand(
 
 pub async fn store(user: Authenticated<User>, Valid(form): Valid<LoopForm>) -> laravel::Result<Json<Value>> {
     let seat = Seat::of(&user).await?;
-    let strange = match &form.skill {
-        Some(uid) => skills::find(&user, &seat, uid).await?.taken,
-        None => false,
+    let skill = match &form.skill {
+        Some(uid) => Some(skills::find(&user, &seat, uid).await?),
+        None => None,
     };
-    let uid = loops::create(&user, &seat, form.plan(strange)?).await?;
+    let strange = skill.as_ref().is_some_and(|skill| skill.taken);
+    let plan = form.plan(&user, skill.as_ref(), None, strange).await?;
+    let uid = loops::create(&user, &seat, plan).await?;
 
     Ok(Json(json!({ "uid": uid })))
 }
@@ -201,10 +290,23 @@ pub async fn show(user: Authenticated<User>, Params(uid): Params<String>) -> lar
         run.gist = loops::gist(&run.gist);
     }
 
+    let skill = skill_of(&user, &item).await?.as_ref().map(on_form);
+    let own = loops::own_files(&user, &item.files).await?;
+    let mut attached: BTreeMap<String, Vec<FileCard>> = BTreeMap::new();
+    for (label, uids) in &item.files {
+        // A file the person has deleted since is gone from the form too.
+        for uid in uids.iter().filter(|uid| own.iter().any(|file| &&file.uid == uid)) {
+            attached
+                .entry(label.clone())
+                .or_default()
+                .push(files::find(&user, uid).await?.card());
+        }
+    }
+
     Ok(inertia::render(
         "Loops/Edit",
         props! {
-            item, runs, models => AiModel::for_chat(Some(user.id)).await?, text => None::<String>, skill => None::<Value>,
+            attached, item, runs, models => AiModel::for_chat(Some(user.id)).await?, text => None::<String>, skill,
         },
     ))
 }
@@ -220,7 +322,9 @@ pub async fn update(
     Valid(form): Valid<LoopForm>,
 ) -> laravel::Result<Json<Value>> {
     let item = loops::find(&user, &uid).await?;
-    loops::change(&item, form.plan(false)?).await?;
+    let skill = skill_of(&user, &item).await?;
+    let plan = form.plan(&user, skill.as_ref(), Some(&item), false).await?;
+    loops::change(&item, plan).await?;
 
     Ok(Json(json!({ "uid": uid })))
 }

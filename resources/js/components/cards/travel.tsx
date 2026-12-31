@@ -15,7 +15,7 @@ const MapLink = ({ address, children }: { address: string; children: string }) =
         href={mapOf(address)}
         target="_blank"
         rel="noreferrer"
-        className="inline-flex items-start gap-1 text-[13px] text-brand hover:underline"
+        className="inline-flex items-start gap-1 text-[13px] text-brand hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10 pointer-coarse:py-2.5"
     >
         <MapPinIcon className="mt-0.5 size-3.5 shrink-0" />
         {children}
@@ -205,7 +205,7 @@ export function Flights({ title, currency, flights }: Cards['flights']) {
                                     href={flight.link}
                                     target="_blank"
                                     rel="noreferrer nofollow"
-                                    className="inline-flex items-center gap-1 text-[13px] text-brand hover:underline"
+                                    className="inline-flex items-center gap-1 text-[13px] text-brand hover:underline pointer-coarse:min-h-10 pointer-coarse:min-w-10"
                                 >
                                     {flight.airline} {flight.number}
                                     <ArrowUpRightIcon className="size-3.5" />

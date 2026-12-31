@@ -275,7 +275,7 @@ function Differing({ answers, differences, onOpen }: DifferingProps) {
                                     type="button"
                                     disabled={quote === ''}
                                     className={cn(
-                                        'rounded-lg px-3 py-1.5 text-start enabled:hover:bg-accent pointer-coarse:min-h-11',
+                                        'rounded-lg px-3 py-1.5 text-start enabled:hover:bg-accent pointer-coarse:min-h-11 pointer-coarse:min-w-10',
                                         index + 1 === odd && 'bg-mark font-medium enabled:hover:bg-mark',
                                     )}
                                     onClick={() => onOpen(answers[index].id, quote)}

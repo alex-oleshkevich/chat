@@ -36,7 +36,10 @@ function CommandDialog({
     return (
         <Dialog {...props}>
             <DialogContent
-                className={cn('top-1/3 translate-y-0 overflow-hidden rounded-xl! p-0', className)}
+                className={cn(
+                    'top-1/3 translate-y-0 low:top-[max(0.5rem,env(safe-area-inset-top))] overflow-hidden rounded-xl! p-0',
+                    className,
+                )}
                 showCloseButton={showCloseButton}
             >
                 <DialogHeader className="sr-only">
@@ -52,7 +55,7 @@ function CommandDialog({
 function CommandInput({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.Input>) {
     return (
         <div data-slot="command-input-wrapper" className="p-1 pb-0">
-            <InputGroup className="h-8! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
+            <InputGroup className="h-8! pointer-coarse:h-11! rounded-lg! border-input/30 bg-input/30 shadow-none! *:data-[slot=input-group-addon]:pl-2!">
                 <CommandPrimitive.Input
                     data-slot="command-input"
                     className={cn(
