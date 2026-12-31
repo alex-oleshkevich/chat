@@ -732,7 +732,7 @@ async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Applicatio
     let day_ago = now_ms() - 24 * 60 * 60 * 1000 - 1;
     db::query!(
         "INSERT INTO speeches (uid, message_id, part, model_id, voice, mime, created_at)
-         SELECT c.uid, c.head_id, 0, 1, 'alloy', 'audio/mpeg', {day_ago} FROM chats c"
+         SELECT c.uid, c.head_id, 0, 1, 'alloy', 'audio/mpeg', {day_ago} FROM chats c ORDER BY c.id"
     )
     .insert()
     .await?;

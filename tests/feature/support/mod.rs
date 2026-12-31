@@ -16,6 +16,15 @@ use tokio::net::{TcpListener, TcpStream};
 /// A GIF of one dot.
 pub const PICTURE: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
+/// The first admin. A rolled back test does not give its numbers back, so none can be written down.
+pub async fn admin_id() -> i64 {
+    db::query!("SELECT id FROM admins ORDER BY id LIMIT 1")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 pub async fn person(email: &str) -> User {
     accounts::register(&Profile {
         clerk_id: format!("user_{email}"),

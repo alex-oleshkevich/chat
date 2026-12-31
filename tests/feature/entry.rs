@@ -299,13 +299,15 @@ async fn an_app_comes_in_with_the_token_of_its_session(app: Application) {
         .assert_ok()
         .json();
     assert_eq!(list["chats"][0]["uid"], uid);
+    let question: Option<i64> = db::query!("SELECT min(id) FROM messages").scalar().await.unwrap();
+    let question = question.unwrap();
     for path in [
         "library",
         "loops",
         "inbox",
         &format!("chats/{uid}"),
         &format!("chats/{uid}/messages"),
-        &format!("chats/{uid}/messages/1/download?format=md"),
+        &format!("chats/{uid}/messages/{question}/download?format=md"),
         &format!("chats/{uid}/queue"),
     ] {
         app.get(format!("/api/v1/{path}"))

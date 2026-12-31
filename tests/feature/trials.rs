@@ -8,7 +8,7 @@ use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::support::{PICTURE, add_model, connect_model, free_model, person};
+use crate::support::{PICTURE, add_model, admin_id, connect_model, free_model, person};
 
 async fn hired() -> Value {
     admins::invite("rita@example.com", "Rita").await.unwrap();
@@ -17,7 +17,7 @@ async fn hired() -> Value {
         .await
         .unwrap();
 
-    json!({ "admin": [1, 2, i64::MAX] })
+    json!({ "admin": [admin_id().await, 2, i64::MAX] })
 }
 
 #[laravel::test]

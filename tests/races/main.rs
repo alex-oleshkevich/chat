@@ -162,8 +162,7 @@ async fn one_of_many_at_once_takes_the_last_one() -> laravel::Result<()> {
     Ok(())
 }
 
-/// A picture that may cost 60.
-async fn hold_sixty(user: &User, seat: &Seat, model: &AiModel) -> laravel::Result<()> {
+async fn hold_picture(user: &User, seat: &Seat, model: &AiModel, nano: i64) -> laravel::Result<()> {
     let work = Work {
         user,
         seat,
@@ -173,7 +172,7 @@ async fn hold_sixty(user: &User, seat: &Seat, model: &AiModel) -> laravel::Resul
         kind: "image",
     };
 
-    charges::hold(&work, model, 60).await.map(drop)
+    charges::hold(&work, model, nano).await.map(drop)
 }
 
 #[tokio::test]
@@ -183,7 +182,9 @@ async fn requests_at_once_cannot_spend_more_than_a_person_has() -> laravel::Resu
         .first(async || {
             let user = person("ann@example.com").await;
             connect_model().await;
-            db::query!("UPDATE platform SET trial_nano = 100").update().await?;
+            db::query!("UPDATE platform SET trial_nano = 100000000")
+                .update()
+                .await?;
             db::query!("UPDATE markups SET permille = 1000").update().await?;
 
             Ok::<_, laravel::Error>((user.clone(), Seat::of(&user).await?, AiModel::pick(None).await?))
@@ -195,7 +196,9 @@ async fn requests_at_once_cannot_spend_more_than_a_person_has() -> laravel::Resu
             .first(async || db::query!("DELETE FROM usage_calls").delete().await)
             .await?;
 
-        let ended = races.at_once(8, async |_| hold_sixty(&user, &seat, &model).await).await;
+        let ended = races
+            .at_once(8, async |_| hold_picture(&user, &seat, &model, 60_000_000).await)
+            .await;
         assert_eq!(ended, one_of(8, 402));
     }
 
@@ -232,7 +235,7 @@ async fn people_at_once_cannot_spend_more_than_the_service_has_for_a_day() -> la
             .at_once(8, async |number| {
                 let (user, seat) = &people[number];
 
-                hold_sixty(user, seat, &model).await
+                hold_picture(user, seat, &model, 60).await
             })
             .await;
         assert_eq!(ended, one_of(8, 409));

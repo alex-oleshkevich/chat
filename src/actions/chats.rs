@@ -641,7 +641,8 @@ pub async fn index(message_id: i64) -> laravel::Result<()> {
     db::query!(
         "INSERT INTO message_search (message_id, tsv)
          SELECT id, to_tsvector('words', translate(left(content, 200000), '@./-_', '     '))
-         FROM messages WHERE id = {message_id}"
+         FROM messages WHERE id = {message_id}
+         ON CONFLICT (message_id) DO UPDATE SET tsv = excluded.tsv"
     )
     .insert()
     .await?;
