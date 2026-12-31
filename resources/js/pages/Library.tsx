@@ -330,7 +330,7 @@ function Card({ item, onStar, onRename, onRemove, onOpen }: CardProps) {
                 {item.chat_uid ? (
                     <Link
                         href={`/c/${item.chat_uid}`}
-                        className="hover:text-foreground hover:underline pointer-coarse:relative pointer-coarse:-me-7 pointer-coarse:py-3 pointer-coarse:pe-7"
+                        className="hover:text-foreground hover:underline pointer-coarse:inline-block pointer-coarse:max-w-full pointer-coarse:min-w-10 pointer-coarse:truncate pointer-coarse:align-bottom"
                     >
                         {item.chat_title}
                     </Link>
