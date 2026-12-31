@@ -50,6 +50,7 @@ interface OverviewProps {
 }
 
 const DAYS = 30;
+const FIGURE_LINK = 'pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:items-center';
 const number = (value: number) => value.toLocaleString(locale());
 
 function change(now: number, before: number) {
@@ -123,20 +124,23 @@ export default function Overview({ overview, costs }: OverviewProps) {
             </dl>
             {counts && <Counts {...counts} />}
             <div className="mt-4 flex flex-wrap gap-6 text-sm">
-                <Link href="/admin/accounts">
+                <Link href="/admin/accounts" className={FIGURE_LINK}>
                     {t('Paid subscriptions')} · {number(totals.paid_accounts)}
                 </Link>
-                <Link href="/admin/plans">
+                <Link href="/admin/plans" className={FIGURE_LINK}>
                     {t('Computer hours')} · {(totals.computer_seconds / 3600).toFixed(2)}
                 </Link>
             </div>
             <Chart days={days} />
-            <div className="mt-12 grid gap-x-12 gap-y-10 lg:grid-cols-2">
+            <div className="mt-12 grid grid-cols-1 gap-x-12 gap-y-10 lg:grid-cols-2">
                 <Shares
                     title={t('Customers')}
                     items={people}
                     name={(item) => (
-                        <Link href={`/admin/accounts/${item.id}`} className="hover:underline">
+                        <Link
+                            href={`/admin/accounts/${item.id}`}
+                            className="hover:underline pointer-coarse:block pointer-coarse:truncate pointer-coarse:leading-10"
+                        >
                             {item.name}
                         </Link>
                     )}

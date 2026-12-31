@@ -77,7 +77,7 @@ function StepRow({ step }: { step: Step }) {
                 disabled={!opens}
                 aria-expanded={opens ? open : undefined}
                 className={cn(
-                    'flex min-h-8 w-full gap-2.5 text-start text-muted-foreground enabled:hover:text-foreground',
+                    'flex min-h-8 w-full gap-2.5 text-start text-muted-foreground enabled:hover:text-foreground pointer-coarse:enabled:min-h-10',
                     open ? 'items-start py-1.5 [&>svg]:mt-0.5' : 'items-center',
                 )}
                 onClick={() => setOpen(!open)}
@@ -147,7 +147,7 @@ export function Steps({ steps: all, growing }: { steps: Step[]; growing: boolean
             <button
                 type="button"
                 aria-expanded={open}
-                className="flex min-h-8 max-w-full items-center gap-2 text-muted-foreground hover:text-foreground"
+                className="flex min-h-8 max-w-full items-center gap-2 text-muted-foreground hover:text-foreground pointer-coarse:min-h-10"
                 onClick={() => setOpen(!open)}
             >
                 {growing && last.status === 'running' && <Spinner className="size-4 text-brand" />}

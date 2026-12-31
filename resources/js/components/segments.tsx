@@ -36,7 +36,7 @@ export function Segments<T extends string>({
                     )}
                     onClick={() => onChange(key)}
                 >
-                    {name}
+                    <span className="inline-block pointer-coarse:min-w-4">{name}</span>
                 </button>
             ))}
         </div>

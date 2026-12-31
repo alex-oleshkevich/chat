@@ -171,7 +171,11 @@ export default function ServiceScreen({ link, base }: { link: ScreenLink; base: 
             <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
                 <PlugIcon className="size-3.5" />
                 {t(':name has its own screen here.', { name: link.connection })}
-                <button type="button" className="font-medium text-brand" onClick={() => setMode('screen')}>
+                <button
+                    type="button"
+                    className="font-medium text-brand pointer-coarse:shrink-0 pointer-coarse:min-h-10 pointer-coarse:min-w-10"
+                    onClick={() => setMode('screen')}
+                >
                     {t('Show it')}
                 </button>
             </p>
@@ -183,7 +187,8 @@ export default function ServiceScreen({ link, base }: { link: ScreenLink; base: 
             aria-label={t('The screen of :name', { name: link.connection })}
             className={cn(
                 'flex flex-col overflow-hidden rounded-2xl border bg-card',
-                wide && 'fixed inset-2 z-50 shadow-float md:inset-6',
+                wide &&
+                    'fixed top-[max(0.5rem,env(safe-area-inset-top))] bottom-2 right-[max(0.5rem,env(safe-area-inset-right))] left-[max(0.5rem,env(safe-area-inset-left))] z-50 shadow-float md:top-[max(1.5rem,env(safe-area-inset-top))] md:bottom-6 md:right-[max(1.5rem,env(safe-area-inset-right))] md:left-[max(1.5rem,env(safe-area-inset-left))]',
             )}
         >
             <header className="flex h-11 shrink-0 items-center gap-2 ps-4 pe-2">
@@ -259,7 +264,7 @@ function About({ opened, onText }: { opened: Opened; onText: () => void }) {
             />
             <PopoverContent
                 align="end"
-                className="max-h-[70dvh] w-84 max-w-[calc(100vw-24px)] gap-4 overflow-y-auto p-5"
+                className="max-h-[min(70dvh,var(--available-height))] w-84 max-w-[calc(100vw-24px)] gap-4 overflow-y-auto p-5"
             >
                 <p className="text-[14px] text-muted-foreground">
                     {t('It is drawn by :name (:host), not by this app. That is why it looks its own way.', {

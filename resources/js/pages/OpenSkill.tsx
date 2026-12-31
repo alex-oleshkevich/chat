@@ -69,7 +69,7 @@ export default function OpenSkill({ skill, title, contact }: OpenSkillProps) {
                 contact && (
                     <a
                         href={`mailto:${contact}?subject=${encodeURIComponent(`/k/${skill.token}`)}`}
-                        className="flex items-center gap-1.5 hover:text-foreground"
+                        className="flex items-center gap-1.5 hover:text-foreground pointer-coarse:min-h-10"
                     >
                         <FlagIcon className="size-3.5" />
                         {t('Report')}
@@ -154,10 +154,13 @@ interface PageProps {
 
 function Page({ title, top, foot, children }: PageProps) {
     return (
-        <div className="flex min-h-dvh flex-col bg-canvas">
+        <div className="flex min-h-(--full) flex-col bg-canvas">
             <Head title={title} />
             <header className="mx-auto flex h-16 w-full max-w-6xl shrink-0 items-center gap-2 px-5">
-                <a href="/" className="me-auto flex items-center gap-2.5 text-base font-semibold tracking-tight">
+                <a
+                    href="/"
+                    className="me-auto flex items-center gap-2.5 pointer-coarse:min-h-10 text-base font-semibold tracking-tight"
+                >
                     <img src="/favicon.svg" alt="" width={28} height={28} className="rounded-lg dark:invert" />
                     Chat
                 </a>
