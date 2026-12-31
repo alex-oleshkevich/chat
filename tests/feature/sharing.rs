@@ -63,6 +63,49 @@ async fn a_restored_chat_does_not_open_its_old_link(app: Application) {
     app.get(&address).await.assert_not_found();
 }
 
+#[laravel::test]
+async fn links_of_a_person_who_left_open_nothing(app: Application) {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "make a page").await;
+    settled(&app, &owner, &uid).await;
+    let base = format!("/c/{uid}");
+    let invitation = invite(&app, &owner, &base).await;
+    let shared = share(&app, &owner, &uid, "live").await;
+    let artifact = db::query!("SELECT uid FROM artifacts")
+        .scalar::<String>()
+        .await
+        .unwrap()
+        .unwrap();
+    let changed: Value = app
+        .patch(format!("/artifacts/{artifact}"))
+        .acting_as(&owner)
+        .json(json!({ "access": "link" }))
+        .await
+        .assert_ok()
+        .json();
+    let chat = format!("/t/{}", shared["link"]["token"].as_str().unwrap());
+    let links = [
+        format!("{chat}/artifacts/{artifact}"),
+        chat,
+        format!("/s/{}", changed["artifact"]["token"].as_str().unwrap()),
+    ];
+    for link in &links {
+        app.get(link).await.assert_ok();
+    }
+
+    let owner_id = owner.id;
+    db::query!("UPDATE members SET disabled_at = 1 WHERE user_id = {owner_id}")
+        .update()
+        .await
+        .unwrap();
+
+    for link in &links {
+        app.get(link).await.assert_not_found();
+    }
+    app.post(&invitation).acting_as(&guest).await.assert_not_found();
+}
+
 async fn invite(app: &Application, owner: &User, base: &str) -> String {
     let shared = app
         .post(format!("{base}/people"))

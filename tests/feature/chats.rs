@@ -880,7 +880,6 @@ async fn the_stream_of_an_erased_chat_gives_nothing_of_the_next_one(app: Applica
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         app.delete(format!("/c/{uid}")).acting_as(&ann).await.assert_status(204);
         upkeep::forget_temporary().await.unwrap();
-        // It gets the number the erased chat had.
         let next = start_chat(&app, &bob, "The words of Bob").await;
         settled(&app, &bob, &next).await;
     };

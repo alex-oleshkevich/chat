@@ -1,5 +1,6 @@
 use std::io::{Cursor, Read};
 
+use app::actions::plans;
 use laravel::db;
 use laravel::testing::prelude::*;
 use serde_json::Value;
@@ -153,5 +154,25 @@ async fn a_full_quota_takes_no_import_and_no_new_version(app: Application) -> la
         .json(json!({ "content": "<h1>Mugs</h1>" }))
         .await
         .assert_status(402);
+    Ok(())
+}
+
+#[laravel::test]
+async fn brought_chats_and_versions_take_room(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    app.post("/import").acting_as(&user).json(old_chats()).await.assert_ok();
+    let uid = start_chat(&app, &user, "make a page").await;
+    settled(&app, &user, &uid).await;
+    let taken = ["What is a kiln?", "A very hot oven.", "<h1>Cups</h1>"].map(str::len);
+    let taken = i64::try_from(taken.iter().sum::<usize>())?;
+    db::query!("UPDATE platform SET trial_files_bytes = {taken}")
+        .update()
+        .await?;
+
+    plans::check_space(user.id, 0).await?;
+    let refused = plans::check_space(user.id, 1).await.unwrap_err();
+
+    assert_eq!(refused.status(), 402);
     Ok(())
 }

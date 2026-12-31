@@ -1,4 +1,5 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
+use app::actions::identity::Profile;
 use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, profit, reports, stats};
 use app::models::{AiModel, Seat, User};
 use app::support::clock::now_ms;
@@ -100,6 +101,24 @@ async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 11)).await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "active", 8)).await;
     assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+}
+
+#[laravel::test]
+async fn a_closed_account_gives_no_second_trial(app: Application) -> laravel::Result<()> {
+    connect_model().await;
+    ask(&app, &person("bob@example.com").await).await.assert_ok();
+
+    accounts::close(person("ann@example.com").await).await?;
+    let again = accounts::register(&Profile {
+        clerk_id: "user_again".to_owned(),
+        email: "Ann@example.com".to_owned(),
+        name: "Ann".to_owned(),
+    })
+    .await?;
+
+    assert_eq!(plans::standing(again.id).await?.inside_nano, 0);
+    ask(&app, &again).await.assert_status(402);
+    Ok(())
 }
 
 #[laravel::test]

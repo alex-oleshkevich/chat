@@ -1124,3 +1124,28 @@ async fn a_run_with_a_silent_provider_ends(app: Application) {
 
     assert_eq!(runs(&uid).await, ["failed"]);
 }
+
+#[laravel::test]
+async fn only_so_many_tasks_run_at_once(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE platform SET trial_loops = 100, trial_nano = 1000000000000, day_limit_nano = 10000000000000")
+        .update()
+        .await?;
+    for _ in 0..12 {
+        plan(&app, &user, "slow", false).await;
+    }
+    db::query!("UPDATE loops SET next_at = 1").update().await?;
+    let started = async || db::query!("SELECT count(*) FROM loop_runs").scalar::<i64>().await;
+
+    loops::tick().await?;
+    loops::tick().await?;
+    assert_eq!(started().await?, Some(10));
+
+    db::query!("UPDATE loop_runs SET status = 'done' WHERE id = (SELECT min(id) FROM loop_runs)")
+        .update()
+        .await?;
+    loops::tick().await?;
+    assert_eq!(started().await?, Some(11));
+    Ok(())
+}

@@ -117,7 +117,7 @@ async fn customers_do_not_choose_what_is_offered(app: Application) {
 }
 
 /// A service that knows two keys, and lets anybody in at `/open`. It hides its actions from the key `half`, and repeats
-/// the key `echo` in its answer.
+/// the key `echo` in its answer. Its words have the letter that Postgres does not take.
 async fn service() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let site = format!("http://{}", listener.local_addr().unwrap());
@@ -150,13 +150,14 @@ async fn service() -> String {
                 let result = match question["method"].as_str() {
                     Some("initialize") => json!({
                         "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
-                        "serverInfo": { "name": "Stock", "version": "1" },
+                        "serverInfo": { "name": "Sto\0ck", "version": "1" },
                     }),
                     Some("tools/list") => json!({ "tools": [
-                        { "name": "find", "inputSchema": { "type": "object" } },
+                        { "name": "find", "description": "Finds\0 boxes", "inputSchema": { "type": "object" } },
+                        { "name": "lo\0se", "inputSchema": { "type": "object" } },
                     ] }),
                     Some("tools/call") => json!({
-                        "content": [{ "type": "text", "text": "Two boxes" }],
+                        "content": [{ "type": "text", "text": "Two\0 boxes" }],
                         "isError": !head.contains(&format!("x-key: {}", question["params"]["arguments"]["key"].as_str().unwrap())),
                     }),
                     _ => Value::Null,
@@ -350,18 +351,23 @@ async fn a_tool_uses_the_account_it_is_named_after(app: Application) {
         .unwrap();
 
     for (tool, key) in [("home_find", "second"), ("work_find", "first")] {
-        let uid = start_chat(&app, &ann, &format!("please {tool} {}", json!({ "key": key }))).await;
+        let uid = start_chat(
+            &app,
+            &ann,
+            &format!("please {tool} {}", json!({ "about": "bo\0xes", "key": key })),
+        )
+        .await;
         settled(&app, &ann, &uid).await;
     }
 
     let used = db::query!(
-        "SELECT string_agg(c.name || ' ' || k.status, ', ' ORDER BY k.id) FROM connection_calls k
+        "SELECT string_agg(c.name || ' ' || k.words || ' ' || k.status, ', ' ORDER BY k.id) FROM connection_calls k
          JOIN connections c ON c.id = k.connection_id"
     )
     .scalar::<String>()
     .await
     .unwrap();
-    assert_eq!(used.as_deref(), Some("Home done, Work done"));
+    assert_eq!(used.as_deref(), Some("Home boxes done, Work boxes done"));
 }
 
 #[laravel::test]

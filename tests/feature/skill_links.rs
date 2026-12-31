@@ -103,6 +103,28 @@ async fn ask(app: &Application, user: &User, skill: &str) -> (String, Vec<Value>
 }
 
 #[laravel::test]
+async fn an_edited_question_keeps_its_skill(app: Application) {
+    let ann = person("ann@example.com").await;
+    connect_model().await;
+    let uid = skill(&app, &ann, "Answer the review").await;
+    let (chat, messages) = ask(&app, &ann, &uid).await;
+
+    app.post(format!("/c/{chat}/messages"))
+        .acting_as(&ann)
+        .json(json!({ "client_id": "client-edited", "content": "begin again", "replaces": messages[0]["id"] }))
+        .await
+        .assert_no_content();
+
+    let edited = settled(&app, &ann, &chat).await[0]["id"].as_i64().unwrap();
+    assert_ne!(json!(edited), messages[0]["id"]);
+    let kept = db::query!("SELECT count(*) FROM message_skills WHERE message_id = {edited}")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(kept, Some(1));
+}
+
+#[laravel::test]
 async fn a_skill_open_to_everyone_is_read_by_a_guest_and_taken_with_an_account(app: Application) {
     let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
     let uid = skill(&app, &ann, "Answer the review").await;
