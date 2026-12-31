@@ -1,5 +1,5 @@
 import * as more from '@formulajs/formulajs';
-import Parser, { type FormulaArgument, type FormulaFunction } from 'fast-formula-parser';
+import Parser, { type FormulaArgument, type FormulaFunction, type Position } from 'fast-formula-parser';
 
 type Value = string | number | boolean | null | undefined;
 
@@ -347,5 +347,10 @@ export function parserFor(reading: Pick<ConstructorParameters<typeof Parser>[0],
 
     return parser;
 }
+
+const references = new Parser.DepParser();
+
+/** The cells and ranges a formula counts with. What it does not name, such as a whole column, is not listed. */
+export const referencesOf = (formula: string, position: Position) => references.parse(formula, position, true);
 
 export { FormulaError };
