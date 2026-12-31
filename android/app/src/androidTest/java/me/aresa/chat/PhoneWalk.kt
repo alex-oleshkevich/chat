@@ -470,7 +470,7 @@ class PhoneWalk {
         shot("picture")
         press(By.text(t("Edit")))
         shown("/photo/")
-        check(js("return String(document.querySelectorAll('header a').length)") == "0") { "The editor has a Back of its own" }
+        check(js("return String(document.querySelectorAll('header a:not([download])').length)") == "0") { "The editor has a Back of its own" }
         touch(t("Square"))
         back()
         until("The app does not ask about the edit") { says("Leave without saving?") }
@@ -956,7 +956,9 @@ class PhoneWalk {
     private fun ask(words: String) {
         // A page that is still sliding in takes no words.
         phone.waitForIdle()
-        press(By.clazz(FIELD))
+        // A tablet has the search of its list above the field of the chat.
+        find(By.clazz(FIELD))
+        phone.findObjects(By.clazz(FIELD)).maxBy { it.visibleBounds.top }.click()
         find(By.clazz(FIELD).focused(true)).text = words
         shot("typed")
         press(By.desc(t("Send")))
