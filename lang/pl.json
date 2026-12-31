@@ -1977,5 +1977,6 @@
     "Its results stay in your chats.": "Wyniki zostaną w czatach.",
     "Fill in “:field”.": "Uzupełnij „:field”.",
     "The fields are too long.": "Pola są zbyt długie.",
-    "No more than :count files": "Najwyżej :count plików"
+    "No more than :count files": "Najwyżej :count plików",
+    "Chats, files and everything you made stay here.": "Czaty, pliki i wszystko, co zrobiono, zostaną."
 }

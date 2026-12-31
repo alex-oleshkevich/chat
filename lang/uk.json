@@ -1977,5 +1977,6 @@
     "Its results stay in your chats.": "Результати залишаться в чатах.",
     "Fill in “:field”.": "Заповніть «:field».",
     "The fields are too long.": "Поля задовгі.",
-    "No more than :count files": "Не більше :count файлів"
+    "No more than :count files": "Не більше :count файлів",
+    "Chats, files and everything you made stay here.": "Чати, файли та все зроблене лишаться."
 }

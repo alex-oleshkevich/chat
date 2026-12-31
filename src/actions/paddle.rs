@@ -319,7 +319,11 @@ pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result
 
 pub async fn end(subscription: &Subscription) -> laravel::Result<()> {
     let path = format!("/subscriptions/{}/cancel", address(subscription)?);
-    let answer = ask(Method::POST, &path, &json!({ "effective_from": "next_billing_period" })).await?;
+    // A lapsed one would be asked for the money until the unpaid period is over, so it ends at once.
+    let lapsed =
+        subscription.state == "past_due" && now_ms() >= subscription.period_end.saturating_add(plans::GRACE_MS);
+    let from = if lapsed { "immediately" } else { "next_billing_period" };
+    let answer = ask(Method::POST, &path, &json!({ "effective_from": from })).await?;
 
     told(&answer["data"]).await
 }
