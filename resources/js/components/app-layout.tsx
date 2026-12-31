@@ -101,7 +101,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
     return (
         <OpenDrawer value={editor ? undefined : () => setDrawer(true)}>
-            <div className="flex h-dvh">
+            <div className="flex h-(--full)">
                 {!editor && (
                     <aside aria-label={t('Menu')} className="hidden w-66 shrink-0 md:block">
                         {sidebar}
@@ -145,7 +145,7 @@ export function Bar({ children }: { children: ReactNode }) {
     return (
         <header
             className={cn(
-                'flex h-14 shrink-0 items-center gap-2',
+                '@container/bar flex h-14 shrink-0 items-center gap-2 pointer-coarse:overflow-x-auto pointer-coarse:[scrollbar-width:none]',
                 openDrawer ? 'px-2 md:ps-6 md:pe-4' : 'border-b px-3',
             )}
         >

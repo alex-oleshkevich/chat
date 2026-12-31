@@ -22,7 +22,7 @@ interface LandingProps {
 
 export default function Landing({ models, plans, signup_open, has_rules: hasRules }: LandingProps) {
     return (
-        <div className="min-h-dvh bg-canvas">
+        <div className="min-h-(--full) bg-canvas">
             <Head title={t('One chat for every AI model')} />
             <a
                 href="#main"
@@ -30,12 +30,18 @@ export default function Landing({ models, plans, signup_open, has_rules: hasRule
             >
                 {t('Skip to the content')}
             </a>
-            <header className={cn(wide, 'flex h-18 items-center gap-2 sm:gap-7')}>
-                <Link href="/" className="me-auto flex items-center gap-2.5 text-lg font-semibold tracking-tight">
+            <header className={cn(wide, 'flex h-18 items-center gap-2 sm:gap-7 pointer-coarse:max-lg:gap-2')}>
+                <Link
+                    href="/"
+                    className="me-auto flex items-center gap-2.5 pointer-coarse:min-h-10 text-lg font-semibold tracking-tight"
+                >
                     <img src="/favicon.svg" alt="" width={30} height={30} className="rounded-lg dark:invert" />
                     Chat
                 </Link>
-                <nav aria-label={t('On this page')} className="hidden gap-7 text-muted-foreground md:flex">
+                <nav
+                    aria-label={t('On this page')}
+                    className="hidden gap-7 text-muted-foreground md:flex pointer-coarse:max-lg:hidden pointer-coarse:*:py-2.5"
+                >
                     <a href="#features" className="hover:text-foreground">
                         {t('Features')}
                     </a>
@@ -243,7 +249,7 @@ export default function Landing({ models, plans, signup_open, has_rules: hasRule
             <footer className="border-t">
                 <div className={cn(wide, 'flex flex-wrap items-center gap-x-8 gap-y-4 py-8 text-muted-foreground')}>
                     <span className="me-auto">Chat</span>
-                    <Link href="/login" className="hover:text-foreground">
+                    <Link href="/login" className="hover:text-foreground pointer-coarse:py-2.5">
                         {t('Sign in')}
                     </Link>
                     {hasRules && <LegalLinks />}
@@ -391,7 +397,7 @@ function Comparison() {
                 </table>
             </div>
             <details className="mt-5 text-sm text-muted-foreground">
-                <summary className="w-fit cursor-pointer hover:text-foreground">
+                <summary className="w-fit cursor-pointer hover:text-foreground pointer-coarse:py-2.5">
                     {t('Checked on 26 December 2026 in the help pages of these services')}
                 </summary>
                 <ul className="mt-3 flex flex-wrap gap-x-6 gap-y-2">
@@ -401,7 +407,7 @@ function Comparison() {
                                 href={url}
                                 rel="noreferrer"
                                 target="_blank"
-                                className="underline underline-offset-4 hover:text-foreground"
+                                className="underline underline-offset-4 hover:text-foreground pointer-coarse:inline-block pointer-coarse:leading-10"
                             >
                                 {name}
                             </a>

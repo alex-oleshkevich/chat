@@ -343,7 +343,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
 
     return (
         <form
-            className="relative flex flex-col gap-2 rounded-4xl bg-card pt-3.5 pr-2.5 pb-2.5 pl-4 shadow-composer"
+            className="group/composer relative flex flex-col gap-2 rounded-4xl bg-card pt-3.5 pr-2.5 pb-2.5 pl-4 shadow-composer"
             onSubmit={(event) => {
                 event.preventDefault();
                 handle.submit();
@@ -363,25 +363,27 @@ export const Composer = memo(function Composer(props: ComposerProps) {
             )}
             <DropArea onDrop={attached.add} />
             <FilePicker ref={picker} onPick={attached.add} />
-            {skill && (
-                <SkillForm
-                    skill={skill}
-                    filled={filled}
-                    onFill={setFilled}
-                    onAttach={() => picker.current?.open()}
-                    onClose={() => setSkill(null)}
-                />
-            )}
-            <AttachmentTray {...attached} />
-            {props.pointed?.name && (
-                <p className="flex h-9 items-center gap-2 rounded-xl bg-brand-soft ps-3 pe-1 text-[13px] text-brand">
-                    <MousePointerClickIcon className="size-4 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{props.pointed.name}</span>
-                    <IconButton type="button" label={t('Let go of the selected part')} onClick={props.onLetGo}>
-                        <XIcon />
-                    </IconButton>
-                </p>
-            )}
+            <div className="contents pointer-coarse:group-has-data-picker/composer:hidden">
+                {skill && (
+                    <SkillForm
+                        skill={skill}
+                        filled={filled}
+                        onFill={setFilled}
+                        onAttach={() => picker.current?.open()}
+                        onClose={() => setSkill(null)}
+                    />
+                )}
+                <AttachmentTray {...attached} />
+                {props.pointed?.name && (
+                    <p className="flex h-9 items-center gap-2 rounded-xl bg-brand-soft ps-3 pe-1 text-[13px] text-brand">
+                        <MousePointerClickIcon className="size-4 shrink-0" />
+                        <span className="min-w-0 flex-1 truncate font-medium">{props.pointed.name}</span>
+                        <IconButton type="button" label={t('Let go of the selected part')} onClick={props.onLetGo}>
+                            <XIcon />
+                        </IconButton>
+                    </p>
+                )}
+            </div>
             {choosing && (
                 <CompareDialog
                     models={models}
@@ -420,7 +422,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                 onPaste={handle.paste}
             />
             <div className="@container">
-                <div className="flex items-center justify-end gap-1.5 @max-lg:gap-0.5">
+                <div className="flex items-center justify-end gap-1.5 @max-lg:gap-0.5 pointer-coarse:flex-wrap">
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             render={
@@ -553,7 +555,7 @@ export const Composer = memo(function Composer(props: ComposerProps) {
                             aria-label={answering ? t('Add to the line') : t('Send')}
                         >
                             {answering ? <PlusIcon /> : <ArrowUpIcon />}
-                            {answering && t('In line')}
+                            {answering && <span className="pointer-coarse:@max-lg:sr-only">{t('In line')}</span>}
                         </Button>
                     )}
                 </div>
@@ -578,7 +580,7 @@ export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }:
 
     return (
         <section className="mx-4 -mb-5 rounded-t-2xl bg-muted px-4 pt-2.5 pb-7 text-[13.5px]">
-            <header className="flex h-7 items-center justify-between gap-3">
+            <header className="flex min-h-7 items-center justify-between gap-3">
                 <h2 className="font-medium">{t('Next in line')}</h2>
                 {paused ? (
                     <Button variant="outline" size="xs" onClick={onResume}>
@@ -594,7 +596,7 @@ export function Queue({ questions, paused, reason, onEdit, onRemove, onResume }:
                     <li key={question.id} className="flex items-center gap-1">
                         <button
                             type="button"
-                            className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start"
+                            className="min-w-0 flex-1 truncate rounded-md py-1.5 text-start pointer-coarse:min-h-11"
                             title={t('Edit')}
                             onClick={() => onEdit(question)}
                         >
