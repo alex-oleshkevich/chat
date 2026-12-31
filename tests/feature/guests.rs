@@ -171,7 +171,11 @@ async fn a_copy_of_a_shared_chat_holds_only_what_the_guest_saw(app: Application)
         app.get(&address).acting_as(who).await.assert_not_found();
     }
 
-    share(&app, &owner, &uid, "closed", false).await;
+    app.put(format!("/c/{uid}/link"))
+        .acting_as(&owner)
+        .json(json!({ "mode": "closed", "with_files": false, "days": 30 }))
+        .await
+        .assert_ok();
     app.get(&page).await.assert_not_found();
     app.get(format!("/files/{}", picture.as_str().unwrap()))
         .acting_as(&guest)

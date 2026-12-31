@@ -513,9 +513,10 @@ async fn serve(mut socket: TcpStream, base: String) {
     {
         let _ = send(&mut socket, &delta(" out loud")).await;
     }
-    if messages[0]["content"]
-        .as_str()
-        .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
+    if messages
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .any(|text| text.contains(r#""title":"Borscht""#))
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
     }
