@@ -122,7 +122,7 @@ export function Bell() {
             </PopoverTrigger>
             <PopoverContent
                 align="start"
-                className="max-h-[min(34rem,75dvh)] w-[min(24rem,calc(100vw-1.5rem))] gap-0 overflow-y-auto overscroll-contain p-2"
+                className="max-h-[min(34rem,75dvh,var(--available-height))] w-[min(24rem,calc(100vw-1.5rem))] gap-0 overflow-y-auto overscroll-contain p-2"
             >
                 <header className="flex h-9 items-center justify-between gap-2 ps-2">
                     <PopoverTitle className="font-semibold">{t('What is new')}</PopoverTitle>

@@ -141,7 +141,7 @@ export function Recipe({ title, portions, minutes, ingredients, steps, note }: C
                                         aria-pressed={done}
                                         aria-label={t('Step :number is done', { number: index + 1 })}
                                         className={cn(
-                                            'grid size-6 shrink-0 place-items-center rounded-full text-[13px] font-medium tabular-nums pointer-coarse:size-9',
+                                            'grid size-6 shrink-0 place-items-center rounded-full text-[13px] font-medium tabular-nums pointer-coarse:size-10',
                                             done ? 'bg-brand text-brand-foreground' : 'bg-accent hover:bg-hover',
                                         )}
                                         onClick={() => setCooked({ ...cooked, done: toggle(cooked.done, index) })}
@@ -428,7 +428,7 @@ export function Event(event: Cards['event']) {
                             href={mapOf(event.place)}
                             target="_blank"
                             rel="noreferrer"
-                            className="mt-1 flex items-start gap-1.5 text-brand hover:underline"
+                            className="mt-1 flex items-start gap-1.5 text-brand hover:underline pointer-coarse:min-h-10 pointer-coarse:py-2.5"
                         >
                             <MapPinIcon className="mt-0.5 size-4 shrink-0" />
                             {event.place}

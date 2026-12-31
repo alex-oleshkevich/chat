@@ -129,8 +129,17 @@ async fn a_failed_trial_says_why_and_costs_nothing(app: Application) -> laravel:
 #[laravel::test]
 async fn a_refusal_keeps_the_words_and_the_bill_of_the_provider(app: Application) -> laravel::Result<()> {
     let session = hired().await;
-    connect_model().await;
+    let talker = connect_model().await;
     let muddled = add_model("muddled-model", "chat").await;
+    let declined: Value = app
+        .post(format!("/admin/models/{talker}/trials"))
+        .with_session(session.clone())
+        .form([("role", "search"), ("text", "forbidden kilns")])
+        .await
+        .assert_ok()
+        .json();
+    assert_eq!(declined["refusal"], "I will not look for that", "{declined}");
+    assert_eq!(declined["cost_nano"], 7_000_000);
 
     for (role, purpose) in [
         ("chat", "chat"),

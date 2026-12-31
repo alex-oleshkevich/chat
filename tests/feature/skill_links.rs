@@ -24,6 +24,7 @@ async fn run_task(app: &Application, user: &User, skill: &str, prompt: &str, mod
             "title": "Reviews", "prompt": prompt, "model_id": model_id, "web": true,
             "cadence": { "every": "day", "time": "08:00", "weekdays": [], "month_day": 1 },
             "timezone": "Europe/Warsaw", "only_changes": false, "on": false, "skill": skill,
+            "filled": { "Tone": "warm" },
         }))
         .await
         .assert_ok()

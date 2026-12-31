@@ -139,7 +139,7 @@ export function ModelTrial({ role, title, models, mainId, onMain, onClose }: Mod
 
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-[minmax(0,1fr)] gap-0 overflow-y-auto sm:max-w-2xl">
+            <DialogContent className="max-h-[min(100dvh-2rem,var(--tall))] grid-cols-[minmax(0,1fr)] gap-0 overflow-y-auto sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle className="pe-8">{title}</DialogTitle>
                 </DialogHeader>
@@ -232,8 +232,8 @@ function Result({ trial, small, isMain, onMain }: ResultProps) {
     const { model, ms, cost_nano, result, refusal } = trial;
     const seconds = t(':count s', { count: (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
     const about = (
-        <div className="flex min-h-8 items-center gap-3">
-            <p className="min-w-0 flex-1">
+        <div className="flex min-h-8 flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="flex-1 wrap-anywhere">
                 <span className="me-2.5 font-medium">{model.name}</span>
                 <span className="text-[13px] whitespace-nowrap text-muted-foreground tabular-nums">
                     {result || cost_nano > 0 ? `${seconds} · ${exact(cost_nano)}` : seconds}
@@ -296,7 +296,12 @@ function Work({ made, model }: { made: Made; model: Model }): ReactNode {
                 <ol className="flex flex-col gap-2">
                     {made.data.map(({ title, url }) => (
                         <li key={url} className="min-w-0">
-                            <a href={url} target="_blank" rel="noreferrer" className="block truncate hover:underline">
+                            <a
+                                href={url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="block truncate hover:underline pointer-coarse:leading-10"
+                            >
                                 {title || url}
                             </a>
                             <span className="block truncate text-[13px] text-muted-foreground">{url}</span>

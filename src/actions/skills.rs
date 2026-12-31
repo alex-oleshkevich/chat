@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use laravel::ai::Schema;
 use laravel::prelude::*;
 use laravel::{db, lang, str};
@@ -96,7 +98,9 @@ fn check(draft: &Draft) -> laravel::Result<()> {
                 && field.options.iter().map(|option| option.chars().count()).sum::<usize>() <= 5_000
                 && (field.kind != FieldKind::Choice || field.options.len() > 1)
         });
-    if !named || !fields || draft.instructions.chars().count() > 20_000 {
+    // A filled form is kept by the labels of its fields.
+    let labels: HashSet<&str> = draft.fields.iter().map(|field| field.label.trim()).collect();
+    if !named || !fields || labels.len() < draft.fields.len() || draft.instructions.chars().count() > 20_000 {
         laravel::abort!(
             422,
             "{}",
