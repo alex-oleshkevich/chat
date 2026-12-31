@@ -291,21 +291,14 @@ function ChatList({ chats, openUid, onDrag, nested = false }: ChatListProps) {
     const groups = groupsOf(all);
     const rowsOf = ({ main, forks }: Group) =>
         forks.length > 0 ? (
-            <ForkedRow
-                key={main.uid}
-                main={main}
-                forks={forks}
-                openUid={openUid}
-                onDrag={onDrag}
-                level={nested ? 1 : 0}
-            />
+            <ForkedRow key={main.uid} main={main} forks={forks} openUid={openUid} onDrag={onDrag} />
         ) : (
             <ChatRow
                 key={main.uid}
                 chat={main}
                 open={main.uid === openUid}
                 onDrag={onDrag}
-                level={nested ? 1 : 0}
+                className={nested ? 'ps-9' : undefined}
                 icon={nested ? null : undefined}
             />
         );
@@ -397,12 +390,15 @@ interface ForkedRowProps {
     forks: ChatItem[];
     openUid: string | undefined;
     onDrag: OnDrag;
-    level: 0 | 1;
 }
 
-const FORK = <SplitIcon />;
+/** The line from a chat down to its forks, with a bend before the title of each. Its parts overlap, so its color is solid. */
+const BRANCH =
+    'relative ps-14 [--line:color-mix(in_srgb,var(--muted-foreground)_40%,var(--canvas))] before:absolute before:start-10 before:-top-1 before:bottom-1/2 before:w-2.5 before:rounded-es-lg before:border-s before:border-b before:border-(--line) pointer-coarse:before:-top-2';
+const BRANCH_ON =
+    'after:absolute after:start-10 after:top-1/2 after:-bottom-px after:-mt-2 after:border-s after:border-(--line)';
 
-function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
+function ForkedRow({ main, forks, openUid, onDrag }: ForkedRowProps) {
     const [state, setState] = usePreference<'open' | 'closed'>(`forks:${main.uid}`, 'open');
     const { about } = useNews();
     const open = state === 'open';
@@ -414,7 +410,6 @@ function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
                 chat={main}
                 open={main.uid === openUid}
                 onDrag={onDrag}
-                level={level}
                 holds={!open && forks.some((fork) => fork.uid === openUid)}
                 hidesNews={!open && forks.some((fork) => about(`/c/${fork.uid}`))}
                 hidesAnswer={!open && forks.some((fork) => fork.answering)}
@@ -431,27 +426,25 @@ function ForkedRow({ main, forks, openUid, onDrag, level }: ForkedRowProps) {
                 }
             />
             {open &&
-                forks.map((fork) => (
+                forks.map((fork, at) => (
                     <ChatRow
                         key={fork.uid}
                         chat={fork}
                         open={fork.uid === openUid}
                         onDrag={onDrag}
-                        level={level === 0 ? 1 : 2}
-                        icon={FORK}
+                        className={cn(BRANCH, at < forks.length - 1 && BRANCH_ON)}
+                        icon={null}
                     />
                 ))}
         </>
     );
 }
 
-const INDENTS = { 0: '', 1: 'ps-9', 2: 'ps-15.5' };
-
 interface ChatRowProps {
     chat: ChatItem;
     open: boolean;
     onDrag: OnDrag;
-    level: keyof typeof INDENTS;
+    className?: string;
     /** Without it the icon tells what kind of chat this is. */
     icon?: ReactNode;
     /** The hidden forks have the open chat, news or an answer that is being written. */
@@ -464,7 +457,7 @@ const ChatRow = memo(function ChatRow({
     chat,
     open,
     onDrag,
-    level,
+    className,
     icon = <ChatIcon chat={chat} />,
     holds = false,
     hidesNews = false,
@@ -475,7 +468,7 @@ const ChatRow = memo(function ChatRow({
 
     return (
         <div
-            className={cn(row, 'pe-1', INDENTS[level], (open || holds) && 'bg-hover font-medium')}
+            className={cn(row, 'pe-1', className, (open || holds) && 'bg-hover font-medium')}
             draggable={chat.mine}
             onDragStart={(event) => {
                 event.dataTransfer.effectAllowed = 'move';
