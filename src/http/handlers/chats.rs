@@ -418,9 +418,14 @@ pub async fn events(
                 return Ok(());
             }
             changes.borrow_and_update();
-            if guest && !chats::may_enter(chat_id, user_id).await? {
-                sender.send(sse::Event::new("gone", "")).await?;
-                return Ok(());
+            // Access may be taken away, and the number of an erased chat is given to a new one. Its uid never is.
+            match chats::find(&user, &seat, &uid).await {
+                Ok(chat) if chat.id == chat_id => {}
+                Err(error) if error.status() != StatusCode::NOT_FOUND => return Err(error),
+                _ => {
+                    sender.send(sse::Event::new("gone", "")).await?;
+                    return Ok(());
+                }
             }
             let here = presence.company();
             let now_here = serde_json::to_string(&here)?;
