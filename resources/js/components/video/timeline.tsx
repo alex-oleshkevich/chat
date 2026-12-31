@@ -11,6 +11,9 @@ const TRACK_HEIGHT = 64;
 const UNKNOWN_WIDTH = 96;
 const PEAKS = 1200;
 const TICK_ROOM = 72;
+/** Two ends of 20, 40 between them and the border. */
+const FINGER_ROOM = 84;
+const touch = matchMedia('(pointer: coarse)');
 const TICKS = [0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
 
 export const time = (seconds: number) => `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, '0')}`;
@@ -33,14 +36,20 @@ interface Grip {
     index: number;
     x: number;
     clip: Clip;
-    /** The scale stays while the ends move, or they would run away from the pointer. */
+    /** The scales stay while the ends move, or they would run away from the pointer. */
     scale: number;
+    own: number;
 }
 
 export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut, onMove }: TimelineProps) {
     const box = useRef<HTMLDivElement>(null);
     const [room, setRoom] = useState(0);
-    const [grip, setGrip] = useState<Grip>();
+    const [taken, setGrip] = useState<Grip>();
+    // The clip may be deleted with a key while it is held.
+    const grip = taken && clips[taken.index]?.key === taken.clip.key ? taken : undefined;
+    if (taken && !grip) {
+        setGrip(undefined);
+    }
     /** The end of a drag is a click for the browser, and it must not move the line. */
     const moved = useRef(false);
     const whole = lengthOf(clips);
@@ -48,7 +57,46 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     const fits = whole > 0 ? Math.max(1, room - unknown * UNKNOWN_WIDTH) / whole : 1;
     const scale = grip?.scale ?? fits * zoom;
     const step = TICKS.find((tick) => tick * scale >= TICK_ROOM) ?? 600;
-    const widthOf = (clip: Clip) => (clip.length === 0 ? UNKNOWN_WIDTH : (clip.to - clip.from) * scale);
+    const scaleOf = (clip: Clip) => {
+        if (grip && grip.what !== 'clip' && clip === clips[grip.index]) {
+            return grip.own;
+        }
+
+        return touch.matches && clip.length > 0 ? Math.max(scale, FINGER_ROOM / (clip.to - clip.from)) : scale;
+    };
+    const widthOf = (clip: Clip) => (clip.length === 0 ? UNKNOWN_WIDTH : (clip.to - clip.from) * scaleOf(clip));
+    const placeOf = (moment: number) => {
+        let left = moment;
+        let x = 0;
+        for (const clip of clips) {
+            const long = clip.to - clip.from;
+            if (left <= long) {
+                return x + left * scaleOf(clip);
+            }
+            left -= long;
+            x += widthOf(clip);
+        }
+
+        return x;
+    };
+    const momentAt = (place: number) => {
+        let left = place;
+        let moment = 0;
+        for (const clip of clips) {
+            const wide = widthOf(clip);
+            if (left <= wide) {
+                return clip.length === 0 ? moment : moment + left / scaleOf(clip);
+            }
+            left -= wide;
+            moment += clip.to - clip.from;
+        }
+
+        return whole;
+    };
+    /** The start follows the pointer too, so what stands after the clip stays where it is. */
+    const pushed = grip?.what === 'from' ? (clips[grip.index].from - grip.clip.from) * grip.own : 0;
+    const pushedFrom = grip ? lengthOf(clips.slice(0, grip.index)) : 0;
+    const line = placeOf(at) + pushed;
 
     useLayoutEffect(() => {
         const watcher = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width));
@@ -60,15 +108,14 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
     // While it plays, the line stays in sight.
     useEffect(() => {
         const node = box.current!;
-        const x = at * scale;
-        if (x < node.scrollLeft || x > node.scrollLeft + node.clientWidth) {
-            node.scrollLeft = x - 24;
+        if (line < node.scrollLeft || line > node.scrollLeft + node.clientWidth) {
+            node.scrollLeft = line - 24;
         }
-    }, [at, scale]);
+    }, [line]);
 
     const seek = (event: PointerEvent) => {
         const place = event.currentTarget.getBoundingClientRect();
-        onSeek(Math.max(0, Math.min(whole, (event.clientX - place.left) / scale)));
+        onSeek(momentAt(Math.max(0, event.clientX - place.left)));
     };
 
     const handle = {
@@ -76,13 +123,13 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
             event.stopPropagation();
             event.currentTarget.setPointerCapture(event.pointerId);
             moved.current = false;
-            setGrip({ what, index, x: event.clientX, clip: clips[index], scale });
+            setGrip({ what, index, x: event.clientX, clip: clips[index], scale, own: scaleOf(clips[index]) });
         },
         drag: (event: PointerEvent) => {
             if (!grip) {
                 return;
             }
-            const by = (event.clientX - grip.x) / grip.scale;
+            const by = (event.clientX - grip.x) / grip.own;
             const { clip, index, what } = grip;
             if (what === 'from') {
                 onCut(index, { from: Math.max(0, Math.min(clip.from + by, clip.to - SHORTEST)) });
@@ -122,7 +169,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                         <span
                             key={index}
                             className="absolute bottom-1 border-s ps-1 leading-4"
-                            style={{ left: index * step * scale }}
+                            style={{ left: placeOf(index * step) + (index * step >= pushedFrom ? pushed : 0) }}
                         >
                             {time(index * step).replace(/\.0$/, '')}
                         </span>
@@ -137,7 +184,11 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                                 index === open && 'border-brand',
                                 grip?.what === 'clip' && grip.index === index && 'opacity-80',
                             )}
-                            style={{ width: widthOf(clip), height: TRACK_HEIGHT }}
+                            style={{
+                                width: widthOf(clip),
+                                height: TRACK_HEIGHT,
+                                marginInlineStart: grip?.index === index ? pushed : 0,
+                            }}
                         >
                             <button
                                 type="button"
@@ -150,14 +201,15 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                                         return;
                                     }
                                     const place = event.currentTarget.getBoundingClientRect();
-                                    const inside = event.detail === 0 ? 0 : (event.clientX - place.left) / scale;
+                                    const inside =
+                                        event.detail === 0 ? 0 : (event.clientX - place.left) / scaleOf(clip);
                                     onOpen(index, inside);
                                 }}
                             >
                                 {clip.length === 0 ? (
                                     <Spinner className="m-auto" />
                                 ) : (
-                                    <Strip clip={clip} scale={scale} isSound={isSound} />
+                                    <Strip clip={clip} scale={scaleOf(clip)} isSound={isSound} />
                                 )}
                             </button>
                             {index === open &&
@@ -181,7 +233,7 @@ export function Timeline({ clips, open, at, isSound, zoom, onSeek, onOpen, onCut
                 <div
                     aria-hidden
                     className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground"
-                    style={{ left: at * scale }}
+                    style={{ left: line }}
                 >
                     <span className="absolute top-0 left-1/2 size-3 -translate-x-1/2 rounded-full rounded-b-xs bg-foreground" />
                 </div>

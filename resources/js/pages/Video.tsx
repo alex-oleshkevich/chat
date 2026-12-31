@@ -368,7 +368,7 @@ function Editor({ video, others }: VideoProps) {
                                 </label>
                             ))}
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
+                        <div className="grid grid-cols-2 gap-2 pointer-coarse:@max-2xs:grid-cols-1">
                             <Button variant="outline" size="sm" disabled={shown.length === 0} onClick={handle.split}>
                                 <ScissorsIcon />
                                 {t('Split')}
@@ -398,7 +398,7 @@ function Editor({ video, others }: VideoProps) {
                             <Button
                                 variant="outline"
                                 size="sm"
-                                className="col-span-2 text-destructive"
+                                className="col-span-full text-destructive"
                                 disabled={clips.length === 1}
                                 onClick={handle.drop}
                             >
@@ -409,7 +409,7 @@ function Editor({ video, others }: VideoProps) {
                     </Part>
                     {isSound && (
                         <Part title={t('Whole recording')}>
-                            <label className="flex min-h-8 items-center justify-between gap-3">
+                            <label className="flex min-h-8 items-center justify-between gap-3 pointer-coarse:min-h-11">
                                 {t('Begin and end quietly')}
                                 <Switch
                                     checked={smooth}
@@ -428,7 +428,7 @@ function Editor({ video, others }: VideoProps) {
             }
             dock={
                 <>
-                    <div className="flex h-12 items-center gap-1 px-3">
+                    <div className="flex h-12 items-center gap-1 px-3 low:h-10 pointer-coarse:overflow-x-auto pointer-coarse:*:shrink-0">
                         <IconButton label={t('To the beginning')} onClick={() => handle.seek(0)}>
                             <SkipBackIcon />
                         </IconButton>
@@ -448,7 +448,8 @@ function Editor({ video, others }: VideoProps) {
                             {muted ? <VolumeXIcon /> : <Volume2Icon />}
                         </IconButton>
                         <p className="ps-2 text-[13px] tabular-nums">
-                            {time(at)} <span className="text-muted-foreground">/ {time(whole)}</span>
+                            {time(at)}{' '}
+                            <span className="text-muted-foreground pointer-coarse:@max-md:hidden">/ {time(whole)}</span>
                         </p>
                         <div className="ms-auto w-28 max-sm:hidden [&_span]:sr-only">
                             <Slider label={t('Zoom')} value={zoom} min={1} max={12} step={0.5} onChange={setZoom} />
@@ -460,9 +461,15 @@ function Editor({ video, others }: VideoProps) {
                                 }
                             >
                                 <PlusIcon />
-                                {isSound ? t('Add a recording') : t('Add a video')}
+                                <span className="pointer-coarse:@max-sm:sr-only">
+                                    {isSound ? t('Add a recording') : t('Add a video')}
+                                </span>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" side="top" className="max-h-80 w-72">
+                            <DropdownMenuContent
+                                align="end"
+                                side="top"
+                                className="max-h-[min(20rem,var(--available-height))] w-72"
+                            >
                                 <DropdownMenuGroup>
                                     <DropdownMenuItem onClick={() => picker.current?.click()}>
                                         <UploadIcon />
@@ -506,9 +513,9 @@ function Editor({ video, others }: VideoProps) {
             }
         >
             <Head title={video.name} />
-            <div className="absolute inset-0 grid place-items-center p-6">
+            <div className="absolute inset-0 grid place-items-center">
                 {isSound ? (
-                    <div className="w-full max-w-4xl">
+                    <div className="absolute inset-6 m-auto max-h-36 low:inset-1 max-w-4xl">
                         <Waveform key={shown.uid} clip={shown} />
                         <audio key={shown.uid} {...media} />
                     </div>
@@ -518,13 +525,13 @@ function Editor({ video, others }: VideoProps) {
                             key={shown.uid}
                             {...media}
                             playsInline
-                            className="absolute inset-0 size-full object-contain p-6"
+                            className="absolute inset-0 size-full object-contain p-6 low:p-1"
                             onClick={handle.toggle}
                         />
                         <IconButton
                             label={t('On the whole screen')}
                             variant="outline"
-                            className="absolute end-3 bottom-3"
+                            className="absolute end-3 bottom-3 low:bottom-1"
                             onClick={() => openWhole(player.current!)}
                         >
                             <MaximizeIcon />
@@ -567,7 +574,7 @@ function Waveform({ clip }: { clip: Clip }) {
     }, [clip.uid]);
 
     return (
-        <svg viewBox={`0 0 ${BARS * 3} 100`} preserveAspectRatio="none" aria-hidden className="h-36 w-full">
+        <svg viewBox={`0 0 ${BARS * 3} 100`} preserveAspectRatio="none" aria-hidden className="size-full">
             {peaks.map((peak, index) => {
                 const at = (index / BARS) * clip.length;
                 const height = Math.max(2, peak * 96);

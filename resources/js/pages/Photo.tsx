@@ -11,6 +11,7 @@ import {
     MaximizeIcon,
     MinusIcon,
     PlusIcon,
+    RotateCcwIcon,
     RotateCwIcon,
     ScanIcon,
     SlidersHorizontalIcon,
@@ -157,7 +158,8 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                         disabled={!touched || busy}
                         onClick={() => history.change(() => UNTOUCHED)}
                     >
-                        {t('Reset')}
+                        <RotateCcwIcon className="hidden pointer-coarse:max-sm:block" />
+                        <span className="pointer-coarse:max-sm:sr-only">{t('Reset')}</span>
                     </Button>
                 </>
             }
@@ -229,6 +231,7 @@ function Editor({ photo, versions, draws }: PhotoProps) {
                                         variant={words === idea ? 'secondary' : 'outline'}
                                         size="sm"
                                         aria-pressed={words === idea}
+                                        className="pointer-coarse:h-auto pointer-coarse:min-h-10 pointer-coarse:max-w-full pointer-coarse:py-1 pointer-coarse:whitespace-normal"
                                         onClick={() => setWords(idea)}
                                     >
                                         {idea}
@@ -368,7 +371,7 @@ function CropTools({ look, ratio, change, onRatio, onTurn }: CropToolsProps) {
                 unit="°"
                 onChange={(tilt) => change({ tilt })}
             />
-            <div className="flex gap-2">
+            <div className="flex gap-2 pointer-coarse:flex-wrap">
                 <Button variant="outline" size="sm" onClick={onTurn}>
                     <RotateCwIcon />
                     {t('Turn')}
@@ -420,7 +423,11 @@ function ColorTools({ image, look, change }: ToolProps & { image: HTMLImageEleme
     return (
         <>
             <Part title={t('Looks')}>
-                <div role="group" aria-label={t('Looks')} className="grid grid-cols-4 gap-2">
+                <div
+                    role="group"
+                    aria-label={t('Looks')}
+                    className="grid grid-cols-4 gap-2 pointer-coarse:@max-2xs:grid-cols-3"
+                >
                     {styles.map((style) => (
                         <button
                             key={style.name}
@@ -573,21 +580,29 @@ function TextTools({ look, change }: ToolProps) {
                 max={30}
                 onChange={(textSize) => change({ textSize })}
             />
-            <div role="group" aria-label={t('Place')} className="grid grid-cols-3 gap-1.5">
+            <div
+                role="group"
+                aria-label={t('Place')}
+                className="grid grid-cols-3 gap-1.5 pointer-coarse:@max-2xs:grid-cols-1"
+            >
                 {places.map(([name, y]) => (
                     <Button key={name} variant="outline" size="sm" onClick={() => change({ textAt: { x: 0.5, y } })}>
                         {name}
                     </Button>
                 ))}
             </div>
-            <div role="group" aria-label={t('Color of the letters')} className="flex items-center gap-2">
+            <div
+                role="group"
+                aria-label={t('Color of the letters')}
+                className="flex items-center gap-2 pointer-coarse:flex-wrap"
+            >
                 {LETTERS.map((color) => (
                     <button
                         key={color}
                         type="button"
                         aria-label={color}
                         aria-pressed={look.textColor === color}
-                        className="size-7 rounded-full shadow-hairline outline-offset-2 aria-pressed:outline-2 aria-pressed:outline-brand"
+                        className="size-7 rounded-full pointer-coarse:shrink-0 shadow-hairline outline-offset-2 pointer-coarse:size-10 aria-pressed:outline-2 aria-pressed:outline-brand"
                         style={{ backgroundColor: color }}
                         onClick={() => change({ textColor: color })}
                     />
@@ -596,7 +611,7 @@ function TextTools({ look, change }: ToolProps) {
                     type="color"
                     aria-label={t('Color of the letters')}
                     value={look.textColor}
-                    className="ms-auto h-7 w-10 cursor-pointer rounded-md bg-transparent"
+                    className="ms-auto h-7 w-10 pointer-coarse:shrink-0 cursor-pointer rounded-md bg-transparent pointer-coarse:h-10"
                     onChange={(event) => change({ textColor: event.target.value })}
                 />
             </div>
@@ -617,7 +632,8 @@ interface StageProps {
     label: string;
 }
 
-const MARGIN = 64;
+const touch = matchMedia('(pointer: coarse)');
+const MARGIN = touch.matches ? { x: 48, y: 40 } : { x: 64, y: 64 };
 const MOST_ZOOM = 8;
 
 function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, onText, label }: StageProps) {
@@ -626,7 +642,7 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
     const [room, setRoom] = useState({ width: 0, height: 0 });
     const shape = cropping ? whole(image, look) : outcome(image, look);
     const [zoom, setZoom] = useState(1);
-    const fits = Math.max(0, Math.min((room.width - MARGIN) / shape.width, (room.height - MARGIN) / shape.height));
+    const fits = Math.max(0, Math.min((room.width - MARGIN.x) / shape.width, (room.height - MARGIN.y) / shape.height));
     const scale = fits * zoom;
     const closer = (by: number) => setZoom((known) => Math.max(1, Math.min(MOST_ZOOM, known * by)));
     const style = { width: shape.width * scale, height: shape.height * scale, maxWidth: 'none' };
@@ -663,8 +679,15 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
 
     return (
         <>
-            <div ref={box} className="absolute inset-0 grid overflow-auto [scrollbar-width:thin]">
-                <div className="m-auto p-8">
+            <div
+                ref={box}
+                // For a finger the buttons of the zoom stand below the picture, or they would lie over its corners.
+                className={cn(
+                    'absolute inset-0 grid overflow-auto [scrollbar-width:thin]',
+                    touch.matches && 'bottom-14 @max-[5.5rem]:bottom-26',
+                )}
+            >
+                <div className={cn('m-auto', touch.matches ? 'px-6 py-5' : 'p-8')}>
                     {cropping ? (
                         <ReactCrop
                             key={look.turns}
@@ -688,18 +711,20 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                     )}
                 </div>
             </div>
-            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline">
+            <p className="pointer-events-none absolute start-3 bottom-3 rounded-lg bg-card px-2.5 py-1 text-xs text-muted-foreground tabular-nums shadow-hairline pointer-coarse:@max-2xs:hidden">
                 {outcome(image, look).width} × {outcome(image, look).height}
             </p>
             <div
                 role="group"
                 aria-label={t('Zoom')}
-                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift"
+                className="absolute end-3 bottom-3 flex items-center rounded-lg bg-card p-0.5 shadow-lift pointer-coarse:@max-[9rem]:end-1 pointer-coarse:@max-[5.5rem]:flex-col"
             >
                 <IconButton label={t('Farther')} size="icon-xs" disabled={zoom === 1} onClick={() => closer(1 / 1.4)}>
                     <MinusIcon />
                 </IconButton>
-                <span className="w-11 text-center text-xs tabular-nums">{Math.round(scale * 100)}%</span>
+                <span className="w-11 text-center text-xs tabular-nums pointer-coarse:@max-3xs:hidden">
+                    {Math.round(scale * 100)}%
+                </span>
                 <IconButton
                     label={t('Closer')}
                     size="icon-xs"
@@ -708,7 +733,12 @@ function Stage({ image, look, cropping, ratio, onCrop, strokes, size, onStroke, 
                 >
                     <PlusIcon />
                 </IconButton>
-                <IconButton label={t('The whole picture')} size="icon-xs" onClick={() => setZoom(1)}>
+                <IconButton
+                    label={t('The whole picture')}
+                    size="icon-xs"
+                    className="pointer-coarse:@max-[9rem]:hidden"
+                    onClick={() => setZoom(1)}
+                >
                     <ScanIcon />
                 </IconButton>
             </div>
@@ -812,7 +842,7 @@ function Brush({ strokes, size, onStroke, style }: BrushProps) {
 
 function Versions({ versions, open }: { versions: PhotoProps['versions']; open: string }) {
     return (
-        <div className="flex items-start gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:thin]">
+        <div className="flex items-start gap-3 overflow-x-auto px-4 py-3 [scrollbar-width:thin] low:py-1">
             {versions.map((version, index) => {
                 const title = index === 0 ? t('Original') : t('version :number', { number: index + 1 });
 
@@ -823,23 +853,25 @@ function Versions({ versions, open }: { versions: PhotoProps['versions']; open: 
                         preserveScroll
                         aria-current={version.uid === open}
                         title={version.prompt ?? undefined}
-                        className="w-22 shrink-0 text-xs text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
+                        className="relative w-22 shrink-0 text-xs text-muted-foreground aria-[current=true]:font-medium aria-[current=true]:text-foreground"
                     >
                         <img
                             src={`/files/${version.uid}?small=true`}
                             alt=""
                             className={cn(
-                                'mb-1 h-13 w-full rounded-lg bg-muted object-cover',
+                                'mb-1 h-13 w-full rounded-lg bg-muted object-cover low:mb-0 low:h-10',
                                 version.uid === open && 'outline-2 outline-offset-2 outline-brand',
                             )}
                         />
-                        <span className="block truncate">{title}</span>
-                        {version.prompt && <span className="block truncate font-normal">{version.prompt}</span>}
+                        <span className="block truncate low:sr-only">{title}</span>
+                        {version.prompt && (
+                            <span className="block truncate font-normal low:sr-only">{version.prompt}</span>
+                        )}
                     </Link>
                 );
             })}
             {versions.length === 1 && (
-                <p className="max-w-80 self-center text-[13px] text-muted-foreground">
+                <p className="max-w-80 pointer-coarse:min-w-64 self-center text-[13px] text-muted-foreground low:hidden">
                     {t('The original never changes. Every edit makes a new version, and you can go back to any.')}
                 </p>
             )}

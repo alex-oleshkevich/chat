@@ -334,7 +334,7 @@ export function Answer(props: MessageViewProps) {
                     {message.sources.length > 0 && (
                         <button
                             type="button"
-                            className="flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground"
+                            className="flex h-8 items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground pointer-coarse:h-10"
                             onClick={() => onSource(message.id, message.sources[0].number, '')}
                         >
                             <GlobeIcon className="size-3.5" />

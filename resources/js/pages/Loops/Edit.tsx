@@ -586,7 +586,7 @@ interface ToggleProps {
 
 function Toggle({ label, checked, onChange }: ToggleProps) {
     return (
-        <label className="flex min-h-9 items-center gap-3">
+        <label className="flex min-h-9 items-center gap-3 pointer-coarse:min-h-11">
             <Switch checked={checked} onCheckedChange={onChange} />
             {label}
         </label>

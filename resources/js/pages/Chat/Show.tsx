@@ -398,7 +398,9 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
             <div
                 className={cn(
                     'min-h-0 flex-1',
-                    studio ? 'fixed inset-0 z-40 grid grid-rows-[auto_minmax(0,1fr)] bg-background' : '@container flex',
+                    studio
+                        ? 'fixed inset-0 z-40 grid grid-rows-[auto_minmax(0,1fr)] bg-background pt-[env(safe-area-inset-top)]'
+                        : '@container flex',
                     studio && (alone ? 'grid-cols-[0_minmax(0,1fr)]' : 'grid-cols-[23rem_minmax(0,1fr)]'),
                 )}
             >
@@ -495,9 +497,9 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
                             </MessageScrollerContent>
                         </MessageScrollerViewport>
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-linear-to-t from-background to-transparent" />
-                        <MessageScrollerButton className="rounded-full shadow-lift group-has-data-speech/scroller:bottom-17!" />
+                        <MessageScrollerButton className="rounded-full shadow-lift group-has-data-speech/scroller:bottom-17! pointer-coarse:@max-lg/chat:group-has-data-speech/scroller:bottom-29!" />
                     </MessageScroller>
-                    <div className="mx-auto w-full max-w-[752px] px-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4">
+                    <div className="mx-auto w-full max-w-[752px] px-2 pointer-coarse:pt-px pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-4 pointer-coarse:not-has-data-picker:overflow-y-auto pointer-coarse:has-data-picker:*:not-has-data-picker:hidden">
                         <Queue
                             questions={line.questions}
                             paused={line.paused}
@@ -685,7 +687,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                     <>
                         <Link
                             href={`/?folder=${folder.id}`}
-                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block"
+                            className="hidden max-w-48 truncate text-muted-foreground hover:text-foreground md:block pointer-coarse:min-w-10 pointer-coarse:leading-11"
                         >
                             {folder.name}
                         </Link>
@@ -702,7 +704,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
             {chat.public && (
                 <button
                     type="button"
-                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11"
+                    className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground hover:bg-accent pointer-coarse:h-11 pointer-coarse:px-3 compact:hidden"
                     title={t('Anybody with the link sees every new message')}
                     onClick={onShare}
                 >
@@ -716,7 +718,13 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                 <>
                     <Button variant="outline" size="sm" className="pointer-coarse:h-11" onClick={onShare}>
                         {chat.room ? <UsersIcon /> : <ShareIcon />}
-                        <span className="max-sm:sr-only">{chat.room ? t('People') : t('Share')}</span>
+                        <span className="max-sm:sr-only compact:sr-only">{chat.room ? t('People') : t('Share')}</span>
+                        {chat.public && (
+                            <span className="hidden compact:inline">
+                                <GlobeIcon />
+                                <span className="sr-only">{t('Open by link')}</span>
+                            </span>
+                        )}
                     </Button>
                     <Menu.Trigger
                         handle={chatMenu}
@@ -726,6 +734,7 @@ const ChatBar = memo(function ChatBar({ chat, origin, onFind, company, onShare }
                             folder_id: folder?.id ?? null,
                             pinned: listed?.pinned ?? false,
                             mine: chat.role === 'owner',
+                            origin: origin ?? undefined,
                         }}
                         render={
                             <IconButton label={t('Chat menu')} className="pointer-coarse:size-11">
@@ -790,7 +799,10 @@ const RetryMenu = memo(function RetryMenu({ models, free, onPick }: RetryMenuPro
     return (
         <DropdownMenu handle={retryMenu}>
             {({ payload }) => (
-                <DropdownMenuContent align="end" className="max-h-96 w-72 max-w-[calc(100vw-24px)]">
+                <DropdownMenuContent
+                    align="end"
+                    className="max-h-[min(24rem,var(--available-height))] w-72 max-w-[calc(100vw-24px)]"
+                >
                     <DropdownMenuGroup>
                         <DropdownMenuLabel>{t('Answer again with')}</DropdownMenuLabel>
                         {(free === undefined ? offered(models, payload?.except) : [{ id: null, name: free }]).map(

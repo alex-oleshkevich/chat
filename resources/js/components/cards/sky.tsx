@@ -144,7 +144,7 @@ export function Weather({ place, timezone, forecast }: Cards['weather']) {
                                 type="button"
                                 aria-pressed={scale === one}
                                 className={cn(
-                                    'h-7 min-w-8 rounded-md px-1.5 text-[13px] focus-visible:outline-white pointer-coarse:h-9 pointer-coarse:min-w-10',
+                                    'h-7 min-w-8 rounded-md px-1.5 text-[13px] focus-visible:outline-white pointer-coarse:h-10 pointer-coarse:min-w-10',
                                     scale === one && 'bg-white font-medium text-[#18181c]',
                                 )}
                                 onClick={() => setScale(one)}

@@ -332,7 +332,7 @@ function Providers({ providers, models }: { providers: Provider[]; models: Model
                                         )}
                             </p>
                         </div>
-                        <div className="flex gap-2">
+                        <div className="flex flex-wrap gap-2">
                             <Button variant="outline" size="sm" onClick={() => setChoosing(provider)}>
                                 {t('Add a model')}
                             </Button>
