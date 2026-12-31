@@ -14,22 +14,11 @@ pub async fn show(Params(page): Params<String>) -> laravel::Result<Page> {
         _ => laravel::abort!(404),
     };
     let gateway = Gateway::current();
-    let (seller, terms, work) = match gateway {
-        Gateway::Paddle => (
-            "Paddle, our seller of record",
-            "Payments are taken by Paddle, which is the seller of record and adds the taxes of your country.",
-            "sells the plans, takes the payment",
-        ),
-        Gateway::Bepaid => (
-            "bePaid for :company, the seller",
-            "The seller is :company, payments are taken by bePaid, and the price includes taxes.",
-            "takes the payment",
-        ),
-    };
+    let words = gateway.words();
     let text = text
-        .replace(":seller", seller)
-        .replace(":payment_terms", terms)
-        .replace(":payment_work", work)
+        .replace(":seller", words.seller)
+        .replace(":payment_terms", words.terms)
+        .replace(":payment_work", words.work)
         .replace(":gateway", gateway.name())
         .replace(":company", &company.name)
         .replace(":address", &company.address)

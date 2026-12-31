@@ -4,16 +4,23 @@ use base64::engine::general_purpose::STANDARD;
 use laravel::http::client;
 use laravel::prelude::*;
 use laravel::time::Timestamp;
-use laravel::{db, lang};
+use laravel::{crypt, db, lang};
 use serde_json::{Value, json};
 
-use super::{Checkout, Gateway, Mode, News, Paid, Returned, State, Subscribed, Terms, ledger, refused};
+use super::{Checkout, Gateway, Mode, News, Paid, Returned, State, Subscribed, Words, ledger, refused};
 use crate::actions::plans::Plan;
 use crate::config::bepaid::Bepaid;
 use crate::models::User;
 use crate::support::clock::now_ms;
 
 const API: &str = "https://api.bepaid.by";
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+pub const WORDS: Words = Words {
+    seller: "bePaid for :company, the seller",
+    terms: "The seller is :company, payments are taken by bePaid, and the price includes taxes.",
+    work: "takes the payment",
+};
 
 pub fn is_signed(public_key: &str, signature: &str, body: &[u8]) -> bool {
     let decode = |text: &str| STANDARD.decode(text.split_whitespace().collect::<String>()).ok();
@@ -36,40 +43,15 @@ pub fn mode() -> Mode {
     }
 }
 
-/// The letters name no fee, so it is counted by the contract the admin wrote down.
-pub async fn terms() -> laravel::Result<Terms> {
-    let row = db::query!("SELECT rate_permille, card_fee_permille FROM platform")
-        .select_one()
+async fn vat_permille() -> laravel::Result<i64> {
+    Ok(db::query!("SELECT vat_permille FROM platform")
+        .scalar()
         .await?
-        .or_abort(500)?;
-
-    Ok(Terms {
-        rate_permille: row.try_get("rate_permille")?,
-        fee_permille: row.try_get("card_fee_permille")?,
-        fee_cents: 0,
-    })
+        .unwrap_or(0))
 }
 
-struct Sum {
-    total: i64,
-    tax: i64,
-    fee: i64,
-}
-
-/// What a sum of bePaid is in cents of a dollar. The seller pays the VAT, which is inside the price.
-async fn dollars(amount: i64) -> laravel::Result<Sum> {
-    let terms = terms().await?;
-    let vat = db::query!("SELECT vat_permille FROM platform")
-        .scalar::<i64>()
-        .await?
-        .unwrap_or(0);
-    let total = amount * 1000 / terms.rate_permille.max(1);
-
-    Ok(Sum {
-        total,
-        tax: total * vat / (1000 + vat),
-        fee: total * terms.fee_permille / 1000,
-    })
+const fn dollars(amount: i64, rate_permille: i64) -> i64 {
+    amount * 1000 / if rate_permille > 0 { rate_permille } else { 1 }
 }
 
 fn moment(value: &Value) -> Option<i64> {
@@ -80,16 +62,52 @@ fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-/// We make every subscription ourselves, so its mark names the account and the plan.
-fn read_mark(letter: &Value) -> Option<(i64, i64)> {
-    let mut parts = letter["tracking_id"].as_str()?.split('-');
+/// What a subscription was made for. It travels sealed, because bePaid also sells a plan by a link that anybody can open.
+struct Mark {
+    user_id: i64,
+    plan_id: i64,
+    amount: i64,
+    test: bool,
+}
 
-    Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+/// bePaid keeps 255 characters, and the sealed text fits while it is shorter than 32.
+pub fn mark(user_id: i64, plan_id: i64, amount: i64) -> laravel::Result<String> {
+    let test = u8::from(Bepaid::current().test);
+
+    crypt::encrypt_string(&format!("{user_id}-{plan_id}-{amount}-{test}"))
+}
+
+fn read_mark(letter: &Value) -> Option<Mark> {
+    let text = crypt::decrypt_string(letter["tracking_id"].as_str()?).ok()?;
+    let parts: Vec<i64> = text.split('-').map(str::parse).collect::<Result<_, _>>().ok()?;
+    let [user_id, plan_id, amount, test] = parts[..] else {
+        return None;
+    };
+    let sold = &letter["plan"];
+    let same_price = sold["plan"]["amount"].as_i64().is_none_or(|paid| paid == amount)
+        && sold["currency"]
+            .as_str()
+            .is_none_or(|paid| paid == Gateway::Bepaid.currency());
+    if !same_price {
+        tracing::error!(id = %letter["id"], "a subscription of bePaid has another price than the plan it names");
+        return None;
+    }
+
+    Some(Mark {
+        user_id,
+        plan_id,
+        amount,
+        test: test == 1,
+    })
 }
 
 pub async fn read(letter: &Value) -> laravel::Result<Vec<News>> {
     let transaction = &letter["transaction"];
-    let test = letter["plan"]["test"].as_bool().or(transaction["test"].as_bool());
+    // Not every letter names the mode.
+    let test = letter["plan"]["test"]
+        .as_bool()
+        .or(transaction["test"].as_bool())
+        .or_else(|| Some(read_mark(letter)?.test));
     if test.is_some_and(|test| test != Bepaid::current().test) {
         tracing::warn!("a letter of bePaid came from the other mode, test or live");
         return Ok(Vec::new());
@@ -114,13 +132,22 @@ async fn subscribed(letter: &Value) -> laravel::Result<Vec<News>> {
         // The steps on the way to a payment.
         _ => return Ok(Vec::new()),
     };
-    let renewed = state == State::Active && !ends;
+    let paid = last["status"] == "successful";
+    let settled = state == State::Active && !ends && paid;
     let period = moment(&letter["active_to"])
         .or_else(|| moment(&letter["renew_at"]))
-        .filter(|_| renewed)
+        .filter(|_| state == State::Active && (paid || !ends))
         .and_then(|end| Some((paid_at.or_else(|| ledger::month_before(end))?, end)));
     let occurred_at = if ends { moment(&letter["cancelled_at"]) } else { paid_at };
-    let (user_id, plan_id) = read_mark(letter).unzip();
+    // The page is opened before the payment, and two of them may be paid in another order. The first letter we get may
+    // also be about a renewal, but a page does not wait for a payment longer than a day.
+    let opened_at = moment(&letter["created_at"]);
+    let bought_at = match (paid_at, opened_at) {
+        (Some(paid), Some(opened)) => Some(paid.min(opened + DAY_MS)),
+        (paid, opened) => paid.or(opened),
+    };
+    let mark = read_mark(letter);
+    let (user_id, plan_id) = mark.as_ref().map(|mark| (mark.user_id, mark.plan_id)).unzip();
     let mut news = vec![News::Subscribed(Subscribed {
         id: text(&letter["id"]),
         customer: letter["customer"]["id"].as_str().map(str::to_owned),
@@ -129,19 +156,28 @@ async fn subscribed(letter: &Value) -> laravel::Result<Vec<News>> {
         state,
         period,
         ends,
+        settled,
+        bought_at,
         occurred_at: occurred_at.unwrap_or_else(now_ms),
     })];
 
-    if renewed && last["status"] == "successful" {
-        let sum = dollars(letter["plan"]["plan"]["amount"].as_i64().unwrap_or(0)).await?;
+    if settled {
+        // The letters name no fee, so it is counted by the contract the admin wrote down. The seller pays the VAT, which
+        // is inside the price.
+        let (terms, vat) = (Gateway::Bepaid.terms().await?, vat_permille().await?);
+        let amount = letter["plan"]["plan"]["amount"]
+            .as_i64()
+            .or(mark.map(|mark| mark.amount));
+        let total = dollars(amount.unwrap_or(0), terms.rate_permille);
         news.push(News::Paid(Paid {
             id: text(&last["uid"]),
             subscription: Some(text(&letter["id"])),
             user_id,
             plan_id,
-            total_cents: sum.total,
-            tax_cents: sum.tax,
-            fee_cents: sum.fee,
+            total_cents: total,
+            tax_cents: total * vat / (1000 + vat),
+            fee_cents: total * terms.fee_permille / 1000,
+            rate_permille: terms.rate_permille,
             at: paid_at.unwrap_or_else(now_ms),
         }));
     }
@@ -149,19 +185,21 @@ async fn subscribed(letter: &Value) -> laravel::Result<Vec<News>> {
     Ok(news)
 }
 
-/// The fee of the payment is not given back.
+/// The money goes back at the rate it came with, and the fee stays with bePaid.
 async fn returned(transaction: &Value) -> laravel::Result<Vec<News>> {
     let went_back = matches!(transaction["type"].as_str(), Some("refund" | "chargeback"));
     if !went_back || transaction["status"] != "successful" {
         return Ok(Vec::new());
     }
-    let sum = dollars(transaction["amount"].as_i64().unwrap_or(0)).await?;
+    let payment = text(&transaction["parent_uid"]);
+    let known = ledger::known_payment(&payment).await?;
+    let total = dollars(transaction["amount"].as_i64().unwrap_or(0), known.rate_permille);
 
     Ok(vec![News::Returned(Returned {
         id: text(&transaction["uid"]),
-        payment: text(&transaction["parent_uid"]),
-        total_cents: -sum.total,
-        tax_cents: -sum.tax,
+        payment,
+        total_cents: -total,
+        tax_cents: -(total * known.tax_cents / known.total_cents.max(1)),
         fee_cents: 0,
         at: moment(&transaction["created_at"]).unwrap_or_else(now_ms),
     })])
@@ -181,9 +219,9 @@ pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Che
     let site = laravel::config().app.url.trim_end_matches('/').to_owned();
     let language = lang::locale();
     let body = json!({
-        "tracking_id": format!("{}-{}-{}", user.id, plan.id, laravel::str::random(16)),
+        "tracking_id": mark(user.id, plan.id, plan.price_cents)?,
         "notification_url": format!("{site}/webhooks/bepaid"),
-        "return_url": format!("{site}/plan/done"),
+        "return_url": format!("{site}/plan/done?plan={}", plan.id),
         "customer": { "email": user.email, "ip": ip },
         "settings": { "language": language },
         "plan": {
@@ -216,5 +254,5 @@ pub async fn cancel(id: &str) -> laravel::Result<Vec<News>> {
         },
     };
 
-    read(&answer).await
+    subscribed(&answer).await
 }

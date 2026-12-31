@@ -5,7 +5,7 @@ use laravel::time::Timestamp;
 use laravel::{crypt, db};
 use serde_json::{Value, json};
 
-use super::{Checkout, Gateway, Mode, News, Paid, Returned, State, Subscribed, Terms, refused};
+use super::{Checkout, Gateway, Mode, News, Paid, Returned, Sites, State, Subscribed, Terms, Words, refused};
 use crate::actions::plans::Plan;
 use crate::config::paddle::Paddle;
 use crate::models::User;
@@ -16,6 +16,18 @@ pub const TERMS: Terms = Terms {
     rate_permille: 1000,
     fee_permille: 50,
     fee_cents: 50,
+};
+
+pub const WORDS: Words = Words {
+    seller: "Paddle, our seller of record",
+    terms: "Payments are taken by Paddle, which is the seller of record and adds the taxes of your country.",
+    work: "sells the plans, takes the payment",
+};
+
+pub const SITES: Sites = Sites {
+    styles: "https://cdn.paddle.com https://sandbox-cdn.paddle.com",
+    scripts: "https://cdn.paddle.com",
+    frames: "https://buy.paddle.com https://sandbox-buy.paddle.com",
 };
 
 const SKEW_SECONDS: i64 = 300;
@@ -135,6 +147,8 @@ async fn subscribed(data: &Value, occurred_at: i64) -> laravel::Result<Subscribe
             moment(&period["ends_at"]).unwrap_or(now),
         )),
         ends: data["scheduled_change"]["action"] == "cancel",
+        settled: false,
+        bought_at: moment(&data["created_at"]),
         occurred_at,
     })
 }
@@ -150,6 +164,7 @@ async fn paid(data: &Value) -> laravel::Result<Paid> {
         total_cents: cents(&totals["total"]),
         tax_cents: cents(&totals["tax"]),
         fee_cents: cents(&totals["fee"]),
+        rate_permille: TERMS.rate_permille,
         at: moment(&data["billed_at"]).unwrap_or_else(now_ms),
     })
 }
@@ -180,13 +195,13 @@ fn returned(data: &Value) -> Option<Returned> {
 async fn ask(method: Method, path: &str, body: &Value) -> laravel::Result<Value> {
     let paddle = Paddle::current();
     let url = format!("{}{path}", paddle.api());
-    let request = if method == Method::PATCH {
-        client::patch(url)
-    } else {
-        client::post(url)
+    let request = match method {
+        Method::GET => client::get(url),
+        Method::PATCH => client::patch(url).json(body),
+        _ => client::post(url).json(body),
     };
 
-    match request.token(&paddle.api_key).json(body).ensure_successful().await {
+    match request.token(&paddle.api_key).ensure_successful().await {
         Ok(answer) => Ok(answer.json()?),
         Err(error) => Err(refused(&error.into(), Gateway::Paddle, path)),
     }
@@ -213,10 +228,20 @@ pub async fn change(id: &str, now: &Plan, next: &Plan) -> laravel::Result<Vec<Ne
     told(&ask(Method::PATCH, &format!("/subscriptions/{id}"), &body).await?).await
 }
 
+/// A subscription that is already cancelled cannot be cancelled again, and that is no error for us.
 pub async fn cancel(id: &str) -> laravel::Result<Vec<News>> {
     let body = json!({ "effective_from": "next_billing_period" });
+    let answer = match ask(Method::POST, &format!("/subscriptions/{id}/cancel"), &body).await {
+        Ok(answer) => answer,
+        Err(error) => match ask(Method::GET, &format!("/subscriptions/{id}"), &Value::Null).await {
+            Ok(now) if now["data"]["status"] == "canceled" || now["data"]["scheduled_change"]["action"] == "cancel" => {
+                now
+            }
+            _ => return Err(error),
+        },
+    };
 
-    told(&ask(Method::POST, &format!("/subscriptions/{id}/cancel"), &body).await?).await
+    told(&answer).await
 }
 
 pub async fn go_on(id: &str) -> laravel::Result<Vec<News>> {

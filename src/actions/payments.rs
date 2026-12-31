@@ -51,7 +51,7 @@ pub enum Mode {
 }
 
 /// What a person may do with a subscription without buying a new one.
-#[derive(Clone, Copy, Debug, Default, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 pub struct Abilities {
     pub change: bool,
     pub resume: bool,
@@ -60,11 +60,37 @@ pub struct Abilities {
 }
 
 /// What of a price does not reach us, and how much of the currency a dollar costs.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize)]
 pub struct Terms {
     pub rate_permille: i64,
     pub fee_permille: i64,
     pub fee_cents: i64,
+}
+
+/// What the legal pages say of a gateway. `:company` is filled in there.
+pub struct Words {
+    pub seller: &'static str,
+    pub terms: &'static str,
+    pub work: &'static str,
+}
+
+/// The sites a page may load the checkout from.
+#[derive(Default)]
+pub struct Sites {
+    pub styles: &'static str,
+    pub scripts: &'static str,
+    pub frames: &'static str,
+}
+
+/// What the admin area needs to know to show and count the prices.
+#[derive(Serialize)]
+pub struct Seller {
+    name: &'static str,
+    currency: &'static str,
+    mode: Mode,
+    /// Nothing when the admin writes them.
+    terms: Option<Terms>,
+    lists_prices: bool,
 }
 
 /// How the browser goes on to pay.
@@ -107,6 +133,10 @@ pub struct Subscribed {
     /// Nothing when the service does not name it: then the known period goes on.
     pub period: Option<(i64, i64)>,
     pub ends: bool,
+    /// The letter itself tells that this period is paid for.
+    pub settled: bool,
+    /// Puts two subscriptions of one person in order. `occurred_at` puts only the letters about one of them.
+    pub bought_at: Option<i64>,
     pub occurred_at: i64,
 }
 
@@ -120,6 +150,7 @@ pub struct Paid {
     pub total_cents: i64,
     pub tax_cents: i64,
     pub fee_cents: i64,
+    pub rate_permille: i64,
     pub at: i64,
 }
 
@@ -164,12 +195,17 @@ impl Gateway {
     }
 
     pub const fn abilities(self) -> Abilities {
-        let all = matches!(self, Self::Paddle);
-
-        Abilities {
-            change: all,
-            resume: all,
-            portal: all,
+        match self {
+            Self::Paddle => Abilities {
+                change: true,
+                resume: true,
+                portal: true,
+            },
+            Self::Bepaid => Abilities {
+                change: false,
+                resume: false,
+                portal: false,
+            },
         }
     }
 
@@ -180,20 +216,66 @@ impl Gateway {
         }
     }
 
-    pub async fn terms(self) -> laravel::Result<Terms> {
+    /// The terms that are the same for everybody. A service with a contract of its own has none.
+    pub const fn fixed_terms(self) -> Option<Terms> {
         match self {
-            Self::Paddle => Ok(paddle::TERMS),
-            Self::Bepaid => bepaid::terms().await,
+            Self::Paddle => Some(paddle::TERMS),
+            Self::Bepaid => None,
+        }
+    }
+
+    pub async fn terms(self) -> laravel::Result<Terms> {
+        if let Some(terms) = self.fixed_terms() {
+            return Ok(terms);
+        }
+        let row = db::query!("SELECT rate_permille, card_fee_permille FROM platform")
+            .select_one()
+            .await?
+            .or_abort(500)?;
+
+        Ok(Terms {
+            rate_permille: row.try_get("rate_permille")?,
+            fee_permille: row.try_get("card_fee_permille")?,
+            fee_cents: 0,
+        })
+    }
+
+    pub const fn words(self) -> Words {
+        match self {
+            Self::Paddle => paddle::WORDS,
+            Self::Bepaid => bepaid::WORDS,
+        }
+    }
+
+    pub fn sites(self) -> Sites {
+        match self {
+            Self::Paddle => paddle::SITES,
+            // It opens a page of its own.
+            Self::Bepaid => Sites::default(),
+        }
+    }
+
+    /// Whether the service keeps a list of prices, and a plan is sold only with its price there.
+    const fn lists_prices(self) -> bool {
+        match self {
+            Self::Paddle => true,
+            Self::Bepaid => false,
+        }
+    }
+
+    pub fn seller(self) -> Seller {
+        Seller {
+            name: self.name(),
+            currency: self.currency(),
+            mode: self.mode(),
+            terms: self.fixed_terms(),
+            lists_prices: self.lists_prices(),
         }
     }
 
     /// Whether this plan can be bought through it.
     pub fn sells(self, plan: &Plan) -> bool {
-        !plan.hidden
-            && match self {
-                Self::Paddle => plan.paddle_price.is_some(),
-                Self::Bepaid => true,
-            }
+        !plan.hidden && (!self.lists_prices() || plan.paddle_price.is_some())
     }
 }
 
@@ -207,15 +289,46 @@ pub async fn are_open() -> laravel::Result<bool> {
 pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Checkout> {
     let gateway = Gateway::current();
     laravel::abort_unless(gateway.sells(plan) && are_open().await?, 404)?;
-    let paid = plans::standing(user.id)
-        .await?
-        .subscription
-        .and_then(|subscription| subscription.gateway());
-    laravel::abort_if(paid.is_some_and(|paid| paid.abilities().change), 409)?;
+    let paid = plans::standing(user.id).await?.subscription;
+    laravel::abort_if(paid.is_some_and(|paid| moves(&paid)), 409)?;
 
     match gateway {
         Gateway::Paddle => paddle::checkout(user, plan),
         Gateway::Bepaid => bepaid::checkout(user, plan, ip).await,
+    }
+}
+
+/// Whether this subscription moves to another plan, otherwise the plan is bought anew. The prices on the page are those of
+/// the current gateway, so a subscription of another one does not move.
+pub fn moves(subscription: &Subscription) -> bool {
+    subscription
+        .gateway()
+        .is_some_and(|gateway| gateway == Gateway::current() && gateway.abilities().change)
+}
+
+/// Whether the prices in the list are what this person pays.
+pub fn priced_here(subscription: Option<&Subscription>) -> bool {
+    subscription
+        .and_then(Subscription::gateway)
+        .is_none_or(|gateway| gateway == Gateway::current())
+}
+
+async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<()> {
+    for former in ledger::take(gateway, news).await? {
+        cancel_former(&former).await;
+    }
+
+    Ok(())
+}
+
+/// The new plan works already, so a refusal here only means that the clock asks again.
+async fn cancel_former(former: &Former) {
+    let cancelled = async {
+        cancel(former.source.parse()?, &former.outer_id).await?;
+        ledger::cancelled(former).await
+    };
+    if let Err(error) = cancelled.await {
+        tracing::error!(%error, outer_id = former.outer_id, "a replaced subscription is still not cancelled");
     }
 }
 
@@ -226,7 +339,7 @@ pub async fn hear(gateway: Gateway, letter: &Value) -> laravel::Result<()> {
         Gateway::Bepaid => bepaid::read(letter).await?,
     };
 
-    ledger::take(gateway, news).await
+    take(gateway, news).await
 }
 
 fn gateway_of(subscription: &Subscription) -> laravel::Result<(Gateway, &str)> {
@@ -238,13 +351,14 @@ fn gateway_of(subscription: &Subscription) -> laravel::Result<(Gateway, &str)> {
 
 pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result<()> {
     laravel::abort_if(plan.hidden, 404)?;
+    laravel::abort_unless(moves(subscription), 409)?;
     let (gateway, id) = gateway_of(subscription)?;
     let news = match gateway {
         Gateway::Paddle => paddle::change(id, &plans::find(subscription.plan_id).await?, plan).await?,
         Gateway::Bepaid => laravel::abort!(409),
     };
 
-    ledger::take(gateway, news).await
+    take(gateway, news).await
 }
 
 async fn cancel(gateway: Gateway, id: &str) -> laravel::Result<Vec<News>> {
@@ -257,7 +371,7 @@ async fn cancel(gateway: Gateway, id: &str) -> laravel::Result<Vec<News>> {
 pub async fn end(subscription: &Subscription) -> laravel::Result<()> {
     let (gateway, id) = gateway_of(subscription)?;
 
-    ledger::take(gateway, cancel(gateway, id).await?).await
+    take(gateway, cancel(gateway, id).await?).await
 }
 
 pub async fn go_on(subscription: &Subscription) -> laravel::Result<()> {
@@ -267,7 +381,7 @@ pub async fn go_on(subscription: &Subscription) -> laravel::Result<()> {
         Gateway::Bepaid => laravel::abort!(409),
     };
 
-    ledger::take(gateway, news).await
+    take(gateway, news).await
 }
 
 pub async fn portal(subscription: &Subscription) -> laravel::Result<String> {
@@ -278,7 +392,7 @@ pub async fn portal(subscription: &Subscription) -> laravel::Result<String> {
     }
 }
 
-/// Ends the subscriptions of people who left, until the service confirms.
+/// Ends the subscriptions of people who left and those that were replaced, until the service confirms.
 pub async fn end_abandoned() -> laravel::Result<()> {
     let left: Vec<Subscription> = db::query!(
         "SELECT * FROM subscriptions WHERE cancel_asked = 1 AND source <> 'gift' AND state <> 'ended' AND ends = 0"
@@ -289,6 +403,9 @@ pub async fn end_abandoned() -> laravel::Result<()> {
         if let Err(error) = end(&subscription).await {
             tracing::error!(%error, "a subscription of a deleted account is still not cancelled");
         }
+    }
+    for former in ledger::to_cancel().await? {
+        cancel_former(&former).await;
     }
 
     Ok(())

@@ -6,14 +6,56 @@ use super::{Gateway, News, Paid, Returned, State, Subscribed};
 use crate::actions::plans;
 use crate::support::clock::now_ms;
 
-pub async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<()> {
+/// Gives back the subscriptions that lost to another one and still have to be cancelled.
+pub async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<Vec<Former>> {
+    let mut to_cancel = Vec::new();
     for one in news {
         match one {
-            News::Subscribed(news) => subscribed(gateway, news).await?,
+            News::Subscribed(news) => to_cancel.extend(subscribed(gateway, news).await?),
             News::Paid(news) => paid(gateway, news).await?,
             News::Returned(news) => returned(news).await?,
         }
     }
+
+    Ok(to_cancel)
+}
+
+/// A subscription that is not the current one of its owner. One that was replaced never becomes current again, whatever
+/// its later letters say. One that is not replaced was cancelled before the letter about its first payment came.
+#[derive(db::FromRow)]
+pub struct Former {
+    pub outer_id: String,
+    pub source: String,
+    replaced: bool,
+    renews: bool,
+    occurred_at: i64,
+}
+
+impl Former {
+    async fn keep(self) -> laravel::Result<Option<Self>> {
+        db::query!(
+            "INSERT INTO former_subscriptions (outer_id, source, replaced, renews, occurred_at)
+             VALUES ({self.outer_id}, {self.source}, {self.replaced}, {self.renews}, {self.occurred_at})
+             ON CONFLICT (outer_id) DO UPDATE SET replaced = excluded.replaced, renews = excluded.renews,
+               occurred_at = excluded.occurred_at"
+        )
+        .insert()
+        .await?;
+
+        Ok(self.renews.then_some(self))
+    }
+}
+
+pub async fn to_cancel() -> laravel::Result<Vec<Former>> {
+    db::query!("SELECT * FROM former_subscriptions WHERE renews = 1")
+        .select_as()
+        .await
+}
+
+pub async fn cancelled(former: &Former) -> laravel::Result<()> {
+    db::query!("UPDATE former_subscriptions SET renews = 0 WHERE outer_id = {former.outer_id}")
+        .update()
+        .await?;
 
     Ok(())
 }
@@ -21,14 +63,36 @@ pub async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<()> {
 #[derive(db::FromRow)]
 struct Before {
     source: String,
+    state: String,
     outer_id: Option<String>,
+    plan_id: i64,
     period_start: i64,
     period_end: i64,
     ends: bool,
+    bought_at: i64,
     occurred_at: i64,
     shift_nano: i64,
     name: String,
     inside_nano: i64,
+}
+
+impl Before {
+    fn replaced(&self) -> Option<Former> {
+        Some(Former {
+            outer_id: self.outer_id.clone()?,
+            source: self.source.clone(),
+            replaced: true,
+            renews: self.state != "ended" && !self.ends,
+            occurred_at: self.occurred_at,
+        })
+    }
+}
+
+#[derive(db::FromRow)]
+pub(super) struct Payment {
+    pub total_cents: i64,
+    pub tax_cents: i64,
+    pub rate_permille: i64,
 }
 
 pub(super) fn month_before(at: i64) -> Option<i64> {
@@ -90,84 +154,139 @@ async fn plan_of(id: Option<i64>) -> laravel::Result<Option<plans::Plan>> {
     db::query!("SELECT * FROM plans WHERE id = {id}").select_one_as().await
 }
 
-async fn subscribed(gateway: Gateway, news: Subscribed) -> laravel::Result<()> {
-    let (outer_id, occurred_at) = (news.id.as_str(), news.occurred_at);
-    let user_id = owner(Some(outer_id)).await?.or(news.user_id);
-    let (Some(user_id), Some(plan)) = (user_id, plan_of(news.plan_id).await?) else {
-        tracing::warn!(%gateway, outer_id, "a subscription matches no account or no plan");
-        return Ok(());
+async fn subscribed(gateway: Gateway, news: Subscribed) -> laravel::Result<Option<Former>> {
+    let outer_id = news.id.as_str();
+    let Some(user_id) = owner(Some(outer_id)).await?.or(news.user_id) else {
+        tracing::warn!(%gateway, outer_id, "a subscription matches no account");
+        return Ok(None);
     };
-    refuse_hidden(&plan, Some(outer_id)).await?;
 
-    let before: Option<Before> = db::query!(
-        "SELECT s.source, s.outer_id, s.period_start, s.period_end, s.ends, s.occurred_at, s.shift_nano, p.name, p.inside_nano
-         FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = {user_id} AND s.state <> 'ended'"
+    db::transaction(async |_| {
+        // Two letters about one person wait for each other here.
+        db::query!("UPDATE users SET id = id WHERE id = {user_id}")
+            .update()
+            .await?;
+
+        settle(gateway, user_id, &news).await
+    })
+    .await
+}
+
+async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::Result<Option<Former>> {
+    let (outer_id, occurred_at, now) = (news.id.as_str(), news.occurred_at, now_ms());
+    let as_former = |replaced: bool| Former {
+        outer_id: outer_id.to_owned(),
+        source: gateway.id().to_owned(),
+        replaced,
+        renews: news.state != State::Ended && !news.ends,
+        occurred_at,
+    };
+    let former: Option<Former> = db::query!("SELECT * FROM former_subscriptions WHERE outer_id = {outer_id}")
+        .select_one_as()
+        .await?;
+    if let Some(former) = former.as_ref().filter(|former| former.replaced) {
+        return if former.occurred_at < occurred_at {
+            as_former(true).keep().await
+        } else {
+            Ok(None)
+        };
+    }
+
+    let row: Option<Before> = db::query!(
+        "SELECT s.*, p.name, p.inside_nano FROM subscriptions s JOIN plans p ON p.id = s.plan_id WHERE s.user_id = {user_id}"
     )
     .select_one_as()
     .await?;
-    let same = before
+    let same = row
         .as_ref()
         .filter(|before| before.outer_id.as_deref() == Some(outer_id));
-    let now = now_ms();
-    let period = match (news.period, same) {
-        (Some(period), _) => period,
-        (None, Some(known)) => (known.period_start, known.period_end),
-        (None, None) if news.state == State::Ended => (now, now),
-        // Nobody has paid for it yet.
-        (None, None) => return Ok(()),
+    let Some(plan) = plan_of(news.plan_id.or(same.map(|known| known.plan_id))).await? else {
+        tracing::warn!(%gateway, outer_id, "a subscription matches no plan");
+        return Ok(None);
     };
-    let (start, end) = match news.period {
-        Some(_) => paid_period(news.state, period, now, same.map(|before| before.period_start)),
-        None => period,
-    };
-    let shift = same.filter(|before| before.period_start == start).map_or(0, |before| {
-        before.shift_nano + shift(before.inside_nano, plan.inside_nano, (start, end), occurred_at)
-    });
+    refuse_hidden(&plan, Some(outer_id)).await?;
 
-    // Nobody pays for two plans. When the service does not answer, the letter comes again.
-    if let Some(old) = &before
-        && same.is_none()
-        && news.state != State::Ended
-        && !old.ends
-        && old.occurred_at <= occurred_at
-        && let (Ok(old_gateway), Some(old_id)) = (old.source.parse(), old.outer_id.as_deref())
-    {
-        super::cancel(old_gateway, old_id).await?;
+    // No service promises the order of its letters, and an old one must not undo a new one.
+    if let Some(known) = same.filter(|known| known.occurred_at > occurred_at) {
+        // It may still tell of a month that was paid for just before the end.
+        if known.ends
+            && news.settled
+            && let Some((start, end)) = news.period.filter(|(_, end)| *end > known.period_end)
+        {
+            db::query!(
+                "UPDATE subscriptions SET state = 'active', period_start = {start}, period_end = {end}, shift_nano = 0
+                 WHERE user_id = {user_id}"
+            )
+            .update()
+            .await?;
+        }
+        return Ok(None);
     }
 
-    let (source, customer, ends) = (gateway.id(), news.customer, news.ends);
+    let (start, end) = match (news.period, same) {
+        (Some(period), Some(known)) if news.ends && period.1 <= known.period_end => {
+            (known.period_start, known.period_end)
+        }
+        (Some(period), _) => paid_period(news.state, period, now, same.map(|known| known.period_start)),
+        (None, Some(known)) => (known.period_start, known.period_end),
+        (None, None) if news.ends => return as_former(false).keep().await,
+        // Nobody has paid for it yet.
+        (None, None) => return Ok(None),
+    };
+    let live = row.as_ref().filter(|before| before.state != "ended");
+    let bought_at = same.map_or_else(|| news.bought_at.unwrap_or(occurred_at), |known| known.bought_at);
+    let mut to_cancel = None;
+    if same.is_none() {
+        if news.state == State::Ended && row.is_some() {
+            return Ok(None);
+        }
+        // Nobody pays for two plans: the one that was bought later stays. A gift gives way to any of them.
+        if live.is_some_and(|other| other.outer_id.is_some() && other.bought_at > bought_at) {
+            return as_former(true).keep().await;
+        }
+        if let Some(old) = row.as_ref().and_then(Before::replaced) {
+            to_cancel = old.keep().await?;
+        }
+        db::query!("DELETE FROM former_subscriptions WHERE outer_id = {outer_id}")
+            .delete()
+            .await?;
+    }
+
+    let shift = same.filter(|known| known.period_start == start).map_or(0, |known| {
+        known.shift_nano + shift(known.inside_nano, plan.inside_nano, (start, end), occurred_at)
+    });
+    let (source, customer, ends) = (gateway.id(), news.customer.as_deref(), news.ends || former.is_some());
     let state = match news.state {
         State::Active => "active",
         State::PastDue => "past_due",
         State::Ended => "ended",
     };
-    // No service promises the order of its letters, and an old one must not undo a new one.
-    // The end of another, older subscription must not close the one that replaced it.
-    let changed = db::query!(
+    db::query!(
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, ends, outer_id,
-           outer_customer, shift_nano, occurred_at, created_at)
-         VALUES ({user_id}, {plan.id}, {source}, {state}, {start}, {end}, {ends}, {outer_id}, {customer}, {shift}, {occurred_at}, {now})
+           outer_customer, shift_nano, bought_at, occurred_at, created_at)
+         VALUES ({user_id}, {plan.id}, {source}, {state}, {start}, {end}, {ends}, {outer_id}, {customer}, {shift},
+           {bought_at}, {occurred_at}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = excluded.source, state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
            shift_nano = excluded.shift_nano, cancel_asked = cancel_asked AND outer_id IS excluded.outer_id,
-           outer_id = excluded.outer_id, outer_customer = excluded.outer_customer, occurred_at = excluded.occurred_at
-         WHERE occurred_at <= excluded.occurred_at AND (outer_id IS excluded.outer_id OR excluded.state <> 'ended')"
+           outer_id = excluded.outer_id, outer_customer = excluded.outer_customer, bought_at = excluded.bought_at,
+           occurred_at = excluded.occurred_at"
     )
     .insert()
     .await?;
-    if changed.rows_affected() == 0 {
-        return Ok(());
+
+    let what = match (live, news.state) {
+        (Some(_), State::Ended) => Some("ended"),
+        (None, State::Active) => Some("chosen"),
+        (Some(before), _) if before.name != plan.name => Some("changed"),
+        (_, State::PastDue) => Some("unpaid"),
+        _ => None,
+    };
+    if let Some(what) = what {
+        plans::note(user_id, what, Some(&plan.name)).await?;
     }
 
-    let what = match (&before, news.state) {
-        (Some(_), State::Ended) => "ended",
-        (None, State::Active) => "chosen",
-        (Some(before), _) if before.name != plan.name => "changed",
-        (_, State::PastDue) => "unpaid",
-        _ => return Ok(()),
-    };
-
-    plans::note(user_id, what, Some(&plan.name)).await
+    Ok(to_cancel)
 }
 
 async fn paid(gateway: Gateway, news: Paid) -> laravel::Result<()> {
@@ -182,8 +301,8 @@ async fn paid(gateway: Gateway, news: Paid) -> laravel::Result<()> {
     let plan_id = plan.map(|plan| plan.id);
 
     db::query!(
-        "INSERT INTO payments (user_id, plan_id, outer_id, total_cents, tax_cents, fee_cents, created_at)
-         VALUES ({user_id}, {plan_id}, {news.id}, {news.total_cents}, {news.tax_cents}, {news.fee_cents}, {news.at})
+        "INSERT INTO payments (user_id, plan_id, outer_id, total_cents, tax_cents, fee_cents, rate_permille, created_at)
+         VALUES ({user_id}, {plan_id}, {news.id}, {news.total_cents}, {news.tax_cents}, {news.fee_cents}, {news.rate_permille}, {news.at})
          ON CONFLICT DO NOTHING"
     )
     .insert()
@@ -192,7 +311,16 @@ async fn paid(gateway: Gateway, news: Paid) -> laravel::Result<()> {
     Ok(())
 }
 
+/// A letter that came before the letter about the payment is refused, so that it comes again.
+pub(super) async fn known_payment(id: &str) -> laravel::Result<Payment> {
+    db::query!("SELECT total_cents, tax_cents, rate_permille FROM payments WHERE outer_id = {id}")
+        .select_one_as()
+        .await?
+        .or_abort(409)
+}
+
 async fn returned(news: Returned) -> laravel::Result<()> {
+    known_payment(&news.payment).await?;
     db::query!(
         "INSERT INTO payments (user_id, plan_id, outer_id, total_cents, tax_cents, fee_cents, created_at)
          SELECT user_id, plan_id, {news.id}, {news.total_cents}, {news.tax_cents}, {news.fee_cents}, {news.at}

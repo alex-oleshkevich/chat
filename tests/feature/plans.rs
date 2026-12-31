@@ -103,6 +103,33 @@ async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
 }
 
 #[laravel::test]
+async fn the_letter_about_the_end_of_the_old_plan_does_not_touch_the_new_one(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_start", "active", 1)).await;
+    let mut ending = subscription(&user, "sub_1", "pri_start", "active", 9);
+    ending["data"]["scheduled_change"] = json!({ "action": "cancel" });
+    let api = client::fake().with(
+        "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
+        json!({ "data": ending["data"] }),
+    );
+
+    paddle_says(&app, &subscription(&user, "sub_2", "pri_max", "active", 5)).await;
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sub_1/cancel"));
+    // Paddle tells about this cancel itself, and that letter is newer than the last one about the new plan.
+    paddle_says(&app, &ending).await.assert_no_content();
+
+    let subscription = plans::standing(user.id).await?.subscription.unwrap();
+    assert_eq!(
+        (subscription.outer_id.as_deref(), subscription.ends),
+        (Some("sub_2"), false)
+    );
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+    api.assert_not_sent(|request| request.url().contains("sub_2"));
+    Ok(())
+}
+
+#[laravel::test]
 async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     price_plans().await;

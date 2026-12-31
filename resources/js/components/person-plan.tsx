@@ -22,6 +22,8 @@ export interface PersonPlanProps {
         source: string | null;
         /** The name of the payment service, nothing for a gift. */
         paid_by: string | null;
+        /** The person pays the prices of the list, not those of another service. */
+        priced: boolean;
         state: 'active' | 'past_due' | null;
         ends: boolean;
         until: number | null;
@@ -56,7 +58,11 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
         <section className="flex flex-col gap-4">
             <header className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-lg font-semibold tracking-tight">
-                    {plan ? `${plan.name}, ${price(plan.price_cents, currency)}` : t('Trial')}
+                    {plan
+                        ? standing.priced
+                            ? `${plan.name}, ${price(plan.price_cents, currency)}`
+                            : plan.name
+                        : t('Trial')}
                 </h2>
                 {note && <Pill tone={standing.state === 'past_due' ? 'fail' : 'plain'}>{note}</Pill>}
             </header>

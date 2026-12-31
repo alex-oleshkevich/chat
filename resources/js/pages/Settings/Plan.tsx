@@ -15,7 +15,7 @@ import { price, shortDate, t } from '@/lib/i18n';
 type Kind = 'chats' | 'pictures' | 'loops' | 'other';
 
 interface PlanProps {
-    plan: { id: number; computer_hours: number; name: string; price_cents: number } | null;
+    plan: { id: number; computer_hours: number; name: string; price_cents: number | null } | null;
     paid_by: string | null;
     can: { change: boolean; resume: boolean; portal: boolean } | null;
     unpaid: boolean;
@@ -89,12 +89,12 @@ export default function PlanPage(props: PlanProps) {
                         <header className="flex flex-wrap items-start justify-between gap-4">
                             <div>
                                 <h2 className="text-2xl font-semibold tracking-tight">
-                                    {plan
+                                    {plan?.price_cents
                                         ? t(':plan, :price a month', {
                                               plan: plan.name,
                                               price: price(plan.price_cents, currency),
                                           })
-                                        : t('Trial')}
+                                        : (plan?.name ?? t('Trial'))}
                                 </h2>
                                 <p className="mt-1 text-muted-foreground">{when()}</p>
                             </div>

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { money, t } from '@/lib/i18n';
+import { money, sign, t } from '@/lib/i18n';
 import { cn } from 'cn';
 
 export interface Plan {
@@ -51,11 +51,25 @@ interface PlansProps {
     plans: Plan[];
     people: Record<number, number>;
     rules: Rules;
-    gateway: Gateway;
-    mode: 'off' | 'test' | 'live';
+    seller: Seller;
 }
 
-type Gateway = 'paddle' | 'bepaid';
+interface Terms {
+    rate_permille: number;
+    fee_permille: number;
+    fee_cents: number;
+}
+
+/** Who takes the payments in this installation. */
+interface Seller {
+    name: string;
+    currency: string;
+    mode: 'off' | 'test' | 'live';
+    /** Nothing when they are written on this page. */
+    terms: Terms | null;
+    /** It keeps prices of its own, and a plan names one of them. */
+    lists_prices: boolean;
+}
 
 const NANO = 1e9;
 const GIGABYTE = 1e9;
@@ -71,11 +85,10 @@ const works = (): Record<Markup['kind'], string> => ({
     computer: t('Computers'),
 });
 
-/** Paddle takes 5 % and 50 cents of every payment. The server counts the same way before it saves a plan. */
-function left(plan: Plan, share: number, rules: Rules, markup: number, gateway: Gateway) {
-    const paddle = gateway === 'paddle';
-    const price = plan.price_cents / 100 / (paddle ? 1 : rules.rate_permille / 1000);
-    const fee = paddle ? price * 0.05 + 0.5 : (price * rules.card_fee_permille) / 1000;
+/** The server counts the same way before it saves a plan. */
+function left(plan: Plan, share: number, rules: Rules, markup: number, terms: Terms) {
+    const price = (plan.price_cents / 100 / terms.rate_permille) * 1000;
+    const fee = (price * terms.fee_permille) / 1000 + terms.fee_cents / 100;
     const received = price / (1 + rules.vat_permille / 1000) - fee;
     const work = (plan.inside_nano / NANO / markup) * (1 + rules.model_fee_permille / 1000);
     const disk = (plan.files_bytes / GIGABYTE) * (rules.disk_gb_nano / NANO);
@@ -83,13 +96,18 @@ function left(plan: Plan, share: number, rules: Rules, markup: number, gateway: 
     return received - (work + disk) * share;
 }
 
-export default function Plans({ plans, people, rules, gateway, mode, markups, enabled, configured }: PlansProps) {
+export default function Plans({ plans, people, rules, seller, markups, enabled, configured }: PlansProps) {
     const fly = useForm({ enabled, token: '', usage_token: '' });
     const form = useForm({ plans, markups, ...rules });
     const { data, setData } = form;
-    const paddle = gateway === 'paddle';
-    const name = paddle ? 'Paddle' : 'bePaid';
-    const priced = t('Price, :currency', { currency: paddle ? '$' : 'Br' });
+    const { name, mode, lists_prices } = seller;
+    const currency = sign(seller.currency);
+    const priced = t('Price, :currency', { currency });
+    const terms = seller.terms ?? {
+        rate_permille: data.rate_permille,
+        fee_permille: data.card_fee_permille,
+        fee_cents: 0,
+    };
     const chats = (data.markups.find((markup) => markup.kind === 'text')?.permille ?? 1000) / 1000;
     const least = Math.min(...data.markups.map((markup) => markup.permille)) / 1000;
 
@@ -173,14 +191,14 @@ export default function Plans({ plans, people, rules, gateway, mode, markups, en
                             <TableHead className="text-end">{t('We keep if half is spent')}</TableHead>
                             <TableHead className="text-end">{t('At worst')}</TableHead>
                             <TableHead>{t('Hidden')}</TableHead>
-                            {paddle && <TableHead>{t('Price in Paddle')}</TableHead>}
+                            {lists_prices && <TableHead>{t('Price in :name', { name })}</TableHead>}
                             <TableHead className="pe-0 text-end">{t('People')}</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody className="tabular-nums">
                         {data.plans.map((plan) => {
-                            const half = left(plan, 0.5, data, chats, gateway);
-                            const worst = left(plan, 1, data, least, gateway);
+                            const half = left(plan, 0.5, data, chats, terms);
+                            const worst = left(plan, 1, data, least, terms);
 
                             return (
                                 <TableRow key={plan.id}>
@@ -249,10 +267,10 @@ export default function Plans({ plans, people, rules, gateway, mode, markups, en
                                             onCheckedChange={(hidden) => change(plan.id, { hidden })}
                                         />
                                     </TableCell>
-                                    {paddle && (
+                                    {lists_prices && (
                                         <TableCell>
                                             <Input
-                                                aria-label={t('Price in Paddle')}
+                                                aria-label={t('Price in :name', { name })}
                                                 disabled={plan.hidden}
                                                 placeholder="pri_…"
                                                 value={plan.paddle_price ?? ''}
@@ -273,7 +291,7 @@ export default function Plans({ plans, people, rules, gateway, mode, markups, en
                     {t(
                         'At worst the whole quota goes to the work with the smallest markup and the disk is full. A plan that loses money then is not saved unless it is hidden. A new price works for new subscriptions. New volume, files and tasks work for everyone at once.',
                     )}{' '}
-                    {paddle && t('Change the price in Paddle first, then here.')}
+                    {lists_prices && t('Change the price in :name first, then here.', { name })}
                 </p>
                 <div className="mt-10 grid gap-x-16 gap-y-10 lg:grid-cols-2">
                     <Group title={t('Our price, times the cost')}>
@@ -335,11 +353,11 @@ export default function Plans({ plans, people, rules, gateway, mode, markups, en
                         </Row>
                     </Group>
                     <Group title={t('Our costs')}>
-                        {!paddle && (
+                        {!seller.terms && (
                             <>
-                                <Row label={t('A dollar costs, Br')}>
+                                <Row label={t('A dollar costs, :currency', { currency })}>
                                     <Amount
-                                        label={t('A dollar costs, Br')}
+                                        label={t('A dollar costs, :currency', { currency })}
                                         min={0.001}
                                         value={data.rate_permille / 1000}
                                         onChange={(value) => setData('rate_permille', Math.round(value * 1000))}

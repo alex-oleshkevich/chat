@@ -1,4 +1,4 @@
-use app::actions::payments;
+use app::actions::payments::{self, bepaid};
 use app::actions::{accounts, plans, profit};
 use app::models::User;
 use aws_lc_rs::rand::SystemRandom;
@@ -57,7 +57,7 @@ fn at(days: i64) -> String {
 /// A payment `paid` days from now for the time until `until`.
 fn letter(user: &User, id: &str, plan_id: i64, state: &str, (paid, until): (i64, i64)) -> Value {
     json!({
-        "id": id, "state": state, "tracking_id": format!("{}-{plan_id}-abc", user.id),
+        "id": id, "state": state, "tracking_id": bepaid::mark(user.id, plan_id, 6000).unwrap(),
         "created_at": at(paid), "renew_at": at(until), "active_to": at(until),
         "customer": { "id": "cst_1" },
         "plan": { "id": "pln_1", "currency": "BYN", "test": true, "plan": { "amount": 6000, "interval": 1, "interval_unit": "month" } },
@@ -100,14 +100,13 @@ async fn a_person_pays_on_the_page_of_bepaid(app: Application) -> laravel::Resul
         answer,
         json!({ "way": "page", "url": "https://checkout.bepaid.by/v2/checkout?token=1" })
     );
-    let mark = format!("{}-2-", user.id);
     api.assert_sent(|request| {
         let data = request.data();
         data["plan"]["currency"] == "BYN"
             && data["plan"]["plan"] == json!({ "amount": 2000, "interval": 1, "interval_unit": "month" })
             && data["plan"]["test"] == true
             && data["notification_url"].as_str().unwrap().ends_with("/webhooks/bepaid")
-            && data["tracking_id"].as_str().unwrap().starts_with(&mark)
+            && data["return_url"].as_str().unwrap().ends_with("/plan/done?plan=2")
     });
     Ok(())
 }
@@ -217,17 +216,18 @@ async fn an_ended_subscription_works_until_the_paid_time_is_over(app: Applicatio
 }
 
 #[laravel::test(app = belarus)]
-async fn a_new_plan_ends_the_old_subscription_first(app: Application) -> laravel::Result<()> {
+async fn a_new_plan_works_at_once_and_the_old_one_is_cancelled_until_it_works(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     set_rate().await;
     bepaid_says(&app, &letter(&user, "sbs_1", 1, "active", (-10, 20))).await;
-    let next = letter(&user, "sbs_2", 3, "active", (0, 30));
 
     {
         let _api = client::fake().with("https://api.bepaid.by/*", 503);
-        bepaid_says(&app, &next).await.assert_status(502);
+        bepaid_says(&app, &letter(&user, "sbs_2", 3, "active", (0, 30)))
+            .await
+            .assert_ok();
     }
-    assert_eq!(plan_of(&user).await.as_deref(), Some("Start"));
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
 
     // bePaid does not cancel twice, and what is cancelled already is no obstacle.
     let api = client::fake()
@@ -236,14 +236,162 @@ async fn a_new_plan_ends_the_old_subscription_first(app: Application) -> laravel
             "https://api.bepaid.by/subscriptions/sbs_1",
             json!({ "id": "sbs_1", "state": "canceled" }),
         );
-    bepaid_says(&app, &next).await.assert_ok();
+    payments::end_abandoned().await?;
     api.assert_sent(|request| request.url().ends_with("/subscriptions/sbs_1/cancel"));
-    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+    assert_eq!(waiting_for_cancel().await?, 0);
 
-    bepaid_says(&app, &letter(&user, "sbs_1", 1, "canceled", (-10, 20)))
+    // The old one never comes back, whenever its letters come.
+    let mut canceled = letter(&user, "sbs_1", 1, "canceled", (-10, 20));
+    canceled["cancelled_at"] = json!(at(2));
+    bepaid_says(&app, &canceled).await.assert_ok();
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+    bepaid_says(&app, &letter(&user, "sbs_1", 1, "active", (3, 33)))
         .await
         .assert_ok();
     assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+    Ok(())
+}
+
+async fn waiting_for_cancel() -> laravel::Result<i64> {
+    Ok(db::query!("SELECT count(*) FROM former_subscriptions WHERE renews = 1")
+        .scalar()
+        .await?
+        .unwrap_or(0))
+}
+
+#[laravel::test(app = belarus)]
+async fn of_two_payments_the_later_one_stays_in_any_order_of_letters(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let api = client::fake().with(
+        "https://api.bepaid.by/subscriptions/sbs_1/cancel",
+        json!({ "id": "sbs_1", "state": "canceled" }),
+    );
+
+    bepaid_says(&app, &letter(&user, "sbs_2", 3, "active", (-1, 29))).await;
+    bepaid_says(&app, &letter(&user, "sbs_1", 1, "active", (-2, 28)))
+        .await
+        .assert_ok();
+
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sbs_1/cancel"));
+    assert_eq!(waiting_for_cancel().await?, 0);
+    // Both were paid.
+    assert_eq!(
+        db::query!("SELECT count(*) FROM payments").scalar::<i64>().await?,
+        Some(2)
+    );
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn a_month_paid_just_before_the_end_is_not_lost(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-32, -1))).await;
+    let mut canceled = letter(&user, "sbs_1", 2, "canceled", (-1, 29));
+    canceled["cancelled_at"] = json!(at(0));
+    for field in ["active_to", "renew_at"] {
+        canceled[field] = json!(null);
+    }
+    bepaid_says(&app, &canceled).await.assert_ok();
+    assert_eq!(plan_of(&user).await, None);
+
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-1, 29)))
+        .await
+        .assert_ok();
+    let standing = plans::standing(user.id).await?;
+    assert_eq!((standing.since, standing.until), (ms_of(-1), Some(ms_of(29))));
+    assert!(standing.subscription.unwrap().ends);
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn a_cancel_that_comes_before_the_payment_is_remembered(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let mut canceled = letter(&user, "sbs_1", 2, "canceled", (-1, 29));
+    canceled["last_transaction"] = json!(null);
+
+    bepaid_says(&app, &canceled).await.assert_ok();
+    assert_eq!(plan_of(&user).await, None);
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-1, 29))).await;
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Plus"));
+    assert!(plans::standing(user.id).await?.subscription.unwrap().ends);
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn a_mark_that_does_not_fit_the_price_gives_no_plan(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+
+    let mut cheap = letter(&user, "sbs_1", 4, "active", (-1, 29));
+    cheap["plan"]["plan"]["amount"] = json!(100);
+    bepaid_says(&app, &cheap).await.assert_ok();
+    let mut open = letter(&user, "sbs_2", 4, "active", (-1, 29));
+    open["tracking_id"] = json!(format!("{}-4-6000-1", user.id));
+    bepaid_says(&app, &open).await.assert_ok();
+    assert_eq!(plan_of(&user).await, None);
+
+    // The longest numbers still fit into the 255 characters of bePaid.
+    assert!(bepaid::mark(9_999_999_999, 9_999, 99_999_999)?.len() <= 255);
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn the_page_after_the_payment_waits_for_the_plan_that_was_bought(app: Application) {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let page = async || app.get("/plan/done?plan=3").acting_as(&user).await.assert_inertia();
+
+    bepaid_says(&app, &letter(&user, "sbs_1", 1, "active", (-2, 28))).await;
+    page().await.equals("plan", json!(null));
+    let _api = client::fake().with("https://api.bepaid.by/*", 503);
+    bepaid_says(&app, &letter(&user, "sbs_2", 3, "active", (-1, 29))).await;
+    page().await.equals("plan", "Pro");
+}
+
+#[laravel::test(app = belarus)]
+async fn a_subscription_of_another_service_is_replaced_and_not_moved(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let (start, end) = (ms_of(-1), ms_of(29));
+    db::query!(
+        "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, outer_id, created_at)
+         VALUES ({user.id}, 1, 'paddle', 'active', {start}, {end}, 'sub_1', {start})"
+    )
+    .insert()
+    .await?;
+
+    app.get("/plans")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("paid", true)
+        .equals("changes", false);
+    app.get("/settings/plan")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("plan.price_cents", json!(null));
+    app.put("/plan")
+        .acting_as(&user)
+        .json(json!({ "plan_id": 3 }))
+        .await
+        .assert_status(409);
+
+    // Paddle refuses, because the end is already planned there.
+    let api = client::fake()
+        .with("https://sandbox-api.paddle.com/subscriptions/sub_1/cancel", 409)
+        .with(
+            "https://sandbox-api.paddle.com/subscriptions/sub_1",
+            json!({ "data": { "id": "sub_1", "status": "active", "scheduled_change": { "action": "cancel" } } }),
+        );
+    bepaid_says(&app, &letter(&user, "sbs_1", 3, "active", (0, 30))).await;
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sub_1/cancel"));
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Pro"));
+    assert_eq!(waiting_for_cancel().await?, 0);
     Ok(())
 }
 
@@ -256,9 +404,14 @@ async fn a_refund_is_taken_from_the_profit(app: Application) -> laravel::Result<
         "uid": "refund_1", "parent_uid": "sbs_1:0", "type": "refund", "status": "successful", "amount": 6000,
         "currency": "BYN", "test": true, "created_at": at(0),
     } });
+    // The ruble fell since, and the money goes back at the rate it came with.
+    db::query!("UPDATE platform SET rate_permille = 4000").update().await?;
     for _ in 0..2 {
         bepaid_says(&app, &refund).await.assert_ok();
     }
+    let mut early = refund.clone();
+    early["transaction"]["parent_uid"] = json!("sbs_9:0");
+    bepaid_says(&app, &early).await.assert_status(409);
 
     let month = at(0)[..7].to_owned();
     let profit = profit::month(&month).await?;
@@ -274,7 +427,7 @@ async fn a_subscription_of_someone_who_left_is_cancelled(app: Application) -> la
     bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-1, 29))).await;
     let api = client::fake().with(
         "https://api.bepaid.by/subscriptions/sbs_1/cancel",
-        json!({ "id": "sbs_1", "state": "canceled", "tracking_id": format!("{}-2-abc", user.id) }),
+        json!({ "id": "sbs_1", "state": "canceled", "plan": { "test": false } }),
     );
 
     accounts::close(user).await?;

@@ -15,7 +15,7 @@ export async function pay(planId: number) {
             location.assign(checkout.url);
         } else {
             const { openWindow } = await import('@/lib/paddle');
-            await openWindow(checkout, () => router.visit('/plan/done'));
+            await openWindow(checkout, () => router.visit(`/plan/done?plan=${planId}`));
         }
     } catch {
         toast.error(t('The payment window did not open. Check the internet and try again.'));

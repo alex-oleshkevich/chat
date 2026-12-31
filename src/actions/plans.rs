@@ -323,6 +323,15 @@ pub async fn note(user_id: i64, what: &str, plan_name: Option<&str>) -> laravel:
 pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
     let now = now_ms();
     let end = gift_period(now, now).1;
+    // The gift takes the place of an ended subscription, whose late letters must not take it back.
+    db::query!(
+        "INSERT INTO former_subscriptions (outer_id, source, replaced, renews, occurred_at)
+         SELECT outer_id, source, 1, 0, occurred_at FROM subscriptions
+         WHERE user_id = {user_id} AND state = 'ended' AND outer_id IS NOT NULL
+         ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
     let changed = db::query!(
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
          VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})

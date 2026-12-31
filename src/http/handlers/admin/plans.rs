@@ -149,16 +149,15 @@ pub async fn index() -> laravel::Result<Page> {
         .scalar::<bool>()
         .await?;
     let markups = markups().await?;
-    let gateway = Gateway::current();
 
     Ok(inertia::render(
         "Admin/Plans",
-        props! { plans => plans::all().await?, people => plans::people().await?, rules, gateway, mode => gateway.mode(), markups, enabled, configured },
+        props! { plans => plans::all().await?, people => plans::people().await?, rules, seller => Gateway::current().seller(), markups, enabled, configured },
     ))
 }
 
 pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> {
-    if Gateway::current() == Gateway::Bepaid && form.rate_permille == 0 {
+    if Gateway::current().fixed_terms().is_none() && form.rate_permille == 0 {
         invalid!(rate_permille => lang::get!("Write how much a dollar costs."));
     }
     db::transaction(async |_| {

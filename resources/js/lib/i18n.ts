@@ -86,6 +86,15 @@ export function price(cents: number, currency: string) {
     });
 }
 
+/** The sign of a currency as it stands beside a price. */
+export function sign(currency: string) {
+    return (
+        new Intl.NumberFormat(current, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+            .formatToParts(0)
+            .find((part) => part.type === 'currency')?.value ?? currency
+    );
+}
+
 export function shortDate(ms: number) {
     const date = new Date(ms);
     const now = new Date();

@@ -92,7 +92,7 @@ export default function Plans({ plans, current_id, paid, changes, model, open }:
                                 ) : (
                                     <Button
                                         variant={plan.price_cents > (current?.price_cents ?? 0) ? 'default' : 'outline'}
-                                        disabled={!changes && !(open && plan.on_sale)}
+                                        disabled={!open || !plan.on_sale}
                                         onClick={() => choose(plan)}
                                     >
                                         {current ? t('Switch') : t('Choose')}
