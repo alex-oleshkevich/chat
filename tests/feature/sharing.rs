@@ -315,3 +315,17 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     assert_eq!(at_hand(&owner, &seat, true).await, 1);
     assert_eq!(at_hand(&guest, &seat, true).await, 0);
 }
+
+#[laravel::test]
+async fn the_owner_does_not_use_up_their_own_invitation(app: Application) {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "What is new?").await;
+    settled(&app, &owner, &uid).await;
+    let base = format!("/c/{uid}");
+    let link = invite(&app, &owner, &base).await;
+
+    app.post(&link).acting_as(&owner).await.assert_redirect_to(&base);
+    app.post(&link).acting_as(&guest).await.assert_redirect_to(&base);
+    app.get(&base).acting_as(&guest).await.assert_ok();
+}
