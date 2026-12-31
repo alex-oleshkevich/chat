@@ -1237,6 +1237,25 @@ await step('skill-link', async () => {
     assert.equal((await page.request.get(address)).status(), 404);
 });
 
+// After the steps of the skill itself: this run leaves a chat with its title, and they look for the skill by name.
+await step('skill-task', async () => {
+    await page.goto(`${base}/skills`);
+    await page.getByRole('main').getByRole('link', { name: 'Fair plan' }).click();
+    await page.getByRole('button', { name: 'By schedule' }).click();
+    const attempt = page.getByRole('button', { name: 'Try it once' });
+    await attempt.waitFor();
+    assert.ok(await attempt.isDisabled(), 'a required field is empty');
+    await check('loop-skill');
+    await page.getByLabel('City').fill('Gdansk');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByLabel('City').scrollIntoViewIfNeeded();
+    await check('loop-skill-phone');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await attempt.click();
+    await page.waitForURL(/\/c\//);
+    await answersDone();
+});
+
 await step('memory', async () => {
     await page.goto(`${base}/settings/memory`);
     await page.getByRole('textbox', { name: 'How to answer you' }).fill('Answer briefly.');

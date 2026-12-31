@@ -1,11 +1,21 @@
 import { Head, Link, router, usePage } from '@inertiajs/react';
-import { ChevronRightIcon, EllipsisIcon, FlaskConicalIcon, PlayIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react';
-import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import {
+    ChevronRightIcon,
+    EllipsisIcon,
+    FlaskConicalIcon,
+    PlayIcon,
+    Trash2Icon,
+    WandSparklesIcon,
+    PaperclipIcon,
+} from 'lucide-react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { toast } from 'sonner';
 
 import { Bar } from '@/components/app-layout';
 import { Back } from '@/components/back';
+import { AttachmentTray, FilePicker, useAttachments, type PickerHandle } from '@/components/chat/attachments';
 import { ModelPicker } from '@/components/chat/model-picker';
+import { missing, SkillFields } from '@/components/chat/skill-picker';
 import { Choice } from '@/components/choice';
 import { Confirm } from '@/components/confirm';
 import { IconButton } from '@/components/icon-button';
@@ -24,7 +34,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { dayTime, EVERY_MORNING, TIMEZONE, weekday, type Cadence } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import type { Loop, Model, RunStatus } from '@/types';
+import type { FileCard, Loop, Model, RunStatus, SkillField } from '@/types';
 import { cn } from 'cn';
 
 interface Ran {
@@ -42,8 +52,20 @@ interface EditProps {
     runs: Ran[];
     models: Model[];
     text: string | null;
-    skill: { uid: string; title: string; instructions: string } | null;
+    skill: { uid: string; title: string; instructions: string; fields: SkillField[] } | null;
+    /** The files the task already has, by the label of their field. */
+    attached: Record<string, FileCard[]>;
 }
+
+/** What the server takes for one task. */
+const MOST_FILES = 20;
+
+const numbers = (files: Record<string, FileCard[]>) =>
+    Object.fromEntries(
+        Object.entries(files)
+            .filter(([, list]) => list.length > 0)
+            .map(([label, list]) => [label, list.map((file) => file.uid)]),
+    );
 
 type Draft = Omit<Loop, 'uid' | 'state' | 'next_at'>;
 
@@ -63,6 +85,7 @@ function emptyDraft(skill: EditProps['skill']): Draft {
         cadence: EVERY_MORNING,
         timezone: TIMEZONE,
         only_changes: false,
+        filled: {},
     };
 }
 
@@ -73,7 +96,7 @@ const byLocalClock = (item: Loop): Loop => (item.timezone === 'UTC' ? { ...item,
 const byOpenModel = (item: Loop, models: Model[]): Loop =>
     models.some((model) => model.id === item.model_id) ? item : { ...item, model_id: null };
 
-export default function EditLoop({ item, runs, models, text, skill }: EditProps) {
+export default function EditLoop({ item, runs, models, text, skill, attached }: EditProps) {
     const looksBack = usePage().url.endsWith('?tab=history');
     const [removing, setRemoving] = useState(false);
     const [begun] = useState<Draft | undefined>(() =>
@@ -82,8 +105,25 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     const [draft, setDraft] = useState(begun);
     const [busy, setBusy] = useState<string>();
     const words = useRef<HTMLTextAreaElement>(null);
+    const [files, setFiles] = useState(attached);
+    const [uploading, setUploading] = useState<Record<string, number>>({});
+    const fields = skill?.fields ?? [];
+    const lacks =
+        draft &&
+        fields.find(
+            (field) =>
+                field.required &&
+                (field.kind === 'file' ? !files[field.label]?.length : missing([field], draft.filled, 0)),
+        );
+    const tooMany =
+        fields.reduce((sum, field) => sum + (field.kind === 'file' ? (files[field.label]?.length ?? 0) : 0), 0) >
+        MOST_FILES;
+    const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined || tooMany;
     const title = item ? item.title : t('New task');
-    const isChanged = draft !== undefined && JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null));
+    const isChanged =
+        draft !== undefined &&
+        (JSON.stringify(draft) !== JSON.stringify(begun ?? emptyDraft(null)) ||
+            JSON.stringify(numbers(files)) !== JSON.stringify(numbers(attached)));
 
     async function attempt(name: string, work: () => Promise<void>) {
         setBusy(name);
@@ -115,7 +155,7 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     };
 
     async function save(on: boolean) {
-        const body = { ...draft, on };
+        const body = { ...draft, on, files: numbers(files) };
         const { uid } = item
             ? await send<{ uid: string }>('PUT', `/loops/${item.uid}`, body)
             : await send<{ uid: string }>('POST', '/loops', { ...body, skill: skill?.uid });
@@ -126,6 +166,9 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
     // A task that is off stays off until its own button turns it on.
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        if (unready) {
+            return;
+        }
         const on = !item || item.state === 'on' || (event.nativeEvent as SubmitEvent).submitter?.id === 'turn-on';
         void attempt('save', async () => {
             await save(on);
@@ -148,20 +191,43 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
             {item?.state === 'stopped' && (
                 <p className="text-destructive">{t('Turned off after two failures in a row')}</p>
             )}
-            <Fields draft={draft} models={models} onChange={setDraft} />
+            <Fields draft={draft} models={models} onChange={setDraft}>
+                {skill && fields.length > 0 && (
+                    <Line label={skill.title}>
+                        <div className="flex flex-col gap-2.5">
+                            <SkillFields
+                                fields={fields}
+                                filled={draft.filled}
+                                onFill={(filled) => setDraft({ ...draft, filled })}
+                                fileField={(field) => (
+                                    <FieldFiles
+                                        label={field.label}
+                                        initial={files[field.label] ?? []}
+                                        onChange={(list, pending) => {
+                                            setFiles((known) => ({ ...known, [field.label]: list }));
+                                            setUploading((known) => ({ ...known, [field.label]: pending }));
+                                        }}
+                                    />
+                                )}
+                            />
+                            {tooMany && (
+                                <p role="alert" className="text-destructive">
+                                    {t('No more than :count files', { count: MOST_FILES })}
+                                </p>
+                            )}
+                        </div>
+                    </Line>
+                )}
+            </Fields>
             <div className="mt-6 flex flex-wrap items-center gap-2">
                 {item && (
-                    <Button
-                        type="submit"
-                        variant={item.state === 'on' ? 'default' : 'outline'}
-                        disabled={busy !== undefined}
-                    >
+                    <Button type="submit" variant={item.state === 'on' ? 'default' : 'outline'} disabled={unready}>
                         {busy === 'save' && <Spinner />}
                         {t('Save')}
                     </Button>
                 )}
                 {item?.state !== 'on' && (
-                    <Button id="turn-on" type="submit" disabled={busy !== undefined}>
+                    <Button id="turn-on" type="submit" disabled={unready}>
                         {busy === 'save' && !item && <Spinner />}
                         {t('Turn on')}
                     </Button>
@@ -170,7 +236,7 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
                     <Button
                         type="button"
                         variant="outline"
-                        disabled={busy !== undefined || !draft.title || !draft.prompt}
+                        disabled={unready || !draft.title || !draft.prompt}
                         onClick={rehearse}
                     >
                         {busy === 'rehearse' ? <Spinner /> : <FlaskConicalIcon />}
@@ -261,7 +327,9 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
                                 <TabsTrigger value="task">{t('Task')}</TabsTrigger>
                                 <TabsTrigger value="history">{t('History')}</TabsTrigger>
                             </TabsList>
-                            <TabsContent value="task">{form}</TabsContent>
+                            <TabsContent value="task" keepMounted>
+                                {form}
+                            </TabsContent>
                             <TabsContent value="history">
                                 <History runs={runs} />
                             </TabsContent>
@@ -282,6 +350,40 @@ export default function EditLoop({ item, runs, models, text, skill }: EditProps)
                     {t('Its results stay in your chats.')}
                 </Confirm>
             )}
+        </>
+    );
+}
+
+interface FieldFilesProps {
+    label: string;
+    initial: FileCard[];
+    onChange: (files: FileCard[], pending: number) => void;
+}
+
+function FieldFiles({ label, initial, onChange }: FieldFilesProps) {
+    const files = useAttachments(initial);
+    const picker = useRef<PickerHandle>(null);
+    const report = useEffectEvent(() => onChange(files.files, files.pending.length));
+    useEffect(() => report(), [files.files, files.pending]);
+
+    return (
+        <>
+            <AttachmentTray {...files} />
+            <button
+                type="button"
+                aria-label={`${label}: ${t('Choose or drop here')}`}
+                className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
+                onClick={() => picker.current?.open()}
+                onDragOver={(event) => event.preventDefault()}
+                onDrop={(event) => {
+                    event.preventDefault();
+                    void files.add(event.dataTransfer.files);
+                }}
+            >
+                <PaperclipIcon className="size-4" />
+                {t('Choose or drop here')}
+            </button>
+            <FilePicker ref={picker} onPick={files.add} />
         </>
     );
 }
@@ -346,9 +448,11 @@ interface FieldsProps {
     draft: Draft;
     models: Model[];
     onChange: (draft: Draft) => void;
+    /** What the skill asks for, under the words of the task. */
+    children: ReactNode;
 }
 
-function Fields({ draft, models, onChange }: FieldsProps) {
+function Fields({ draft, models, onChange, children }: FieldsProps) {
     const { cadence } = draft;
     const change = (patch: Partial<Draft>) => onChange({ ...draft, ...patch });
     const repeat = (patch: Partial<Cadence>) => change({ cadence: { ...cadence, ...patch } });
@@ -377,6 +481,7 @@ function Fields({ draft, models, onChange }: FieldsProps) {
                     onChange={(event) => change({ prompt: event.target.value })}
                 />
             </Line>
+            {children}
             <Line label={t('When')}>
                 <div className="flex flex-wrap items-center gap-2">
                     <Choice

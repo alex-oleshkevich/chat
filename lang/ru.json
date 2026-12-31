@@ -1974,5 +1974,8 @@
     "“:title” did not work this time": "«:title»: в этот раз не получилось",
     "“:title” is stopped after two failures": "«:title» остановлена после двух сбоев",
     "Task": "Задача",
-    "Its results stay in your chats.": "Результаты останутся в чатах."
+    "Its results stay in your chats.": "Результаты останутся в чатах.",
+    "Fill in “:field”.": "Заполните «:field».",
+    "The fields are too long.": "Поля слишком длинные.",
+    "No more than :count files": "Не больше :count файлов"
 }

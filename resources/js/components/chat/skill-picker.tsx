@@ -1,6 +1,15 @@
 import { Link } from '@inertiajs/react';
 import { PaperclipIcon, SquareSlashIcon, XIcon } from 'lucide-react';
-import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent, type Ref } from 'react';
+import {
+    useEffect,
+    useImperativeHandle,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type Ref,
+    type ReactNode,
+} from 'react';
 
 import { Choice } from '@/components/choice';
 import { IconButton } from '@/components/icon-button';
@@ -169,8 +178,6 @@ interface SkillFormProps {
 }
 
 export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFormProps) {
-    const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
-
     return (
         <section data-skill className="flex flex-col gap-2.5 pe-1.5" aria-label={skill.title}>
             <header className="flex items-center gap-2">
@@ -182,9 +189,34 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                     <XIcon />
                 </IconButton>
             </header>
-            <div className="grid max-h-[40dvh] gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-2">
-                {skill.fields.map((field, index) => (
-                    <label
+            <div className="max-h-[40dvh] overflow-y-auto p-0.5">
+                <SkillFields fields={skill.fields} filled={filled} onFill={onFill} onAttach={onAttach} autoFocus />
+            </div>
+        </section>
+    );
+}
+
+interface SkillFieldsProps {
+    fields: SkillField[];
+    filled: Filled;
+    onFill: (filled: Filled) => void;
+    onAttach?: () => void;
+    autoFocus?: boolean;
+    /** Takes the place of the button of a file field, where every field keeps its own files. */
+    fileField?: (field: SkillField) => ReactNode;
+}
+
+export function SkillFields({ fields, filled, onFill, onAttach, autoFocus = false, fileField }: SkillFieldsProps) {
+    const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
+
+    return (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+            {fields.map((field, index) => {
+                // A label around the chips of the chosen files would press the first button in it.
+                const Box = field.kind === 'file' && fileField ? 'div' : 'label';
+
+                return (
+                    <Box
                         key={field.label}
                         className={cn('flex flex-col gap-1', field.kind === 'text' && 'sm:col-span-2')}
                     >
@@ -192,10 +224,11 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                             <span className="font-medium">{field.label}</span>
                             {!field.required && <span className="text-muted-foreground">{t('can be skipped')}</span>}
                         </span>
-                        {field.kind === 'file' && (
+                        {field.kind === 'file' && fileField?.(field)}
+                        {field.kind === 'file' && !fileField && (
                             <button
                                 type="button"
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
                                 onClick={onAttach}
                             >
@@ -205,7 +238,7 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                         )}
                         {field.kind === 'line' && (
                             <Input
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 dir="auto"
                                 value={filled[field.label] ?? ''}
                                 onChange={(event) => fill(field, event.target.value)}
@@ -213,7 +246,7 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                         )}
                         {field.kind === 'text' && (
                             <Textarea
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 dir="auto"
                                 className="max-h-60 min-h-20"
                                 value={filled[field.label] ?? ''}
@@ -229,9 +262,9 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                                 onChange={(value) => fill(field, value)}
                             />
                         )}
-                    </label>
-                ))}
-            </div>
-        </section>
+                    </Box>
+                );
+            })}
+        </div>
     );
 }
