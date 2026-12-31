@@ -46,6 +46,7 @@ private val SIGNS =
         "read_page" to R.drawable.book_open,
         "read_file" to R.drawable.file_search,
         "read_earlier" to R.drawable.file_search,
+        "look_at_picture" to R.drawable.image,
         "make_image" to R.drawable.image,
         "make_sound" to R.drawable.audio_lines,
         "make_music" to R.drawable.music,

@@ -1,4 +1,4 @@
-use crate::support::{PICTURE, add_model, connect_model, person, settled};
+use crate::support::{PICTURE, add_model, connect_model, person, settled, start_chat, told};
 use app::models::User;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -186,4 +186,32 @@ async fn a_deleted_file_comes_back_only_for_its_owner(app: Application) {
         .await
         .assert_no_content();
     app.get(&address).acting_as(&user).await.assert_ok();
+}
+
+#[laravel::test]
+async fn a_model_looks_at_a_picture_by_its_id(app: Application) -> laravel::Result<()> {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let (own, foreign) = (photo(&app, &user).await, photo(&app, &stranger).await);
+    let look = async |file: &str| {
+        let uid = start_chat(&app, &user, &format!(r#"please look_at_picture {{"file":"{file}"}}"#)).await;
+        settled(&app, &user, &uid).await;
+
+        told().await
+    };
+
+    assert!(
+        !look(&own).await.contains("See a picture that was made"),
+        "a blind model has no such tool"
+    );
+
+    db::query!("UPDATE ai_models SET sees_images = 1").update().await?;
+    let seen = look(&own).await;
+    assert!(
+        seen.contains("See a picture that was made") && seen.contains("image_url"),
+        "{seen}"
+    );
+    assert!(!look(&foreign).await.contains("image_url"));
+
+    Ok(())
 }

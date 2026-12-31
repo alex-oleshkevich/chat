@@ -1,4 +1,4 @@
-Last changed on 26 December 2026.
+Last changed on 31 December 2026.
 
 This page says what the service at :site knows about you, why, and who else sees it. The service is run by :company, :address. For anything about your data write to :email.
 
@@ -8,7 +8,8 @@ This page says what the service at :site knows about you, why, and who else sees
 - **Your work:** chats, files, pictures, recordings, documents, tables, pages, skills, scheduled tasks and the facts you ask to remember.
 - **Connections:** the services and model keys you connect. Their secrets are stored encrypted and are never shown again.
 - **Use of the service:** which model answered, how many words went in and out, what it cost and when. We need this to count your limit.
-- **Technical records:** the address of your device and the name of your browser for each sign-in, and errors of our server.
+- **Your opinion of an answer:** whether you called it good or bad. We see it only as counts for each model.
+- **Technical records:** the address of your device and the name of your browser for each sign-in, errors of our server, and errors of a page in your browser, without your name or the chat.
 
 We do not sell your data, show advertising or train models on your work.
 
@@ -24,7 +25,7 @@ We process your data to provide the service you signed up for, to keep it secure
 - **Paddle** sells the plans, takes the payment and stores your card. We never see the card number.
 - **Search services** get the words of a search when web search is on.
 - **The services you connect** get what a model sends them, within the actions you allowed.
-- **People you invite** see the chat or document you shared with them. A page you open by a link is seen by everyone who has the link.
+- **People you invite** see the chat or document you shared with them. A page you open by a link is seen by everyone who has the link. They may also take a copy of a chat they see this way, and the copy stays with them after you close the link.
 - **Our hosting company** stores the data on our server.
 
 Some of these companies are outside your country. They work under contracts that require them to protect the data.

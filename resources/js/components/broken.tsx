@@ -1,12 +1,17 @@
 import { Component, type ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
+import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 
 interface BrokenProps {
     url: string;
+    page: string;
     children: ReactNode;
 }
+
+/** An old page asks for scripts that a new release has replaced. */
+const OLD_PAGE = /dynamically imported module|importing a module script/i;
 
 /** Keeps the menu alive when a page fails to draw. */
 export class Broken extends Component<BrokenProps, { failed: boolean; url: string }> {
@@ -18,6 +23,18 @@ export class Broken extends Component<BrokenProps, { failed: boolean; url: strin
 
     static getDerivedStateFromError() {
         return { failed: true };
+    }
+
+    componentDidCatch(error: unknown) {
+        const { message, stack } = error instanceof Error ? error : { message: String(error), stack: '' };
+        if (OLD_PAGE.test(message)) {
+            return;
+        }
+        void send('POST', '/crashes', {
+            page: this.props.page,
+            error: message.slice(0, 2000) || 'Error',
+            stack: stack?.slice(0, 8000) ?? '',
+        }).catch(() => undefined);
     }
 
     render() {

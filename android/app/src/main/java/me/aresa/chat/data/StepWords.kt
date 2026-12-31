@@ -17,6 +17,7 @@ fun stepWords(step: Step): String {
         "search_past" -> either("Looking in your chats and files", "Looked in your chats and files")
         "read_page" -> either("Reading a page", "Read a page")
         "read_file" -> either("Reading a file", "Read a file")
+        "look_at_picture" -> either("Looking at a picture", "Looked at a picture")
         "read_earlier" -> either("Reading the beginning of the chat", "Read the beginning of the chat")
         "make_image" -> either("Drawing", "Drew a picture")
         "make_sound" -> either("Recording", "Recorded")

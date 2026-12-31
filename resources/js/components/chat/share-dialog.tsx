@@ -298,6 +298,7 @@ function GuestView({ shared, base, onDone, onClose }: PartProps & { onClose: () 
                                 />
                             </label>
                         </Seen>
+                        <Seen yes>{t('A guest can continue in a copy of their own, and it stays with them')}</Seen>
                         <Seen yes={false}>{t('Memory and screens of services are hidden')}</Seen>
                     </ul>
                     <div className="flex gap-2">

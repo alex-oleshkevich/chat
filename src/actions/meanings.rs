@@ -1,10 +1,11 @@
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Duration;
 
 use laravel::db;
 use laravel::prelude::*;
 use serde::Serialize;
 use serde_json::json;
+use tokio::task::spawn_blocking;
 
 use crate::actions::{budgets, media, plans};
 use crate::models::{AiModel, Job, Purpose};
@@ -22,6 +23,8 @@ const SPREAD: f32 = 0.15;
 /// Models put random letters near each other, so a question nearer to these than to a text has no meaning.
 const NONSENSE: &str = "qzx vbnk wjrp";
 const DOUBT: f32 = 0.02;
+/// A shorter word without a digit is in every text.
+const SHORTEST_WORD: usize = 4;
 
 pub async fn model() -> laravel::Result<Option<AiModel>> {
     let (purpose, job) = (Purpose::Embedding, Job::Embedding);
@@ -425,6 +428,11 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
         }
     };
 
+    // Only the files that came through the borders above are looked into.
+    let named = match shelf {
+        Shelf::Everything { .. } => Vec::new(),
+        _ => with_words(&known, question, most).await?,
+    };
     let mut ranked: Vec<(f32, Known)> = known
         .into_iter()
         .map(|text| (alike(&wanted, &text.vector), text))
@@ -433,19 +441,119 @@ pub async fn find(user_id: i64, shelf: &Shelf, question: &str, most: usize) -> l
     let least = ranked.first().map_or(floor, |best| (best.0 - SPREAD).max(floor));
 
     let mut seen = HashSet::new();
-    let mut finds = Vec::new();
+    let mut near = Vec::new();
     for (alike, text) in ranked {
-        if alike < least || finds.len() == most {
+        if alike < least || near.len() == most {
             break;
         }
         // One place is enough from a message, but a long file may answer with several.
         if text.message_id.is_some() && !seen.insert(text.message_id) {
             continue;
         }
-        finds.push((text.part, open(&text).await?));
+        near.push(text);
     }
 
-    Ok(finds)
+    let (mut near, mut named) = (near.into_iter(), named.into_iter());
+    let (mut taken, mut finds) = (HashSet::new(), Vec::new());
+    loop {
+        let pair = [near.next(), named.next()];
+        if pair.iter().all(Option::is_none) {
+            return Ok(finds);
+        }
+        for text in pair.into_iter().flatten() {
+            if finds.len() < most && taken.insert((text.message_id, text.file_id, text.part)) {
+                finds.push((text.part, open(&text).await?));
+            }
+        }
+    }
+}
+
+/// Parts of these files with the very words of the question. A number, a name or a code has no meaning to be near to.
+// shortcut: the texts are read whole, some milliseconds for a hundred files; build an index of words when it is felt.
+async fn with_words(known: &[Known], question: &str, most: usize) -> laravel::Result<Vec<Known>> {
+    let files: BTreeSet<i64> = known.iter().filter_map(|text| text.file_id).collect();
+    let wanted = words(question);
+    if files.is_empty() || wanted.is_empty() {
+        return Ok(Vec::new());
+    }
+    let files = serde_json::to_string(&files)?;
+    let texts: Vec<(i64, String)> = db::query!(
+        "SELECT id, text FROM files WHERE id IN (SELECT value FROM json_each({files})) AND text IS NOT NULL"
+    )
+    .select_as()
+    .await?;
+
+    spawn_blocking(move || {
+        let places: Vec<(i64, i64, HashSet<String>)> = texts
+            .iter()
+            .flat_map(|(id, text)| {
+                parts(text)
+                    .into_iter()
+                    .zip(0..)
+                    .map(|(piece, part)| (*id, part, words(&piece)))
+            })
+            .collect();
+        let held: Vec<&HashSet<String>> = places.iter().map(|(_, _, words)| words).collect();
+
+        best(&wanted, &held)
+            .into_iter()
+            .take(most)
+            .map(|place| Known {
+                message_id: None,
+                file_id: Some(places[place].0),
+                part: places[place].1,
+                vector: Vec::new(),
+            })
+            .collect()
+    })
+    .await
+    .map_err(Into::into)
+}
+
+/// The texts that hold at least half of what the wanted words weigh, the best first. A word weighs more the fewer texts have it.
+fn best(wanted: &HashSet<String>, texts: &[&HashSet<String>]) -> Vec<usize> {
+    let all = texts.len() as f32;
+    let weights: Vec<(&String, f32)> = wanted
+        .iter()
+        .filter_map(|word| {
+            let having = texts.iter().filter(|text| text.contains(word)).count();
+
+            (having > 0).then(|| (word, (all / having as f32).ln_1p()))
+        })
+        .collect();
+    let half = weights.iter().map(|(_, weight)| weight).sum::<f32>() / 2.0;
+    let mut ranked: Vec<(f32, usize)> = texts
+        .iter()
+        .enumerate()
+        .map(|(place, text)| {
+            let weight = weights
+                .iter()
+                .filter(|(word, _)| text.contains(*word))
+                .map(|(_, weight)| weight)
+                .sum();
+
+            (weight, place)
+        })
+        .filter(|(weight, _)| *weight > 0.0 && *weight >= half)
+        .collect();
+    ranked.sort_by(|one, other| other.0.total_cmp(&one.0));
+
+    ranked.into_iter().map(|(_, place)| place).collect()
+}
+
+/// `KX-4410/b` is one word, and so are its parts.
+fn words(text: &str) -> HashSet<String> {
+    let text = text.to_lowercase();
+    let whole = text
+        .split(|sign: char| !(sign.is_alphanumeric() || "-/._".contains(sign)))
+        .map(|word| word.trim_matches(|sign: char| !sign.is_alphanumeric()));
+    let parts = text.split(|sign: char| !sign.is_alphanumeric());
+
+    whole
+        .chain(parts)
+        .filter(|word| word.chars().count() >= SHORTEST_WORD || word.contains(|sign: char| sign.is_numeric()))
+        .map(ToOwned::to_owned)
+        .collect()
 }
 
 async fn open(place: &Known) -> laravel::Result<Find> {
@@ -483,6 +591,22 @@ mod tests {
                 .all(|part| part.ends_with("держим.") && part.chars().count() <= PART_CHARS)
         );
         assert_eq!(parts.join(" "), text.trim());
+    }
+
+    #[test]
+    fn the_very_words_find_the_part_that_has_them() {
+        let texts = [
+            "The price of the cup KX-4410 is 12 zloty",
+            "The price of the cup KX-4411 is 15 zloty",
+            "Send letters to Ковальчук",
+        ]
+        .map(words);
+        let texts: Vec<&HashSet<String>> = texts.iter().collect();
+        let look = |question: &str| best(&words(question), &texts);
+
+        assert_eq!(look("What is the price of kx-4411?"), [1]);
+        assert_eq!(look("кто такой КОВАЛЬЧУК"), [2]);
+        assert!(look("And what about delivery?").is_empty());
     }
 
     #[test]

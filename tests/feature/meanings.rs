@@ -138,3 +138,48 @@ async fn a_file_of_a_temporary_chat_is_not_found(app: Application) -> laravel::R
     assert!(look(&app, &user, "cheaper").await.is_empty());
     Ok(())
 }
+
+#[laravel::test]
+async fn a_number_is_found_in_a_file_of_the_folder_by_its_very_words(app: Application) -> laravel::Result<()> {
+    let (user, stranger) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    add_model("meaner", "embedding").await;
+    app.post("/folders")
+        .acting_as(&user)
+        .json(json!({ "name": "Shop" }))
+        .await;
+    let folder = db::query!("SELECT id FROM folders").scalar::<i64>().await?.unwrap();
+    // The model hears only about cats, so the meaning leads nowhere.
+    let filler = "The cat sleeps on the sofa all day. ".repeat(60);
+    let text = format!("{filler}\n\nThe cat has the bill INV-2041.\n\n{filler}");
+    for name in ["bills.txt", "elsewhere.txt"] {
+        let file: Value = app
+            .post("/files")
+            .acting_as(&user)
+            .attach("file", Attachment::from_data(text.clone().into_bytes(), name))
+            .await
+            .assert_ok()
+            .json();
+        if name == "bills.txt" {
+            app.put(format!("/folders/{folder}/files/{}", file["uid"].as_str().unwrap()))
+                .acting_as(&user)
+                .await
+                .assert_no_content();
+        }
+    }
+    meanings::understand().await?;
+    let shelf = meanings::Shelf::Folder(folder);
+
+    let finds = meanings::find(user.id, &shelf, "What is INV-2041 for?", 5).await?;
+    assert_eq!(finds.len(), 1);
+    assert_eq!(finds[0].1.title, "bills.txt");
+    assert!(finds[0].1.text.contains("INV-2041"));
+    assert!(
+        meanings::find(user.id, &shelf, "What is INV-2042 for?", 5)
+            .await?
+            .is_empty()
+    );
+    assert!(meanings::find(stranger.id, &shelf, "INV-2041", 5).await?.is_empty());
+
+    Ok(())
+}

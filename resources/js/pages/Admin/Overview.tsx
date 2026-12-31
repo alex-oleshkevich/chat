@@ -1,5 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
-import { TriangleAlertIcon } from 'lucide-react';
+import { ThumbsDownIcon, ThumbsUpIcon, TriangleAlertIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { AdminHead } from '@/components/admin-layout';
@@ -13,6 +13,15 @@ interface Share {
     name: string;
     calls: number;
     cost_nano: number;
+}
+
+interface Opinion {
+    name: string;
+    good: number;
+    bad: number;
+    wrong: number;
+    missed: number;
+    long: number;
 }
 
 interface Day {
@@ -43,6 +52,7 @@ interface OverviewProps {
         people: Share[];
         models: Share[];
         kinds: Share[];
+        opinions: Opinion[];
         troubles: { name: string; problem: string }[];
         balance_nano: number | null;
         counts: { since: number; theirs_nano: number; ours_nano: number } | null;
@@ -65,7 +75,7 @@ function change(now: number, before: number) {
 }
 
 export default function Overview({ overview, costs }: OverviewProps) {
-    const { totals, days, people, models, kinds, troubles, balance_nano, counts } = overview;
+    const { totals, days, people, models, kinds, opinions, troubles, balance_nano, counts } = overview;
 
     return (
         <>
@@ -79,7 +89,7 @@ export default function Overview({ overview, costs }: OverviewProps) {
                     </h2>
                     <ul className="mt-1.5">
                         {troubles.map((trouble) => (
-                            <li key={trouble.name}>
+                            <li className="wrap-anywhere" key={`${trouble.name} ${trouble.problem}`}>
                                 {trouble.name}: {trouble.problem}
                             </li>
                         ))}
@@ -147,6 +157,7 @@ export default function Overview({ overview, costs }: OverviewProps) {
                 />
                 <Shares title={t('Models')} items={models} name={(item) => item.name} />
                 <Shares title={t('What for')} items={kinds} name={(item) => kindName(item.name)} />
+                <Opinions items={opinions} />
             </div>
         </>
     );
@@ -249,6 +260,52 @@ function Chart({ days }: { days: Day[] }) {
                 <span>{line[0].name}</span>
                 <span>{t('today')}</span>
             </div>
+        </section>
+    );
+}
+
+function Opinions({ items }: { items: Opinion[] }) {
+    return (
+        <section>
+            <h2 className="mb-2 text-base font-semibold tracking-tight">{t('How people rate answers')}</h2>
+            {items.length === 0 && <p className="text-muted-foreground">{t('Nothing this month yet.')}</p>}
+            <ol>
+                {items.map(({ name, good, bad, wrong, missed, long }) => {
+                    const reasons = [
+                        [t('Mistakes in it'), wrong],
+                        [t('Not what I asked'), missed],
+                        [t('Too long'), long],
+                    ].filter(([, count]) => count);
+
+                    return (
+                        <li key={name} className="relative flex items-center gap-4 py-2">
+                            <span className="min-w-0 flex-1">
+                                <span className="block truncate font-medium">{name}</span>
+                                {reasons.length > 0 && (
+                                    <span className="block text-[13px] text-muted-foreground">
+                                        {reasons.map(([reason, count]) => `${reason} ${count}`).join(' · ')}
+                                    </span>
+                                )}
+                            </span>
+                            <span className="flex items-center gap-1 text-[13px] text-muted-foreground tabular-nums">
+                                <ThumbsUpIcon aria-label={t('Good answer')} className="size-3.5" />
+                                {number(good)}
+                                <ThumbsDownIcon aria-label={t('Bad answer')} className="ms-2 size-3.5" />
+                                {number(bad)}
+                            </span>
+                            <span className="w-20 text-end tabular-nums">
+                                {Math.round((good / (good + bad)) * 100)}%
+                            </span>
+                            <span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 bg-accent">
+                                <span
+                                    className="block h-full bg-brand"
+                                    style={{ width: `${(good / (good + bad)) * 100}%` }}
+                                />
+                            </span>
+                        </li>
+                    );
+                })}
+            </ol>
         </section>
     );
 }

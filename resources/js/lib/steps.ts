@@ -21,6 +21,8 @@ export function stepWords(step: Step): string {
             return running ? t('Reading a page') : t('Read a page');
         case 'read_file':
             return running ? t('Reading a file') : t('Read a file');
+        case 'look_at_picture':
+            return running ? t('Looking at a picture') : t('Looked at a picture');
         case 'read_earlier':
             return running ? t('Reading the beginning of the chat') : t('Read the beginning of the chat');
         case 'make_image':

@@ -250,6 +250,8 @@ export interface Message {
     videos: { id: number; title: string; failed: boolean }[];
     /** What the model knows of the chat up to this message, when it no longer reads it whole. */
     summary: string | null;
+    /** What the person who looks thinks of this answer. An answer that comes live has none yet. */
+    rating?: boolean | null;
     research: {
         state: 'searching' | 'writing' | 'done' | 'stopped' | 'failed';
         size: ResearchSize;

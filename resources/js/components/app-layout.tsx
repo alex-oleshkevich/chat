@@ -118,7 +118,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
                     )}
                 >
                     <OfflineBar />
-                    <Broken url={url}>{children}</Broken>
+                    <Broken url={url} page={component}>
+                        {children}
+                    </Broken>
                 </main>
             </div>
             <Sheet open={drawer} onOpenChange={setDrawer}>

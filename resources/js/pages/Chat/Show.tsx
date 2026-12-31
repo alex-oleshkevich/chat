@@ -127,6 +127,7 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
 
     const model = models.find((candidate) => candidate.id === modelId) ?? models[0];
     const last = path.at(-1);
+    const summed = path.findLast((message) => message.summary)?.id;
     const lastDepth = path.findLast((message) => message.role === 'user')?.depth;
 
     // A new artifact opens by itself, as the person asked for it a moment ago.
@@ -438,6 +439,7 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
                                         reader,
                                         onFork: chat.role === 'owner' && !chat.temporary ? handle.fork : undefined,
                                         forks: forksOf.get(message.id),
+                                        keepsSummary: chat.role === 'owner' && message.id === summed,
                                     };
                                     const compared = together.get(message.id) ?? [];
 

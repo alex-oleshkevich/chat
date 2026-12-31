@@ -213,6 +213,16 @@ async fn stream(socket: &mut TcpStream, delta: &Value, reason: &str) {
     let _ = socket.write_all(b"data: [DONE]\n\n").await;
 }
 
+/// The words of the person after what the app tells about the last answer.
+pub fn without_trace(text: &str) -> &str {
+    [
+        "</done_in_your_last_answer>\n\n",
+        "</pages_behind_your_last_answer>\n\n",
+    ]
+    .iter()
+    .fold(text, |text, end| text.rsplit_once(end).map_or(text, |(_, words)| words))
+}
+
 async fn found(socket: &mut TcpStream, query: &str) {
     let page = |url: &str| json!({ "url_citation": { "url": url, "title": "Kilns", "content": "Text about kilns" } });
     let pages = if query.contains("nothing") {
@@ -310,6 +320,7 @@ async fn serve(mut socket: TcpStream, base: String) {
     let question = content
         .as_str()
         .or_else(|| parts.iter().find_map(|part| part["text"].as_str()))
+        .map(without_trace)
         .unwrap_or_default()
         .to_owned();
 

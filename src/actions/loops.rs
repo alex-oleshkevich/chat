@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
@@ -13,14 +14,20 @@ use crate::actions::files;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::plans;
 use crate::actions::skills::{self, Field, FieldKind};
+use crate::actions::web;
 use crate::models::{AiModel, Seat, User};
-use crate::support::clock::now_ms;
+use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::live::Live;
 
 /// The model writes this alone when a watched thing did not change.
 pub const NOTHING_NEW: &str = "NOTHING_NEW";
 const MOST_FAILURES: i64 = 2;
 const STUCK_MS: i64 = 60 * 1000;
+const MOST_PAGES: usize = 5;
+/// Others wait for their runs while the pages of this one open.
+const LOOK_FOR: Duration = Duration::from_secs(15);
+/// A model looks again after this time even when the pages are the same: a task may also depend on the day.
+const TRUST_PAGES_MS: i64 = 7 * DAY_MS;
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
 pub struct Loop {
@@ -427,6 +434,10 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         laravel::abort!(409, "{}", lang::get!("The monthly limit of this task is used up."));
     }
 
+    if !shown && !rehearsal && pages_are_the_same(&item).await? {
+        return finish(run_id, "same", "").await;
+    }
+
     let (filled, attached) = fields_for_run(&user, &seat, &item).await?;
 
     answers::launch(async move {
@@ -452,6 +463,51 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         .await
     })
     .await
+}
+
+/// True when all the last run learned came from a few pages and none of them has changed, so there is nothing to pay a model
+/// for. Anything unclear is for the model.
+async fn pages_are_the_same(item: &Loop) -> laravel::Result<bool> {
+    if !item.only_changes || item.skill_id.is_some() {
+        return Ok(false);
+    }
+    let (id, since) = (item.id, now_ms() - TRUST_PAGES_MS);
+    let last = db::query!(
+        "SELECT r.message_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
+         WHERE r.loop_id = {id} AND r.rehearsal = 0 AND r.status IN ('done', 'same') AND r.message_id IS NOT NULL
+           AND r.created_at >= {since} AND r.created_at >= l.updated_at ORDER BY r.id DESC LIMIT 1"
+    )
+    .scalar::<i64>()
+    .await?;
+    let Some(answer_id) = last else {
+        return Ok(false);
+    };
+    let read_only_pages = db::query!(
+        "SELECT count(*) > 0 AND min(status = 'done' AND tool IN ('read_page', 'show_card')) FROM message_steps WHERE message_id = {answer_id}"
+    )
+    .scalar::<bool>()
+    .await?
+    .unwrap_or(false);
+    let pages: Vec<(String, String)> =
+        db::query!("SELECT url, text FROM sources WHERE message_id = {answer_id} AND opened_at IS NOT NULL")
+            .select_as()
+            .await?;
+    if !read_only_pages || pages.is_empty() || pages.len() > MOST_PAGES {
+        return Ok(false);
+    }
+
+    let look = async {
+        for (url, text) in &pages {
+            match web::read_page(url).await {
+                Ok(page) if page.text == *text && !text.trim().is_empty() => {}
+                _ => return false,
+            }
+        }
+
+        true
+    };
+
+    Ok(tokio::time::timeout(LOOK_FOR, look).await.unwrap_or(false))
 }
 
 #[derive(db::FromRow)]

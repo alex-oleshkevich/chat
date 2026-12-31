@@ -1,108 +1,16 @@
-use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
-use serde::Serialize;
 use serde_json::json;
 
-use crate::actions::artifacts::{self, Artifact};
-use crate::actions::cards;
-use crate::actions::chats::{self, ArtifactLink, MessageCard, SourceLink};
-use crate::actions::files::{self, FileCard, StoredFile};
+use crate::actions::{chats, guests};
 use crate::http::handlers::artifacts::{Paper, Purpose, Wanted, export, sandboxed};
 use crate::http::handlers::files::{View, respond};
-use crate::support::clock::now_ms;
-
-#[derive(db::FromRow)]
-struct Opened {
-    chat_id: i64,
-    title: String,
-    with_files: bool,
-    until: Option<i64>,
-    live: bool,
-    updated_at: i64,
-}
-
-/// What a guest sees. The rest of a message, such as its cost, steps and memory, never leaves the server.
-#[derive(Serialize)]
-struct Shown {
-    id: i64,
-    role: String,
-    content: String,
-    author: Option<String>,
-    model_name: Option<String>,
-    created_at: i64,
-    files: Vec<FileCard>,
-    /// Files the owner did not open for guests.
-    hidden_files: usize,
-    sources: Vec<SourceLink>,
-    /// A report on a research, which may link only to its sources.
-    is_report: bool,
-    artifacts: Vec<ArtifactLink>,
-    cards: Vec<serde_json::Value>,
-}
-
-async fn find(token: &str) -> laravel::Result<Opened> {
-    let now = now_ms();
-
-    db::query!(
-        "SELECT l.chat_id, c.title, l.with_files, CASE WHEN l.live THEN c.head_id ELSE l.message_id END AS until, l.live,
-           CASE WHEN l.live THEN c.updated_at ELSE l.created_at END AS updated_at
-         FROM chat_links l JOIN chats c ON c.id = l.chat_id JOIN users u ON u.id = c.user_id AND u.blocked_at IS NULL
-         WHERE l.token = {token} AND l.expires_at > {now} AND c.deleted_at IS NULL"
-    )
-    .select_one_as()
-    .await?
-    .or_abort(404)
-}
-
-impl Opened {
-    async fn messages(&self) -> laravel::Result<Vec<MessageCard>> {
-        match self.until {
-            Some(until) => chats::path(self.chat_id, until, 2_000).await,
-            None => Ok(Vec::new()),
-        }
-    }
-}
+use crate::http::handlers::forks::NewFork;
+use crate::models::{Seat, User};
 
 pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
-    let opened = find(&token).await?;
-    let several = chats::has_several_authors(opened.chat_id).await?;
-    let messages: Vec<Shown> = opened
-        .messages()
-        .await?
-        .into_iter()
-        .map(MessageCard::without_finds)
-        .map(|message| {
-            let (files, hidden) = if opened.with_files {
-                (message.files, 0)
-            } else {
-                let made: Vec<FileCard> = message
-                    .files
-                    .iter()
-                    .filter(|file| file.origin == "generated")
-                    .cloned()
-                    .collect();
-                let hidden = message.files.len() - made.len();
-
-                (made, hidden)
-            };
-
-            Shown {
-                id: message.id,
-                role: message.role,
-                content: message.content,
-                author: message.author.filter(|_| several),
-                model_name: message.model_name,
-                created_at: message.created_at,
-                files,
-                hidden_files: hidden,
-                sources: message.sources,
-                is_report: message.research.is_some(),
-                artifacts: message.artifacts,
-                cards: cards::of_steps(message.steps.iter().filter_map(|step| step.detail.as_ref())),
-            }
-        })
-        .collect();
+    let opened = guests::find(&token).await?;
+    let messages = opened.shown().await?;
 
     Ok(inertia::render(
         "Guest",
@@ -110,50 +18,36 @@ pub async fn show(Params(token): Params<String>) -> laravel::Result<Page> {
     ))
 }
 
-async fn file_of(token: &str, uid: &str) -> laravel::Result<StoredFile> {
-    let opened = find(token).await?;
-    for message in opened.messages().await? {
-        let shown = message
-            .files
-            .iter()
-            .any(|file| file.uid == uid && (opened.with_files || file.origin == "generated"));
-        if shown {
-            return files::of_message(message.id)
-                .await?
-                .into_iter()
-                .find(|file| file.uid == uid)
-                .or_abort(404);
-        }
-    }
+/// A guest passes the sign-in page on the way and comes back to the chat.
+pub async fn enter(_: Authenticated<User>, Params(token): Params<String>) -> Redirect {
+    Redirect::to(format!("/t/{token}"))
+}
 
-    Err(laravel::abort(404))
+pub async fn store(
+    user: Authenticated<User>,
+    Params(token): Params<String>,
+    Valid(form): Valid<NewFork>,
+) -> laravel::Result<Json<serde_json::Value>> {
+    let seat = Seat::of(&user).await?;
+    let opened = guests::find(&token).await?;
+    // Those who are in the chat already go on in it.
+    let uid = match chats::find(&user, &seat, &opened.uid).await {
+        Ok(chat) => chat.uid,
+        Err(_) => opened.take(&user, &seat, &form.client_id).await?,
+    };
+
+    Ok(Json(json!({ "uid": uid })))
 }
 
 pub async fn file(
     Params((token, uid)): Params<(String, String)>,
     Query(view): Query<View>,
 ) -> laravel::Result<Response> {
-    respond(file_of(&token, &uid).await?, &view).await
-}
-
-async fn artifact_of(token: &str, uid: &str) -> laravel::Result<Artifact> {
-    let opened = find(token).await?;
-    // A copy shows the version the guest reads about, not what was changed later.
-    let number = opened
-        .messages()
-        .await?
-        .iter()
-        .flat_map(|message| &message.artifacts)
-        .filter(|artifact| artifact.uid == uid)
-        .map(|artifact| artifact.number)
-        .max()
-        .or_abort(404)?;
-
-    artifacts::version(uid, number).await
+    respond(guests::find(&token).await?.file(&uid).await?, &view).await
 }
 
 pub async fn artifact(Params((token, uid)): Params<(String, String)>) -> laravel::Result<Json<serde_json::Value>> {
-    let found = artifact_of(&token, &uid).await?;
+    let found = guests::find(&token).await?.artifact(&uid).await?;
 
     Ok(Json(
         json!({ "uid": found.uid, "title": found.title, "kind": found.kind, "content": found.content }),
@@ -164,12 +58,14 @@ pub async fn raw(
     Params((token, uid)): Params<(String, String)>,
     Query(paper): Query<Paper>,
 ) -> laravel::Result<Response> {
-    sandboxed(artifact_of(&token, &uid).await?, Purpose::look_or_print(paper.print)).await
+    let found = guests::find(&token).await?.artifact(&uid).await?;
+
+    sandboxed(found, Purpose::look_or_print(paper.print)).await
 }
 
 pub async fn download(
     Params((token, uid)): Params<(String, String)>,
     Query(wanted): Query<Wanted>,
 ) -> laravel::Result<Response> {
-    export(artifact_of(&token, &uid).await?, &wanted.format).await
+    export(guests::find(&token).await?.artifact(&uid).await?, &wanted.format).await
 }

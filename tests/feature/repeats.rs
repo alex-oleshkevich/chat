@@ -1,3 +1,6 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use app::actions::chats::{self, Shelf};
 use app::actions::memory::{self, Memory};
 use app::actions::{loops, notices, upkeep};
@@ -6,6 +9,7 @@ use laravel::db;
 use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::support::{self, add_model, connect_model, person, settled, start_chat};
 
@@ -1095,4 +1099,43 @@ async fn a_task_can_run_as_soon_as_its_try_has_answered(app: Application) {
     let next = run_now(&app, &user, &uid).await;
 
     assert_ne!(next, tried["chat"].as_str().unwrap());
+}
+
+#[laravel::test]
+async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Result<()> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let site = format!("http://{}/prices", listener.local_addr()?);
+    let price = Arc::new(AtomicI64::new(5));
+    let shown = price.clone();
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            let _ = socket.read(&mut [0; 4096]).await;
+            let body = format!(
+                "<html><body><p>A cup costs {} zloty</p></body></html>",
+                shown.load(Ordering::SeqCst)
+            );
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = socket.write_all(answer.as_bytes()).await;
+        }
+    });
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, &format!("open the page {site} now"), true).await;
+    db::query!("UPDATE loops SET web = 1").update().await?;
+
+    run_due(&uid).await;
+    assert!(support::told().await.contains("A cup costs 5 zloty"));
+
+    run_due(&uid).await;
+    assert_eq!(support::told().await, "", "nobody pays a model for the same page");
+    assert_eq!(runs(&uid).await, ["done", "same"]);
+
+    price.store(6, Ordering::SeqCst);
+    run_due(&uid).await;
+    assert!(support::told().await.contains("A cup costs 6 zloty"));
+
+    Ok(())
 }
