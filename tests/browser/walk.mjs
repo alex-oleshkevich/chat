@@ -1161,7 +1161,7 @@ await step('skill', async () => {
     await shot('skill-answer');
 
     await page.goto(`${base}/skills`);
-    await page.getByRole('link', { name: 'Fair plan' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Fair plan' }).click();
     await page.getByRole('button', { name: 'By schedule' }).click();
     const attempt = page.getByRole('button', { name: 'Try it once' });
     await attempt.waitFor();
@@ -1179,7 +1179,7 @@ await step('skill', async () => {
 
 await step('skill-link', async () => {
     await page.goto(`${base}/skills`);
-    await page.getByRole('link', { name: 'Fair plan' }).click();
+    await page.getByRole('main').getByRole('link', { name: 'Fair plan' }).click();
     await page.getByRole('button', { name: 'Share', exact: true }).click();
     await page.getByRole('button', { name: 'By email' }).click();
     await page.getByLabel('Email', { exact: true }).fill('mark@example.com');
