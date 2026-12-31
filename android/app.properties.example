@@ -8,3 +8,9 @@ firebase.project=
 firebase.app=
 firebase.key=
 firebase.sender=
+
+# The key of the published app. Android installs a new version over the old one only when both have the same key.
+# Without it a release build is signed with the debug key of this computer.
+signing.store=
+signing.password=
+signing.alias=

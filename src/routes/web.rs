@@ -75,6 +75,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(240).bucket("search"));
             route
                 .get("/search/meaning", search::meaning)
+                .middleware(Timeout::after(2.minutes()))
                 .middleware(Throttle::per_minute(60).bucket("meaning"));
 
             route
@@ -89,7 +90,7 @@ pub fn routes(route: &mut Router) {
                 });
             route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
-                .middleware(Timeout::after(2.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route
                         .post("/voice", voice::store)
@@ -102,7 +103,7 @@ pub fn routes(route: &mut Router) {
                 .middleware(Throttle::per_minute(120).bucket("research"));
             route
                 .post("/research/plan", researches::store)
-                .middleware(Timeout::after(1.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .middleware(Throttle::per_minute(20).bucket("outlines"));
             route.post("/c/{uid}/messages/{id}/report", researches::update);
             route.get("/c/{uid}", chats::show);
@@ -229,7 +230,7 @@ pub fn routes(route: &mut Router) {
             route.delete("/loops/{uid}", loops::destroy);
             route
                 .middleware(Throttle::per_minute(20).bucket("runs"))
-                .middleware(Timeout::after(2.minutes()))
+                .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
                     route.post("/loops/draft", loops::understand);
                     route.post("/loops/{uid}/runs", loops::run);
@@ -285,7 +286,9 @@ pub fn routes(route: &mut Router) {
                     route.post("/plan/end", plans::end);
                     route.delete("/plan/end", plans::go_on);
                     route.post("/plan/portal", plans::portal);
-                    route.put("/settings/keys/{kind}", plans::store_key);
+                    route
+                        .put("/settings/keys/{kind}", plans::store_key)
+                        .middleware(Timeout::after(2.minutes()));
                 });
             route.get("/settings/keys", plans::keys);
             route.put("/settings/keys", plans::stop);
@@ -361,17 +364,25 @@ pub fn routes(route: &mut Router) {
 
         route.get("/models", admin::models::index);
         route.post("/models", admin::models::store_model);
-        route.put("/models/{id}/default", admin::models::make_default);
         route.put("/models/{id}/open", admin::models::open);
         route.delete("/models/{id}", admin::models::destroy_model);
-        route.post("/providers", admin::models::store_provider);
-        route.get("/providers/{id}/catalog", admin::models::show_catalog);
+        route
+            .post("/models/{id}/trials", admin::trials::store)
+            .middleware(Throttle::per_minute(30).bucket("trials"))
+            .middleware(LimitUploads::megabytes(21))
+            .middleware(Timeout::after(15.minutes()));
+        route
+            .post("/providers", admin::models::store_provider)
+            .middleware(Timeout::after(3.minutes()));
+        route
+            .get("/providers/{id}/catalog", admin::models::show_catalog)
+            .middleware(Timeout::after(3.minutes()));
         route.delete("/providers/{id}", admin::models::destroy_provider);
         route.put("/roles/{role}", admin::models::update_role);
         route
             .post("/check", admin::models::check)
             .middleware(Throttle::per_minute(6).bucket("check"))
-            .middleware(Timeout::after(3.minutes()));
+            .middleware(Timeout::after(10.minutes()));
 
         route.get("/cards", cards::index);
 

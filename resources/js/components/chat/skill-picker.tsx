@@ -1,6 +1,15 @@
 import { Link } from '@inertiajs/react';
 import { PaperclipIcon, SquareSlashIcon, XIcon } from 'lucide-react';
-import { useEffect, useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react';
+import {
+    useEffect,
+    useImperativeHandle,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type Ref,
+    type ReactNode,
+} from 'react';
 
 import { Choice } from '@/components/choice';
 import { IconButton } from '@/components/icon-button';
@@ -12,6 +21,7 @@ import type { Skill, SkillField } from '@/types';
 import { cn } from 'cn';
 
 const SHOWN = 6;
+const LEAST_HEIGHT = 60;
 
 let known: Promise<Skill[]> | undefined;
 
@@ -38,6 +48,27 @@ interface SkillListProps {
 export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps) {
     const [skills, setSkills] = useState<Skill[]>();
     const [active, setActive] = useState(0);
+    const box = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const form = box.current?.parentElement;
+        if (!form) {
+            return;
+        }
+        let around = form.parentElement;
+        while (around && getComputedStyle(around).overflowY === 'visible') {
+            around = around.parentElement;
+        }
+        const fit = () => {
+            const { top, bottom } = form.getBoundingClientRect();
+            const edge = around?.getBoundingClientRect();
+            const room = side === 'above' ? top - (edge?.top ?? 0) : (edge?.bottom ?? innerHeight) - bottom;
+            box.current!.style.maxHeight = `${Math.max(LEAST_HEIGHT, room - 16)}px`;
+        };
+        fit();
+        addEventListener('resize', fit);
+
+        return () => removeEventListener('resize', fit);
+    });
     useEffect(() => {
         void loadSkills().then(setSkills);
     }, []);
@@ -54,7 +85,9 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
                 onClose();
             } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 const step = event.key === 'ArrowDown' ? 1 : -1;
-                setActive((current + step + found.length) % Math.max(1, found.length));
+                const next = (current + step + found.length) % Math.max(1, found.length);
+                setActive(next);
+                box.current?.querySelectorAll('[role=option]')[next]?.scrollIntoView({ block: 'nearest' });
             } else if ((event.key === 'Enter' || event.key === 'Tab') && found[current]) {
                 onPick(found[current]);
             } else {
@@ -72,15 +105,20 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
 
     return (
         <div
+            ref={box}
+            data-picker
             className={cn(
-                'absolute inset-x-0 z-20 rounded-3xl bg-popover p-2 shadow-composer',
+                'absolute inset-x-0 z-20 overflow-y-auto overscroll-contain rounded-3xl bg-popover p-2 shadow-composer',
                 side === 'above' ? 'bottom-full mb-2' : 'top-full mt-2',
             )}
         >
             {skills.length === 0 ? (
                 <p className="px-3 py-2 text-muted-foreground">
                     {t('You have no skills yet.')}{' '}
-                    <Link href="/skills" className="font-medium text-brand">
+                    <Link
+                        href="/skills"
+                        className="font-medium text-brand pointer-coarse:inline-block pointer-coarse:leading-10"
+                    >
                         {t('Take a ready one')}
                     </Link>
                 </p>
@@ -92,7 +130,7 @@ export function SkillList({ words, onPick, onClose, side, ref }: SkillListProps)
                             role="option"
                             aria-selected={index === current}
                             className={cn(
-                                'flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2',
+                                'flex cursor-pointer items-center gap-3 rounded-2xl px-3 py-2 pointer-coarse:min-h-11',
                                 index === current && 'bg-accent',
                             )}
                             onPointerMove={() => setActive(index)}
@@ -140,8 +178,6 @@ interface SkillFormProps {
 }
 
 export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFormProps) {
-    const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
-
     return (
         <section data-skill className="flex flex-col gap-2.5 pe-1.5" aria-label={skill.title}>
             <header className="flex items-center gap-2">
@@ -153,9 +189,34 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                     <XIcon />
                 </IconButton>
             </header>
-            <div className="grid max-h-[40dvh] gap-2.5 overflow-y-auto p-0.5 sm:grid-cols-2">
-                {skill.fields.map((field, index) => (
-                    <label
+            <div className="max-h-[40dvh] overflow-y-auto p-0.5">
+                <SkillFields fields={skill.fields} filled={filled} onFill={onFill} onAttach={onAttach} autoFocus />
+            </div>
+        </section>
+    );
+}
+
+interface SkillFieldsProps {
+    fields: SkillField[];
+    filled: Filled;
+    onFill: (filled: Filled) => void;
+    onAttach?: () => void;
+    autoFocus?: boolean;
+    /** Takes the place of the button of a file field, where every field keeps its own files. */
+    fileField?: (field: SkillField) => ReactNode;
+}
+
+export function SkillFields({ fields, filled, onFill, onAttach, autoFocus = false, fileField }: SkillFieldsProps) {
+    const fill = (field: SkillField, value: string) => onFill({ ...filled, [field.label]: value });
+
+    return (
+        <div className="grid gap-2.5 sm:grid-cols-2">
+            {fields.map((field, index) => {
+                // A label around the chips of the chosen files would press the first button in it.
+                const Box = field.kind === 'file' && fileField ? 'div' : 'label';
+
+                return (
+                    <Box
                         key={field.label}
                         className={cn('flex flex-col gap-1', field.kind === 'text' && 'sm:col-span-2')}
                     >
@@ -163,10 +224,11 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                             <span className="font-medium">{field.label}</span>
                             {!field.required && <span className="text-muted-foreground">{t('can be skipped')}</span>}
                         </span>
-                        {field.kind === 'file' && (
+                        {field.kind === 'file' && fileField?.(field)}
+                        {field.kind === 'file' && !fileField && (
                             <button
                                 type="button"
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-muted-foreground hover:bg-accent"
                                 onClick={onAttach}
                             >
@@ -176,7 +238,7 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                         )}
                         {field.kind === 'line' && (
                             <Input
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 dir="auto"
                                 value={filled[field.label] ?? ''}
                                 onChange={(event) => fill(field, event.target.value)}
@@ -184,7 +246,7 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                         )}
                         {field.kind === 'text' && (
                             <Textarea
-                                autoFocus={index === 0}
+                                autoFocus={autoFocus && index === 0}
                                 dir="auto"
                                 className="max-h-60 min-h-20"
                                 value={filled[field.label] ?? ''}
@@ -200,9 +262,9 @@ export function SkillForm({ skill, filled, onFill, onAttach, onClose }: SkillFor
                                 onChange={(value) => fill(field, value)}
                             />
                         )}
-                    </label>
-                ))}
-            </div>
-        </section>
+                    </Box>
+                );
+            })}
+        </div>
     );
 }

@@ -49,6 +49,7 @@ pub mod small;
 pub mod stats;
 pub mod takeout;
 pub mod tools;
+pub mod trials;
 pub mod upkeep;
 pub mod videos;
 pub mod voice;

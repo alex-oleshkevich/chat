@@ -72,7 +72,7 @@ export function ShareDialog({ uid, me, onClose }: ShareDialogProps) {
         <Dialog open onOpenChange={(open) => !open && onClose()}>
             <DialogContent
                 className={cn(
-                    'max-h-[92dvh] gap-0 overflow-y-auto p-0',
+                    'max-h-[min(92dvh,var(--tall))] gap-0 overflow-y-auto p-0',
                     owner ? 'sm:max-w-[880px] md:grid-cols-[1fr_380px]' : 'sm:max-w-lg',
                 )}
             >
@@ -290,7 +290,7 @@ function GuestView({ shared, base, onDone, onClose }: PartProps & { onClose: () 
                         </Seen>
                         <Seen yes>{t('Pictures and pages the models made')}</Seen>
                         <Seen yes={link.with_files}>
-                            <label className="flex items-center justify-between gap-3">
+                            <label className="flex flex-1 items-center justify-between gap-3 pointer-coarse:-my-3 pointer-coarse:min-h-11">
                                 {t('Files you attached')}
                                 <Switch
                                     checked={link.with_files}

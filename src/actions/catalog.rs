@@ -47,8 +47,10 @@ impl CatalogModel {
                         .as_ref()
                         .is_some_and(|price| price.input_pico > 0 && price.output_pico > 0)
             }
-            Purpose::Image | Purpose::Video | Purpose::Music | Purpose::Speech => self.unit_nano.is_some(),
-            Purpose::Transcription | Purpose::Embedding => false,
+            Purpose::Image | Purpose::Video | Purpose::Music | Purpose::Speech | Purpose::Transcription => {
+                self.unit_nano.is_some()
+            }
+            Purpose::Embedding => false,
         };
 
         priced
@@ -279,10 +281,10 @@ fn fits(model: &Value, purpose: Purpose) -> bool {
                 && has(&video["supported_frame_images"], "first_frame")
                 && needs.is_none_or(|needs| needs.iter().all(|what| what == "text"))
         }
-        // The others are paid by the length of the sound, which nobody knows beforehand.
-        Purpose::Speech => dollars(&model["pricing"]["completion"]).is_none(),
+        // The others are paid by tokens, and nobody knows beforehand how many there will be.
+        Purpose::Speech | Purpose::Transcription => dollars(&model["pricing"]["completion"]).is_none(),
         Purpose::Music => true,
-        Purpose::Transcription | Purpose::Embedding => false,
+        Purpose::Embedding => false,
     }
 }
 
@@ -333,8 +335,10 @@ fn unit_price(model: &Value, purpose: Purpose) -> Option<i64> {
     let pricing = &model["pricing"];
     let price = match purpose {
         Purpose::Image => dollars(&pricing["image_output"])? * picture_tokens(model["id"].as_str()?),
-        Purpose::Speech => dollars(&pricing["prompt"])? * 1000.0,
-        Purpose::Transcription => dollars(&pricing["prompt"])? * 60.0,
+        Purpose::Speech if dollars(&pricing["completion"]).is_none() => dollars(&pricing["prompt"])? * 1000.0,
+        Purpose::Transcription if dollars(&pricing["completion"]).is_none() => {
+            price_list::minute_of_sound(dollars(&pricing["prompt"])?)
+        }
         Purpose::Video => second_of_video(&model["videos"]["pricing_skus"])?,
         Purpose::Music => request_price(model)?,
         _ => return None,
@@ -712,6 +716,19 @@ mod tests {
         assert_eq!(
             read("transcription", json!({ "prompt": "0.0000611111111111" }), json!(null)),
             (Purpose::Transcription, Some(3_666_667), false)
+        );
+        assert_eq!(
+            read("transcription", json!({ "prompt": "0.36" }), json!(null)).1,
+            Some(6_000_000)
+        );
+        assert_eq!(
+            read(
+                "transcription",
+                json!({ "prompt": "0.0000025", "completion": "0.00001" }),
+                json!(null)
+            )
+            .1,
+            None
         );
         assert_eq!(
             read("audio", json!({ "prompt": "0", "request": "0.1" }), json!(null)),

@@ -13,11 +13,13 @@ interface LaunchQueue {
 }
 
 /** How the site becomes an app here: the browser asks, or the person does it by hand. */
-export type Way = 'ask' | 'iphone' | 'mac';
+export type Way = 'ask' | 'android' | 'iphone' | 'mac';
 
-/** The page is open inside our Android app, which has its own header, menu and list of settings. Android calls such a browser "wv". */
-export const isInsideApp = navigator.userAgent.includes('; wv)');
+export const ANDROID_APP = '/storage/chat.apk';
 
+export const isInsideApp = navigator.userAgent.endsWith(' AresaChat/1.0');
+
+const isAndroidWebView = navigator.userAgent.includes('; wv)');
 const standalone = matchMedia('(display-mode: standalone)');
 const listeners = new Set<() => void>();
 let asking: InstallPrompt | undefined;
@@ -37,6 +39,9 @@ function byHand(): Way | undefined {
 }
 
 function way(): Way | undefined {
+    if (/Android/.test(navigator.userAgent)) {
+        return isInsideApp || isAndroidWebView ? undefined : 'android';
+    }
     if (standalone.matches || ('standalone' in navigator && navigator.standalone === true)) {
         return undefined;
     }
@@ -172,7 +177,7 @@ export function startInstalled() {
     });
     explainLostConnection();
     // Our app cannot erase what the worker saves when a person signs out.
-    if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp) {
+    if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp && !isAndroidWebView) {
         void startWorker().catch(() => undefined);
     }
 }

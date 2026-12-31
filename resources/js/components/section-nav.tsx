@@ -37,47 +37,54 @@ export function Sectioned({ title, sections, actions, children }: SectionedProps
                 <Title>{title}</Title>
                 {actions}
             </Bar>
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:gap-7 md:overflow-hidden">
-                <Select
-                    items={Object.fromEntries(sections.map(({ href, name }) => [href, name]))}
-                    value={path}
-                    onValueChange={(href) => href && href !== path && router.visit(href)}
-                >
-                    <SelectTrigger
-                        aria-label={title}
-                        className="mx-4 mt-1 mb-5 h-11! w-auto shrink-0 font-medium md:hidden"
+            <div className="@container flex min-h-0 flex-1 flex-col">
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto sections:flex-row sections:gap-7 sections:overflow-hidden">
+                    <Select
+                        items={Object.fromEntries(sections.map(({ href, name }) => [href, name]))}
+                        value={path}
+                        onValueChange={(href) => href && href !== path && router.visit(href)}
                     >
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent alignItemWithTrigger={false}>
-                        <SelectGroup>
-                            {sections.map(({ href, icon: Icon, name }) => (
-                                <SelectItem key={href} value={href}>
-                                    <Icon className="text-muted-foreground" />
-                                    {name}
-                                </SelectItem>
-                            ))}
-                        </SelectGroup>
-                    </SelectContent>
-                </Select>
-                <nav aria-label={title} className="hidden w-58 shrink-0 flex-col gap-1 ps-3.5 pb-4 md:flex">
-                    {sections.map(({ href, icon: Icon, name }) => (
-                        <Link
-                            key={href}
-                            href={href}
-                            prefetch
-                            aria-current={path === href ? 'page' : undefined}
-                            className={cn(
-                                'flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 whitespace-nowrap hover:bg-accent pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
-                                path === href && 'bg-accent font-medium',
-                            )}
+                        <SelectTrigger
+                            aria-label={title}
+                            className="mx-4 mt-1 mb-5 h-11! w-auto shrink-0 font-medium sections:hidden"
                         >
-                            <Icon />
-                            {name}
-                        </Link>
-                    ))}
-                </nav>
-                <div className="min-w-0 flex-1 px-4 pb-16 md:-ms-1 md:overflow-y-auto md:ps-1 md:pe-6">{children}</div>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent alignItemWithTrigger={false}>
+                            <SelectGroup>
+                                {sections.map(({ href, icon: Icon, name }) => (
+                                    <SelectItem key={href} value={href}>
+                                        <Icon className="text-muted-foreground" />
+                                        {name}
+                                    </SelectItem>
+                                ))}
+                            </SelectGroup>
+                        </SelectContent>
+                    </Select>
+                    <nav
+                        aria-label={title}
+                        className="-mt-1 -me-1 hidden w-59 shrink-0 flex-col gap-1 overflow-y-auto ps-3.5 pe-1 pt-1 pb-4 sections:flex"
+                    >
+                        {sections.map(({ href, icon: Icon, name }) => (
+                            <Link
+                                key={href}
+                                href={href}
+                                prefetch
+                                aria-current={path === href ? 'page' : undefined}
+                                className={cn(
+                                    'flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 whitespace-nowrap hover:bg-accent pointer-coarse:h-11 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground',
+                                    path === href && 'bg-accent font-medium',
+                                )}
+                            >
+                                <Icon />
+                                {name}
+                            </Link>
+                        ))}
+                    </nav>
+                    <div className="min-w-0 flex-1 px-4 pb-16 sections:-ms-1 sections:overflow-y-auto sections:ps-1 sections:pe-6">
+                        {children}
+                    </div>
+                </div>
             </div>
         </>
     );

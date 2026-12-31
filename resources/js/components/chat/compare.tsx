@@ -36,7 +36,7 @@ export function CompareButton({ count, onOpen, onOff }: CompareButtonProps) {
             <button
                 type="button"
                 aria-label={t('Turn off the comparison')}
-                className="grid h-8 w-8 place-items-center rounded-e-full pointer-coarse:h-11 pointer-coarse:w-9"
+                className="grid h-8 w-8 place-items-center rounded-e-full pointer-coarse:h-11 pointer-coarse:w-10"
                 onClick={onOff}
             >
                 <XIcon className="size-3.5" />

@@ -109,7 +109,7 @@ function PaperCard({ file }: { file: FileCard }) {
                 target="_blank"
                 rel="noreferrer"
                 title={file.name}
-                className="min-w-0 flex-1 truncate font-medium hover:underline"
+                className="min-w-0 flex-1 truncate font-medium hover:underline pointer-coarse:leading-10"
             >
                 {file.name}
             </a>
@@ -150,7 +150,7 @@ export function OrderedVideos({ videos = [] }: Partial<Pick<Message, 'videos'>>)
 export function PictureDialog({ file, onClose }: { file: FileCard; onClose: () => void }) {
     return (
         <Dialog open onOpenChange={(open) => !open && onClose()}>
-            <DialogContent className="flex max-h-[94dvh] w-auto max-w-[min(94vw,1200px)] flex-col gap-3 p-3 sm:max-w-[min(94vw,1200px)]">
+            <DialogContent className="flex max-h-[min(94dvh,var(--tall))] w-auto max-w-(--widest) flex-col gap-3 p-3 sm:max-w-(--widest)">
                 <DialogTitle className="truncate pe-10 text-sm">{file.name}</DialogTitle>
                 <img
                     src={`/files/${file.uid}`}

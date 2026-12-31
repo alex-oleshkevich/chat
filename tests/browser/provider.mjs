@@ -244,7 +244,11 @@ createServer(async (request, response) => {
                 id: 'fake',
                 model: 'fake-small',
                 choices: [
-                    { index: 0, finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(form) } },
+                    {
+                        index: 0,
+                        finish_reason: 'stop',
+                        message: { role: 'assistant', content: form ? JSON.stringify(form) : answerTo(question) },
+                    },
                 ],
                 usage: { prompt_tokens: 200, completion_tokens: 60 },
             }),

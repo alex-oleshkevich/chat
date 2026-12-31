@@ -47,6 +47,7 @@ export function tn(count: number, one: string, many: string, values: Values = {}
 const dollarStyle = { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' } as const;
 let cents: Intl.NumberFormat | undefined;
 let fractions: Intl.NumberFormat | undefined;
+let prices: Intl.NumberFormat | undefined;
 
 export function money(nano: number) {
     const dollars = nano / 1e9;
@@ -58,6 +59,19 @@ export function money(nano: number) {
     cents ??= new Intl.NumberFormat(current, { ...dollarStyle, trailingZeroDisplay: 'stripIfInteger' });
 
     return cents.format(dollars);
+}
+
+/** Prices are compared here, so small ones keep two digits. */
+export function exact(nano: number) {
+    prices ??= new Intl.NumberFormat(current, {
+        ...dollarStyle,
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+        maximumSignificantDigits: 2,
+        roundingPriority: 'morePrecision',
+    });
+
+    return prices.format(nano / 1e9);
 }
 
 export const count = (value: number) => value.toLocaleString(locale());

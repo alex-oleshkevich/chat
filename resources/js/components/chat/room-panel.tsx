@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { t } from '@/lib/i18n';
 import type { Company } from '@/lib/use-chat';
+import { cn } from 'cn';
 
 interface RoomProps {
     company: Company[];
@@ -22,11 +23,14 @@ export function Faces({ company, me, onShare }: RoomProps) {
         <Popover>
             <PopoverTrigger
                 aria-label={t('Who is here')}
-                className="flex h-9 items-center gap-2 rounded-lg px-1.5 hover:bg-accent pointer-coarse:h-11"
+                className="flex h-9 shrink-0 items-center gap-2 rounded-lg px-1.5 hover:bg-accent pointer-coarse:h-11 pointer-coarse:min-w-10"
             >
                 <span className="flex -space-x-1.5 rtl:space-x-reverse">
-                    {company.slice(0, FACES).map((person) => (
-                        <span key={person.id} className="rounded-full ring-2 ring-background">
+                    {company.slice(0, FACES).map((person, index) => (
+                        <span
+                            key={person.id}
+                            className={cn('rounded-full ring-2 ring-background', index > 1 && 'compact:hidden')}
+                        >
                             <Monogram name={person.name} round />
                         </span>
                     ))}

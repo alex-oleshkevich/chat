@@ -1039,6 +1039,9 @@ async fn plan_loop(
         on: false,
         strange: skills::is_strange(desk.chat_id).await?,
         from_chat: Some(desk.chat_id),
+        skill_id: None,
+        filled: Default::default(),
+        files: Default::default(),
     };
     let uid = loops::create(&desk.user, &desk.seat, plan).await?;
 

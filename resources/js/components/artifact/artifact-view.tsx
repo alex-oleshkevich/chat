@@ -76,6 +76,7 @@ interface ArtifactViewProps {
     newest?: number;
     initial?: OpenedArtifact;
     editing?: boolean;
+    hideTitle?: boolean;
     /** The way out. With it the view takes the whole screen, and without it the view is a panel beside the chat. */
     lead?: ReactNode;
     /** The chat stands to the left of the view and shares its rows. */
@@ -114,6 +115,7 @@ export function ArtifactView({
     newest = 0,
     initial,
     editing = false,
+    hideTitle = false,
     lead,
     beside = false,
     busy = false,
@@ -125,6 +127,7 @@ export function ArtifactView({
     ref,
 }: ArtifactViewProps) {
     const whole = lead !== undefined;
+    const Name = whole ? 'h1' : 'h2';
     const base = `/artifacts/${uid}`;
     const [opened, setOpened] = useState(initial);
     const [version, setVersion] = useState<number>();
@@ -352,14 +355,16 @@ export function ArtifactView({
                 )}
             >
                 {lead && <div className="flex shrink-0 items-center gap-1.5 max-md:order-1!">{lead}</div>}
-                <h2
-                    className={cn(
-                        'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
-                        !whole && 'max-md:basis-[calc(100%-6.5rem)]',
-                    )}
-                >
-                    {artifact.title}
-                </h2>
+                {!hideTitle && (
+                    <Name
+                        className={cn(
+                            'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
+                            !whole && 'max-md:basis-[calc(100%-6.5rem)]',
+                        )}
+                    >
+                        {artifact.title}
+                    </Name>
+                )}
                 <div ref={setTools} className="flex items-center gap-1 empty:hidden" />
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
                     {modes.map(({ item, name, Icon }) => (
@@ -369,7 +374,7 @@ export function ArtifactView({
                             aria-label={name}
                             aria-pressed={mode === item}
                             className={cn(
-                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3',
+                                'h-7 rounded-lg px-2.5 text-[13px] text-muted-foreground max-md:h-9 max-md:px-3 pointer-coarse:h-10!',
                                 mode === item && 'bg-card font-medium text-foreground shadow-lift',
                             )}
                             onClick={() =>
@@ -430,7 +435,10 @@ export function ArtifactView({
                         <HistoryIcon />
                         {t('v:number', { number: artifact.number })}
                     </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end" className="max-h-96 w-80 max-w-[calc(100vw-24px)]">
+                    <DropdownMenuContent
+                        align="end"
+                        className="max-h-[min(24rem,var(--available-height))] w-80 max-w-[calc(100vw-24px)]"
+                    >
                         {versions.map((item) => (
                             <DropdownMenuItem key={item.number} onClick={() => unlessUnsaved(() => open(item.number))}>
                                 <span className="w-7 shrink-0 font-medium tabular-nums">
