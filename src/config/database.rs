@@ -7,10 +7,10 @@ fn database(env: &Env) -> Database {
 
     database
         .add_connection(
-            "sqlite",
-            ConnectionConfig::new("sqlite://storage/app/database.sqlite?mode=rwc&journal_mode=wal&synchronous=normal")
-                // Without it the journal keeps the size of the busiest minute, hundreds of megabytes.
-                .initialize("PRAGMA journal_size_limit = 67108864"),
+            "postgres",
+            ConnectionConfig::new("postgres://chat:chat@127.0.0.1:54329/chat")
+                .initialize("SET lock_timeout = '5s'")
+                .initialize("SET idle_in_transaction_session_timeout = '30s'"),
         )
         .apply_env(env);
 

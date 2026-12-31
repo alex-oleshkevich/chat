@@ -11,6 +11,7 @@ use crate::actions::{answers, catalog, charges, loops, meanings, paddle, plans, 
 use crate::http::middleware::{HandleInertiaRequests, content_policy, localize};
 use crate::models::User;
 use crate::routes;
+use crate::support::turn::Turns;
 
 const KEEP_CONNECTIONS: Duration = Duration::from_secs(600);
 
@@ -25,6 +26,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_services(|app| {
             app.instance(PasswordRule::min(10));
+            app.instance(Turns::default());
             // A new connection to a model costs the first word of an answer a noticeable wait.
             app.instance(Client::new().configure_transport(|transport| transport.pool_idle_timeout(KEEP_CONNECTIONS)));
         })

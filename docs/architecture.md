@@ -1,6 +1,6 @@
 # Architecture
 
-One binary serves pages, streams answers and runs upkeep. A second process of the same binary sends email. Everything is stored in one SQLite file.
+One binary serves pages, streams answers and runs upkeep. A second process of the same binary sends email. Everything is stored in one Postgres database.
 
 ```mermaid
 flowchart LR
@@ -9,7 +9,7 @@ flowchart LR
     H --> A[Actions]
     A -- starts --> W[Answer writer]
     W -- request --> P[(Model provider)]
-    W -- text and events --> D[(SQLite)]
+    W -- text and events --> D[(Postgres)]
     A --> D
     D --> E
     W -. wakes .-> E

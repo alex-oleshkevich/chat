@@ -8,7 +8,15 @@ setup:
     npm ci
     test -f .env || cp .env.example .env
     grep -q '^APP_KEY=.' .env || cargo run -- key:generate
+    just db
     cargo run -- migrate
+
+# A Postgres for development and tests on 127.0.0.1:54329, shared by the worktrees of this machine
+db:
+    docker start chat-postgres 2>/dev/null || docker run -d --name chat-postgres --cpus 2 --cpu-shares 256 \
+        -p 127.0.0.1:54329:5432 -e POSTGRES_USER=chat -e POSTGRES_PASSWORD=chat -e POSTGRES_DB=chat \
+        -v chat-postgres:/var/lib/postgresql postgres:18-alpine
+    docker exec chat-postgres sh -c 'until pg_isready -q -h 127.0.0.1 -U chat; do sleep 1; done'
 
 # Install the agent skills pinned in apm.yml into .agents/skills
 install-skills *args:
