@@ -23,8 +23,7 @@ pub struct PlanChoice {
     plan_id: i64,
 }
 
-#[laravel::input]
-#[validate(authenticated)]
+#[laravel::query]
 pub struct Bought {
     plan: Option<i64>,
 }

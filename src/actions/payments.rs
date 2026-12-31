@@ -13,6 +13,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::Value;
 
+use self::ledger::Former;
 use crate::actions::plans::{self, Plan, Subscription};
 use crate::config::payments::Payments;
 use crate::models::User;
@@ -324,7 +325,8 @@ async fn take(gateway: Gateway, news: Vec<News>) -> laravel::Result<()> {
 /// The new plan works already, so a refusal here only means that the clock asks again.
 async fn cancel_former(former: &Former) {
     let cancelled = async {
-        cancel(former.source.parse()?, &former.outer_id).await?;
+        let gateway: Option<Gateway> = former.source.parse().ok();
+        cancel(gateway.or_abort(500)?, &former.outer_id).await?;
         ledger::cancelled(former).await
     };
     if let Err(error) = cancelled.await {
