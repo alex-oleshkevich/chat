@@ -2159,7 +2159,6 @@ impl Writer<'_> {
 
         let text = self.buffer.clone();
         let saved = db::transaction(async |_| {
-            db::query!("SET LOCAL synchronous_commit = off").statement().await?;
             db::query!("UPDATE messages SET content = content || {text} WHERE id = {id}")
                 .update()
                 .await?;
@@ -2187,10 +2186,12 @@ async fn stored_bytes(answer_id: i64) -> laravel::Result<i64> {
     Ok(bytes.unwrap_or(0))
 }
 
-/// A busy lock, a deadlock and a lost connection pass by themselves.
+/// A busy lock, a deadlock and a server that is away pass by themselves.
 fn passes(error: &laravel::Error) -> bool {
     error.downcast_ref::<DatabaseError>().is_some_and(|error| {
+        // A server that restarts refuses connections for a while, and the pool runs dry waiting for it.
         error.is_lost_connection()
+            || matches!(error, DatabaseError::Io(_) | DatabaseError::PoolTimedOut)
             || error
                 .as_server_error()
                 .is_some_and(|server| server.kind == ErrorKind::Deadlock || server.code.as_deref() == Some("55P03"))
@@ -2810,6 +2811,15 @@ async fn bill_cut(cut: &CutAnswer) -> laravel::Result<Option<(&'static str, Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_waits_for_a_database_that_restarts() {
+        let refused = DatabaseError::Io(std::io::ErrorKind::ConnectionRefused.into());
+
+        assert!(passes(&refused.into()));
+        assert!(passes(&DatabaseError::PoolTimedOut.into()));
+        assert!(!passes(&DatabaseError::PoolClosed.into()));
+    }
 
     #[test]
     fn a_key_without_money_is_not_a_wrong_key() {

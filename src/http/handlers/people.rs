@@ -268,6 +268,7 @@ pub async fn update_link(
 
 struct Open {
     chat_id: i64,
+    owner_id: i64,
     uid: String,
     title: String,
     role: String,
@@ -278,7 +279,7 @@ async fn find_open(token: &str) -> laravel::Result<Option<Open>> {
     let since = now_ms() - INVITE_DAYS * DAY_MS;
 
     db::query!(
-        "SELECT i.chat_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
+        "SELECT i.chat_id, c.user_id AS owner_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
          JOIN users u ON u.id = c.user_id
          JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
          WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
@@ -288,6 +289,7 @@ async fn find_open(token: &str) -> laravel::Result<Option<Open>> {
     .map(|row| {
         Ok(Open {
             chat_id: row.try_get("chat_id")?,
+            owner_id: row.try_get("owner_id")?,
             uid: row.try_get("uid")?,
             title: row.try_get("title")?,
             role: row.try_get("role")?,
@@ -315,11 +317,8 @@ pub async fn accept(user: Authenticated<User>, Params(token): Params<String>) ->
     let open = find_open(&token).await?.or_abort(404)?;
     let user_id = user.id;
     // The owner comes to their own chat, and the link stays for the person it was made for.
-    let seat = Seat::of(&user).await?;
-    match chats::find(&user, &seat, &open.uid).await {
-        Ok(chat) if chat.role == "owner" => return Ok(Redirect::to(format!("/c/{}", open.uid))),
-        Err(error) if error.status() != StatusCode::NOT_FOUND => return Err(error),
-        _ => {}
+    if open.owner_id == user_id {
+        return Ok(Redirect::to(format!("/c/{}", open.uid)));
     }
 
     turn::write(async |_| {

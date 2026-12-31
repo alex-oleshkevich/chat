@@ -134,6 +134,12 @@ fn recognize(name: &str, detected: Option<&str>) -> (FileKind, String) {
     }
 }
 
+async fn row_of(uid: &str) -> laravel::Result<Option<i64>> {
+    db::query!("SELECT id FROM files WHERE uid = {uid}")
+        .scalar::<i64>()
+        .await
+}
+
 pub async fn store(
     user: &User,
     seat: &Seat,
@@ -187,6 +193,10 @@ pub async fn store(
     let since = Instant::now();
     let kept = loop {
         let kept = turn::write(async |_| {
+            // A commit whose reply was lost may have kept the row.
+            if let Some(id) = row_of(&uid).await? {
+                return Ok(id);
+            }
             plans::check_space(user_id, size).await?;
 
             db::query!(
@@ -213,7 +223,10 @@ pub async fn store(
     let id = match kept {
         Ok(id) => id,
         Err(error) => {
-            erase_bytes(&uid).await?;
+            // Bytes without a row do no harm, a row without its bytes does.
+            if matches!(row_of(&uid).await, Ok(None)) {
+                erase_bytes(&uid).await?;
+            }
             return Err(error);
         }
     };

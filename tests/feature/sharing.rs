@@ -369,6 +369,29 @@ async fn the_owner_does_not_use_up_their_own_invitation(app: Application) {
     let link = invite(&app, &owner, &base).await;
 
     app.post(&link).acting_as(&owner).await.assert_redirect_to(&base);
+    // Nor with another workspace open, where the chat is not to be found.
+    let mut elsewhere = owner.clone();
+    let other: i64 = db::query!("INSERT INTO workspaces (name, created_at) VALUES ('Other', 0) RETURNING id")
+        .insert_returning_id()
+        .await
+        .unwrap()
+        .unwrap();
+    db::query!(
+        "INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ({other}, {owner.id}, 'owner', 0)"
+    )
+    .insert()
+    .await
+    .unwrap();
+    elsewhere.workspace_id = Some(other);
+    db::query!("UPDATE users SET workspace_id = {other} WHERE id = {owner.id}")
+        .update()
+        .await
+        .unwrap();
+    app.post(&link).acting_as(&elsewhere).await.assert_redirect_to(&base);
+    db::query!("UPDATE users SET workspace_id = NULL WHERE id = {owner.id}")
+        .update()
+        .await
+        .unwrap();
     app.post(&link).acting_as(&guest).await.assert_redirect_to(&base);
     app.get(&base).acting_as(&guest).await.assert_ok();
 }

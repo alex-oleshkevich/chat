@@ -11,6 +11,8 @@ fn database(env: &Env) -> Database {
     } else {
         "SET idle_in_transaction_session_timeout = '30s'"
     };
+    // The site runs on Postgres only, whatever settings of an older time say.
+    database.default = "postgres".to_owned();
     database
         .add_connection(
             "postgres",
