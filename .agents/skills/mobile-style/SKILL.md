@@ -75,7 +75,7 @@ Icons are Lucide, the same ones the website uses for the same thing. Each is a v
 
 - Through `t()` with a phrase the website already has. A new one goes into every file of `lang/`.
 - Every icon button and every field has a `label`.
-- What the app cannot do itself opens as a page of the website with `go()`. Do not explain that on the screen.
+- What the app cannot do itself opens as a page of the website with `go()`. Do not explain that on the screen. The app gives such a page its header and Back, on a tablet too, and the website leaves its own out (`isInsideApp`). Every way out of it goes through `Nav.guard`, so an editor of the website can ask about work that is not saved.
 
 ## Before it is done
 

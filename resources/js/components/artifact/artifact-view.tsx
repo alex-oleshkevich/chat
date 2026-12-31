@@ -76,6 +76,7 @@ interface ArtifactViewProps {
     newest?: number;
     initial?: OpenedArtifact;
     editing?: boolean;
+    hideTitle?: boolean;
     /** The way out. With it the view takes the whole screen, and without it the view is a panel beside the chat. */
     lead?: ReactNode;
     /** The chat stands to the left of the view and shares its rows. */
@@ -114,6 +115,7 @@ export function ArtifactView({
     newest = 0,
     initial,
     editing = false,
+    hideTitle = false,
     lead,
     beside = false,
     busy = false,
@@ -353,14 +355,16 @@ export function ArtifactView({
                 )}
             >
                 {lead && <div className="flex shrink-0 items-center gap-1.5 max-md:order-1!">{lead}</div>}
-                <Name
-                    className={cn(
-                        'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
-                        !whole && 'max-md:basis-[calc(100%-6.5rem)]',
-                    )}
-                >
-                    {artifact.title}
-                </Name>
+                {!hideTitle && (
+                    <Name
+                        className={cn(
+                            'min-w-24 flex-1 truncate ps-1 text-[15px] font-semibold tracking-tight max-md:order-1!',
+                            !whole && 'max-md:basis-[calc(100%-6.5rem)]',
+                        )}
+                    >
+                        {artifact.title}
+                    </Name>
+                )}
                 <div ref={setTools} className="flex items-center gap-1 empty:hidden" />
                 <div role="group" aria-label={t('View')} className="flex rounded-[10px] bg-accent p-0.5">
                     {modes.map(({ item, name, Icon }) => (

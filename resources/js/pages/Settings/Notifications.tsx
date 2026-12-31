@@ -14,7 +14,7 @@ import { Switch } from '@/components/ui/switch';
 import { TIMEZONE } from '@/lib/cadence';
 import { reason, send } from '@/lib/http';
 import { t } from '@/lib/i18n';
-import { useInstall } from '@/lib/installed';
+import { isInsideApp, useInstall } from '@/lib/installed';
 import { canPush, subscribe, subscription, unsubscribe } from '@/lib/push';
 
 interface Wishes {
@@ -128,7 +128,7 @@ export default function Notifications({ wishes, push_key }: { wishes: Wishes; pu
                         />
                     </section>
                 </div>
-                <Device pushKey={push_key} />
+                {!isInsideApp && <Device pushKey={push_key} />}
             </div>
         </Sectioned>
     );

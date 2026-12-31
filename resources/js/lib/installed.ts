@@ -17,8 +17,9 @@ export type Way = 'ask' | 'android' | 'iphone' | 'mac';
 
 export const ANDROID_APP = '/storage/chat.apk';
 
-// The browser inside an Android app calls itself "wv".
-const isInsideApp = navigator.userAgent.includes('; wv)');
+export const isInsideApp = navigator.userAgent.endsWith(' AresaChat/1.0');
+
+const isAndroidWebView = navigator.userAgent.includes('; wv)');
 const standalone = matchMedia('(display-mode: standalone)');
 const listeners = new Set<() => void>();
 let asking: InstallPrompt | undefined;
@@ -39,7 +40,7 @@ function byHand(): Way | undefined {
 
 function way(): Way | undefined {
     if (/Android/.test(navigator.userAgent)) {
-        return isInsideApp ? undefined : 'android';
+        return isInsideApp || isAndroidWebView ? undefined : 'android';
     }
     if (standalone.matches || ('standalone' in navigator && navigator.standalone === true)) {
         return undefined;
@@ -176,7 +177,7 @@ export function startInstalled() {
     });
     explainLostConnection();
     // Our app cannot erase what the worker saves when a person signs out.
-    if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp) {
+    if ('serviceWorker' in navigator && import.meta.env.PROD && !isInsideApp && !isAndroidWebView) {
         void startWorker().catch(() => undefined);
     }
 }

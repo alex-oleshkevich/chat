@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 
 import { IconButton } from '@/components/icon-button';
 import { t } from '@/lib/i18n';
+import { isInsideApp } from '@/lib/installed';
 import { cn } from 'cn';
 
 interface StudioProps {
@@ -26,7 +27,9 @@ export function Studio({ title, lead, tools, actions, rail, panel, dock, childre
             <header className="flex min-h-14 shrink-0 items-center gap-2 border-b px-3 pointer-coarse:overflow-x-auto pointer-coarse:max-sm:gap-1 pointer-coarse:max-sm:px-2 low:min-h-12">
                 <div className="flex min-w-0 flex-1 items-center gap-2 pointer-coarse:min-w-32 pointer-coarse:max-sm:min-w-fit">
                     {lead}
-                    <h1 className="truncate text-[15px] font-semibold tracking-tight max-sm:sr-only">{title}</h1>
+                    {!isInsideApp && (
+                        <h1 className="truncate text-[15px] font-semibold tracking-tight max-sm:sr-only">{title}</h1>
+                    )}
                 </div>
                 <div className="flex items-center gap-1 pointer-coarse:min-w-fit">{tools}</div>
                 <div className="flex flex-1 items-center justify-end gap-2 pointer-coarse:min-w-fit">{actions}</div>

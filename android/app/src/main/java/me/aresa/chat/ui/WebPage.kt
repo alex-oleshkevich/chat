@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,8 +37,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import me.aresa.chat.R
 import me.aresa.chat.data.Api
 import me.aresa.chat.data.Store
@@ -45,10 +49,14 @@ import me.aresa.chat.data.Words.t
 import me.aresa.chat.data.chatOf
 import me.aresa.chat.data.tried
 import java.io.File
+import kotlin.coroutines.resume
 
 /** Opens the site signed in as the person whose token comes with the request. */
 private const val ENTRY = "/enter"
 private const val DOOR = "/login"
+
+/** The site says so when nothing holds the person on its page any more. */
+private const val LEAVE = "app:leave"
 
 private enum class Opening { WAITS, READY, FAILED }
 
@@ -77,10 +85,66 @@ fun WebPage(path: String, title: String) {
         Store.seen(path)
         onStopOrDispose {}
     }
-    BackHandler(isDeep) {
-        if (opening == Opening.FAILED) opening = Opening.WAITS
-        page?.goBack()
+    var onward by remember { mutableStateOf<() -> Unit>(nav::back) }
+    var isAsking by remember { mutableStateOf(false) }
+    var isGone by remember { mutableStateOf(false) }
+    var confirmDeparture by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    // The page stays for a moment while it slides away, and must not stand in the way of the next one.
+    fun go(way: () -> Unit) {
+        if (!isGone) {
+            isGone = true
+            nav.guard = null
+            way()
+        }
     }
+
+    // An editor of the site finds the way out itself, for it asks about work that is not saved.
+    fun depart(isStep: Boolean, way: () -> Unit, otherwise: () -> Unit = { go(way) }) {
+        if (isGone || isAsking || confirmDeparture != null) return
+        val view = page
+        if (view == null || opening != Opening.READY) return otherwise()
+        isAsking = true
+        onward = way
+        scope.launch {
+            val timeout = 1_000L
+            val deadline = System.currentTimeMillis() + timeout
+            val answer =
+                withTimeoutOrNull(timeout) {
+                    suspendCancellableCoroutine<String?> { next ->
+                        // A queued script must not leave the page after the native prompt takes over.
+                        view.evaluateJavascript("Date.now() >= $deadline ? null : (window.leave?.($isStep) ?? false)") { next.resume(it) }
+                    }
+                }
+            isAsking = false
+            if (isGone) return@launch
+            when (answer) {
+                "true" -> Unit
+                "false" -> otherwise()
+                else -> confirmDeparture = otherwise
+            }
+        }
+    }
+    val guard = remember<(() -> Unit) -> Unit>(nav) { { way -> depart(isStep = false, way) } }
+    LifecycleResumeEffect(nav) {
+        isGone = false
+        nav.guard = guard
+        onPauseOrDispose {}
+    }
+    DisposableEffect(nav) {
+        onDispose { if (nav.guard === guard) nav.guard = null }
+    }
+    fun back() {
+        if (isDeep) {
+            depart(isStep = true, nav::back) {
+                if (opening == Opening.FAILED) opening = Opening.WAITS
+                page?.goBack()
+            }
+        } else {
+            depart(isStep = false, nav::back)
+        }
+    }
+    BackHandler(onBack = ::back)
     LaunchedEffect(page, tries) {
         val view = page ?: return@LaunchedEffect
         opening = Opening.WAITS
@@ -93,7 +157,7 @@ fun WebPage(path: String, title: String) {
     }
 
     Column(Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
-        Header(title)
+        Header(title, onBack = ::back)
         Box(Modifier.weight(1f)) {
             AndroidView(
                 { context ->
@@ -102,6 +166,7 @@ fun WebPage(path: String, title: String) {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.mediaPlaybackRequiresUserGesture = false
+                        settings.userAgentString += " AresaChat/1.0"
                         webChromeClient =
                             object : WebChromeClient() {
                                 override fun onShowFileChooser(
@@ -121,6 +186,11 @@ fun WebPage(path: String, title: String) {
                                     if (!request.isForMainFrame || request.url.origin == site) {
                                         return false
                                     }
+                                    if (request.url.toString() == LEAVE) {
+                                        go(onward)
+
+                                        return true
+                                    }
                                     context.follow(request.url.toString())
 
                                     return true
@@ -134,11 +204,11 @@ fun WebPage(path: String, title: String) {
 
                                 override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
                                     val before = view.copyBackForwardList().run { if (currentIndex > 0) getItemAtIndex(currentIndex - 1) else null }
-                                    isDeep = before?.url?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
+                                    isDeep = before?.url?.takeIf { it != url }?.toUri()?.let { it.origin == site && it.path != ENTRY && it.path != DOOR } == true
                                     val here = url.toUri()
                                     if (here.origin != site) return
                                     when (here.path) {
-                                        ACCESS -> nav.go(ACCESS)
+                                        ACCESS -> go { nav.go(ACCESS) }
                                         DOOR -> {
                                             val hasLeft = here.getQueryParameter("left") != null
                                             if (opening == Opening.READY) {
@@ -149,7 +219,9 @@ fun WebPage(path: String, title: String) {
                                                 opening = Opening.FAILED
                                             }
                                         }
-                                        else -> chatOf(url.drop(Api.SITE.length))?.let { nav.chat(it.uid, at = it.message) }
+                                        // A chat asked for as a page stays one, for only the site has its forms.
+                                        path -> {}
+                                        else -> chatOf(url.drop(Api.SITE.length))?.let { go { nav.chat(it.uid, at = it.message) } }
                                     }
                                 }
 
@@ -180,10 +252,18 @@ fun WebPage(path: String, title: String) {
                     } else {
                         Nothing(R.drawable.globe, t("The page did not open.")) {
                             Button(t("Try again"), small = true) { tries += 1 }
-                            if (isWide) Button(t("Back"), kind = Kind.PLAIN, small = true) { nav.back() }
                         }
                     }
                 }
+            }
+        }
+    }
+    confirmDeparture?.let { leavePage ->
+        Sheet(t("Leave without saving?"), { confirmDeparture = null }) {
+            Button(t("Cancel"), kind = Kind.PLAIN) { confirmDeparture = null }
+            Button(t("Leave"), kind = Kind.DANGER) {
+                confirmDeparture = null
+                leavePage()
             }
         }
     }
