@@ -458,7 +458,8 @@ pub async fn ask_for_pages(model: &AiModel, query: &str) -> laravel::Result<(Vec
         "usage": { "include": true },
     });
     let answer = call(model, "/chat/completions", &body, Duration::from_secs(60)).await?;
-    let pages = answer["choices"][0]["message"]["annotations"]
+    let message = &answer["choices"][0]["message"];
+    let pages: Vec<SearchResult> = message["annotations"]
         .as_array()
         .into_iter()
         .flatten()
@@ -472,6 +473,10 @@ pub async fn ask_for_pages(model: &AiModel, query: &str) -> laravel::Result<(Vec
             })
         })
         .collect();
+    let cost = nano(&answer["usage"]);
+    if pages.is_empty() && message["refusal"].is_string() {
+        return Err(refused(model, 502, &message["refusal"], cost));
+    }
 
-    Ok((pages, nano(&answer["usage"])))
+    Ok((pages, cost))
 }

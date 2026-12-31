@@ -220,7 +220,12 @@ async fn found(socket: &mut TcpStream, query: &str) {
     } else {
         vec![page("https://kilns.example/a"), page("https://kilns.example/b")]
     };
-    let answer = json!({ "choices": [{ "message": { "annotations": pages } }], "usage": { "cost": 0.007 } });
+    let message = if query.contains("forbidden") {
+        json!({ "refusal": "I will not look for that" })
+    } else {
+        json!({ "annotations": pages })
+    };
+    let answer = json!({ "choices": [{ "message": message }], "usage": { "cost": 0.007 } });
     answer_json(socket, &answer).await;
 }
 
