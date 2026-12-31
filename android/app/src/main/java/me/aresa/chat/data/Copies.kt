@@ -11,6 +11,15 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
+/** Files another app may show at once. The rest could run something, like an app or a web page, so a person only sends them on. */
+private val READABLE =
+    Regex(
+        "text/(plain|csv|comma-separated-values|markdown|rtf)|application/(pdf|rtf|msword|vnd\\.ms-(excel|powerpoint)|" +
+            "vnd\\.openxmlformats-officedocument\\..+|vnd\\.oasis\\.opendocument\\..+)",
+    )
+
+fun isReadable(mime: String) = READABLE.matches(mime)
+
 data class Picked(val file: File, val name: String, val mime: String)
 
 /** Copies of things of the person on this device. All of them go away when the person leaves. */
@@ -51,6 +60,18 @@ class Copies(private val context: Context) {
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         sending.clipData = android.content.ClipData.newRawUri(null, address)
         context.startActivity(Intent.createChooser(sending, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** Opens a document in another app, or offers to send the file when that is not possible. */
+    suspend fun openFile(uid: String, name: String) {
+        val file = Api.download("/files/$uid?download=true", at(uid, name))
+        val mime = mimeOf(file.name)
+        if (!isReadable(mime)) return share(file)
+        val viewing =
+            Intent(Intent.ACTION_VIEW)
+                .setDataAndType(addressOf(file), mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        tried { context.startActivity(viewing) }.onFailure { share(file) }
     }
 
     suspend fun shareFile(uid: String, name: String) = share(Api.download("/files/$uid?download=true", at(uid, name)))

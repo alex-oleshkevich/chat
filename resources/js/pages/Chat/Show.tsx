@@ -51,7 +51,7 @@ import { send } from '@/lib/http';
 import { t } from '@/lib/i18n';
 import { offered } from '@/lib/models';
 import { forgetOver, report, useFree } from '@/lib/plan';
-import { savePage } from '@/lib/installed';
+import { isInsideApp, savePage } from '@/lib/installed';
 import { useLine } from '@/lib/line';
 import { newId, useChat, type Company } from '@/lib/use-chat';
 import { useWide } from '@/lib/use-wide';
@@ -139,8 +139,8 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
         }
     }
 
-    const go = (query: string) =>
-        router.push({ url: `/c/${chat.uid}${query}`, preserveState: true, preserveScroll: true });
+    const go = (query: string, how: 'push' | 'replace' = 'push') =>
+        router[how]({ url: `/c/${chat.uid}${query}`, preserveState: true, preserveScroll: true });
 
     function enter(uid: string, editing = false) {
         setAside({ type: 'artifact', uid });
@@ -340,7 +340,8 @@ export default function Show({ chat, origin, forks, page, at, share, models, ans
     const leave = () => {
         setAside({ type: 'artifact', uid: studio! });
         setAlone(false);
-        go('');
+        // Behind a new page of the chat the next step back in the app would find the artifact again.
+        go('', isInsideApp ? 'replace' : 'push');
     };
     const cited =
         aside?.type === 'source'

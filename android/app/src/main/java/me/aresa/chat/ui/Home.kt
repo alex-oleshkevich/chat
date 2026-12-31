@@ -227,9 +227,9 @@ fun PageTitle(title: String, end: @Composable RowScope.() -> Unit = {}) {
     }
 }
 
-/** The way back, the name in the middle and what can be done here. */
+/** The way back, the name in the middle and what can be done here. A tablet has the list on the left, so only a page with [onBack] has Back there. */
 @Composable
-fun Header(title: String, detail: String? = null, end: (@Composable () -> Unit)? = null) {
+fun Header(title: String, detail: String? = null, onBack: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
     val nav = LocalNav.current
     val wide = isWide
     Row(
@@ -237,10 +237,10 @@ fun Header(title: String, detail: String? = null, end: (@Composable () -> Unit)?
         Arrangement.spacedBy(8.dp),
         Alignment.CenterVertically,
     ) {
-        if (wide) {
+        if (wide && onBack == null) {
             Box(Modifier.width(4.dp))
         } else {
-            IconButton(R.drawable.chevron_left, t("Back"), raised = true) { nav.back() }
+            IconButton(R.drawable.chevron_left, t("Back"), raised = !wide) { (onBack ?: nav::back)() }
         }
         Column(Modifier.weight(1f), horizontalAlignment = if (wide) Alignment.Start else Alignment.CenterHorizontally) {
             Heading(title, size = Size.BODY, weight = Weight.MEDIUM, lines = 1, align = TextAlign.Center)

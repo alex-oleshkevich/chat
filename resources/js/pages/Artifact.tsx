@@ -7,6 +7,7 @@ import { Back } from '@/components/back';
 import { Button } from '@/components/ui/button';
 import { cameFrom } from '@/lib/came-from';
 import { t } from '@/lib/i18n';
+import { isInsideApp } from '@/lib/installed';
 import { useWide } from '@/lib/use-wide';
 import type { OpenedArtifact } from '@/types';
 
@@ -26,6 +27,7 @@ export default function ArtifactPage({ opened }: { opened: OpenedArtifact }) {
                 uid={artifact.uid}
                 initial={opened}
                 editing={editing}
+                hideTitle={isInsideApp}
                 lead={
                     <>
                         <Back unsaved={unsaved} />
