@@ -231,7 +231,7 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     let mut to_cancel = None;
     if same.is_none() {
         if news.state == State::Ended && row.is_some() {
-            return Ok(None);
+            return as_former(true).keep().await;
         }
         // Nobody pays for two plans: the one that was bought later stays. A gift gives way to any of them.
         if live.is_some_and(|other| other.outer_id.is_some() && other.bought_at > bought_at) {
@@ -249,6 +249,13 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         known.shift_nano + shift(known.inside_nano, plan.inside_nano, (start, end), occurred_at)
     });
     let (source, customer, ends) = (gateway.id(), news.customer.as_deref(), news.ends || former.is_some());
+    // The cancel that was remembered is the newest letter, so the first one does not undo it when it comes again.
+    let occurred_at = former.map_or(occurred_at, |former| former.occurred_at.max(occurred_at));
+    // Whoever left while the payment was on its way does not come back to end it.
+    let closed = db::query!("SELECT computer_closed FROM users WHERE id = {user_id}")
+        .scalar::<bool>()
+        .await?
+        .unwrap_or(false);
     let state = match news.state {
         State::Active => "active",
         State::PastDue => "past_due",
@@ -256,12 +263,12 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     };
     db::query!(
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, ends, outer_id,
-           outer_customer, shift_nano, bought_at, occurred_at, created_at)
+           outer_customer, shift_nano, bought_at, occurred_at, cancel_asked, created_at)
          VALUES ({user_id}, {plan.id}, {source}, {state}, {start}, {end}, {ends}, {outer_id}, {customer}, {shift},
-           {bought_at}, {occurred_at}, {now})
+           {bought_at}, {occurred_at}, {closed}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = excluded.source, state = excluded.state,
            period_start = excluded.period_start, period_end = excluded.period_end, ends = excluded.ends,
-           shift_nano = excluded.shift_nano, cancel_asked = subscriptions.cancel_asked AND subscriptions.outer_id IS NOT DISTINCT FROM excluded.outer_id,
+           shift_nano = excluded.shift_nano, cancel_asked = excluded.cancel_asked,
            outer_id = excluded.outer_id, outer_customer = excluded.outer_customer, bought_at = excluded.bought_at,
            occurred_at = excluded.occurred_at"
     )

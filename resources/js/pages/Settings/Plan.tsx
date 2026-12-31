@@ -203,7 +203,8 @@ export default function PlanPage(props: PlanProps) {
                     : t(
                           'The plan works until :date, then new answers and tasks stop. Chats, files and everything you made stay here.',
                           { date: shortDate(until ?? 0) },
-                      )}
+                      )}{' '}
+                {can && !can.resume && t('This cannot be undone, the plan can only be bought again.')}
             </Confirm>
         </>
     );

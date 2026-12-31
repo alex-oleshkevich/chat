@@ -17,11 +17,13 @@ interface PlansProps {
     paid: boolean;
     /** The payment service moves a paid plan to another one, otherwise it is bought anew. */
     changes: boolean;
+    /** The plan of this person ends for good, so it may be bought again. */
+    again: boolean;
     model: string | null;
     open: boolean;
 }
 
-export default function Plans({ plans, current_id, paid, changes, model, open }: PlansProps) {
+export default function Plans({ plans, current_id, paid, changes, again, model, open }: PlansProps) {
     const { own_keys_open, currency } = usePage().props;
     const [next, setNext] = useState<PlanCard>();
     const current = plans.find((plan) => plan.id === current_id);
@@ -87,7 +89,7 @@ export default function Plans({ plans, current_id, paid, changes, model, open }:
                                         {tn(plan.loops, ':count task on a schedule', ':count tasks on a schedule')}
                                     </Item>
                                 </ul>
-                                {mine ? (
+                                {mine && !again ? (
                                     <p className="flex h-9 items-center text-muted-foreground">{t('Your plan')}</p>
                                 ) : (
                                     <Button
@@ -95,7 +97,7 @@ export default function Plans({ plans, current_id, paid, changes, model, open }:
                                         disabled={!open || !plan.on_sale}
                                         onClick={() => choose(plan)}
                                     >
-                                        {current ? t('Switch') : t('Choose')}
+                                        {mine ? t('Buy again') : current ? t('Switch') : t('Choose')}
                                     </Button>
                                 )}
                             </li>
@@ -135,11 +137,18 @@ export default function Plans({ plans, current_id, paid, changes, model, open }:
             {next && (
                 <Confirm
                     open
-                    title={t('Switch to :plan, :price a month?', {
-                        plan: next.name,
-                        price: price(next.price_cents, currency),
-                    })}
-                    action={t('Switch')}
+                    title={
+                        next.id === current_id
+                            ? t('Buy :plan again, :price a month?', {
+                                  plan: next.name,
+                                  price: price(next.price_cents, currency),
+                              })
+                            : t('Switch to :plan, :price a month?', {
+                                  plan: next.name,
+                                  price: price(next.price_cents, currency),
+                              })
+                    }
+                    action={next.id === current_id ? t('Buy again') : t('Switch')}
                     onConfirm={() => (changes ? router.put('/plan', { plan_id: next.id }) : void pay(next.id))}
                     onClose={() => setNext(undefined)}
                 >

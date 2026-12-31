@@ -105,6 +105,7 @@ async fn a_person_pays_on_the_page_of_bepaid(app: Application) -> laravel::Resul
         data["plan"]["currency"] == "BYN"
             && data["plan"]["plan"] == json!({ "amount": 2000, "interval": 1, "interval_unit": "month" })
             && data["plan"]["test"] == true
+            && data["plan"]["number_payment_attempts"] == 8
             && data["notification_url"].as_str().unwrap().ends_with("/webhooks/bepaid")
             && data["return_url"].as_str().unwrap().ends_with("/plan/done?plan=2")
     });
@@ -337,9 +338,18 @@ async fn a_cancel_that_comes_before_the_payment_is_remembered(app: Application) 
 
     bepaid_says(&app, &canceled).await.assert_ok();
     assert_eq!(plan_of(&user).await, None);
-    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-1, 29))).await;
-    assert_eq!(plan_of(&user).await.as_deref(), Some("Plus"));
-    assert!(plans::standing(user.id).await?.subscription.unwrap().ends);
+    for _ in 0..2 {
+        bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-1, 29))).await;
+        assert_eq!(plan_of(&user).await.as_deref(), Some("Plus"));
+        assert!(plans::standing(user.id).await?.subscription.unwrap().ends);
+    }
+
+    // It cannot be renewed, so the same plan is on sale again.
+    app.get("/plans")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("again", true);
     Ok(())
 }
 
@@ -458,6 +468,23 @@ async fn a_subscription_of_someone_who_left_is_cancelled(app: Application) -> la
         db::query!("SELECT ends FROM subscriptions").scalar::<bool>().await?,
         Some(true)
     );
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn a_payment_that_comes_after_the_person_left_is_not_renewed(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let paid = letter(&user, "sbs_1", 2, "active", (-1, 29));
+    accounts::close(user).await?;
+    bepaid_says(&app, &paid).await.assert_ok();
+
+    let api = client::fake().with(
+        "https://api.bepaid.by/subscriptions/sbs_1/cancel",
+        json!({ "id": "sbs_1", "state": "canceled" }),
+    );
+    payments::end_abandoned().await?;
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sbs_1/cancel"));
     Ok(())
 }
 

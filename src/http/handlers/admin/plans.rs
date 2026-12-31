@@ -164,7 +164,7 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
     turn::write(async |_| {
         for plan in &form.plans {
             let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
-            if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source<>'gift' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
+            if plan.hidden && ((price.is_some() && Gateway::current().lists_prices()) || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source<>'gift' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
                 laravel::abort!(422, "A hidden plan cannot have a Paddle price or paid subscriptions");
             }
             if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {

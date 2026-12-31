@@ -258,7 +258,7 @@ impl Gateway {
     }
 
     /// Whether the service keeps a list of prices, and a plan is sold only with its price there.
-    const fn lists_prices(self) -> bool {
+    pub const fn lists_prices(self) -> bool {
         match self {
             Self::Paddle => true,
             Self::Bepaid => false,
@@ -305,6 +305,11 @@ pub fn moves(subscription: &Subscription) -> bool {
     subscription
         .gateway()
         .is_some_and(|gateway| gateway == Gateway::current() && gateway.abilities().change)
+}
+
+/// Whether it ends for good, and only a new purchase brings the plan back.
+pub fn is_final(subscription: &Subscription) -> bool {
+    subscription.ends && abilities(subscription).is_some_and(|can| !can.resume)
 }
 
 /// What this person may do with this subscription.

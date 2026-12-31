@@ -102,6 +102,11 @@ async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 11)).await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "active", 8)).await;
     assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+
+    // The third one was ended before the letter about its start came.
+    paddle_says(&app, &subscription(&user, "sub_3", "pri_plus", "canceled", 13)).await;
+    paddle_says(&app, &subscription(&user, "sub_3", "pri_plus", "active", 12)).await;
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
 }
 
 #[laravel::test]

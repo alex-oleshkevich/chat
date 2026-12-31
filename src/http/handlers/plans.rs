@@ -119,6 +119,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Response> {
             current_id => standing.plan.as_ref().map(|plan| plan.id),
             paid => subscription.is_some_and(|subscription| subscription.gateway().is_some()),
             changes => subscription.is_some_and(payments::moves),
+            again => subscription.is_some_and(payments::is_final),
             model => AiModel::pick(None).await.ok().map(|model| model.name),
             open => payments::are_open().await?,
         },
@@ -136,9 +137,9 @@ pub async fn checkout(user: Authenticated<User>, input: ValidRequest<PlanChoice>
 /// The payment service tells us about the payment a few seconds after it tells the person.
 pub async fn done(user: Authenticated<User>, Query(bought): Query<Bought>) -> laravel::Result<Page> {
     let standing = plans::standing(user.id).await?;
-    let paid = standing
-        .subscription
-        .is_some_and(|subscription| subscription.gateway().is_some() && subscription.state == "active");
+    let paid = standing.subscription.is_some_and(|subscription| {
+        subscription.gateway().is_some() && subscription.state == "active" && !subscription.ends
+    });
     let plan = standing
         .plan
         .filter(|plan| paid && bought.plan.is_none_or(|id| id == plan.id))

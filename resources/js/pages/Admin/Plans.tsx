@@ -85,8 +85,11 @@ const works = (): Record<Markup['kind'], string> => ({
     computer: t('Computers'),
 });
 
-/** The server counts the same way before it saves a plan. */
+/** The server counts the same way before it saves a plan. Without a rate nobody knows. */
 function left(plan: Plan, share: number, rules: Rules, markup: number, terms: Terms) {
+    if (terms.rate_permille === 0) {
+        return null;
+    }
     const price = (plan.price_cents / 100 / terms.rate_permille) * 1000;
     const fee = (price * terms.fee_permille) / 1000 + terms.fee_cents / 100;
     const received = price / (1 + rules.vat_permille / 1000) - fee;
@@ -253,17 +256,21 @@ export default function Plans({ plans, people, rules, seller, markups, enabled, 
                                             onChange={(value) => change(plan.id, { computer_hours: Math.round(value) })}
                                         />
                                     </TableCell>
-                                    <TableCell className={cn('text-end', half < 0 && 'text-destructive')}>
-                                        {money(half * NANO)}
+                                    <TableCell
+                                        className={cn('text-end', half !== null && half < 0 && 'text-destructive')}
+                                    >
+                                        {half === null ? '–' : money(half * NANO)}
                                     </TableCell>
-                                    <TableCell className={cn('text-end', worst < 0 && 'text-destructive')}>
-                                        {money(worst * NANO)}
+                                    <TableCell
+                                        className={cn('text-end', worst !== null && worst < 0 && 'text-destructive')}
+                                    >
+                                        {worst === null ? '–' : money(worst * NANO)}
                                     </TableCell>
                                     <TableCell>
                                         <Switch
                                             aria-label={t('Hidden')}
                                             checked={plan.hidden}
-                                            disabled={Boolean(plan.paddle_price)}
+                                            disabled={lists_prices && Boolean(plan.paddle_price)}
                                             onCheckedChange={(hidden) => change(plan.id, { hidden })}
                                         />
                                     </TableCell>

@@ -8,13 +8,12 @@ use laravel::{crypt, db, lang};
 use serde_json::{Value, json};
 
 use super::{Checkout, Gateway, Mode, News, Paid, Returned, State, Subscribed, Words, ledger, refused};
-use crate::actions::plans::Plan;
+use crate::actions::plans::{GRACE_MS, Plan};
 use crate::config::bepaid::Bepaid;
 use crate::models::User;
-use crate::support::clock::now_ms;
+use crate::support::clock::{DAY_MS, now_ms};
 
 const API: &str = "https://api.bepaid.by";
-const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 pub const WORDS: Words = Words {
     seller: "bePaid for :company, the seller",
@@ -230,6 +229,8 @@ pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Che
             "language": language,
             "test": Bepaid::current().test,
             "infinite": true,
+            // One a day, so that it goes on trying for as long as the plan works unpaid.
+            "number_payment_attempts": GRACE_MS / DAY_MS + 1,
             "plan": { "amount": plan.price_cents, "interval": 1, "interval_unit": "month" },
         },
     });
