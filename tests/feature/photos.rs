@@ -187,3 +187,26 @@ async fn a_deleted_file_comes_back_only_for_its_owner(app: Application) {
         .assert_no_content();
     app.get(&address).acting_as(&user).await.assert_ok();
 }
+
+#[laravel::test]
+async fn a_picture_with_no_room_to_keep_it_is_not_paid_for(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("painter", "image").await;
+    let photo = photo(&app, &user).await;
+    db::query!("UPDATE platform SET trial_files_bytes = 1000")
+        .update()
+        .await?;
+
+    app.post(format!("/photo/{photo}"))
+        .acting_as(&user)
+        .header("accept", "application/json")
+        .form([("change", "background"), ("words", "a forest")])
+        .await
+        .assert_status(402);
+    assert_eq!(
+        db::query!("SELECT count(*) FROM usage_calls").scalar::<i64>().await?,
+        Some(0)
+    );
+    Ok(())
+}

@@ -20,6 +20,7 @@ use crate::actions::folders::{self, FolderMemory, Place};
 use crate::actions::loops::{self, Plan};
 use crate::actions::meanings::{self, Shelf};
 use crate::actions::media::{self, Picture};
+use crate::actions::plans;
 use crate::actions::researches::Errand;
 use crate::actions::videos::{self, Scene};
 use crate::actions::{chats, code, computers, files, forms, memory, skills, voice, web};
@@ -646,6 +647,7 @@ async fn make_sound(
     text: String,
 ) -> laravel::Result<Value> {
     let desk = &agent.desk;
+    plans::check_space(desk.user.id, media::MADE_BYTES).await?;
     let (sound, mime) = voice::sound(&desk.work("speech"), &text).await?;
     let file = keep_sound(desk, &title, text, sound, mime).await?;
 
