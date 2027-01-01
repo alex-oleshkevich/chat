@@ -178,8 +178,27 @@ async fn an_unpaid_renewal_keeps_the_old_period_until_the_money_comes(app: Appli
     let standing = plans::standing(user.id).await?;
     assert_eq!((standing.since, standing.until), (ms_of(0), Some(ms_of(30))));
 
-    failed["state"] = json!("failed");
-    failed["last_transaction"]["created_at"] = json!(at(1));
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
+async fn a_plan_works_for_the_grace_time_when_bepaid_gives_up(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-32, -2))).await;
+
+    // After an error of the bank the attempts run out within hours.
+    let mut failed = letter(&user, "sbs_1", 2, "error", (-1, -2));
+    failed["last_transaction"]["status"] = json!("error");
+    for _ in 0..2 {
+        bepaid_says(&app, &failed).await.assert_ok();
+        let standing = plans::standing(user.id).await?;
+        assert_eq!((standing.since, standing.until), (ms_of(-32), Some(ms_of(5))));
+        assert!(standing.subscription.unwrap().ends);
+    }
+
+    db::query!("UPDATE subscriptions SET period_end = 1").update().await?;
+    payments::close_finished().await?;
     bepaid_says(&app, &failed).await.assert_ok();
     assert_eq!(plan_of(&user).await, None);
     Ok(())
@@ -485,6 +504,10 @@ async fn a_payment_that_comes_after_the_person_left_is_not_renewed(app: Applicat
     );
     payments::end_abandoned().await?;
     api.assert_sent(|request| request.url().ends_with("/subscriptions/sbs_1/cancel"));
+    assert_eq!(
+        db::query!("SELECT ends FROM subscriptions").scalar::<bool>().await?,
+        Some(true)
+    );
     Ok(())
 }
 
@@ -507,24 +530,31 @@ async fn the_pages_speak_of_bepaid_and_rubles(app: Application) {
 #[laravel::test(app = belarus)]
 async fn an_admin_cannot_save_prices_without_the_rate(app: Application) -> laravel::Result<()> {
     hired(&app, "rita@example.com").await;
-    let save = async |rate: i64| {
+    let save = async |rate: i64, plans: Value| {
         app.put("/admin/plans")
             .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({
-                "plans": [], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5,
+                "plans": plans, "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5,
                 "own_keys_open": false, "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
                 "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": rate, "card_fee_permille": 24,
             }))
             .await
     };
 
-    save(0).await.assert_invalid(&["rate_permille"]);
+    save(0, json!([])).await.assert_invalid(&["rate_permille"]);
     // The seeded plans cost 10 to 100, which is a loss in rubles.
-    save(3000).await.assert_invalid(&["plans"]);
+    save(3000, json!([])).await.assert_invalid(&["plans"]);
     db::query!("UPDATE plans SET price_cents = price_cents * 4")
         .update()
         .await?;
-    save(3000).await.assert_redirect();
+    save(3000, json!([])).await.assert_redirect();
     assert!(payments::are_open().await?);
+
+    // The price in Paddle stays from before the switch, and does not keep a plan from being hidden.
+    let hidden = json!([{
+        "id": 1, "name": "Start", "price_cents": 4000, "inside_nano": 1, "files_bytes": 1, "loops": 1, "computer_hours": 0,
+        "hidden": true, "paddle_price": "pri_start",
+    }]);
+    save(3000, hidden).await.assert_redirect();
     Ok(())
 }

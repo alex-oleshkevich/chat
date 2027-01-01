@@ -114,6 +114,8 @@ pub enum Checkout {
 pub enum State {
     Active,
     PastDue,
+    /// The service does not ask for the money any more, though the plan still works for the grace time.
+    GaveUp,
     Ended,
 }
 

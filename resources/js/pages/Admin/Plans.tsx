@@ -270,7 +270,7 @@ export default function Plans({ plans, people, rules, seller, markups, enabled, 
                                         <Switch
                                             aria-label={t('Hidden')}
                                             checked={plan.hidden}
-                                            disabled={lists_prices && Boolean(plan.paddle_price)}
+                                            disabled={lists_prices && !plan.hidden && Boolean(plan.paddle_price)}
                                             onCheckedChange={(hidden) => change(plan.id, { hidden })}
                                         />
                                     </TableCell>

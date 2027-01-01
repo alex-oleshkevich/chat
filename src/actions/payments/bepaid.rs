@@ -127,7 +127,7 @@ async fn subscribed(letter: &Value) -> laravel::Result<Vec<News>> {
         "failed_attempt" | "rescuing" => (State::PastDue, false),
         // It is not renewed any more, but the paid time is left.
         "canceled" => (State::Active, true),
-        "failed" | "error" => (State::Ended, false),
+        "failed" | "error" => (State::GaveUp, false),
         // The steps on the way to a payment.
         _ => return Ok(Vec::new()),
     };
@@ -229,7 +229,7 @@ pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Che
             "language": language,
             "test": Bepaid::current().test,
             "infinite": true,
-            // One a day, so that it goes on trying for as long as the plan works unpaid.
+            // One a day after a refusal, so that it goes on for as long as the plan works unpaid.
             "number_payment_attempts": GRACE_MS / DAY_MS + 1,
             "plan": { "amount": plan.price_cents, "interval": 1, "interval_unit": "month" },
         },

@@ -171,7 +171,7 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         outer_id: outer_id.to_owned(),
         source: gateway.id().to_owned(),
         replaced,
-        renews: news.state != State::Ended && !news.ends,
+        renews: matches!(news.state, State::Active | State::PastDue) && !news.ends,
         occurred_at,
     };
     let former: Option<Former> = db::query!("SELECT * FROM former_subscriptions WHERE outer_id = {outer_id}")
@@ -216,11 +216,19 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         return Ok(None);
     }
 
+    let gave_up = news.state == State::GaveUp;
+    if gave_up && same.is_none_or(|known| known.state == "ended") {
+        return Ok(None);
+    }
+
     let (start, end) = match (news.period, same) {
         (Some(period), Some(known)) if news.ends && period.1 <= known.period_end => {
             (known.period_start, known.period_end)
         }
         (Some(period), _) => paid_period(news.state, period, now, same.map(|known| known.period_start)),
+        (None, Some(known)) if gave_up && !known.ends => {
+            (known.period_start, known.period_end.saturating_add(plans::GRACE_MS))
+        }
         (None, Some(known)) => (known.period_start, known.period_end),
         (None, None) if news.ends => return as_former(false).keep().await,
         // Nobody has paid for it yet.
@@ -248,7 +256,8 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     let shift = same.filter(|known| known.period_start == start).map_or(0, |known| {
         known.shift_nano + shift(known.inside_nano, plan.inside_nano, (start, end), occurred_at)
     });
-    let (source, customer, ends) = (gateway.id(), news.customer.as_deref(), news.ends || former.is_some());
+    let (source, customer) = (gateway.id(), news.customer.as_deref());
+    let ends = news.ends || gave_up || former.is_some();
     // The cancel that was remembered is the newest letter, so the first one does not undo it when it comes again.
     let occurred_at = former.map_or(occurred_at, |former| former.occurred_at.max(occurred_at));
     // Whoever left while the payment was on its way does not come back to end it.
@@ -257,7 +266,7 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         .await?
         .unwrap_or(false);
     let state = match news.state {
-        State::Active => "active",
+        State::Active | State::GaveUp => "active",
         State::PastDue => "past_due",
         State::Ended => "ended",
     };
