@@ -472,7 +472,7 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
     }
 
     if !shown && !rehearsal && pages_are_the_same(&item).await? {
-        return finish(run_id, "same", "").await;
+        return finish(run_id, "same", "", true).await;
     }
 
     let (filled, attached) = fields_for_run(&user, &seat, &item).await?;
