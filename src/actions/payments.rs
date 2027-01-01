@@ -279,7 +279,7 @@ impl Gateway {
 
     /// Whether this plan can be bought through it.
     pub fn sells(self, plan: &Plan) -> bool {
-        !plan.hidden && (!self.lists_prices() || plan.paddle_price.is_some())
+        !plan.hidden && plan.price_cents > 0 && (!self.lists_prices() || plan.paddle_price.is_some())
     }
 }
 
@@ -367,9 +367,9 @@ fn gateway_of(subscription: &Subscription) -> laravel::Result<(Gateway, &str)> {
 }
 
 pub async fn change(subscription: &Subscription, plan: &Plan) -> laravel::Result<()> {
-    laravel::abort_if(plan.hidden, 404)?;
     laravel::abort_unless(moves(subscription), 409)?;
     let (gateway, id) = gateway_of(subscription)?;
+    laravel::abort_unless(gateway.sells(plan), 404)?;
     let news = match gateway {
         Gateway::Paddle => paddle::change(id, &plans::find(subscription.plan_id).await?, plan).await?,
         Gateway::Bepaid => laravel::abort!(409),

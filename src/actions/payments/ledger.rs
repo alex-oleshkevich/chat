@@ -151,10 +151,6 @@ async fn refuse_hidden(plan: &plans::Plan, outer_id: Option<&str>) -> laravel::R
     Ok(())
 }
 
-async fn plan_of(id: Option<i64>) -> laravel::Result<Option<plans::Plan>> {
-    db::query!("SELECT * FROM plans WHERE id = {id}").select_one_as().await
-}
-
 async fn subscribed(gateway: Gateway, news: Subscribed) -> laravel::Result<Option<Former>> {
     let outer_id = news.id.as_str();
     let Some(user_id) = owner(Some(outer_id)).await?.or(news.user_id) else {
@@ -197,7 +193,7 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     if gave_up && same.is_none_or(|known| known.state == "ended") {
         return Ok(None);
     }
-    let Some(plan) = plan_of(news.plan_id.or(same.map(|known| known.plan_id))).await? else {
+    let Some(plan) = plans::lookup(news.plan_id.or(same.map(|known| known.plan_id))).await? else {
         tracing::warn!(%gateway, outer_id, "a subscription matches no plan");
         return Ok(None);
     };
@@ -210,14 +206,19 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
             || (known.ends && news.state == State::PastDue && known.occurred_at == occurred_at)
     };
     if let Some(known) = same.filter(is_old) {
-        // It may still tell of a month that was paid for just before the end.
-        if known.ends
-            && news.settled
-            && let Some((start, end)) = news.period.filter(|(_, end)| *end > known.period_end)
+        // A later failure or cancellation decides renewal, but cannot take away a paid month.
+        if news.settled
+            && let Some((start, end)) = news.period
         {
+            let end = if known.ends && known.state == "past_due" {
+                end.saturating_add(plans::GRACE_MS)
+            } else {
+                end
+            };
             db::query!(
-                "UPDATE subscriptions SET state = 'active', period_start = {start}, period_end = {end}, shift_nano = 0
-                 WHERE user_id = {user_id}"
+                "UPDATE subscriptions SET state = CASE WHEN state = 'ended' THEN 'active' ELSE state END,
+                   period_start = {start}, period_end = {end}, shift_nano = 0
+                 WHERE user_id = {user_id} AND period_end < {end}"
             )
             .update()
             .await?;
@@ -309,13 +310,14 @@ async fn paid(gateway: Gateway, news: Paid) -> laravel::Result<()> {
         return Ok(());
     };
     // A subscriber keeps a price the plan has since left.
-    let plan = match plan_of(news.plan_id).await? {
+    let plan = match plans::lookup(news.plan_id).await? {
         Some(plan) => Some(plan),
-        None => db::query!(
-            "SELECT p.* FROM plans p JOIN subscriptions s ON s.plan_id = p.id WHERE s.outer_id = {news.subscription}"
-        )
-        .select_one_as()
-        .await?,
+        None => {
+            let id = db::query!("SELECT plan_id FROM subscriptions WHERE outer_id = {news.subscription}")
+                .scalar()
+                .await?;
+            plans::lookup(id).await?
+        }
     };
     if let Some(plan) = &plan {
         refuse_hidden(plan, news.subscription.as_deref()).await?;

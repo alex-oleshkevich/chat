@@ -93,6 +93,13 @@ async fn a_person_pays_on_the_page_of_bepaid(app: Application) -> laravel::Resul
     // Nobody said yet what a ruble is worth.
     pay().await.assert_not_found();
     set_rate().await;
+    // A dollar price and a rate do not set a price in rubles.
+    pay().await.assert_not_found();
+    assert!(plans::cards().await?.is_empty());
+    db::query!("UPDATE plans SET bepaid_cents = 6000 WHERE id = 2")
+        .update()
+        .await?;
+    assert_eq!(plans::cards().await?[0].price_cents, 6000);
     let answer = pay().await;
     answer.assert_ok();
     let answer: Value = serde_json::from_str(&answer.text())?;
@@ -103,7 +110,7 @@ async fn a_person_pays_on_the_page_of_bepaid(app: Application) -> laravel::Resul
     api.assert_sent(|request| {
         let data = request.data();
         data["plan"]["currency"] == "BYN"
-            && data["plan"]["plan"] == json!({ "amount": 2000, "interval": 1, "interval_unit": "month" })
+            && data["plan"]["plan"] == json!({ "amount": 6000, "interval": 1, "interval_unit": "month" })
             && data["plan"]["test"] == true
             && data["plan"]["number_payment_attempts"] == 8
             && data["notification_url"].as_str().unwrap().ends_with("/webhooks/bepaid")
@@ -182,6 +189,29 @@ async fn an_unpaid_renewal_keeps_the_old_period_until_the_money_comes(app: Appli
 }
 
 #[laravel::test(app = belarus)]
+async fn a_late_paid_month_keeps_the_failure_of_the_next_renewal(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    let first = letter(&user, "sbs_1", 2, "active", (-62, -32));
+    let paid = letter(&user, "sbs_1", 2, "active", (-32, -2));
+    let mut failed = letter(&user, "sbs_1", 2, "failed_attempt", (-1, -2));
+    failed["last_transaction"]["status"] = json!("failed");
+
+    for event in [&first, &failed, &paid, &paid, &first] {
+        bepaid_says(&app, event).await.assert_ok();
+    }
+    let standing = plans::standing(user.id).await?;
+    assert_eq!((standing.since, standing.until), (ms_of(-32), Some(ms_of(-2))));
+    let subscription = standing.subscription.unwrap();
+    assert_eq!((subscription.state.as_str(), subscription.ends), ("past_due", false));
+    assert_eq!(
+        db::query!("SELECT count(*) FROM payments").scalar::<i64>().await?,
+        Some(2)
+    );
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
 async fn a_declined_first_payment_gives_nothing(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     set_rate().await;
@@ -200,13 +230,15 @@ async fn a_declined_first_payment_gives_nothing(app: Application) -> laravel::Re
 async fn a_plan_works_for_the_grace_time_when_bepaid_gives_up(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     set_rate().await;
-    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-32, -2))).await;
+    bepaid_says(&app, &letter(&user, "sbs_1", 2, "active", (-62, -32))).await;
+    let paid = letter(&user, "sbs_1", 2, "active", (-32, -2));
 
     // After an error of the bank the attempts run out within hours.
     let mut failed = letter(&user, "sbs_1", 2, "error", (-1, -2));
     failed["last_transaction"]["status"] = json!("error");
     for _ in 0..2 {
         bepaid_says(&app, &failed).await.assert_ok();
+        bepaid_says(&app, &paid).await.assert_ok();
         let standing = plans::standing(user.id).await?;
         assert_eq!((standing.since, standing.until), (ms_of(-32), Some(ms_of(5))));
         let subscription = standing.subscription.unwrap();
@@ -558,31 +590,40 @@ async fn the_pages_speak_of_bepaid_and_rubles(app: Application) {
 #[laravel::test(app = belarus)]
 async fn an_admin_cannot_save_prices_without_the_rate(app: Application) -> laravel::Result<()> {
     hired(&app, "rita@example.com").await;
-    let save = async |rate: i64, plans: Value| {
+    let save = async |currency: &str, rate: i64, plans: Value| {
         app.put("/admin/plans")
             .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({
-                "plans": plans, "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5,
+                "currency": currency, "plans": plans, "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5,
                 "own_keys_open": false, "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
                 "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": rate, "card_fee_permille": 24,
             }))
             .await
     };
 
-    save(0, json!([])).await.assert_invalid(&["rate_permille"]);
-    // The seeded plans cost 10 to 100, which is a loss in rubles.
-    save(3000, json!([])).await.assert_invalid(&["plans"]);
-    db::query!("UPDATE plans SET price_cents = price_cents * 4")
+    save("BYN", 0, json!([])).await.assert_invalid(&["rate_permille"]);
+    save("USD", 3000, json!([])).await.assert_status(409);
+    save("BYN", 3000, json!([])).await.assert_invalid(&["plans"]);
+    db::query!("UPDATE plans SET bepaid_cents = paddle_cents * 4, paddle_price = 'pri_' || lower(name)")
         .update()
         .await?;
-    save(3000, json!([])).await.assert_redirect();
+    save("BYN", 3000, json!([])).await.assert_redirect();
     assert!(payments::are_open().await?);
 
     // The price in Paddle stays from before the switch, and does not keep a plan from being hidden.
     let hidden = json!([{
-        "id": 1, "name": "Start", "price_cents": 4000, "inside_nano": 1, "files_bytes": 1, "loops": 1, "computer_hours": 0,
-        "hidden": true, "paddle_price": "pri_start",
+        "id": 1, "name": "Start", "price_cents": 4200, "inside_nano": 1, "files_bytes": 1, "loops": 1, "computer_hours": 0,
+        "hidden": true, "paddle_price": null,
     }]);
-    save(3000, hidden).await.assert_redirect();
+    save("BYN", 3000, hidden).await.assert_redirect();
+    let plan = plans::find(1).await?;
+    assert_eq!(plan.price_cents, 4200);
+    assert_eq!(plan.paddle_price.as_deref(), Some("pri_start"));
+    assert_eq!(
+        db::query!("SELECT paddle_cents FROM plans WHERE id = 1")
+            .scalar::<i64>()
+            .await?,
+        Some(1000)
+    );
     Ok(())
 }
