@@ -162,6 +162,14 @@ impl Run {
         self.answer_id
     }
 
+    /// Whether another try would begin too late for the run of a task: a second silence would keep it, and all that
+    /// wait behind it, past ten minutes.
+    fn out_of_time(&self) -> bool {
+        let waited = u128::try_from(now_ms() - self.started_at).unwrap_or(0);
+
+        self.desk.unattended && waited > Loops::current().patience.as_millis() / 4
+    }
+
     fn flush_every(&self) -> Duration {
         if self.desk.reads_only {
             FLUSH_BESIDE_EVERY
@@ -503,9 +511,7 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     if run.desk.reads_only || outcome.responded || failure_code(error) == "request_rejected" {
         return Ok(None);
     }
-    // A second silence would keep the run of a task, and all that wait behind it, past ten minutes.
-    let waited = u128::try_from(now_ms() - run.started_at).unwrap_or(0);
-    if run.desk.unattended && waited > Loops::current().patience.as_millis() / 4 {
+    if run.out_of_time() {
         return Ok(None);
     }
     let job = if run.free { Job::Free } else { Job::Chat };
