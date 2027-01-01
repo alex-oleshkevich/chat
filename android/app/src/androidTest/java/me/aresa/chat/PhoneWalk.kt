@@ -247,6 +247,7 @@ class PhoneWalk {
     /** Needs a server that may send notices through Firebase. */
     @Test
     fun notice() {
+        paid()
         open()
         signIn()
 
@@ -917,7 +918,7 @@ class PhoneWalk {
 
     private fun needsStandIn() = assumeTrue("Needs a server with a stand-in of the models", standIn)
 
-    /** Sound and pictures go to paid models, so these tests run only when the owner of the site has said yes. */
+    /** Sound, pictures and long answers cost money, so these tests run only when the owner of the site has said yes. */
     private fun paid() = assumeTrue(InstrumentationRegistry.getArguments().getString("paid") == "yes")
 
     /** Opens a new chat with the cheapest model, or with the named one. The app keeps the choice for the next chats. */
