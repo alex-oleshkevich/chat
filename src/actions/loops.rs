@@ -19,7 +19,7 @@ use crate::actions::skills::{self, Field, FieldKind};
 use crate::actions::web;
 use crate::config::loops::Loops;
 use crate::models::{AiModel, Seat, User};
-use crate::support::clock::{DAY_MS, now_ms};
+use crate::support::clock::now_ms;
 use crate::support::live::Live;
 use crate::support::turn;
 
@@ -30,8 +30,6 @@ const STUCK_MS: i64 = 60 * 1000;
 const MOST_PAGES: usize = 5;
 /// Others wait for their runs while the pages of this one open.
 const LOOK_FOR: Duration = Duration::from_secs(15);
-/// A model looks again after this time even when the pages are the same: a task may also depend on the day.
-const TRUST_PAGES_MS: i64 = 7 * DAY_MS;
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
 pub struct Loop {
@@ -502,13 +500,14 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
     .await
 }
 
-/// True when all the last run learned came from a few pages and none of them has changed, so there is nothing to pay a model
-/// for. Anything unclear is for the model.
+/// True when the last run of today learned everything from a few pages and none of them has changed since, so there is
+/// nothing to pay a model for. The model is told today's date, so its answer may depend on it: a new day always runs.
+/// Anything unclear is for the model.
 async fn pages_are_the_same(item: &Loop) -> laravel::Result<bool> {
     if !item.only_changes || item.skill_id.is_some() {
         return Ok(false);
     }
-    let (id, since) = (item.id, now_ms() - TRUST_PAGES_MS);
+    let (id, since) = (item.id, start_of_today_ms(&item.timezone));
     let last = db::query!(
         "SELECT r.message_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
          WHERE r.loop_id = {id} AND NOT r.rehearsal AND r.status IN ('done', 'same') AND r.message_id IS NOT NULL
@@ -551,6 +550,14 @@ async fn pages_are_the_same(item: &Loop) -> laravel::Result<bool> {
     };
 
     Ok(tokio::time::timeout(LOOK_FOR, look).await.unwrap_or(false))
+}
+
+/// Midnight of the task's day. If the day cannot be known, nothing is trusted.
+fn start_of_today_ms(timezone: &str) -> i64 {
+    laravel::now()
+        .in_tz(timezone)
+        .and_then(|now| now.start_of_day())
+        .map_or(i64::MAX, |day| day.timestamp().as_millisecond())
 }
 
 #[derive(db::FromRow)]
