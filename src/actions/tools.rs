@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use laravel::ai::{self, ToolContext, Tools};
+use laravel::ai::{self, ContentPart, ToolContext, ToolOutput, Tools};
 use laravel::{db, lang};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
@@ -75,7 +75,7 @@ impl Desk {
         }
     }
 
-    pub async fn tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
+    pub async fn tools(&self, sees_images: bool) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         // Pages of strangers are read here, so nothing that knows the person or can act is within reach.
         if self.errand.is_some() {
             let mut tools = ai::tools![web_search, read_page, read_file, keep_finding];
@@ -86,10 +86,10 @@ impl Desk {
             return Ok((tools, Labels::new()));
         }
         if self.reads_only {
-            return self.with_services(self.lookups().await?).await;
+            return self.with_services(self.lookups(sees_images).await?).await;
         }
         let mut tools = self
-            .lookups()
+            .lookups(sees_images)
             .await?
             .with(create_artifact::tool())
             .with(edit_artifact::tool())
@@ -135,8 +135,11 @@ impl Desk {
     }
 
     /// What only finds and reads.
-    async fn lookups(&self) -> laravel::Result<Tools<ChatAgent>> {
+    async fn lookups(&self, sees_images: bool) -> laravel::Result<Tools<ChatAgent>> {
         let mut tools = ai::tools![read_file, read_artifact];
+        if sees_images {
+            tools = tools.with(look_at_picture::tool());
+        }
         if answers::earlier(self.chat_id, self.answer_id).await?.is_some() {
             tools = tools.with(read_earlier::tool());
         }
@@ -158,10 +161,13 @@ impl Desk {
     }
 
     /// Tools that cost the service nothing, for an answer of a free model. A new tool gets here only by hand.
-    pub async fn free_tools(&self) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
+    pub async fn free_tools(&self, sees_images: bool) -> laravel::Result<(Tools<ChatAgent>, Labels)> {
         let mut tools = ai::tools![read_file, create_artifact, read_artifact, edit_artifact, make_pdf]
             .with(cards::tool(self))
             .with(forms::tool());
+        if sees_images {
+            tools = tools.with(look_at_picture::tool());
+        }
         if !self.rehearsal && !self.temporary && self.place().await? != Place::Nowhere {
             tools = tools.with(remember::tool()).with(forget::tool());
         }
@@ -253,12 +259,14 @@ impl Desk {
     /// An address the model made up can carry the secrets of the chat to a stranger, so once strangers had a word here
     /// only addresses that were written somewhere are opened. The chats this one was started from are such places. A file
     /// of its own program is not, and neither are the words of a taken skill that came into a question or a task: from a
-    /// set of them the model could spell.
-    async fn may_open(&self, url: &str) -> laravel::Result<bool> {
+    /// set of them the model could spell. The same goes for what was taken from a link, and for finds in chats with
+    /// such words, where an answer may have repeated them.
+    pub async fn may_open(&self, url: &str) -> laravel::Result<bool> {
         if self.errand.is_none() && !chats::has_strange_words(self.chat_id).await? {
             return Ok(true);
         }
         let (chat_id, url) = (self.chat_id, url.trim().trim_end_matches('/'));
+        let own_chats = format!("{}/c/", laravel::config().app.url.trim_end_matches('/'));
         // The first version of a copy is the stranger's, the later ones are written by the person.
         let of_stranger = db::query!(
             "SELECT EXISTS (SELECT 1 FROM chats c JOIN skills s ON s.workspace_id = c.workspace_id AND s.taken_from IS NOT NULL
@@ -276,13 +284,15 @@ impl Desk {
                SELECT m.chat_id FROM line l JOIN chats c ON c.id = l.id JOIN messages m ON m.id = c.forked_from
              )
              SELECT coalesce(m.prompt, m.content) AS text FROM messages m
-             WHERE m.chat_id IN (SELECT id FROM line) AND m.role = 'user' AND strpos(coalesce(m.prompt, m.content), {url}) > 0 AND NOT ({of_stranger}
+             WHERE m.chat_id IN (SELECT id FROM line) AND m.role = 'user' AND NOT m.taken AND strpos(coalesce(m.prompt, m.content), {url}) > 0 AND NOT ({of_stranger}
                AND (m.from_skill OR m.prompt IS NOT NULL OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id)))
              UNION ALL
              SELECT s.url || ' ' || s.text FROM sources s JOIN messages m ON m.id = s.message_id
-             WHERE m.chat_id IN (SELECT id FROM line) AND (strpos(s.url, {url}) > 0 OR strpos(s.text, {url}) > 0)
+             WHERE m.chat_id IN (SELECT id FROM line) AND NOT m.taken AND (strpos(s.url, {url}) > 0 OR strpos(s.text, {url}) > 0)
+               AND (NOT starts_with(s.url, {own_chats}) OR EXISTS (SELECT 1 FROM messages t JOIN chats o ON o.id = t.chat_id
+                 WHERE t.id = substring(s.url FROM '[?]at=([0-9]{{1,18}})$')::bigint AND NOT o.strange))
              UNION ALL
-             SELECT f.text FROM files f WHERE f.origin = 'upload' AND strpos(f.text, {url}) > 0 AND (f.chat_id IN (SELECT id FROM line)
+             SELECT f.text FROM files f WHERE f.origin = 'upload' AND NOT f.taken AND strpos(f.text, {url}) > 0 AND (f.chat_id IN (SELECT id FROM line)
                OR f.id IN (SELECT mf.file_id FROM messages m JOIN message_files mf ON mf.message_id = m.id
                  WHERE m.chat_id IN (SELECT id FROM line)))"
         )
@@ -592,11 +602,32 @@ async fn read_file(
     Ok(json!({ "name": file.name, "text": text, "continue_from": next }))
 }
 
+/// See a picture that was made in this chat or that you know only by its id. Look when the details matter: words or
+/// numbers drawn on it, a count, a likeness, or when the person says that something is wrong with it.
+#[ai::tool]
+async fn look_at_picture(
+    agent: &ChatAgent,
+    /// The file id of the picture.
+    file: String,
+) -> laravel::Result<ToolOutput> {
+    let file = agent.desk.file(&file).await?;
+    if file.kind != FileKind::Image {
+        laravel::abort!(422, "This is not a picture. Open it with read_file.");
+    }
+    let about = json!({ "name": file.name, "width": file.width, "height": file.height });
+    let mut parts = vec![ContentPart::Text {
+        text: about.to_string(),
+    }];
+    parts.extend(files::pictures(&file).await?.into_iter().map(ContentPart::Attachment));
+
+    Ok(ToolOutput::content(parts))
+}
+
 /// Models look into their own pictures before they use them. That is not a mistake, so they are told how to go on.
 fn without_text(file: &StoredFile, made_by: Option<String>) -> Value {
     let hint = match file.kind {
         FileKind::Image => {
-            "A picture, there is no text in it. Put it into a page as <img src=\"file:ID\"> or give its id to make_image."
+            "A picture, there is no text in it. Put it into a page as <img src=\"file:ID\"> or give its id to make_image. To see it, use look_at_picture if you have this tool."
         }
         _ if !Scans::of(file).shown.is_empty() => {
             "A scan. Its pages came as pictures together with the question. If you do not see them, say so."

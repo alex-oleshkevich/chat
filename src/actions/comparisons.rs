@@ -156,7 +156,7 @@ pub async fn again(
 
 async fn find(chat_id: i64, id: i64) -> laravel::Result<Vec<MessageCard>> {
     let answers: Vec<MessageCard> = db::query!(
-        "SELECT c.*, NULL AS summary FROM message_cards c
+        "SELECT c.*, NULL AS summary, NULL::boolean AS rating FROM message_cards c
          WHERE c.chat_id = {chat_id} AND c.id IN (SELECT max(id) FROM messages WHERE comparison_id = {id} GROUP BY place)
          ORDER BY (c.comparison ->> 'place')::bigint"
     )

@@ -83,7 +83,7 @@ pub async fn index(
     let page = db::transaction(async |_| {
         let chat = chats::find(&user, &seat, &uid).await?;
 
-        chats::page(&chat, query.before, query.until).await
+        chats::page(&user, &chat, query.before, query.until).await
     })
     .await?;
 

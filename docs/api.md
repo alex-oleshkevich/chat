@@ -41,6 +41,8 @@ Errors look like `{ "message": "…" }` in the person's language. `402` means th
 | `DELETE /chats/{uid}/answer` | stops the answer. `?id=` stops one of several |
 | `PUT /chats/{uid}/comparisons/{id}` | the person chose `answer_id`, and the chat goes on with it |
 | `POST /chats/{uid}/comparisons/{id}/differences` | where the answers differ: `answers` with their ids and `rows` of `{ "about", "said": [{ "words", "quote" }], "odd" }`, where `odd` is the number of the answer that stands alone, or 0 |
+| `PUT /chats/{uid}/messages/{id}/rating` | `good` and, for a bad answer, a `reason`: `wrong`, `missed` or `long`. `DELETE` takes it back. The message carries it as `rating` |
+| `PUT /chats/{uid}/messages/{id}/summary` | `text`: the owner corrects what the model knows of the beginning of a long chat |
 | `PUT /chats/{uid}/messages/{id}/steps/{call}` | yes or no to an action that waits |
 | `GET /chats/{uid}/messages/{id}/sources/{number}` | the text of a source |
 | `GET /chats/{uid}/messages/{id}/download?format=` | the answer as a file: `pdf`, `docx` or `md`, with the sources it names at the end |

@@ -85,6 +85,10 @@ if (only?.some((name) => ['touch', 'turned'].includes(name))) {
     needed.push('photo', 'artifact', 'research', 'video', 'sound', 'skill');
 }
 
+if (only?.includes('share')) {
+    needed.push('skill', 'skill-link');
+}
+
 async function step(name, work) {
     if (only && ![...needed, ...only].includes(name)) {
         return;
@@ -1193,6 +1197,9 @@ await step('skill', async () => {
     await shot('skill-answer');
 });
 
+// The other person, signed in.
+let visitor;
+
 await step('skill-link', async () => {
     await page.goto(`${base}/skills`);
     await page.getByRole('link', { name: 'Fair plan' }).click();
@@ -1232,6 +1239,7 @@ await step('skill-link', async () => {
     await shot('skill-taken', mark);
     await mark.getByRole('button', { name: 'Send' }).click();
     await mark.waitForURL(/\/c\//);
+    visitor = await visit.storageState();
     await visit.close();
 
     await page.getByRole('button', { name: 'Close access' }).click();
@@ -1504,9 +1512,46 @@ await step('share', async () => {
     const link = await page.getByRole('textbox', { name: 'Link', exact: true }).inputValue();
     const guest = await (await browser.newContext()).newPage();
     await guest.goto(link);
-    await guest.getByText('Start your own').waitFor();
+    await guest.getByText('Continue this chat').waitFor();
     await check('guest', guest);
+    await guest.getByText('Continue this chat').click();
+    await guest.waitForURL(/\/login/);
+
+    const away = await browser.newContext({ viewport: { width: 390, height: 844 }, storageState: visitor });
+    const mark = await away.newPage();
+    mark.setDefaultTimeout(60_000);
+    mark.on('pageerror', (error) => problems.push(`${mark.url()} ${error.stack}`));
+    await mark.goto(link);
+    await mark.getByRole('button', { name: 'Continue this chat' }).waitFor();
+    await check('guest-phone', mark);
+    await mark.getByRole('button', { name: 'Continue this chat' }).click();
+    await mark.waitForURL(/\/c\//);
+    assert.notEqual(mark.url(), fair);
+    const field = mark.getByRole('textbox', { name: 'Message', exact: true });
+    await field.fill('And from me');
+    await field.press('Enter');
+    await mark.getByText('That is all for “And from me”').waitFor();
+    await check('taken-phone', mark);
+    await mark.setViewportSize({ width: 1440, height: 900 });
+    await check('taken', mark);
+    assert.equal((await mark.request.get(fair)).status(), 404);
+    await away.close();
     await page.keyboard.press('Escape');
+});
+
+await step('rating', async () => {
+    await page.goto(fair);
+    await page.getByRole('button', { name: 'Bad answer' }).last().click();
+    await page.getByRole('menuitem', { name: 'Too long' }).waitFor();
+    await shot('rating');
+    const kept = page.waitForResponse(/\/rating$/);
+    await page.getByRole('menuitem', { name: 'Too long' }).click();
+    assert.equal((await kept).status(), 204);
+    await page.reload();
+    await page.getByRole('button', { name: 'Bad answer', pressed: true }).click();
+    await page.getByRole('button', { name: 'Bad answer', pressed: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Good answer' }).last().click();
+    await page.getByRole('button', { name: 'Good answer', pressed: true }).waitFor();
 });
 
 await step('dark-and-phone', async () => {

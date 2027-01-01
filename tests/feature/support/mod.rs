@@ -232,6 +232,16 @@ async fn stream(socket: &mut TcpStream, delta: &Value, reason: &str) {
     let _ = socket.write_all(b"data: [DONE]\n\n").await;
 }
 
+/// The words of the person after what the app tells about the last answer.
+pub fn without_trace(text: &str) -> &str {
+    [
+        "</done_in_your_last_answer>\n\n",
+        "</pages_behind_your_last_answer>\n\n",
+    ]
+    .iter()
+    .fold(text, |text, end| text.rsplit_once(end).map_or(text, |(_, words)| words))
+}
+
 async fn found(socket: &mut TcpStream, query: &str) {
     let page = |url: &str| json!({ "url_citation": { "url": url, "title": "Kilns", "content": "Text about kilns" } });
     let pages = if query.contains("nothing") {
@@ -329,6 +339,7 @@ async fn serve(mut socket: TcpStream, base: String) {
     let question = content
         .as_str()
         .or_else(|| parts.iter().find_map(|part| part["text"].as_str()))
+        .map(without_trace)
         .unwrap_or_default()
         .to_owned();
 
@@ -369,7 +380,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         };
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
-            "summary": "They compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
+            "summary": "They \0compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
             "rows": [
                 { "about": "Greeting", "said": [{ "words": "To the world", "quote": "hello  **world**" }, { "words": "To nobody", "quote": "Goodbye" }], "odd": 2 },
@@ -521,9 +532,10 @@ async fn serve(mut socket: TcpStream, base: String) {
     {
         let _ = send(&mut socket, &delta(" out loud")).await;
     }
-    if messages[0]["content"]
-        .as_str()
-        .is_some_and(|rules| rules.contains(r#""title":"Borscht""#))
+    if messages
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .any(|text| text.contains(r#""title":"Borscht""#))
     {
         let _ = send(&mut socket, &delta(" knows the soup")).await;
     }

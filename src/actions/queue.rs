@@ -9,6 +9,7 @@ use crate::actions::files;
 use crate::actions::skills;
 use crate::http::handlers::messages;
 use crate::models::{Seat, User};
+use crate::support::clean::without_nul;
 use crate::support::clock::now_ms;
 use crate::support::turn;
 
@@ -94,21 +95,6 @@ pub async fn add(user: &User, seat: &Seat, chat: &Chat, question: Value, paused:
         announce(chat_id).await
     })
     .await
-}
-
-/// Postgres reads no JSON with the character of code 0 in it.
-fn without_nul(value: Value) -> Value {
-    match value {
-        Value::String(text) => Value::String(text.replace('\0', "")),
-        Value::Array(values) => values.into_iter().map(without_nul).collect(),
-        Value::Object(fields) => Value::Object(
-            fields
-                .into_iter()
-                .map(|(key, value)| (key, without_nul(value)))
-                .collect(),
-        ),
-        other => other,
-    }
 }
 
 /// False when the question is not in the line any more: it has gone to the chat or was removed elsewhere.

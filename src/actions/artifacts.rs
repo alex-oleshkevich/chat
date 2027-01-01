@@ -367,7 +367,8 @@ pub async fn undressed(mut html: String, artifact: &Artifact) -> laravel::Result
     brands::take_logo(html, artifact.workspace_id).await
 }
 
-async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>> {
+/// The pictures that stand in this artifact and that its owner may use.
+pub async fn pictured(artifact: &Artifact) -> laravel::Result<Vec<StoredFile>> {
     let id = artifact.id;
     let named: BTreeSet<&str> = artifact
         .content
@@ -388,13 +389,20 @@ async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>>
         )
         .select_one_as()
         .await?;
-        if let Some(file) = file {
-            let (mime, bytes) = files::for_page(&file).await?;
-            found.push((
-                format!("{PICTURE}{uid}"),
-                format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
-            ));
-        }
+        found.extend(file);
+    }
+
+    Ok(found)
+}
+
+async fn pictures(artifact: &Artifact) -> laravel::Result<Vec<(String, String)>> {
+    let mut found = Vec::new();
+    for file in pictured(artifact).await? {
+        let (mime, bytes) = files::for_page(&file).await?;
+        found.push((
+            format!("{PICTURE}{}", file.uid),
+            format!("data:{mime};base64,{}", BASE64_STANDARD.encode(bytes)),
+        ));
     }
 
     Ok(found)

@@ -256,7 +256,7 @@ pub async fn show(
     }
     let (chat, page) = db::transaction(async |_| {
         let chat = chats::find(&user, &seat, &uid).await?;
-        let page = chats::page(&chat, None, at).await?;
+        let page = chats::page(&user, &chat, None, at).await?;
 
         Ok((chat, page))
     })

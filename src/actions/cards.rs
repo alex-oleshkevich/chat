@@ -5,7 +5,7 @@ use std::time::Duration;
 use laravel::ai::{Tool, ToolContext, ToolOutput};
 use laravel::http::client;
 use laravel::prelude::*;
-use laravel::{cache, db, lang};
+use laravel::{cache, lang};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
@@ -17,7 +17,6 @@ use crate::actions::tools::Desk;
 pub const TOOL: &str = "show_card";
 const MOST_CHARS: usize = 24_000;
 const MOST_ITEMS: usize = 60;
-const BRIEF_CHARS: usize = 1_500;
 const AGENT: &str = "Mozilla/5.0 (compatible; ChatReader/1.0)";
 
 pub const ABOUT: &str = "Show a ready card with controls when the answer is one of the things below. The person sees and uses it at once. \
@@ -766,8 +765,16 @@ fn check(card: &Card) -> Result<(), String> {
     }
 }
 
+/// True for a card that brought data from elsewhere, which changes while the pages stay the same.
+pub fn has_news(detail: &Value) -> bool {
+    match serde_json::from_value(detail["card"].clone()) {
+        Ok(Card::Weather { .. } | Card::Rates { .. } | Card::Crypto { .. } | Card::Video { .. }) | Err(_) => true,
+        Ok(_) => false,
+    }
+}
+
 impl Card {
-    /// Brings what the model cannot know. Returns the news it may talk about.
+    /// Brings what the model cannot know. A card added here belongs into `has_news` too. Returns the news it may talk about.
     async fn bring(&mut self) -> laravel::Result<Option<String>> {
         match self {
             Self::Weather {
@@ -1040,38 +1047,6 @@ pub async fn live_samples() -> Vec<Card> {
 /// The cards of one answer as they were saved in its steps.
 pub fn of_steps<'a>(details: impl Iterator<Item = &'a Value>) -> Vec<Value> {
     details.filter_map(|detail| detail.get("card")).cloned().collect()
-}
-
-/// What the person has on the last cards, so they can talk about it.
-pub async fn for_prompt(chat_id: i64) -> laravel::Result<String> {
-    let details = db::query!(
-        "SELECT s.detail FROM message_steps s JOIN messages m ON m.id = s.message_id
-         WHERE m.chat_id = {chat_id} AND s.tool = {TOOL} AND s.status = 'done' ORDER BY m.id DESC, s.seq DESC LIMIT 4"
-    )
-    .select_as::<String>()
-    .await?;
-    let cards: Vec<String> = details
-        .iter()
-        .filter_map(|detail| serde_json::from_str::<Value>(detail).ok())
-        .filter_map(|mut detail| {
-            let card = detail["card"].as_object_mut()?;
-            card.remove("forecast");
-            card.remove("history");
-
-            Some(format!(
-                "- {}",
-                detail["card"].to_string().chars().take(BRIEF_CHARS).collect::<String>()
-            ))
-        })
-        .collect();
-    if cards.is_empty() {
-        return Ok(String::new());
-    }
-
-    Ok(format!(
-        "\n\nThe last cards on the person's screen, the newest first. To change one, show it again:\n{}",
-        cards.join("\n")
-    ))
 }
 
 /// The words of a card for a file, where nothing can be pressed.

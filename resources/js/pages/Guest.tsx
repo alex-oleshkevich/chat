@@ -1,6 +1,7 @@
-import { Head, usePage, usePoll } from '@inertiajs/react';
+import { Head, router, usePage, usePoll } from '@inertiajs/react';
 import { DownloadIcon, EyeOffIcon } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 
 import { ArtifactBody } from '@/components/artifact/body';
 import { CardView, Sound } from '@/components/cards';
@@ -12,7 +13,8 @@ import { ArtifactCards } from '@/components/chat/produced';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Toaster } from '@/components/ui/sonner';
-import { send } from '@/lib/http';
+import { Spinner } from '@/components/ui/spinner';
+import { reason, send } from '@/lib/http';
 import { shortDate, t, tn } from '@/lib/i18n';
 import type { Artifact, ArtifactLink, FileCard, Message } from '@/types';
 
@@ -60,9 +62,11 @@ export default function Guest({ token, chat, messages }: GuestProps) {
                             : t('A copy of a chat from :date', { date: shortDate(chat.updated_at) })}
                     </p>
                 </div>
-                {!user && (
-                    <Button size="sm" nativeButton={false} render={<a href="/register" />}>
-                        {t('Start your own')}
+                {user ? (
+                    <Continue base={base} />
+                ) : (
+                    <Button size="sm" nativeButton={false} render={<a href={`${base}/enter`} />}>
+                        {t('Continue this chat')}
                     </Button>
                 )}
             </header>
@@ -148,6 +152,29 @@ export default function Guest({ token, chat, messages }: GuestProps) {
             )}
             <Toaster />
         </div>
+    );
+}
+
+function Continue({ base }: { base: string }) {
+    const [busy, setBusy] = useState(false);
+    const [client_id] = useState(() => crypto.randomUUID());
+
+    async function take() {
+        setBusy(true);
+        try {
+            const { uid } = await send<{ uid: string }>('POST', base, { client_id });
+            router.visit(`/c/${uid}`);
+        } catch (error) {
+            toast.error(reason(error));
+            setBusy(false);
+        }
+    }
+
+    return (
+        <Button size="sm" disabled={busy} onClick={take}>
+            {busy && <Spinner />}
+            {t('Continue this chat')}
+        </Button>
     );
 }
 

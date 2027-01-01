@@ -4,14 +4,13 @@ use laravel::prelude::*;
 
 use crate::http::guards::ClerkTokens;
 use crate::http::handlers::{
-    admin, answers, app_pages, artifacts, brand, cards, chats, choices, comments, comparisons, computers, connections,
-    consents, differences, elements, exports, files, folders, forks, guests, imports, installed, invitations, legal,
-    library, locales, loops, members, memory, messages, notices, open_skills, people, photos, picks, plans, researches,
-    screens, search, sessions, settings, shared, skill_links, skills, takeout, timezones, videos, voice, webhooks,
-    workspaces,
+    self, admin, app_pages, artifacts, brand, cards, chats, choices, comments, computers, connections, consents,
+    crashes, elements, exports, files, folders, guests, imports, installed, invitations, legal, library, locales,
+    loops, members, memory, notices, open_skills, people, photos, picks, plans, screens, search, sessions, settings,
+    skill_links, skills, takeout, videos, voice, webhooks, workspaces,
 };
-use crate::http::handlers::{attention, drafts, queue};
 use crate::http::middleware::{admins_only, refuse_blocked};
+use crate::routes::shared;
 
 pub fn routes(route: &mut Router) {
     route
@@ -49,9 +48,9 @@ pub fn routes(route: &mut Router) {
     route
         .middleware(Throttle::per_minute(120).bucket("shared"))
         .group(|route| {
-            route.get("/s/{token}", shared::show);
-            route.get("/s/{token}/raw", shared::raw);
-            route.get("/s/{token}/download", shared::download);
+            route.get("/s/{token}", handlers::shared::show);
+            route.get("/s/{token}/raw", handlers::shared::raw);
+            route.get("/s/{token}/download", handlers::shared::download);
             route.get("/t/{token}", guests::show);
             route.get("/t/{token}/files/{uid}", guests::file);
             route.get("/t/{token}/artifacts/{uid}", guests::artifact);
@@ -71,60 +70,27 @@ pub fn routes(route: &mut Router) {
         .middleware(Authenticate)
         .middleware(refuse_blocked)
         .group(|route| {
+            shared::routes(route, "/c");
+
             route.post("/logout", sessions::destroy);
-            route.put("/timezone", timezones::update);
+
+            route
+                .post("/crashes", crashes::store)
+                .middleware(Throttle::per_minute(10).bucket("crashes"));
 
             route.get("/archive", chats::archive);
-            route
-                .get("/search", search::index)
-                .middleware(Throttle::per_minute(240).bucket("search"));
             route
                 .get("/search/meaning", search::meaning)
                 .middleware(Timeout::after(2.minutes()))
                 .middleware(Throttle::per_minute(60).bucket("meaning"));
 
             route
-                .middleware(Throttle::per_minute(60).bucket("answers"))
-                .group(|route| {
-                    route.post("/chats", chats::store);
-                    route.post("/c/{uid}/messages", messages::store);
-                    route.post("/c/{uid}/messages/{id}/answers", answers::store);
-                    route
-                        .post("/c/{uid}/comparisons/{id}/differences", differences::store)
-                        .middleware(Timeout::after(3.minutes()));
-                });
-            route
                 .middleware(Throttle::per_minute(60).bucket("voice"))
                 .middleware(Timeout::after(3.minutes()))
                 .group(|route| {
-                    route
-                        .post("/voice", voice::store)
-                        .middleware(LimitUploads::megabytes(6));
-                    route.post("/c/{uid}/messages/{id}/voice", voice::show);
                     route.post("/settings/voice/sample", voice::sample);
                 });
-            route
-                .get("/research/offer", researches::show)
-                .middleware(Throttle::per_minute(120).bucket("research"));
-            route
-                .post("/research/plan", researches::store)
-                .middleware(Timeout::after(3.minutes()))
-                .middleware(Throttle::per_minute(20).bucket("outlines"));
-            route.post("/c/{uid}/messages/{id}/report", researches::update);
             route.get("/c/{uid}", chats::show);
-            route.patch("/c/{uid}", chats::update);
-            route.delete("/c/{uid}", chats::destroy);
-            route.post("/c/{uid}/restore", chats::restore);
-            route.get("/c/{uid}/events", chats::events);
-            route.get("/c/{uid}/messages", messages::index);
-            route
-                .get("/c/{uid}/search", search::inside)
-                .middleware(Throttle::per_minute(240).bucket("search"));
-            route.put("/c/{uid}/messages/{id}/open", messages::open);
-            route.get("/c/{uid}/messages/{id}/sources/{number}", messages::source);
-            route.delete("/c/{uid}/answer", answers::destroy);
-            route.put("/c/{uid}/comparisons/{id}", comparisons::update);
-            route.put("/c/{uid}/messages/{id}/steps/{call}", screens::decide);
             route.get("/c/{uid}/messages/{id}/screens/{call}", screens::show);
             route.put("/c/{uid}/messages/{id}/screens/{call}", screens::measure);
             route.get("/c/{uid}/messages/{id}/screens/{call}/raw", screens::raw);
@@ -141,23 +107,9 @@ pub fn routes(route: &mut Router) {
             route.delete("/c/{uid}/invites/{id}", people::destroy_invite);
             route.put("/c/{uid}/link", people::update_link);
             route.post("/c/{uid}/typing", people::typing);
-            route.put("/c/{uid}/attention", attention::update);
-
-            route.get("/c/{uid}/queue", queue::index);
-            route
-                .post("/c/{uid}/queue", queue::store)
-                .middleware(Throttle::per_minute(120).bucket("queue"));
-            route.put("/c/{uid}/queue", queue::update);
-            route.delete("/c/{uid}/queue/{client_id}", queue::destroy);
-            route.get("/drafts/{place}", drafts::show);
-            route.get("/drafts/{place}/questions/{client_id}", drafts::question);
-            route
-                .put("/drafts/{place}", drafts::update)
-                .middleware(Throttle::per_minute(240).bucket("drafts"));
 
             route.get("/connections", connections::index);
             route.get("/connections/list", connections::list);
-            route.get("/connections/{uid}/logo", connections::logo);
             route.get("/connect/done", connections::done);
             route
                 .middleware(Throttle::per_minute(20).bucket("connect"))
@@ -174,20 +126,7 @@ pub fn routes(route: &mut Router) {
             route.post("/folders", folders::store);
             route.put("/folders/{id}", folders::update);
             route.delete("/folders/{id}", folders::destroy);
-            route.get("/folders/{id}/memory", folders::memory);
-            route.get("/folders/{id}/files", folders::files);
-            route.put("/folders/{id}/files/{uid}", folders::add_file);
-            route.delete("/folders/{id}/files/{uid}", folders::remove_file);
 
-            route
-                .post("/files", files::store)
-                .middleware(LimitUploads::megabytes(55))
-                // The time counts while the file comes: 50 MB at 1 Mbit a second take seven minutes.
-                .middleware(Timeout::after(10.minutes()))
-                .middleware(Throttle::per_minute(120).bucket("uploads"));
-            route.get("/files/{uid}", files::show);
-            route.patch("/files/{uid}", files::update);
-            route.delete("/files/{uid}", files::destroy);
             route.post("/files/{uid}/restore", files::restore);
 
             route.get("/video/{uid}", videos::show);
@@ -199,23 +138,12 @@ pub fn routes(route: &mut Router) {
                 .middleware(Timeout::after(6.minutes()))
                 .middleware(Throttle::per_minute(20).bucket("photos"));
 
-            route.get("/chats/older", chats::older);
             route.get("/library", library::index);
             route.get("/a/{uid}", artifacts::open);
-            route.get("/artifacts/{uid}", artifacts::show);
-            route.get("/artifacts/{uid}/raw", artifacts::raw);
-            route
-                .get("/artifacts/{uid}/download", artifacts::download)
-                .middleware(Throttle::per_minute(30).bucket("downloads"));
             route
                 .post("/artifacts/{uid}/download", artifacts::download_counted)
                 .middleware(LimitBody::megabytes(5))
                 .middleware(Throttle::per_minute(30).bucket("downloads"));
-            route.patch("/artifacts/{uid}", artifacts::update);
-            route
-                .post("/artifacts/{uid}/versions", artifacts::store)
-                .middleware(LimitBody::megabytes(5));
-            route.delete("/artifacts/{uid}", artifacts::destroy);
             route.post("/artifacts/{uid}/restore", artifacts::restore);
             route
                 .post("/artifacts/{uid}/element", elements::store)
@@ -225,7 +153,6 @@ pub fn routes(route: &mut Router) {
             route.post("/artifacts/{uid}/comments", comments::store);
             route.delete("/artifacts/{uid}/comments/{id}", comments::destroy);
             route.get("/c/{uid}/download", exports::chat);
-            route.get("/c/{uid}/messages/{id}/download", exports::message);
 
             route.get("/loops", loops::index);
             route.get("/loops/new", loops::create);
@@ -233,7 +160,6 @@ pub fn routes(route: &mut Router) {
             route.get("/loops/{uid}", loops::show);
             route.get("/loops/{uid}/edit", loops::edit);
             route.put("/loops/{uid}", loops::update);
-            route.put("/loops/{uid}/state", loops::turn);
             route.delete("/loops/{uid}", loops::destroy);
             route
                 .middleware(Throttle::per_minute(20).bucket("runs"))
@@ -242,11 +168,6 @@ pub fn routes(route: &mut Router) {
                     route.post("/loops/draft", loops::understand);
                     route.post("/loops/{uid}/runs", loops::run);
                     route.post("/c/{uid}/skill", skills::draft);
-                });
-            route
-                .middleware(Throttle::per_minute(10).bucket("forks"))
-                .group(|route| {
-                    route.post("/c/{uid}/messages/{id}/forks", forks::store);
                 });
 
             route.get("/skills", skills::index);
@@ -264,6 +185,11 @@ pub fn routes(route: &mut Router) {
                 .post("/skills/{uid}/people", skill_links::store_person)
                 .middleware(Throttle::per_hour(30).bucket("skill-people"));
             route.delete("/skills/{uid}/people/{id}", skill_links::destroy_person);
+            route.get("/t/{token}/enter", guests::enter);
+            route
+                .post("/t/{token}", guests::store)
+                .middleware(Timeout::after(3.minutes()))
+                .middleware(Throttle::per_minute(10).bucket("take-chat"));
             route.get("/k/{token}/enter", open_skills::enter);
             route
                 .post("/k/{token}", open_skills::store)
@@ -272,8 +198,6 @@ pub fn routes(route: &mut Router) {
             route.get("/notices", notices::index);
             route.put("/notices", notices::read);
             route.put("/notices/{id}", notices::close);
-            route.post("/devices", notices::store_device);
-            route.delete("/devices", notices::destroy_device);
             route
                 .post("/devices/test", notices::try_out)
                 .middleware(Throttle::per_minute(5).bucket("push-test"));

@@ -35,6 +35,7 @@ const ICONS: Record<string, LucideIcon> = {
     read_page: BookOpenIcon,
     read_file: FileSearchIcon,
     read_earlier: FileSearchIcon,
+    look_at_picture: ImageIcon,
     make_image: ImageIcon,
     make_sound: AudioLinesIcon,
     make_music: MusicIcon,

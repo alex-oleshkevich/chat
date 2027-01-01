@@ -120,6 +120,8 @@ pub struct MessageCard {
     pub videos: Vec<VideoLink>,
     /// What the model knows of the chat up to this message, when it no longer reads it whole.
     pub summary: Option<String>,
+    /// What the person who looks thinks of this answer.
+    pub rating: Option<bool>,
     /// How the research for this answer goes.
     #[db(json)]
     pub research: Option<ResearchCard>,
@@ -421,7 +423,7 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
 
 pub async fn message(chat_id: i64, id: i64) -> laravel::Result<MessageCard> {
     db::query!(
-        "SELECT c.*, (SELECT text FROM summaries WHERE message_id = c.id) AS summary FROM message_cards c
+        "SELECT c.*, (SELECT text FROM summaries WHERE message_id = c.id) AS summary, NULL::boolean AS rating FROM message_cards c
          WHERE c.id = {id} AND c.chat_id = {chat_id}"
     )
     .select_one_as()
@@ -436,14 +438,14 @@ pub async fn path(chat_id: i64, from: i64, limit: i64) -> laravel::Result<Vec<Me
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < {limit}
          )
-         SELECT c.*, s.text AS summary FROM path p JOIN message_cards c ON c.id = p.id LEFT JOIN summaries s ON s.message_id = c.id
+         SELECT c.*, s.text AS summary, NULL::boolean AS rating FROM path p JOIN message_cards c ON c.id = p.id LEFT JOIN summaries s ON s.message_id = c.id
          ORDER BY p.depth DESC"
     )
     .select_as()
     .await
 }
 
-pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> laravel::Result<Page> {
+pub async fn page(user: &User, chat: &Chat, before: Option<i64>, until: Option<i64>) -> laravel::Result<Page> {
     let chat_id = chat.id;
     // Text written between these reads would come twice, so the row of the chat is held while they go on.
     let (head_id, seq) = db::query!("SELECT head_id, seq FROM chats WHERE id = {chat_id} FOR SHARE")
@@ -463,7 +465,7 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         });
     };
 
-    let messages = match until {
+    let mut messages = match until {
         Some(until) => {
             let mut all = path(chat_id, start, MAX_PATH).await?;
             let target = all.iter().position(|message| message.id == until).unwrap_or(all.len());
@@ -473,6 +475,7 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         None => path(chat_id, start, PAGE as i64).await?,
     };
     let has_more = messages.first().is_some_and(|first| first.parent_id.is_some());
+    rate(user, &mut messages).await?;
     let beside = beside(&messages).await?;
     let shown = |messages: Vec<MessageCard>| match chat.role == "owner" {
         true => messages,
@@ -485,6 +488,23 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         has_more,
         cursor: seq,
     })
+}
+
+async fn rate(user: &User, messages: &mut [MessageCard]) -> laravel::Result<()> {
+    let ids: Vec<i64> = messages.iter().map(|message| message.id).collect();
+    let (user_id, ids) = (user.id, serde_json::to_string(&ids)?);
+    let ratings: Vec<(i64, bool)> = db::query!(
+        "SELECT message_id, good FROM ratings WHERE user_id = {user_id} AND message_id IN (SELECT value::bigint FROM json_array_elements_text({ids}::json))"
+    )
+    .select_as()
+    .await?;
+    for (id, good) in ratings {
+        if let Some(message) = messages.iter_mut().find(|message| message.id == id) {
+            message.rating = Some(good);
+        }
+    }
+
+    Ok(())
 }
 
 async fn beside(messages: &[MessageCard]) -> laravel::Result<Vec<MessageCard>> {
@@ -500,7 +520,7 @@ async fn beside(messages: &[MessageCard]) -> laravel::Result<Vec<MessageCard>> {
 
     // An answer asked for again stands in the place of the old one.
     db::query!(
-        "SELECT c.*, NULL AS summary FROM message_cards c
+        "SELECT c.*, NULL AS summary, NULL::boolean AS rating FROM message_cards c
          WHERE c.id IN (SELECT max(id) FROM messages
              WHERE comparison_id IN (SELECT value::bigint FROM json_array_elements_text({comparisons}::json))
              GROUP BY comparison_id, place)
@@ -710,6 +730,15 @@ pub async fn has_several_authors(chat_id: i64) -> laravel::Result<bool> {
     )
     .scalar::<bool>()
     .await?;
+
+    Ok(found.unwrap_or(false))
+}
+
+/// It begins with messages from a shared link of another person.
+pub async fn was_taken(chat_id: i64) -> laravel::Result<bool> {
+    let found = db::query!("SELECT EXISTS (SELECT 1 FROM messages WHERE chat_id = {chat_id} AND taken)")
+        .scalar::<bool>()
+        .await?;
 
     Ok(found.unwrap_or(false))
 }

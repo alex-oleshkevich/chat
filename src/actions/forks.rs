@@ -147,7 +147,8 @@ pub async fn pass_on(before: i64) -> laravel::Result<()> {
     Ok(())
 }
 
-async fn known(user: &User, client_id: &str) -> laravel::Result<Option<String>> {
+/// The chat that was made by the same press before.
+pub async fn known(user: &User, client_id: &str) -> laravel::Result<Option<String>> {
     let user_id = user.id;
     // A fork that was thrown away is not what the person asks for now.
     db::query!(
@@ -225,11 +226,11 @@ async fn copy_messages(user: &User, chat: &Chat, path: &[i64], fork_id: i64) -> 
     for old in path {
         let new = db::query!(
             "INSERT INTO messages (chat_id, user_id, parent_id, copied_from, role, content, prompt, status, error_code, model_id, model_name,
-               stands_in_for, depth, form, pointed, from_skill, created_at, finished_at)
+               stands_in_for, depth, form, pointed, from_skill, taken, created_at, finished_at)
              SELECT {fork_id}, m.user_id, {parent}, coalesce(m.copied_from, m.id), m.role, m.content,
                CASE WHEN m.user_id = {user_id} THEN m.prompt END, m.status, m.error_code, m.model_id, m.model_name, m.stands_in_for, m.depth,
                m.form, m.pointed, m.from_skill OR m.prompt IS NOT NULL OR EXISTS (SELECT 1 FROM message_skills k WHERE k.message_id = m.id),
-               m.created_at, m.finished_at
+               m.taken, m.created_at, m.finished_at
              FROM messages m WHERE m.id = {old} RETURNING id"
         )
         .insert_returning_id()

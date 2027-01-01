@@ -53,6 +53,10 @@ Two or three models can answer one question at once. Their answers are siblings 
 
 When what the model reads grows over about 48,000 tokens, the small model sums up its beginning after the answer. `summaries` holds the text under the last message it covers, so another branch has its own. The person still sees every message and a line with the summary; the model gets the summary, the last messages, and a tool to read the exact old words. What does not fit the window of the model is left out with a note to it.
 
+The model also learns what stood behind its earlier answers. `actions/traces.rs` adds a note before the next question: the steps with short results, the ids of what was made and the pages behind the answer. Such a note is the same at every later question, because providers read a history that did not change from their cache for a tenth of the price. So nothing that changes with time, like a clock or a setting, may stand in the history.
+
+The owner can correct the summary (`handlers/summaries.rs`).
+
 ## Load
 
 One process writes one SQLite file. Measured on 2026-12-27 on a busy desktop with the fake provider (a word every 6 ms): 40 long answers at once all finished, the first word came after 2.7 s in the middle case and 5 s at worst, against 0.8 s for one answer alone. The next step up is a larger `FLUSH_EVERY`, because every piece of text is a transaction.
@@ -90,6 +94,15 @@ Reading a PDF or an office file, drawing its scanned pages, making a PDF and wri
 
 Every chat is looked up through the signed-in person and their current workspace; a foreign chat is 404, not 403. Customers sign in through Clerk: the browser gets a short token there, `POST /login` checks its signature and opens our own session. A webhook ends that session when Clerk ends its one. The phone app opens pages of the site through `GET /enter?to=/path` with its own Clerk token, which opens the same kind of session. Admins live in another table with their own password, session and pages under `/admin`; customer pages carry no prices and do not mention it.
 
+A guest at `/t/{token}` can go on with the chat in a copy of their own. `actions/guests.rs` builds the page of a guest and the copy from the same `Shown`, so the copy cannot hold more than the page showed: no hidden files, steps, prompts, summaries or notes. A new field of a message stays inside until somebody puts it into `Shown`.
+
+- The files of the copy are new files of the guest, paid from their space. An id of the owner would open the file of the owner. The owner cannot open the copy, and closing the link does not take it away.
+- The words in it are of another person. The chat is `strange`, its messages and files are `taken`: they do not feed the memory or the search by meaning, and an address written in them does not count as one the person gave (`Desk::may_open`). A chat started from the copy keeps all this.
+
+## What went wrong
+
+`ratings` holds whether an answer was good, one mark per person and answer. `crashes` holds pages that broke in a browser: the page, the kind of the error without its message, the place in our code, and never the person or the chat. The first page of the admin area shows both.
+
 ## The border of a folder
 
 What a model learns in a folder stays there. `actions/folders.rs` holds the rules, and `docs/research/08-folder-memory.md` the reasons.
@@ -101,6 +114,8 @@ What a model learns in a folder stays there. `actions/folders.rs` holds the rule
 - A task ordered in a folder works in that folder. A guest of a shared chat neither sees the memory of its folder nor carries anything into their own.
 
 A new tool that reads something of the person has to ask the same question: from which side of the border does it look?
+
+`search_folder` finds by meaning and by the very words, because a number of a bill or a surname has no meaning. The words are looked for only in the files that have already passed the border.
 
 ## Editors
 
@@ -125,6 +140,7 @@ A person hears that an answer is ready when they waited for half a minute or lon
 - A run started by hand is shown at once and always brings the whole result: only a hidden one is told the previous result and may answer `NOTHING_NEW`. Starting a task that already works by schedule leads to that run.
 - The first question of such a chat holds only the title of the task, and pages show the time and the way to the task there. Its words are in `messages.prompt`, which only models read, so search, exports, guests and links never show them.
 - What a task may cost in a month counts only the answers of its runs, not what the person asked under them.
+- With "only if something changed", a run whose last result came only from pages reads these pages first (`pages_are_the_same`). When none has changed, it ends without asking a model.
 
 ## Installed app
 

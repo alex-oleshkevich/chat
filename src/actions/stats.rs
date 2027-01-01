@@ -2,7 +2,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::budgets::{self, month_start_ms};
-use crate::actions::voice;
+use crate::actions::{crashes, voice};
 use crate::support::clock::{DAY_MS, now_ms};
 
 const LITTLE_NANO: i64 = 2_000_000_000;
@@ -47,6 +47,16 @@ pub struct Trouble {
     pub problem: String,
 }
 
+#[derive(Serialize, db::FromRow)]
+pub struct Opinion {
+    pub name: String,
+    pub good: i64,
+    pub bad: i64,
+    pub wrong: i64,
+    pub missed: i64,
+    pub long: i64,
+}
+
 /// What the resellers counted beside what we wrote down for the same time.
 #[derive(Serialize, db::FromRow)]
 pub struct Count {
@@ -62,6 +72,7 @@ pub struct Overview {
     pub people: Vec<Share>,
     pub models: Vec<Share>,
     pub kinds: Vec<Share>,
+    pub opinions: Vec<Opinion>,
     pub troubles: Vec<Trouble>,
     pub balance_nano: Option<i64>,
     pub counts: Option<Count>,
@@ -120,6 +131,15 @@ pub async fn overview() -> laravel::Result<Overview> {
     )
     .select_as()
     .await?;
+    let opinions = db::query!(
+        "SELECT coalesce(m.model_name, '') AS name, count(*) FILTER (WHERE r.good) AS good, count(*) FILTER (WHERE NOT r.good) AS bad,
+           count(*) FILTER (WHERE r.reason = 'wrong') AS wrong, count(*) FILTER (WHERE r.reason = 'missed') AS missed,
+           count(*) FILTER (WHERE r.reason = 'long') AS long
+         FROM ratings r JOIN messages m ON m.id = r.message_id WHERE r.created_at >= {month}
+         GROUP BY 1 ORDER BY count(*) DESC LIMIT 8"
+    )
+    .select_as()
+    .await?;
     let mut troubles: Vec<Trouble> = db::query!(
         "SELECT name, problem FROM providers WHERE deleted_at IS NULL AND problem IS NOT NULL
          UNION ALL SELECT name, 'poor' FROM providers WHERE deleted_at IS NULL AND balance_nano < {LITTLE_NANO}
@@ -152,6 +172,18 @@ pub async fn overview() -> laravel::Result<Overview> {
             )
             .to_string(),
             ..trouble
+        }
+    }));
+    troubles.extend(crashes::fresh().await?.into_iter().map(|crash| {
+        let day = laravel::time::Timestamp::from_millisecond(crash.last_at)
+            .map(|at| at.strftime("%d.%m").to_string())
+            .unwrap_or_default();
+        let place = Some(crash.place).filter(|place| !place.is_empty());
+        let words = [Some(crash.error), place].into_iter().flatten().collect::<Vec<_>>();
+
+        Trouble {
+            name: lang::get!("The page :page breaks", page = crash.page).to_string(),
+            problem: format!("{} · {}× · {day}", words.join(" · "), crash.times),
         }
     }));
     if budgets::day_is_short().await? {
@@ -187,6 +219,7 @@ pub async fn overview() -> laravel::Result<Overview> {
         people,
         models,
         kinds,
+        opinions,
         troubles,
         balance_nano,
         counts,

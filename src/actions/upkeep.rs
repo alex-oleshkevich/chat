@@ -5,6 +5,7 @@ use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::turn;
 
 const JOURNAL_MS: i64 = 10 * 60 * 1000;
+const CUT_OFF_MS: i64 = 60 * 60 * 1000;
 
 pub async fn prune_journal() -> laravel::Result<()> {
     let before = now_ms() - JOURNAL_MS;
@@ -21,13 +22,18 @@ pub async fn prune_journal() -> laravel::Result<()> {
 
 pub async fn empty_trash() -> laravel::Result<()> {
     let before = now_ms() - 30 * DAY_MS;
+    let cut_off = now_ms() - CUT_OFF_MS;
 
-    let gone: Vec<String> = db::query!("SELECT uid FROM files WHERE deleted_at < {before}")
-        .select()
-        .await?
-        .iter()
-        .map(|row| row.try_get("uid"))
-        .collect::<Result<_, _>>()?;
+    // Files of a shared chat whose copying was cut off belong to no chat and would only take the room of the person.
+    let gone: Vec<String> = db::query!(
+        "SELECT uid FROM files f WHERE deleted_at < {before} OR (taken AND deleted_at < {cut_off} AND chat_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM message_files t WHERE t.file_id = f.id))"
+    )
+    .select()
+    .await?
+    .iter()
+    .map(|row| row.try_get("uid"))
+    .collect::<Result<_, _>>()?;
     for uid in gone {
         files::erase(&uid).await?;
     }

@@ -27,7 +27,9 @@ import { Answers, DrawnForm } from '@/components/chat/drawn-form';
 import { ForkButton, Forks } from '@/components/chat/fork';
 import { Markdown } from '@/components/chat/markdown';
 import { ArtifactCards, MadeFiles, OrderedVideos, Pictures } from '@/components/chat/produced';
+import { Rating } from '@/components/chat/rating';
 import { Steps } from '@/components/chat/steps';
+import { Summary } from '@/components/chat/summary';
 import { ReadAloudButton, SpeechBar } from '@/components/chat/voice';
 import { Monogram } from '@/components/sidebar';
 import { IconButton } from '@/components/icon-button';
@@ -78,6 +80,8 @@ export interface MessageViewProps {
     reader?: boolean;
     /** One of several answers that stand side by side, with its name above it. */
     beside?: boolean;
+    /** The model reads the summary under this answer, and this person may correct it. */
+    keepsSummary?: boolean;
     /** The task that made this chat. */
     task?: string | null;
 }
@@ -242,6 +246,7 @@ export function Answer(props: MessageViewProps) {
         sent,
         reader,
         beside,
+        keepsSummary,
     } = props;
     const base = `/c/${chatUid}/messages/${message.id}`;
     const growing = message.status === 'streaming';
@@ -341,11 +346,14 @@ export function Answer(props: MessageViewProps) {
                             {tn(message.sources.length, ':count source', ':count sources')}
                         </button>
                     )}
-                    <div className="ms-auto flex items-center text-muted-foreground">
+                    <div className="ms-auto flex flex-wrap items-center justify-end text-muted-foreground">
                         {!beside && <Versions message={message} busy={busy} onOpen={onOpenVersion} />}
                         {message.content !== '' && <CopyButton onCopy={() => copyAnswer(message, base)} />}
                         {!beside && message.content !== '' && <ReadAloudButton url={`${base}/voice`} />}
                         {!beside && message.content !== '' && <SaveMenu base={`${base}/download`} />}
+                        {!reader && !beside && message.content !== '' && (
+                            <Rating url={`${base}/rating`} first={message.rating} />
+                        )}
                         {!beside && onFork && <ForkButton onFork={() => onFork(message.id)} />}
                         {!reader && !beside && (
                             <Menu.Trigger
@@ -365,15 +373,7 @@ export function Answer(props: MessageViewProps) {
             {!growing && <SpeechBar url={`${base}/voice`} />}
             {!beside && forks && <Forks forks={forks} />}
             {message.summary && (
-                <details className="group/summary mt-3 border-t pt-1 text-[13px] text-muted-foreground">
-                    <summary className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 hover:text-foreground pointer-coarse:min-h-11">
-                        <ChevronRightIcon className="size-3.5 shrink-0 transition-transform group-open/summary:rotate-90" />
-                        {t('This chat is long, so the model goes on with a summary of what is above')}
-                    </summary>
-                    <div className="ps-5 pb-2">
-                        <Markdown text={message.summary} growing={false} />
-                    </div>
-                </details>
+                <Summary text={message.summary} url={`${base}/summary`} editable={keepsSummary} busy={busy} />
             )}
         </div>
     );
