@@ -260,7 +260,7 @@ async fn the_provider_is_told_how_long_the_answer_may_be(app: Application) -> la
         "limit null Hello world after 1 turns"
     );
 
-    db::query!("UPDATE ai_models SET max_output_tokens = 1000, uses_tools = 0 WHERE id = {model_id}")
+    db::query!("UPDATE ai_models SET max_output_tokens = 1000, uses_tools = false WHERE id = {model_id}")
         .update()
         .await?;
     let uid = start_chat(&app, &user, "limit of a small model").await;
@@ -659,26 +659,6 @@ async fn wait_for_text(uid: &str) {
 }
 
 #[laravel::test]
-async fn the_last_seven_copies_of_the_database_stay(_app: Application) -> laravel::Result<()> {
-    let folder = std::env::temp_dir().join(format!("copies-{}", laravel::str::random(8)));
-    std::fs::create_dir(&folder)?;
-    for day in 1..=9 {
-        std::fs::write(folder.join(format!("2026-12-0{day}.sqlite")), "")?;
-    }
-
-    upkeep::keep_last(&folder).await?;
-    let mut kept: Vec<_> = std::fs::read_dir(&folder)?
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    std::fs::remove_dir_all(&folder)?;
-    kept.sort();
-
-    assert_eq!(kept.len(), 7);
-    assert_eq!(kept[0], "2026-12-03.sqlite");
-    Ok(())
-}
-
-#[laravel::test]
 async fn the_beginning_of_a_long_chat_becomes_a_summary(app: Application) {
     let user = person("ann@example.com").await;
     let model = connect_model().await;
@@ -897,7 +877,7 @@ async fn a_temporary_chat_goes_away_with_everything_but_its_bill(app: Applicatio
     let day_ago = now_ms() - 24 * 60 * 60 * 1000 - 1;
     db::query!(
         "INSERT INTO speeches (uid, message_id, part, model_id, voice, mime, created_at)
-         SELECT c.uid, c.head_id, 0, 1, 'alloy', 'audio/mpeg', {day_ago} FROM chats c"
+         SELECT c.uid, c.head_id, 0, 1, 'alloy', 'audio/mpeg', {day_ago} FROM chats c ORDER BY c.id"
     )
     .insert()
     .await?;
@@ -1031,4 +1011,31 @@ async fn a_new_chat_offers_ready_skills_to_a_newcomer(app: Application) {
         .component("Chat/New")
         .has_count("own", 0)
         .has_count("ready", 4);
+}
+
+#[laravel::test]
+async fn the_stream_of_an_erased_chat_gives_nothing_of_the_next_one(app: Application) -> laravel::Result<()> {
+    let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_temporary(&app, &ann, "Passing thought").await;
+    settled(&app, &ann, &uid).await;
+
+    let stream = async { app.get(format!("/c/{uid}/events")).acting_as(&ann).await };
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        app.delete(format!("/c/{uid}")).acting_as(&ann).await.assert_status(204);
+        upkeep::forget_temporary().await.unwrap();
+        let next = start_chat(&app, &bob, "The words of Bob").await;
+        settled(&app, &bob, &next).await;
+    };
+    let (seen, ()) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(stream, meanwhile)
+    })
+    .await
+    .expect("the stream of an erased chat goes on");
+
+    let seen = seen.text();
+    assert!(seen.contains("event: gone"), "{seen}");
+    assert!(!seen.contains("words of Bob"), "{seen}");
+    Ok(())
 }

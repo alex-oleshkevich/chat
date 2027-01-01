@@ -1,8 +1,10 @@
 use laravel::prelude::*;
 use laravel::{db, str};
 
+use crate::actions::{chats, plans};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const PORTION_BYTES: usize = 500_000;
 
@@ -19,8 +21,10 @@ pub struct OldChat {
     /// The id it had there, so a second import does not repeat it.
     #[validate(required, max_length(100))]
     id: String,
+    /// A chat without a name arrives as nothing.
     #[validate(max_length(300))]
-    title: String,
+    #[serde(default)]
+    title: Option<String>,
     #[validate(required, max_items(5000))]
     messages: Vec<OldMessage>,
 }
@@ -70,11 +74,12 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
     let (user_id, workspace_id, now) = (user.id, seat.workspace_id, now_ms());
     let uid = str::ulid().to_string().to_lowercase();
     let client_id = format!("import:{from}:{}", chat.id);
-    let title: String = match chat.title.trim() {
+    let title: String = match chat.title.as_deref().unwrap_or_default().replace('\0', "").trim() {
         "" => from.to_owned(),
         title => title.chars().take(120).collect(),
     };
     let past = |at: i64| at.clamp(0, now);
+    let bytes = i64::try_from(chat.messages.iter().map(|message| message.text.len()).sum::<usize>())?;
     let begun = past(chat.messages.first().map_or(now, |message| message.at));
     let ended = past(chat.messages.last().map_or(now, |message| message.at));
 
@@ -88,12 +93,20 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
         db::query!("DELETE FROM messages WHERE chat_id = {half}").delete().await?;
         db::query!("DELETE FROM chats WHERE id = {half}").delete().await?;
     }
-    let chat_id = db::query!(
-        "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, created_at, updated_at, deleted_at)
-         VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {begun}, {ended}, {now})
-         ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id"
-    )
-    .insert_returning_id()
+    let chat_id = turn::write(async |_| {
+        let id = db::query!(
+            "INSERT INTO chats (uid, workspace_id, user_id, client_id, folder_id, title, imported_bytes, created_at, updated_at, deleted_at)
+             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {folder_id}, {title}, {bytes}, {begun}, {ended}, {now})
+             ON CONFLICT (user_id, client_id) DO NOTHING RETURNING id"
+        )
+        .insert_returning_id()
+        .await?;
+        if id.is_some() {
+            plans::check_space(user_id, 0).await?;
+        }
+
+        Ok(id)
+    })
     .await?;
     let Some(chat_id) = chat_id else {
         return Ok(false);
@@ -104,7 +117,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
         parent = db::transaction(async |_| {
             let mut parent = parent;
             for message in portion {
-                let (at, text) = (past(message.at), &message.text);
+                let (at, text) = (past(message.at), message.text.replace('\0', ""));
                 let (role, author, model) = if message.asked {
                     ("user", Some(user_id), None)
                 } else {
@@ -117,9 +130,7 @@ async fn bring(user: &User, seat: &Seat, folder_id: i64, from: &str, chat: &OldC
                 .insert_returning_id()
                 .await?
                 .or_abort(500)?;
-                db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {text})")
-                    .insert()
-                    .await?;
+                chats::index(id).await?;
                 parent = Some(id);
             }
 

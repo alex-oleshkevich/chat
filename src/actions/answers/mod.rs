@@ -8,7 +8,7 @@ mod writing;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use laravel::ai::{self, Agent, Usage};
 use laravel::container::Inject;
@@ -24,6 +24,7 @@ use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
 use crate::support::price::estimate_tokens;
+use crate::support::turn;
 use bill::{answer_tokens, open_call};
 use ending::wrap_up;
 use history::prompt_chars;
@@ -32,6 +33,7 @@ use writing::{Ending, Outcome, drive, failure_code};
 
 pub use history::earlier;
 pub use recovery::recover;
+pub(super) use writing::wait_out;
 
 const FLUSH_EVERY: Duration = Duration::from_millis(33);
 /// Several answers write at once, and every piece of text is a transaction.
@@ -532,22 +534,29 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     tracing::warn!(%error, failed = run.model.slug, spare = spare.slug, "another model stands in");
 
     let (chat_id, answer_id, call_id, absent) = (run.chat_id, run.answer_id, run.call_id, &run.model.name);
-    db::transaction(async |_| {
-        db::query!(
-            "UPDATE messages SET model_id = {spare.id}, model_name = {spare.name}, stands_in_for = {absent} WHERE id = {answer_id}"
-        )
-        .update()
-        .await?;
-        db::query!(
-            "UPDATE usage_calls SET provider_kind = {spare.kind}, provider_name = {spare.provider_name},
-               model_slug = {spare.slug}, model_name = {spare.name} WHERE id = {call_id}"
-        )
-        .update()
-        .await?;
+    let since = Instant::now();
+    loop {
+        let named = turn::write(async |_| {
+            db::query!(
+                "UPDATE messages SET model_id = {spare.id}, model_name = {spare.name}, stands_in_for = {absent} WHERE id = {answer_id}"
+            )
+            .update()
+            .await?;
+            db::query!(
+                "UPDATE usage_calls SET provider_kind = {spare.kind}, provider_name = {spare.provider_name},
+                   model_slug = {spare.slug}, model_name = {spare.name} WHERE id = {call_id}"
+            )
+            .update()
+            .await?;
 
-        chats::publish_message(chat_id, answer_id).await
-    })
-    .await?;
+            chats::publish_message(chat_id, answer_id).await
+        })
+        .await;
+        match named {
+            Ok(()) => break,
+            Err(error) => wait_out(error, since).await?,
+        }
+    }
 
     Ok(Some(Run {
         model: spare,

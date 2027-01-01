@@ -15,6 +15,7 @@ use crate::actions::{charges, files, memory};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::price::{Price, estimate_tokens};
+use crate::support::turn;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -147,7 +148,8 @@ impl Outline {
             lines
                 .iter()
                 .map(|line| {
-                    line.split_whitespace()
+                    line.replace('\0', "")
+                        .split_whitespace()
                         .collect::<Vec<_>>()
                         .join(" ")
                         .chars()
@@ -295,16 +297,20 @@ impl Errand {
 
     pub async fn keep(&self, part: Option<i64>, title: &str, text: &str) -> laravel::Result<()> {
         let (research_id, now) = (self.research_id, now_ms());
+        let (title, text) = (title.replace('\0', ""), text.replace('\0', ""));
 
-        db::query!(
-            "INSERT INTO research_findings (research_id, seq, part, title, text, created_at)
-             SELECT {research_id}, coalesce(max(seq), 0) + 1, {part}, {title}, {text}, {now}
-             FROM research_findings WHERE research_id = {research_id}"
-        )
-        .insert()
-        .await?;
+        turn::write(async |_| {
+            db::query!(
+                "INSERT INTO research_findings (research_id, seq, part, title, text, created_at)
+                 SELECT {research_id}, coalesce(max(seq), 0) + 1, {part}, {title}, {text}, {now}
+                 FROM research_findings WHERE research_id = {research_id}"
+            )
+            .insert()
+            .await?;
 
-        Ok(())
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -328,7 +334,7 @@ pub async fn found(research: &Research) -> laravel::Result<Option<String>> {
     .await?;
     let noted_at = notes.last().map_or(0, |(_, _, at)| *at);
     let pages: Vec<Page> = db::query!(
-        "SELECT number, url, title, text, coalesce(opened_at > {noted_at}, 0) AS is_open FROM sources
+        "SELECT number, url, title, text, coalesce(opened_at > {noted_at}, false) AS is_open FROM sources
          WHERE message_id = {answer_id} ORDER BY number"
     )
     .select_as()

@@ -17,6 +17,7 @@ use crate::actions::{choices, comparisons, queue};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
+use crate::support::turn;
 
 #[derive(db::FromRow)]
 pub(super) struct CutAnswer {
@@ -42,10 +43,10 @@ pub async fn recover(live: Inject<Live>) -> laravel::Result<()> {
                 Err(error) => tracing::error!(%error, answer = id, "a research cut by a restart cannot go on"),
             }
         }
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let cut: CutAnswer = db::query!(
                 "SELECT m.chat_id, coalesce(m.parent_id, 0) AS question_id, length(m.content) AS written,
-                   coalesce(m.model_id, 0) AS model_id, u.id AS call_id, coalesce(u.status = 'sent', 0) AS sent
+                   coalesce(m.model_id, 0) AS model_id, u.id AS call_id, coalesce(u.status = 'sent', false) AS sent
                  FROM messages m LEFT JOIN usage_calls u ON u.message_id = m.id AND u.status IN ('held', 'sent')
                    AND u.origin IN ('chat', 'research') WHERE m.id = {id}"
             )

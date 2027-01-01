@@ -7,7 +7,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::notices::{self, Kind, Notice};
-use crate::actions::{charges, own_keys};
+use crate::actions::{accounts, charges, own_keys};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 
@@ -70,6 +70,8 @@ pub struct Rules {
 pub struct Standing {
     pub plan: Option<Plan>,
     pub subscription: Option<Subscription>,
+    /// The subscription Paddle has not ended yet, whether or not it still gives its plan.
+    pub in_paddle: Option<Subscription>,
     pub own_keys: bool,
     pub inside_nano: i64,
     /// Together with the money set aside for work that is still running.
@@ -93,6 +95,24 @@ impl Standing {
 
     pub fn percent(&self) -> i64 {
         percent(self.settled_nano, self.inside_nano)
+    }
+
+    /// Its renewal stayed unpaid past the grace time, yet Paddle may still take the money. A second one must not be
+    /// bought beside it.
+    pub fn lapsed(&self) -> Option<&Subscription> {
+        let now = now_ms();
+
+        self.in_paddle
+            .as_ref()
+            .filter(|subscription| self.plan.is_none() && !(subscription.ends && now >= subscription.period_end))
+    }
+
+    /// The Paddle subscription a person can still pay for or end.
+    pub fn paid(&self) -> Option<&Subscription> {
+        self.subscription
+            .as_ref()
+            .filter(|subscription| subscription.source == "paddle")
+            .or_else(|| self.lapsed())
     }
 }
 
@@ -139,6 +159,13 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
             .select_one_as()
             .await?;
     let own_keys = rules.own_keys_open && own_keys::any(user_id).await?;
+    let trial_nano = match accounts::has_used_trial(user_id).await? {
+        true => 0,
+        false => rules.trial_nano,
+    };
+    let in_paddle = subscription
+        .clone()
+        .filter(|subscription| subscription.source == "paddle");
 
     let mut current = None;
     if let Some(mut subscription) = subscription {
@@ -186,11 +213,11 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
     let (inside, files_bytes, loops) = match &current {
         Some((plan, subscription)) => (plan.inside_nano + subscription.shift_nano, plan.files_bytes, plan.loops),
         None if own_keys => (
-            rules.trial_nano,
+            trial_nano,
             rules.own_files_bytes.max(rules.trial_files_bytes),
             rules.own_loops.max(rules.trial_loops),
         ),
-        None => (rules.trial_nano, rules.trial_files_bytes, rules.trial_loops),
+        None => (trial_nano, rules.trial_files_bytes, rules.trial_loops),
     };
     let (plan, subscription) = current.unzip();
 
@@ -198,6 +225,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         until: subscription.as_ref().map(|subscription| subscription.period_end),
         plan,
         subscription,
+        in_paddle,
         own_keys,
         inside_nano: inside + extra,
         spent_nano: spent + promised,
@@ -314,7 +342,7 @@ pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
          VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
-           period_start = excluded.period_start, period_end = excluded.period_end, ends = 0,
+           period_start = excluded.period_start, period_end = excluded.period_end, ends = false,
            paddle_id = NULL, shift_nano = 0, occurred_at = excluded.occurred_at
          WHERE subscriptions.source <> 'paddle' OR subscriptions.state = 'ended' RETURNING user_id"
     )
@@ -388,7 +416,7 @@ pub struct Event {
 
 pub async fn history(user_id: i64) -> laravel::Result<Vec<Event>> {
     db::query!(
-        "SELECT created_at AS at, what, plan_name, CAST(NULL AS INTEGER) AS nano, CAST(NULL AS TEXT) AS who
+        "SELECT created_at AS at, what, plan_name, NULL::bigint AS nano, NULL AS who
            FROM plan_notes WHERE user_id = {user_id}
          UNION ALL SELECT p.created_at, CASE WHEN p.total_cents < 0 THEN 'refund' ELSE 'payment' END, plans.name, p.total_cents * 10000000, NULL
            FROM payments p LEFT JOIN plans ON plans.id = p.plan_id WHERE p.user_id = {user_id}
@@ -401,7 +429,7 @@ pub async fn history(user_id: i64) -> laravel::Result<Vec<Event>> {
 
 /// Whether one more loop may work, not counting `except`.
 pub async fn check_loops(user_id: i64, except: Option<i64>) -> laravel::Result<()> {
-    let working = db::query!("SELECT count(*) FROM loops WHERE user_id = {user_id} AND state = 'on' AND deleted_at IS NULL AND id IS NOT {except}")
+    let working = db::query!("SELECT count(*) FROM loops WHERE user_id = {user_id} AND state = 'on' AND deleted_at IS NULL AND id IS DISTINCT FROM {except}")
         .scalar::<i64>()
         .await?
         .unwrap_or(0);
@@ -420,17 +448,24 @@ pub async fn check_loops(user_id: i64, except: Option<i64>) -> laravel::Result<(
     Ok(())
 }
 
+/// Whether so many more bytes fit beside everything that is kept for the person. What lies in the bin is kept too.
 pub async fn check_space(user_id: i64, bytes: i64) -> laravel::Result<()> {
-    let taken =
-        db::query!("SELECT coalesce(sum(bytes), 0) FROM files WHERE user_id = {user_id} AND deleted_at IS NULL")
-            .scalar::<i64>()
-            .await?
-            .unwrap_or(0);
+    let taken = db::query!(
+        "SELECT (SELECT coalesce(sum(bytes), 0) FROM files WHERE user_id = {user_id})
+           + (SELECT coalesce(sum(octet_length(v.content)), 0) FROM artifacts a
+               JOIN artifact_versions v ON v.artifact_id = a.id WHERE a.user_id = {user_id})
+           + (SELECT coalesce(sum(imported_bytes), 0) FROM chats WHERE user_id = {user_id})"
+    )
+    .scalar::<i64>()
+    .await?
+    .unwrap_or(0);
     if taken + bytes > standing(user_id).await?.files_bytes {
         laravel::abort!(
             402,
             "{}",
-            lang::get!("There is no room left for files. Delete some or choose a larger plan.")
+            lang::get!(
+                "There is no room left for files. Deleted files keep their room for 30 days. A larger plan has more."
+            )
         );
     }
 

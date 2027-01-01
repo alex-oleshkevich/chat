@@ -29,7 +29,7 @@ impl Seat {
             "SELECT w.id AS workspace_id, w.name AS workspace_name, m.user_id, m.role
              FROM members m JOIN workspaces w ON w.id = m.workspace_id
              WHERE m.user_id = {user_id} AND m.disabled_at IS NULL
-             ORDER BY w.id IS {open} DESC, m.role = 'owner' DESC LIMIT 1"
+             ORDER BY w.id IS NOT DISTINCT FROM {open} DESC, m.role = 'owner' DESC LIMIT 1"
         )
         .select_one_as()
         .await?

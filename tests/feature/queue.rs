@@ -303,7 +303,7 @@ async fn everyone_in_a_shared_chat_has_their_own_line(app: Application) -> larav
         .acting_as(&eve)
         .await
         .assert_not_found();
-    let events = db::query!("SELECT group_concat(payload) FROM chat_events")
+    let events = db::query!("SELECT string_agg(payload, ',') FROM chat_events")
         .scalar::<String>()
         .await?;
     assert!(!events.unwrap().contains("Secret of Ann"));

@@ -9,6 +9,7 @@ use crate::actions::chats::{self, MessageCard};
 use crate::actions::{plans, queue, small};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// How many models may answer together. More columns cannot be read side by side.
 pub const MOST: usize = 3;
@@ -155,9 +156,9 @@ pub async fn again(
 
 async fn find(chat_id: i64, id: i64) -> laravel::Result<Vec<MessageCard>> {
     let answers: Vec<MessageCard> = db::query!(
-        "SELECT c.*, NULL AS summary, NULL AS rating FROM message_cards c
+        "SELECT c.*, NULL AS summary, NULL::boolean AS rating FROM message_cards c
          WHERE c.chat_id = {chat_id} AND c.id IN (SELECT max(id) FROM messages WHERE comparison_id = {id} GROUP BY place)
-         ORDER BY c.comparison ->> 'place'"
+         ORDER BY (c.comparison ->> 'place')::bigint"
     )
     .select_as()
     .await?;
@@ -179,12 +180,12 @@ async fn go_on_with(chat_id: i64, answer_id: i64) -> laravel::Result<()> {
 
 /// The person chose the answer the chat goes on with.
 pub async fn pick(chat_id: i64, id: i64, answer_id: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         chats::ensure_idle(chat_id).await?;
         let answers = find(chat_id, id).await?;
         laravel::abort_unless(answers.iter().any(|answer| answer.id == answer_id), 404)?;
 
-        db::query!("UPDATE comparisons SET picked_id = {answer_id}, decided = 1 WHERE id = {id}")
+        db::query!("UPDATE comparisons SET picked_id = {answer_id}, decided = true WHERE id = {id}")
             .update()
             .await?;
         go_on_with(chat_id, answer_id).await?;

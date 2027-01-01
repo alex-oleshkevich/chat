@@ -155,7 +155,7 @@ async fn a_loop_reports_news_and_keeps_silent_without_changes(app: Application) 
 async fn two_failures_in_a_row_stop_a_loop(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    let uid = plan(&app, &user, "broken", false).await;
+    let uid = plan(&app, &user, "say nothing and look into prices", false).await;
 
     run_due(&uid).await;
     run_due(&uid).await;
@@ -441,7 +441,7 @@ async fn a_run_that_needs_a_decision_shows_its_chat_at_once(app: Application) ->
     let user = person("ann@example.com").await;
     connect_model().await;
     let uid = plan(&app, &user, r#"please remember {"text":"Has a cat"}"#, false).await;
-    db::query!("UPDATE chats SET strange = 1").update().await?;
+    db::query!("UPDATE chats SET strange = true").update().await?;
     db::query!("UPDATE loops SET next_at = 1").update().await?;
     loops::tick().await?;
 
@@ -537,7 +537,7 @@ async fn the_next_run_remembers_that_strangers_were_read(app: Application) {
     let uid = plan(&app, &user, "watch the price", true).await;
     run_due(&uid).await;
     let result = results(&uid).await.remove(0);
-    db::query!("UPDATE chats SET heard_strangers = 1 WHERE uid = {result}")
+    db::query!("UPDATE chats SET heard_strangers = true WHERE uid = {result}")
         .update()
         .await
         .unwrap();
@@ -666,7 +666,7 @@ async fn news_wait_until_they_are_opened_or_decided(app: Application) {
         .json(json!({ "on": false }))
         .await
         .assert_no_content();
-    let bad = plan(&app, &user, "broken", false).await;
+    let bad = plan(&app, &user, "say nothing and look into prices", false).await;
     run_due(&bad).await;
     run_due(&bad).await;
     let waiting = async || {
@@ -1124,7 +1124,7 @@ async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Res
     let user = person("ann@example.com").await;
     connect_model().await;
     let uid = plan(&app, &user, &format!("open the page {site} now"), true).await;
-    db::query!("UPDATE loops SET web = 1").update().await?;
+    db::query!("UPDATE loops SET web = true").update().await?;
 
     run_due(&uid).await;
     assert!(support::told().await.contains("A cup costs 5 zloty"));
@@ -1148,5 +1148,58 @@ async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Res
     run_due(&uid).await;
     assert!(support::told().await.contains("A cup costs 6 zloty"));
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn failures_of_the_provider_do_not_stop_a_loop(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "broken", false).await;
+
+    run_due(&uid).await;
+    run_due(&uid).await;
+
+    assert_eq!(runs(&uid).await, ["failed", "failed"]);
+    let state = db::query!("SELECT state FROM loops WHERE uid = {uid}")
+        .scalar::<String>()
+        .await
+        .unwrap();
+    assert_eq!(state.as_deref(), Some("on"));
+}
+
+#[laravel::test]
+async fn a_run_with_a_silent_provider_ends(app: Application) {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    let uid = plan(&app, &user, "silent", false).await;
+
+    run_due(&uid).await;
+
+    assert_eq!(runs(&uid).await, ["failed"]);
+}
+
+#[laravel::test]
+async fn only_so_many_tasks_run_at_once(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    db::query!("UPDATE platform SET trial_loops = 100, trial_nano = 1000000000000, day_limit_nano = 10000000000000")
+        .update()
+        .await?;
+    for _ in 0..12 {
+        plan(&app, &user, "slow", false).await;
+    }
+    db::query!("UPDATE loops SET next_at = 1").update().await?;
+    let started = async || db::query!("SELECT count(*) FROM loop_runs").scalar::<i64>().await;
+
+    loops::tick().await?;
+    loops::tick().await?;
+    assert_eq!(started().await?, Some(10));
+
+    db::query!("UPDATE loop_runs SET status = 'done' WHERE id = (SELECT min(id) FROM loop_runs)")
+        .update()
+        .await?;
+    loops::tick().await?;
+    assert_eq!(started().await?, Some(11));
     Ok(())
 }

@@ -3,6 +3,7 @@ use laravel::{db, lang};
 
 use crate::actions::chats;
 use crate::models::{Seat, User};
+use crate::support::turn;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -20,7 +21,7 @@ pub async fn update(
     let seat = Seat::of(&user).await?;
     let chat_id = chats::own(&user, &seat, &uid).await?.id;
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         chats::ensure_idle(chat_id).await?;
         let changed = db::query!(
             "UPDATE summaries SET text = {summary.text}

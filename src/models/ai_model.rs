@@ -198,14 +198,14 @@ impl AiModel {
     pub async fn for_chat(user_id: Option<i64>) -> laravel::Result<Vec<ModelCard>> {
         db::query!(
             "WITH chat AS (SELECT m.*, {TYPICAL_QUESTION} * input_pico + {TYPICAL_ANSWER} * output_pico AS answer,
-                 c.model_id IS NOT NULL AS main, coalesce(p.shown, 1) OR c.model_id IS NOT NULL AS shown
+                 c.model_id IS NOT NULL AS main, coalesce(p.shown, true) OR c.model_id IS NOT NULL AS shown
                FROM available_models m
                LEFT JOIN model_picks p ON p.user_id = {user_id} AND p.model_id = m.id
                LEFT JOIN model_choices c ON c.user_id = {user_id} AND c.role = 'chat' AND c.model_id = m.id
                WHERE m.purpose = 'chat' AND m.featured)
-             SELECT id, name, CASE kind WHEN 'openrouter' THEN ltrim(substr(slug, 1, max(instr(slug, '/') - 1, 0)), '~') ELSE '' END AS maker,
+             SELECT id, name, CASE kind WHEN 'openrouter' THEN ltrim(substr(slug, 1, greatest(strpos(slug, '/') - 1, 0)), '~') ELSE '' END AS maker,
                featured, shown, main, sees_images, uses_tools, thinks,
-               round(1.0 * answer / max(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, created_at, id), 1), 1) AS weight
+               round(1.0 * answer / greatest(FIRST_VALUE(answer) OVER (ORDER BY is_default DESC, created_at, id), 1), 1)::float8 AS weight
              FROM chat
              WHERE NOT EXISTS (SELECT 1 FROM model_roles r WHERE r.role = 'free' AND id IN (r.model_id, r.spare_id))
              ORDER BY is_default DESC, created_at, id"
@@ -267,7 +267,7 @@ impl AiModel {
             Job::Research => {
                 db::query!(
                     "SELECT * FROM available_models WHERE purpose = 'chat' AND featured AND problem IS NULL AND uses_tools
-                       AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT LIKE '%:free'
+                       AND coalesce(context_tokens, {RESEARCH_CONTEXT}) >= {RESEARCH_CONTEXT} AND slug NOT ILIKE '%:free'
                      ORDER BY id IN (SELECT model_id FROM model_roles WHERE role = 'fast') DESC, input_pico, id LIMIT 1"
                 )
                 .select_one_as()

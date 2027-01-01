@@ -449,7 +449,7 @@ async fn a_report_stays_a_report_in_a_fork(app: Application) -> laravel::Result<
         "INSERT INTO researches (answer_id, user_id, client_id, state, size, most_nano, report_nano, most_minutes,
            gather_model_id, write_model_id, plan, incomplete, created_at, finished_at)
          VALUES ({answer_id}, {user_id}, 'client-kilns', 'done', 'short', 1, 1, 1, {model_id}, {model_id},
-           {plan}, 1, 1, 2) RETURNING id"
+           {plan}, true, 1, 2) RETURNING id"
     )
     .insert_returning_id()
     .await?;
@@ -507,7 +507,7 @@ async fn the_same_words_are_found_once_and_outlive_the_original(app: Application
     db::query!("UPDATE chats SET client_id = uid").update().await?;
     start(&app, &user, &uid, &old[1]).await;
     // The titles have the same words as the messages.
-    db::query!("UPDATE chats SET title = 'Chat', named = 1")
+    db::query!("UPDATE chats SET title = 'Chat', named = true")
         .update()
         .await?;
     meanings::understand().await?;
@@ -593,7 +593,7 @@ async fn a_folder_opens_what_its_fork_took_and_nothing_from_behind_a_border(app:
         .await?
         .unwrap();
     assert!(folders::may_open_artifact(other_id, page).await?);
-    db::query!("UPDATE artifacts SET apart = 1 WHERE id = {page}")
+    db::query!("UPDATE artifacts SET apart = true WHERE id = {page}")
         .update()
         .await?;
     assert!(!folders::may_open_artifact(other_id, page).await?);
@@ -741,7 +741,7 @@ async fn an_old_chat_comes_with_its_new_fork(app: Application) -> laravel::Resul
     db::query!(
         "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 120)
          INSERT INTO chats (uid, workspace_id, user_id, client_id, title, web, created_at, updated_at)
-         SELECT 'chat-' || i, workspace_id, user_id, 'many-' || i, 'Chat', 0, 0, 2 * i FROM n JOIN chats ON uid = {main}"
+         SELECT 'chat-' || i, workspace_id, user_id, 'many-' || i, 'Chat', false, 0, 2 * i FROM n JOIN chats ON uid = {main}"
     )
     .insert()
     .await?;

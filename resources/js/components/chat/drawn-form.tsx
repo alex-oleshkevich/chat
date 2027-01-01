@@ -4,7 +4,7 @@ import { Segments } from '@/components/segments';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
-import { locale, t } from '@/lib/i18n';
+import { chosenDate, locale, t } from '@/lib/i18n';
 import type { Form, FormAnswer, FormPart, Outgoing } from '@/types';
 import { cn } from 'cn';
 
@@ -58,10 +58,7 @@ function shown(part: FormPart, value: Value): string {
             .join(', ');
     }
     if (part.component === 'DateTimeInput' && typeof value === 'string' && value.includes('-')) {
-        return new Date(value).toLocaleString(locale(), {
-            dateStyle: 'long',
-            timeStyle: value.includes('T') ? 'short' : undefined,
-        });
+        return chosenDate(value);
     }
     if (value === undefined) {
         return '';

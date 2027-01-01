@@ -129,7 +129,7 @@ async fn ask_about(app: &Application, user: &User, file: &Value) -> String {
 async fn a_photo_of_an_iphone_becomes_a_picture_everybody_opens(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    db::query!("UPDATE ai_models SET sees_images = 1")
+    db::query!("UPDATE ai_models SET sees_images = true")
         .update()
         .await
         .unwrap();
@@ -158,7 +158,7 @@ async fn a_broken_photo_of_an_iphone_is_told_apart(app: Application) {
 async fn a_scan_reaches_the_model_as_pictures(app: Application) {
     let user = person("ann@example.com").await;
     connect_model().await;
-    db::query!("UPDATE ai_models SET sees_images = 1")
+    db::query!("UPDATE ai_models SET sees_images = true")
         .update()
         .await
         .unwrap();
@@ -212,7 +212,7 @@ async fn a_model_looks_at_a_picture_by_its_id(app: Application) -> laravel::Resu
         "a blind model has no such tool"
     );
 
-    db::query!("UPDATE ai_models SET sees_images = 1").update().await?;
+    db::query!("UPDATE ai_models SET sees_images = true").update().await?;
     let seen = look("client-seeing", &own).await;
     assert!(
         seen.contains("See a picture that was made") && seen.contains("image_url"),
@@ -220,5 +220,28 @@ async fn a_model_looks_at_a_picture_by_its_id(app: Application) -> laravel::Resu
     );
     assert!(!look("client-foreign", &foreign).await.contains("image_url"));
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_picture_with_no_room_to_keep_it_is_not_paid_for(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    add_model("painter", "image").await;
+    let photo = photo(&app, &user).await;
+    db::query!("UPDATE platform SET trial_files_bytes = 1000")
+        .update()
+        .await?;
+
+    app.post(format!("/photo/{photo}"))
+        .acting_as(&user)
+        .header("accept", "application/json")
+        .form([("change", "background"), ("words", "a forest")])
+        .await
+        .assert_status(402);
+    assert_eq!(
+        db::query!("SELECT count(*) FROM usage_calls").scalar::<i64>().await?,
+        Some(0)
+    );
     Ok(())
 }

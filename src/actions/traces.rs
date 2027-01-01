@@ -97,11 +97,11 @@ async fn things(messages: &Value) -> laravel::Result<Vec<String>> {
         "SELECT what, uid, name, kind FROM (
            SELECT 'file' AS what, f.uid, f.name, f.kind, min(t.message_id) AS place FROM message_files t
              JOIN files f ON f.id = t.file_id
-           WHERE t.message_id IN (SELECT value FROM json_each({messages})) AND f.deleted_at IS NULL GROUP BY f.id
+           WHERE t.message_id IN (SELECT value::bigint FROM json_array_elements_text({messages}::json)) AND f.deleted_at IS NULL GROUP BY f.id
            UNION ALL
            SELECT 'artifact', a.uid, a.title, a.kind, max(v.message_id) FROM artifact_versions v
              JOIN artifacts a ON a.id = v.artifact_id
-           WHERE v.message_id IN (SELECT value FROM json_each({messages})) AND a.deleted_at IS NULL GROUP BY a.id
+           WHERE v.message_id IN (SELECT value::bigint FROM json_array_elements_text({messages}::json)) AND a.deleted_at IS NULL GROUP BY a.id
            ORDER BY place DESC, uid LIMIT {MOST_THINGS})
          ORDER BY place, uid"
     )
@@ -120,7 +120,7 @@ async fn cards(messages: &Value) -> laravel::Result<Vec<String>> {
     let details: Vec<String> = db::query!(
         "SELECT detail FROM (
            SELECT s.detail, s.message_id, s.seq FROM message_steps s
-           WHERE s.message_id IN (SELECT value FROM json_each({messages})) AND s.status = 'done' AND s.detail ->> 'card' IS NOT NULL
+           WHERE s.message_id IN (SELECT value::bigint FROM json_array_elements_text({messages}::json)) AND s.status = 'done' AND s.detail::json ->> 'card' IS NOT NULL
            ORDER BY s.message_id DESC, s.seq DESC LIMIT {MOST_CARDS})
          ORDER BY message_id, seq"
     )
@@ -148,7 +148,7 @@ async fn steps(answer_id: i64) -> laravel::Result<Vec<String>> {
     let rows: Vec<(String, String, String, Option<String>)> = db::query!(
         "SELECT tool, title, status, detail FROM message_steps
          WHERE message_id = {answer_id} AND status IN ('done', 'failed', 'refused')
-           AND tool NOT IN ('web_search', 'read_page', 'keep_finding') AND detail ->> 'card' IS NULL AND detail ->> 'form' IS NULL
+           AND tool NOT IN ('web_search', 'read_page', 'keep_finding') AND detail::json ->> 'card' IS NULL AND detail::json ->> 'form' IS NULL
          ORDER BY seq DESC"
     )
     .select_as()

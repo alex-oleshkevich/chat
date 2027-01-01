@@ -31,7 +31,7 @@ pub async fn note(page: &str, error: &str, stack: &str) -> laravel::Result<()> {
             "INSERT INTO crashes (page, error, place, last_at)
              SELECT {page}, {error}, {place}, {now} WHERE (SELECT count(*) FROM crashes) < {MOST}
                OR EXISTS (SELECT 1 FROM crashes WHERE page = {page} AND error = {error} AND place = {place})
-             ON CONFLICT (page, error, place) DO UPDATE SET times = times + 1, last_at = excluded.last_at"
+             ON CONFLICT (page, error, place) DO UPDATE SET times = crashes.times + 1, last_at = excluded.last_at"
         )
         .insert()
         .await?;

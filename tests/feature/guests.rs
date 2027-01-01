@@ -116,13 +116,13 @@ async fn chat_with_secrets(app: &Application, owner: &User) -> laravel::Result<(
 async fn rows_of(uid: &str) -> laravel::Result<String> {
     let rows: Vec<String> = db::query!(
         "WITH c AS (SELECT * FROM chats WHERE uid = {uid}), m AS (SELECT * FROM messages WHERE chat_id = (SELECT id FROM c))
-         SELECT json_array(title, model_id, folder_id, connections, forked_from) FROM c
-         UNION ALL SELECT json_array(content, prompt, pointed, form, user_id, copied_from, client_id, model_id) FROM m
-         UNION ALL SELECT json_array(tool, title, detail) FROM message_steps WHERE message_id IN (SELECT id FROM m)
-         UNION ALL SELECT json_array(url, title, text) FROM sources WHERE message_id IN (SELECT id FROM m)
+         SELECT json_build_array(title, model_id, folder_id, connections, forked_from)::text FROM c
+         UNION ALL SELECT json_build_array(content, prompt, pointed, form, user_id, copied_from, client_id, model_id)::text FROM m
+         UNION ALL SELECT json_build_array(tool, title, detail)::text FROM message_steps WHERE message_id IN (SELECT id FROM m)
+         UNION ALL SELECT json_build_array(url, title, text)::text FROM sources WHERE message_id IN (SELECT id FROM m)
          UNION ALL SELECT text FROM summaries WHERE message_id IN (SELECT id FROM m)
-         UNION ALL SELECT json_array(f.name, f.prompt, f.text, f.model_name) FROM files f WHERE f.chat_id = (SELECT id FROM c)
-         UNION ALL SELECT json_array(v.content, v.note, v.author) FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
+         UNION ALL SELECT json_build_array(f.name, f.prompt, f.text, f.model_name)::text FROM files f WHERE f.chat_id = (SELECT id FROM c)
+         UNION ALL SELECT json_build_array(v.content, v.note, v.author)::text FROM artifacts a JOIN artifact_versions v ON v.artifact_id = a.id
            WHERE a.chat_id = (SELECT id FROM c)"
     )
     .select_as()

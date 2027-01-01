@@ -878,6 +878,8 @@ await step('artifact', async () => {
     await region.getByRole('button', { name: 'Edit', exact: true }).click();
     await heading('Calm calculator').click();
     await page.getByRole('button', { name: 'Bold' }).click();
+    // The page hears of the change from the frame a moment later, and only then guards it.
+    await page.getByRole('button', { name: 'Save', exact: true }).waitFor();
     const warning = page.getByRole('alertdialog', { name: 'Leave without saving?' });
     const weight = () => heading('Calm calculator').evaluate((node) => node.style.fontWeight);
     const bold = await weight();

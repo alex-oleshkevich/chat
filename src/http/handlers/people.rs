@@ -11,6 +11,7 @@ use crate::actions::queue;
 use crate::models::{Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
 use crate::support::live::Live;
+use crate::support::turn;
 
 const INVITE_DAYS: i64 = 14;
 
@@ -86,7 +87,7 @@ async fn described(chat: &Chat) -> laravel::Result<Value> {
                 .select_one_as()
                 .await?,
             db::query!(
-                "SELECT u.id, u.name, u.email, m.role, 1 AS colleague FROM members m JOIN users u ON u.id = m.user_id
+                "SELECT u.id, u.name, u.email, m.role, true AS colleague FROM members m JOIN users u ON u.id = m.user_id
                  WHERE m.workspace_id = {workspace_id} AND m.disabled_at IS NULL
                    AND NOT EXISTS (SELECT 1 FROM chat_access a WHERE a.chat_id = {chat_id} AND a.user_id = u.id)
                  ORDER BY u.name LIMIT 100"
@@ -267,6 +268,7 @@ pub async fn update_link(
 
 struct Open {
     chat_id: i64,
+    owner_id: i64,
     uid: String,
     title: String,
     role: String,
@@ -277,14 +279,17 @@ async fn find_open(token: &str) -> laravel::Result<Option<Open>> {
     let since = now_ms() - INVITE_DAYS * DAY_MS;
 
     db::query!(
-        "SELECT i.chat_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
-         JOIN users u ON u.id = c.user_id WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
+        "SELECT i.chat_id, c.user_id AS owner_id, c.uid, c.title, i.role, u.name AS inviter FROM chat_invites i JOIN chats c ON c.id = i.chat_id
+         JOIN users u ON u.id = c.user_id
+         JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
+         WHERE i.token = {token} AND c.deleted_at IS NULL AND i.created_at > {since}"
     )
     .select_one()
     .await?
     .map(|row| {
         Ok(Open {
             chat_id: row.try_get("chat_id")?,
+            owner_id: row.try_get("owner_id")?,
             uid: row.try_get("uid")?,
             title: row.try_get("title")?,
             role: row.try_get("role")?,
@@ -311,8 +316,12 @@ pub async fn show(_: Authenticated<User>, Params(token): Params<String>) -> lara
 pub async fn accept(user: Authenticated<User>, Params(token): Params<String>) -> laravel::Result<Redirect> {
     let open = find_open(&token).await?.or_abort(404)?;
     let user_id = user.id;
+    // The owner comes to their own chat, and the link stays for the person it was made for.
+    if open.owner_id == user_id {
+        return Ok(Redirect::to(format!("/c/{}", open.uid)));
+    }
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let taken = db::query!("DELETE FROM chat_invites WHERE token = {token}")
             .delete()
             .await?;

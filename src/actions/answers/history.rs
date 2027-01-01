@@ -10,6 +10,7 @@ use crate::actions::files::{self, FileKind, Scans, StoredFile};
 use crate::actions::{chats, skills, small, traces};
 use crate::models::{AiModel, Job};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 /// A chat longer than this goes to the model as a summary of its beginning and the last messages as they are.
 const FOLD_OVER_CHARS: usize = 120_000;
@@ -96,7 +97,7 @@ pub(super) async fn fold(run: &Run) -> laravel::Result<()> {
     let (chat_id, message_id, now) = (run.chat_id, older[last].id, now_ms());
     let (old_id, old) = before.map(|Summary { last_id, text }| (last_id, text)).unzip();
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         // The owner may have corrected the old summary meanwhile. The next answer sums up with the correction.
         let written = db::query!(
             "INSERT INTO summaries (message_id, text, created_at) SELECT {message_id}, {summary}, {now}
@@ -123,7 +124,7 @@ pub async fn earlier(chat_id: i64, tip: i64) -> laravel::Result<Option<String>> 
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
          SELECT CASE m.role WHEN 'user' THEN coalesce(u.name, 'Person') ELSE 'Assistant' END AS who,
-           iif(m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt)
+           CASE WHEN m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id) THEN m.content ELSE m.prompt END
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          WHERE p.depth >= (SELECT min(f.depth) FROM path f JOIN summaries s ON s.message_id = f.id) ORDER BY p.depth DESC"
     )
@@ -231,7 +232,7 @@ async fn turns(
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          )
-         SELECT m.id, m.role, iif(m.prompt IS NULL OR NOT {with_skills} OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt) AS content,
+         SELECT m.id, m.role, CASE WHEN m.prompt IS NULL OR NOT {with_skills} OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id) THEN m.content ELSE m.prompt END AS content,
            coalesce(u.name, '') AS author, s.text AS summary, m.pointed
          FROM path p JOIN messages m ON m.id = p.id LEFT JOIN users u ON u.id = m.user_id
          LEFT JOIN summaries s ON s.message_id = m.id ORDER BY p.depth DESC"

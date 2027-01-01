@@ -11,6 +11,7 @@ use crate::actions::files::{self, FileCard, Origin, StoredFile};
 use crate::actions::{cards, forks, plans};
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const MOST_MESSAGES: i64 = 2_000;
 
@@ -53,6 +54,7 @@ pub async fn find(token: &str) -> laravel::Result<Opened> {
         "SELECT l.chat_id, c.uid, c.title, l.with_files, CASE WHEN l.live THEN c.head_id ELSE l.message_id END AS until, l.live,
            CASE WHEN l.live THEN c.updated_at ELSE l.created_at END AS updated_at
          FROM chat_links l JOIN chats c ON c.id = l.chat_id JOIN users u ON u.id = c.user_id AND u.blocked_at IS NULL
+           JOIN members m ON m.workspace_id = c.workspace_id AND m.user_id = c.user_id AND m.disabled_at IS NULL
          WHERE l.token = {token} AND l.expires_at > {now} AND c.deleted_at IS NULL"
     )
     .select_one_as()
@@ -143,7 +145,7 @@ impl Opened {
         let made = async {
             copies.take(user, seat, &shown, &artifacts).await?;
 
-            db::transaction(async |_| self.write(user, seat, client_id, &shown, &artifacts, &copies).await).await
+            turn::write(async |_| self.write(user, seat, client_id, &shown, &artifacts, &copies).await).await
         }
         .await;
         if made.is_err() {
@@ -187,7 +189,7 @@ impl Opened {
         // All of it is the words of another person: they do not touch the memory and cannot act without a yes.
         let chat_id = db::query!(
             "INSERT INTO chats (uid, workspace_id, user_id, client_id, title, named, strange, heard_strangers, created_at, updated_at)
-             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {self.title}, 1, 1, 1, {now}, {now}) RETURNING id"
+             VALUES ({uid}, {workspace_id}, {user_id}, {client_id}, {self.title}, true, true, true, {now}, {now}) RETURNING id"
         )
         .insert_returning_id()
         .await?
@@ -201,12 +203,16 @@ impl Opened {
             }
             parent = Some(id);
         }
-        db::query!("UPDATE chats SET head_id = {parent} WHERE id = {chat_id}")
-            .update()
-            .await?;
+        db::query!(
+            "UPDATE chats SET head_id = {parent},
+               imported_bytes = (SELECT coalesce(sum(octet_length(content)), 0) FROM messages WHERE chat_id = {chat_id})
+             WHERE id = {chat_id}"
+        )
+        .update()
+        .await?;
         let files = serde_json::to_string(&copies.ids())?;
         db::query!(
-            "UPDATE files SET chat_id = {chat_id}, deleted_at = NULL WHERE id IN (SELECT value FROM json_each({files}))"
+            "UPDATE files SET chat_id = {chat_id}, deleted_at = NULL WHERE id IN (SELECT value::bigint FROM json_array_elements_text({files}::json))"
         )
         .update()
         .await?;
@@ -230,14 +236,12 @@ impl Opened {
         };
         let id = db::query!(
             "INSERT INTO messages (chat_id, parent_id, role, content, status, model_name, taken, created_at, finished_at)
-             VALUES ({chat_id}, {parent}, {message.role}, {content}, 'done', {message.model_name}, 1, {message.created_at}, {message.created_at}) RETURNING id"
+             VALUES ({chat_id}, {parent}, {message.role}, {content}, 'done', {message.model_name}, true, {message.created_at}, {message.created_at}) RETURNING id"
         )
         .insert_returning_id()
         .await?
         .or_abort(500)?;
-        db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {content})")
-            .insert()
-            .await?;
+        chats::index(id).await?;
         for source in &message.sources {
             db::query!(
                 "INSERT INTO sources (message_id, number, url, title, text, read_at)

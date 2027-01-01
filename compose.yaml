@@ -59,5 +59,29 @@ services:
                 limits:
                     memory: 128m
 
+    chat-db:
+        image: postgres:18-alpine
+        command: ['postgres', '-c', 'shared_buffers=128MB', '-c', 'max_connections=40', '-c', 'max_wal_size=512MB']
+        environment:
+            # Of the administrator. The application has a role of its own, which owns only its database. Made once:
+            # CREATE ROLE chat LOGIN PASSWORD '...'; CREATE DATABASE chat OWNER chat;
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+        volumes:
+            - chat-db:/var/lib/postgresql
+        x-machines: machine-ckni
+        healthcheck:
+            test: ['CMD', 'pg_isready', '-h', '127.0.0.1']
+            interval: 10s
+            timeout: 5s
+            start_period: 30s
+        stop_grace_period: 30s
+        deploy:
+            update_config:
+                order: stop-first
+            resources:
+                limits:
+                    memory: 512m
+
 volumes:
     chat-data:
+    chat-db:

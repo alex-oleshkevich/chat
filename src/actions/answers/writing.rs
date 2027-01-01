@@ -5,7 +5,7 @@ use laravel::ai::{
     self, Agent, Attachment, Event, FinishReason, Message, ProviderOptions, ReasoningEffort, ToolCall, ToolResult,
     Usage,
 };
-use laravel::db;
+use laravel::db::{self, DatabaseError, ErrorKind};
 use laravel::prelude::*;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -18,9 +18,13 @@ use crate::actions::chats::{self, ChatEvent, Step};
 use crate::actions::tools::{Desk, Labels, RUN_CODE};
 use crate::actions::{choices, forms, loops, researches};
 use crate::config::comparison::Comparison;
+use crate::config::loops::Loops;
 use crate::models::{AiModel, ProviderKind};
 use crate::support::price::estimate_tokens;
+use crate::support::turn;
 
+/// How long a paid answer waits for a busy database.
+const PATIENCE: Duration = Duration::from_secs(60);
 const DRAFT_PIECE: usize = 160;
 const CODE_CHARS: usize = 12_000;
 const MAX_ANSWER_BYTES: usize = 2_000_000;
@@ -234,11 +238,22 @@ impl Run {
             return Ok(());
         };
         let (call_id, raw) = (self.call_id, serde_json::to_string(&outcome.usage)?);
-        db::query!("UPDATE usage_calls SET raw_usage = {raw} WHERE id = {call_id}")
-            .update()
-            .await?;
+        let since = Instant::now();
+        loop {
+            let kept = async {
+                db::query!("UPDATE usage_calls SET raw_usage = {raw} WHERE id = {call_id}")
+                    .update()
+                    .await?;
 
-        researches::worked(research, self.started_at).await
+                researches::worked(research, self.started_at).await?;
+
+                Ok::<_, laravel::Error>(())
+            };
+            match kept.await {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
+            }
+        }
     }
 }
 
@@ -348,6 +363,10 @@ struct Writer<'a> {
     labels: Labels,
     buffer: String,
     written: usize,
+    /// The bytes the answer had before this writer.
+    before: Option<i64>,
+    /// The length of a piece whose saving failed, and may have happened all the same.
+    doubt: Option<usize>,
     flushed_at: Option<Instant>,
     /// The call making an artifact now and its words not shown yet.
     draft: Option<(String, String)>,
@@ -373,36 +392,47 @@ impl Writer<'_> {
         let (chat_id, id, seq) = (self.run.chat_id, self.run.answer_id, outcome.steps);
         let sealed = detail.as_ref().map(ToString::to_string);
 
-        db::transaction(async |_| {
-            let row = db::query!(
-                "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
-                 VALUES ({id}, {call_id}, {seq}, {tool}, {title}, {status}, {sealed})
-                 ON CONFLICT (message_id, call_id) DO UPDATE SET
-                   detail = CASE WHEN status = 'asking' AND excluded.status = 'running' THEN detail ELSE excluded.detail END,
-                   status = CASE WHEN status = 'asking' AND excluded.status = 'running' THEN status ELSE excluded.status END,
-                   title = CASE WHEN excluded.title = '' THEN title ELSE excluded.title END
-                 RETURNING seq, title, status"
-            )
-            .select_one()
-            .await?
-            .or_abort(500)?;
-            let step = Step {
-                call_id: call_id.to_owned(),
-                seq: row.try_get("seq")?,
-                tool: tool.to_owned(),
-                title: row.try_get("title")?,
-                status: row.try_get("status")?,
-                detail: None,
-            };
+        let title = title.replace('\0', "");
 
-            // A finished step may have brought pictures, sources or artifacts, which only the whole message shows.
-            if step.status == "running" {
-                chats::publish(chat_id, &ChatEvent::Step { id, step }).await
-            } else {
-                chats::publish_message(chat_id, id).await
+        let since = Instant::now();
+        loop {
+            let saved = turn::write(async |_| {
+                let row = db::query!(
+                    "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
+                     VALUES ({id}, {call_id}, {seq}, {tool}, {title}, {status}, {sealed})
+                     ON CONFLICT (message_id, call_id) DO UPDATE SET
+                       detail = CASE WHEN message_steps.status = 'asking' AND excluded.status = 'running'
+                         THEN message_steps.detail ELSE excluded.detail END,
+                       status = CASE WHEN message_steps.status = 'asking' AND excluded.status = 'running'
+                         THEN message_steps.status ELSE excluded.status END,
+                       title = CASE WHEN excluded.title = '' THEN message_steps.title ELSE excluded.title END
+                     RETURNING seq, title, status"
+                )
+                .select_one()
+                .await?
+                .or_abort(500)?;
+                let step = Step {
+                    call_id: call_id.to_owned(),
+                    seq: row.try_get("seq")?,
+                    tool: tool.to_owned(),
+                    title: row.try_get("title")?,
+                    status: row.try_get("status")?,
+                    detail: None,
+                };
+
+                // A finished step may have brought pictures, sources or artifacts, which only the whole message shows.
+                if step.status == "running" {
+                    chats::publish(chat_id, &ChatEvent::Step { id, step }).await
+                } else {
+                    chats::publish_message(chat_id, id).await
+                }
+            })
+            .await;
+            match saved {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
             }
-        })
-        .await
+        }
     }
 
     async fn show_draft(&mut self, delta: &str) -> laravel::Result<()> {
@@ -416,31 +446,113 @@ impl Writer<'_> {
         let event = ChatEvent::Draft {
             id: self.run.answer_id,
             call_id: call_id.clone(),
-            text: std::mem::take(words),
+            text: words.clone(),
         };
 
-        chats::publish(self.run.chat_id, &event).await
+        match chats::publish(self.run.chat_id, &event).await {
+            // The words go out with the next piece.
+            Err(error) if passes(&error) => Ok(()),
+            published => {
+                words.clear();
+
+                published
+            }
+        }
     }
 
+    /// Saves the words while more of them come. A busy database leaves them for the next time.
+    async fn tick(&mut self) -> laravel::Result<()> {
+        match self.save().await {
+            Err(error) if passes(&error) => Ok(()),
+            saved => saved,
+        }
+    }
+
+    /// Saves the words when nothing comes after them.
     async fn flush(&mut self) -> laravel::Result<()> {
+        let since = Instant::now();
+        loop {
+            match self.save().await {
+                Ok(()) => return Ok(()),
+                Err(error) => wait_out(error, since).await?,
+            }
+        }
+    }
+
+    async fn save(&mut self) -> laravel::Result<()> {
         if self.buffer.is_empty() {
             return Ok(());
         }
 
-        let text = std::mem::take(&mut self.buffer);
-        self.written += text.len();
         self.flushed_at = Some(Instant::now());
         let (chat_id, id) = (self.run.chat_id, self.run.answer_id);
+        let before = match self.before {
+            Some(before) => before,
+            None => stored_bytes(id).await?,
+        };
+        self.before = Some(before);
+        // A connection lost at the commit may have kept the words.
+        if let Some(piece) = self.doubt {
+            if stored_bytes(id).await? >= before + i64::try_from(self.written + piece)? {
+                self.written += piece;
+                self.buffer.drain(..piece);
+            }
+            self.doubt = None;
+            if self.buffer.is_empty() {
+                return Ok(());
+            }
+        }
 
-        db::transaction(async |_| {
+        let text = self.buffer.clone();
+        let saved = db::transaction(async |_| {
             db::query!("UPDATE messages SET content = content || {text} WHERE id = {id}")
                 .update()
                 .await?;
 
             chats::publish(chat_id, &ChatEvent::Delta { id, text: text.clone() }).await
         })
-        .await
+        .await;
+        match saved {
+            Ok(()) => {
+                self.written += self.buffer.len();
+                self.buffer.clear();
+            }
+            Err(_) => self.doubt = Some(self.buffer.len()),
+        }
+
+        saved
     }
+}
+
+async fn stored_bytes(answer_id: i64) -> laravel::Result<i64> {
+    let bytes = db::query!("SELECT octet_length(content) FROM messages WHERE id = {answer_id}")
+        .scalar::<i64>()
+        .await?;
+
+    Ok(bytes.unwrap_or(0))
+}
+
+/// A busy lock, a deadlock and a server that is away pass by themselves.
+pub(super) fn passes(error: &laravel::Error) -> bool {
+    error.downcast_ref::<DatabaseError>().is_some_and(|error| {
+        // A server that restarts refuses connections for a while, and the pool runs dry waiting for it.
+        error.is_lost_connection()
+            || matches!(error, DatabaseError::Io(_) | DatabaseError::PoolTimedOut)
+            || error
+                .as_server_error()
+                .is_some_and(|server| server.kind == ErrorKind::Deadlock || server.code.as_deref() == Some("55P03"))
+    })
+}
+
+/// Lets a paid answer wait for the database. Any other error would only cost more.
+pub async fn wait_out(error: laravel::Error, since: Instant) -> laravel::Result<()> {
+    if !passes(&error) || since.elapsed() >= PATIENCE {
+        return Err(error);
+    }
+    tracing::warn!(%error, "the database is busy, trying again");
+    tokio::time::sleep(Duration::from_millis(200)).await;
+
+    Ok(())
 }
 
 pub(super) fn output_chars(result: &ToolResult) -> usize {
@@ -503,6 +615,8 @@ async fn write(
         labels,
         buffer: String::new(),
         written: 0,
+        before: None,
+        doubt: None,
         flushed_at: None,
         draft: None,
     };
@@ -511,6 +625,7 @@ async fn write(
     let patience = match &run.research {
         Some(_) if run.searches() => Some(QUIET_SEARCH),
         Some(_) => Some(QUIET_REPORT),
+        None if run.desk.unattended => Some(*Loops::current().patience),
         None => run.desk.reads_only.then(|| *Comparison::current().patience),
     };
     let (mut heard_at, mut at_work) = (tokio::time::Instant::now(), 0_usize);
@@ -524,9 +639,9 @@ async fn write(
                 ending = Ending::Cancelled;
                 break;
             }
-            () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.flush().await?,
+            () = tokio::time::sleep(writer.due()), if !writer.buffer.is_empty() => writer.tick().await?,
             event = stream.next() => {
-              if run.research.is_some() {
+              if run.research.is_some() || run.desk.unattended {
                   heard_at = tokio::time::Instant::now();
               }
               match event {
@@ -545,7 +660,7 @@ async fn write(
                     }
                     outcome.answer_chars += count;
                     outcome.open_chars += count;
-                    writer.buffer.push_str(&delta);
+                    writer.buffer.push_str(&delta.replace('\0', ""));
 
                     let too_long =
                         run.counts_itself() && estimate_tokens(outcome.written()) > u64::from(run.max_tokens);
@@ -558,7 +673,10 @@ async fn write(
                 Some(Ok(Event::ReasoningStart { .. })) => {
                     outcome.responded = true;
                     outcome.thinking_since.get_or_insert_with(Instant::now);
-                    chats::publish(run.chat_id, &ChatEvent::Thinking { id: run.answer_id }).await?;
+                    let since = Instant::now();
+                    while let Err(error) = chats::publish(run.chat_id, &ChatEvent::Thinking { id: run.answer_id }).await {
+                        wait_out(error, since).await?;
+                    }
                 }
                 Some(Ok(Event::ReasoningDelta { delta, .. })) => {
                     outcome.thought_chars += delta.chars().count();
@@ -609,7 +727,9 @@ async fn write(
             },
             // In a comparison only the first word is waited for.
             () = tokio::time::sleep_until(heard_at + patience.unwrap_or_default()),
-                if patience.is_some() && at_work == 0 && !(run.desk.reads_only && outcome.responded) => {
+                if patience.is_some()
+                    && at_work == 0
+                    && !(run.desk.reads_only && !run.desk.unattended && outcome.responded) => {
                 failure = Some(Silent.into());
                 break;
             }
@@ -661,6 +781,15 @@ pub(super) fn failure_code(error: &laravel::Error) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_waits_for_a_database_that_restarts() {
+        let refused = DatabaseError::Io(std::io::ErrorKind::ConnectionRefused.into());
+
+        assert!(passes(&refused.into()));
+        assert!(passes(&DatabaseError::PoolTimedOut.into()));
+        assert!(!passes(&DatabaseError::PoolClosed.into()));
+    }
 
     #[test]
     fn a_key_without_money_is_not_a_wrong_key() {

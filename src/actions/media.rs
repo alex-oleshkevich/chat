@@ -19,12 +19,15 @@ use crate::actions::choices;
 use crate::actions::files::{self, FileKind, Origin, StoredFile};
 use crate::actions::own_keys;
 use crate::actions::photos::Place;
+use crate::actions::plans;
 use crate::models::{AiModel, Job, ProviderKind};
 
 // A search costs about 7.5 million. A research sends several at once, and a trial must have room for all of them.
 const SEARCH_HOLD_NANO: i64 = 10_000_000;
 pub const SHAPES: [&str; 7] = ["1:1", "4:5", "3:4", "2:3", "3:2", "16:9", "9:16"];
 const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
+/// The room a picture, a recording or a song needs before it is paid for, as nobody knows its size before.
+pub const MADE_BYTES: i64 = 20 * 1024 * 1024;
 
 pub struct Picture<'a> {
     pub prompt: &'a str,
@@ -246,6 +249,7 @@ pub async fn ask_for_picture(model: &AiModel, picture: &Picture<'_>) -> laravel:
 }
 
 pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> laravel::Result<StoredFile> {
+    plans::check_space(work.user.id, MADE_BYTES).await?;
     let model = &own_keys::prefer(work.user.id, model.clone()).await?;
     let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
     let Drawn { bytes, cost } = match ask_for_picture(model, &picture).await {
@@ -305,6 +309,7 @@ const SONG_WAIT: Duration = Duration::from_secs(5 * 60);
 
 /// Makes a song by its description. Gives the sound with its type.
 pub async fn compose(work: &Work<'_>, about: &str) -> laravel::Result<(Vec<u8>, &'static str)> {
+    plans::check_space(work.user.id, MADE_BYTES).await?;
     let model = &own_keys::prefer(work.user.id, choices::model(work.user.id, Job::Music).await?).await?;
     let hold = charges::hold(work, model, model.unit_nano.unwrap_or(100_000_000)).await?;
     let song = match ask_for_song(model, about).await {

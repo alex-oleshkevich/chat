@@ -63,6 +63,49 @@ async fn a_restored_chat_does_not_open_its_old_link(app: Application) {
     app.get(&address).await.assert_not_found();
 }
 
+#[laravel::test]
+async fn links_of_a_person_who_left_open_nothing(app: Application) {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "make a page").await;
+    settled(&app, &owner, &uid).await;
+    let base = format!("/c/{uid}");
+    let invitation = invite(&app, &owner, &base).await;
+    let shared = share(&app, &owner, &uid, "live").await;
+    let artifact = db::query!("SELECT uid FROM artifacts")
+        .scalar::<String>()
+        .await
+        .unwrap()
+        .unwrap();
+    let changed: Value = app
+        .patch(format!("/artifacts/{artifact}"))
+        .acting_as(&owner)
+        .json(json!({ "access": "link" }))
+        .await
+        .assert_ok()
+        .json();
+    let chat = format!("/t/{}", shared["link"]["token"].as_str().unwrap());
+    let links = [
+        format!("{chat}/artifacts/{artifact}"),
+        chat,
+        format!("/s/{}", changed["artifact"]["token"].as_str().unwrap()),
+    ];
+    for link in &links {
+        app.get(link).await.assert_ok();
+    }
+
+    let owner_id = owner.id;
+    db::query!("UPDATE members SET disabled_at = 1 WHERE user_id = {owner_id}")
+        .update()
+        .await
+        .unwrap();
+
+    for link in &links {
+        app.get(link).await.assert_not_found();
+    }
+    app.post(&invitation).acting_as(&guest).await.assert_not_found();
+}
+
 async fn invite(app: &Application, owner: &User, base: &str) -> String {
     let shared = app
         .post(format!("{base}/people"))
@@ -272,7 +315,7 @@ async fn accounts_of_one_service_have_their_own_tools(_app: Application) {
         .unwrap();
         db::query!(
             "INSERT INTO connection_tools (connection_id, name, title, about, input_schema, reads_only, destroys, permission)
-             VALUES ({id}, 'search', 'Search', 'Finds pages', '{{}}', 1, 0, 'auto')"
+             VALUES ({id}, 'search', 'Search', 'Finds pages', '{{}}', true, false, 'auto')"
         )
         .insert()
         .await
@@ -308,10 +351,67 @@ async fn a_guest_has_no_services_of_the_owner(_app: Application) {
     assert_eq!(at_hand(&owner, &seat, false).await, 1);
     assert_eq!(at_hand(&owner, &seat, true).await, 0);
 
-    db::query!("UPDATE connections SET in_rooms = 1")
+    db::query!("UPDATE connections SET in_rooms = true")
         .update()
         .await
         .unwrap();
     assert_eq!(at_hand(&owner, &seat, true).await, 1);
     assert_eq!(at_hand(&guest, &seat, true).await, 0);
+}
+
+#[laravel::test]
+async fn the_owner_does_not_use_up_their_own_invitation(app: Application) {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "What is new?").await;
+    settled(&app, &owner, &uid).await;
+    let base = format!("/c/{uid}");
+    let link = invite(&app, &owner, &base).await;
+
+    app.post(&link).acting_as(&owner).await.assert_redirect_to(&base);
+    // Nor with another workspace open, where the chat is not to be found.
+    let mut elsewhere = owner.clone();
+    let other: i64 = db::query!("INSERT INTO workspaces (name, created_at) VALUES ('Other', 0) RETURNING id")
+        .insert_returning_id()
+        .await
+        .unwrap()
+        .unwrap();
+    db::query!(
+        "INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ({other}, {owner.id}, 'owner', 0)"
+    )
+    .insert()
+    .await
+    .unwrap();
+    elsewhere.workspace_id = Some(other);
+    db::query!("UPDATE users SET workspace_id = {other} WHERE id = {owner.id}")
+        .update()
+        .await
+        .unwrap();
+    app.post(&link).acting_as(&elsewhere).await.assert_redirect_to(&base);
+    db::query!("UPDATE users SET workspace_id = NULL WHERE id = {owner.id}")
+        .update()
+        .await
+        .unwrap();
+    app.post(&link).acting_as(&guest).await.assert_redirect_to(&base);
+    app.get(&base).acting_as(&guest).await.assert_ok();
+}
+
+#[laravel::test]
+async fn a_service_that_fails_once_stays_at_hand(_app: Application) {
+    let owner = person("ann@example.com").await;
+    let seat = Seat::of(&owner).await.unwrap();
+    let (owner_id, workspace_id) = (owner.id, seat.workspace_id);
+    db::query!(
+        "INSERT INTO connections (uid, workspace_id, user_id, name, url, icon, auth, status, created_at)
+         VALUES ('notes', {workspace_id}, {owner_id}, 'Notes', 'http://127.0.0.1:1/mcp', '', 'none', 'ok', 0)"
+    )
+    .insert()
+    .await
+    .unwrap();
+    let connection = connections::find(&owner, &seat, "notes").await.unwrap();
+
+    assert!(connections::enter(&connection).await.is_err());
+
+    let at_hand = connections::at_hand(&desk(&owner, &seat, false)).await.unwrap();
+    assert_eq!(at_hand.len(), 1);
 }

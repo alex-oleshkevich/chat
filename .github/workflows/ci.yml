@@ -16,7 +16,18 @@ jobs:
     rust:
         name: Rust
         runs-on: ubuntu-latest
+        services:
+            postgres: &postgres
+                image: postgres:18-alpine
+                env:
+                    POSTGRES_USER: chat
+                    POSTGRES_PASSWORD: chat
+                    POSTGRES_DB: chat
+                ports: ['5432:5432']
+                options: >-
+                    --health-cmd "pg_isready -h 127.0.0.1 -U chat" --health-interval 2s --health-retries 30
         env:
+            DATABASE_URL: postgres://chat:chat@127.0.0.1:5432/chat
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
             # Override .cargo/config.toml's shared local build-dir for rust-cache...
@@ -39,7 +50,7 @@ jobs:
               run: cargo clippy --all-targets -- -D warnings
 
             - name: Test
-              run: cargo test
+              run: cargo test --no-fail-fast
 
     frontend:
         name: Frontend
@@ -69,6 +80,8 @@ jobs:
         # Needs a development instance of Clerk: the variable CLERK_PUBLISHABLE_KEY and the secret CLERK_SECRET_KEY.
         if: vars.CLERK_PUBLISHABLE_KEY != '' && github.event.pull_request.head.repo.fork != true
         runs-on: ubuntu-latest
+        services:
+            postgres: *postgres
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
@@ -79,7 +92,7 @@ jobs:
             COMPANY_NAME: Cups Ltd
             COMPANY_ADDRESS: 1 Clay street
             COMPANY_EMAIL: help@cups.test
-            DATABASE_URL: sqlite://walk.sqlite?mode=rwc&journal_mode=wal
+            DATABASE_URL: postgres://chat:chat@127.0.0.1:5432/chat
         steps:
             - uses: actions/checkout@v7
 

@@ -9,6 +9,7 @@ use crate::actions::queue::{self, Queued};
 use crate::actions::researches::{self, Wish};
 use crate::actions::{comparisons, forks, skills};
 use crate::models::{AiModel, Seat, User};
+use crate::support::turn;
 
 #[laravel::query]
 pub struct Older {
@@ -135,7 +136,7 @@ pub async fn ask(
     queued: Option<Queued>,
 ) -> laravel::Result<StatusCode> {
     answers::launch(async move {
-        db::transaction(async |_| {
+        turn::write(async |_| {
             let chat = chats::to_write(&user, &seat, &uid).await?;
             let NewMessage {
                 free,
@@ -215,6 +216,13 @@ pub async fn ask(
                 .await?;
             if let Some(skill) = skill {
                 skills::attach(question_id, &skills::find(&user, &seat, skill).await?).await?;
+            } else if let Some(old) = replaces {
+                db::query!(
+                    "INSERT INTO message_skills (message_id, skill_id, number)
+                     SELECT {question_id}, skill_id, number FROM message_skills WHERE message_id = {old}"
+                )
+                .insert()
+                .await?;
             }
             if !calls_ai {
                 chats::set_head(chat_id, question_id).await?;

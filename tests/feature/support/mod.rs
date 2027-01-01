@@ -16,6 +16,15 @@ use tokio::net::{TcpListener, TcpStream};
 /// A GIF of one dot.
 pub const PICTURE: &str = "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
 
+/// The first admin. A rolled back test does not give its numbers back, so none can be written down.
+pub async fn admin_id() -> i64 {
+    db::query!("SELECT id FROM admins ORDER BY id LIMIT 1")
+        .scalar()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 pub async fn person(email: &str) -> User {
     accounts::register(&Profile {
         clerk_id: format!("user_{email}"),
@@ -75,7 +84,7 @@ pub async fn connect_model() -> i64 {
 
     db::query!(
         "INSERT INTO ai_models (provider_id, slug, name, input_pico, output_pico, cache_read_pico, cache_write_pico, is_default, created_at)
-         VALUES ({provider}, 'test-model', 'Test model', 1000000, 5000000, 100000, 1250000, 1, 1) RETURNING id"
+         VALUES ({provider}, 'test-model', 'Test model', 1000000, 5000000, 100000, 1250000, true, 1) RETURNING id"
     )
     .insert_returning_id()
     .await
@@ -97,8 +106,18 @@ pub async fn told() -> String {
     TOLD.lock().unwrap().remove(&url).unwrap_or_default().join("\n")
 }
 
+/// How far an answer "word by word" counts.
+const WORDS: usize = 100;
+
+/// The whole answer "word by word" to the first question of a chat.
+pub fn counted() -> String {
+    let words: String = (0..WORDS).map(|word| format!(" {word}")).collect();
+
+    format!("Hello{words} world after 1 turns")
+}
+
 /// A Chat Completions server that answers "Hello world" and behaves by the words in the last question:
-/// "silent" never says a word, "slow" stalls after the first one, "limit" repeats the output limit it was given,
+/// "silent" never says a word, "slow" stalls after the first one, "word by word" counts for two seconds, "limit" repeats the output limit it was given,
 /// "say nothing" stops without a word after a tool, "broken" rejects the key, "cut" hits the output limit, "make a page", "make a video", "count the prices" and "every morning" call their tools, a "previous_result"
 /// has not changed, "please" and the name of a tool with its arguments in JSON call that tool, euros in the memory are told, a talk by voice is answered "out loud", and
 /// a request for more effort is answered "with effort". A request without a stream wants a form and gets a plan.
@@ -531,6 +550,12 @@ async fn serve(mut socket: TcpStream, base: String) {
     }
     if question.contains("Nine thousand words") && body["reasoning_effort"] == "low" {
         let _ = send(&mut socket, &delta(" with few thoughts")).await;
+    }
+    if question.contains("word by word") {
+        for word in 0..WORDS {
+            let _ = send(&mut socket, &delta(&format!(" {word}"))).await;
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
     }
     if question.contains("slow") || model == "slow-model" {
         tokio::time::sleep(Duration::from_secs(30)).await;

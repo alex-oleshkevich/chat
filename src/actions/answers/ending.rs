@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use laravel::ai::FinishReason;
 use laravel::container::Inject;
 use laravel::{db, lang};
@@ -5,13 +7,14 @@ use laravel::{db, lang};
 use super::Run;
 use super::bill::pay;
 use super::history::fold;
-use super::writing::{Ending, Outcome, failure_code};
+use super::writing::{Ending, Outcome, failure_code, wait_out};
 use crate::actions::chats::{self, ChatEvent};
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::small::{self, Titled};
 use crate::actions::{asks, comparisons, queue, researches};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
+use crate::support::turn;
 
 /// People who wait longer than this go and do something else.
 const LONG_WAIT_MS: i64 = 30_000;
@@ -98,7 +101,7 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
     // In a comparison the last answer may have failed when others are fine.
     let ready = db::query!(
         "SELECT m.id FROM chats c JOIN messages m ON m.parent_id = {question_id} AND m.role = 'assistant' AND m.status = 'done'
-         WHERE c.id = {chat_id} AND c.named = 0 AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')
+         WHERE c.id = {chat_id} AND NOT c.named AND EXISTS (SELECT 1 FROM model_roles WHERE role = 'fast')
          ORDER BY m.id = {answer_id} DESC, m.id LIMIT 1"
     )
     .scalar::<i64>()
@@ -107,7 +110,7 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
         return Ok(());
     };
     let words = db::query!(
-        "SELECT substr(q.content, 1, 2000) || char(10) || substr(a.content, 1, 1000) FROM messages q JOIN messages a ON a.id = {answer_id}
+        "SELECT substr(q.content, 1, 2000) || chr(10) || substr(a.content, 1, 1000) FROM messages q JOIN messages a ON a.id = {answer_id}
          WHERE q.id = {question_id}"
     )
     .scalar::<String>()
@@ -126,8 +129,8 @@ async fn name_chat(run: &Run) -> laravel::Result<()> {
         return Ok(());
     }
 
-    db::transaction(async |_| {
-        let named = db::query!("UPDATE chats SET title = {title}, named = 1 WHERE id = {chat_id} AND named = 0")
+    turn::write(async |_| {
+        let named = db::query!("UPDATE chats SET title = {title}, named = true WHERE id = {chat_id} AND NOT named")
             .update()
             .await?;
         if named == 0 {
@@ -195,28 +198,35 @@ async fn settle(run: &Run, outcome: Outcome) -> laravel::Result<bool> {
     };
     let (chat_id, answer_id, now) = (run.chat_id, run.answer_id, now_ms());
 
-    db::transaction(async |_| {
-        if !finish(answer_id, status, error_code).await? {
-            return Ok(true);
+    let since = Instant::now();
+    loop {
+        let settled = turn::write(async |_| {
+            if !finish(answer_id, status, error_code).await? {
+                return Ok(true);
+            }
+            pay(run, &outcome, label).await?;
+            researches::close(answer_id, status).await?;
+            db::query!("UPDATE chats SET updated_at = {now} WHERE id = {chat_id}")
+                .update()
+                .await?;
+
+            close_steps(answer_id).await?;
+
+            chats::publish_message(chat_id, answer_id).await?;
+            let last = chats::active_answers(chat_id).await?.is_empty();
+            if last {
+                comparisons::leave_failed(chat_id, answer_id).await?;
+            }
+            queue::turned(chat_id).await?;
+
+            Ok(last)
+        })
+        .await;
+        match settled {
+            Ok(last) => return Ok(last),
+            Err(error) => wait_out(error, since).await?,
         }
-        pay(run, &outcome, label).await?;
-        researches::close(answer_id, status).await?;
-        db::query!("UPDATE chats SET updated_at = {now} WHERE id = {chat_id}")
-            .update()
-            .await?;
-
-        close_steps(answer_id).await?;
-
-        chats::publish_message(chat_id, answer_id).await?;
-        let last = chats::active_answers(chat_id).await?.is_empty();
-        if last {
-            comparisons::leave_failed(chat_id, answer_id).await?;
-        }
-        queue::turned(chat_id).await?;
-
-        Ok(last)
-    })
-    .await
+    }
 }
 
 /// False when the answer was already closed by someone else.
@@ -233,9 +243,7 @@ pub(super) async fn finish(id: i64, status: &str, error_code: Option<&str>) -> l
         return Ok(false);
     }
 
-    db::query!("INSERT INTO message_fts(rowid, content) SELECT id, content FROM messages WHERE id = {id}")
-        .insert()
-        .await?;
+    chats::index(id).await?;
     asks::close(id).await?;
 
     Ok(true)

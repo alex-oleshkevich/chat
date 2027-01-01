@@ -126,7 +126,7 @@ async fn people_get_only_the_media_models_that_can_do_the_work(_app: Application
 
     catalog::check_all().await?;
 
-    let open = db::query!("SELECT slug FROM ai_models WHERE featured = 0 ORDER BY slug")
+    let open = db::query!("SELECT slug FROM ai_models WHERE featured = false ORDER BY slug")
         .select_as::<String>()
         .await?;
     assert_eq!(open, ["acme/draws", "acme/films", "acme/hears", "acme/says"]);
@@ -233,7 +233,7 @@ async fn people_reach_only_the_models_the_operator_opened(app: Application) -> l
     settled(&app, &user, &uid).await;
     choices::offered(Job::Research, rare).await?;
 
-    db::query!("UPDATE ai_models SET featured = 0 WHERE id IN ({rare}, {painter})")
+    db::query!("UPDATE ai_models SET featured = false WHERE id IN ({rare}, {painter})")
         .update()
         .await?;
 
@@ -302,7 +302,7 @@ async fn a_research_is_done_by_a_model_that_can_and_is_not_dear(app: Application
     let talker = add_model("talker", "chat").await;
     let free = add_model("acme/gift:free", "chat").await;
     db::query!(
-        "UPDATE ai_models SET uses_tools = id <> {talker}, context_tokens = iif(id = {small}, 32000, 200000),
+        "UPDATE ai_models SET uses_tools = id <> {talker}, context_tokens = CASE WHEN id = {small} THEN 32000 ELSE 200000 END,
            input_pico = CASE id WHEN {usual} THEN 5000000 WHEN {cheap} THEN 500000 ELSE 0 END"
     )
     .update()

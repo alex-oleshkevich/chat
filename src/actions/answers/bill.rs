@@ -1,4 +1,5 @@
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use laravel::ai::{self, Message, PendingStep, ReasoningEffort, Usage};
 use laravel::db;
@@ -7,7 +8,7 @@ use laravel::prelude::*;
 use super::history::prompt_chars;
 use super::recovery::CutAnswer;
 use super::research::old_pages;
-use super::writing::{Ending, Outcome, output_chars};
+use super::writing::{Ending, Outcome, output_chars, wait_out};
 use super::{FAIR_ANSWER_TOKENS, LEAST_ANSWER_TOKENS, MAX_ANSWER_TOKENS, Run, TOOL_CHARS, UsedUp};
 use crate::actions::chats::Depth;
 use crate::actions::tools::Desk;
@@ -15,6 +16,7 @@ use crate::actions::{budgets, loops, researches};
 use crate::models::{AiModel, ProviderKind};
 use crate::support::clock::now_ms;
 use crate::support::price::{Entry, Price, estimate_tokens};
+use crate::support::turn;
 
 /// Thoughts are a part of the answer. With less room than this they can take all of it and leave no words.
 const THINKING_ANSWER_TOKENS: u64 = 16_000;
@@ -133,24 +135,31 @@ impl Run {
         }
         let (call_id, more) = (self.call_id, nano - held);
 
-        let grown = db::transaction(async |_| {
-            let mut room = match researches::free(self.answer_id).await? {
-                Some(free) => free * 1000 / self.markup,
-                None => budgets::room(&self.desk.user, &self.model, self.markup).await?.nano,
-            };
-            if let Some(left) = loops::left_in_run(self.answer_id).await? {
-                room = room.min(left);
-            }
-            if room < more {
-                return Ok(false);
-            }
-            db::query!("UPDATE usage_calls SET hold_nano = {nano} WHERE id = {call_id}")
-                .update()
-                .await?;
+        let since = Instant::now();
+        let grown = loop {
+            let grown = turn::write(async |_| {
+                let mut room = match researches::free(self.answer_id).await? {
+                    Some(free) => free * 1000 / self.markup,
+                    None => budgets::room(&self.desk.user, &self.model, self.markup).await?.nano,
+                };
+                if let Some(left) = loops::left_in_run(self.answer_id).await? {
+                    room = room.min(left);
+                }
+                if room < more {
+                    return Ok(false);
+                }
+                db::query!("UPDATE usage_calls SET hold_nano = {nano} WHERE id = {call_id}")
+                    .update()
+                    .await?;
 
-            Ok(true)
-        })
-        .await?;
+                Ok(true)
+            })
+            .await;
+            match grown {
+                Ok(grown) => break grown,
+                Err(error) => wait_out(error, since).await?,
+            }
+        };
         if !grown {
             return Ok(held);
         }

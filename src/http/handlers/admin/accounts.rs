@@ -56,43 +56,22 @@ pub struct AccountSearch {
     page: i64,
 }
 
-// SQLite lower() only folds ASCII. GLOB character sets also handle Cyrillic names.
-fn search_pattern(text: &str) -> String {
-    let mut pattern = String::from("*");
-    for c in text.chars() {
-        match c {
-            '*' | '?' | '[' | ']' => pattern.push_str(&format!("[{c}]")),
-            c if c.is_alphabetic() => {
-                let upper = c.to_uppercase().to_string();
-                if upper.chars().count() == 1 && !upper.starts_with(c) {
-                    pattern.push_str(&format!("[{c}{upper}]"));
-                } else {
-                    pattern.push(c);
-                }
-            }
-            _ => pattern.push(c),
-        }
-    }
-    pattern.push('*');
-    pattern
-}
-
 async fn found(text: &str, id: Option<i64>, sort: &str, page: i64) -> laravel::Result<Vec<Account>> {
     let start = month_start_ms();
-    let pattern = search_pattern(text);
     let offset = page.saturating_sub(1).saturating_mul(50);
 
     db::query!(
-        "SELECT * FROM (SELECT u.id AS user_id, u.name, u.email, u.blocked_at IS NOT NULL AS blocked, coalesce(w.created_at, unixepoch(u.created_at) * 1000, 0) AS joined_at,
+        "SELECT * FROM (SELECT u.id AS user_id, u.name, u.email, u.blocked_at IS NOT NULL AS blocked, coalesce(w.created_at, floor(extract(epoch FROM u.created_at))::bigint * 1000, 0) AS joined_at,
            (SELECT count(*) FROM usage_calls c WHERE c.user_id=u.id AND c.created_at >= {start}) AS requests,
            (SELECT p.name FROM subscriptions b JOIN plans p ON p.id = b.plan_id WHERE b.user_id = u.id AND b.state <> 'ended') AS plan_name,
            (SELECT max(created_at) FROM usage_calls c WHERE c.user_id = u.id) AS active_at,
            (SELECT count(*) FROM members o WHERE o.workspace_id = w.id AND o.disabled_at IS NULL) AS people,
            (SELECT coalesce(sum(s.nano), 0) FROM spending s WHERE s.user_id = u.id AND s.funding = 'platform_key' AND s.created_at >= {start}) AS month_cost_nano
          FROM users u LEFT JOIN workspaces w ON w.id = (SELECT min(workspace_id) FROM members WHERE user_id=u.id AND role='owner')
-         WHERE ({id} IS NULL OR u.id = {id}) AND (CAST(u.id AS TEXT)={text} OR u.email GLOB {pattern} OR u.name GLOB {pattern}))
-         ORDER BY CASE WHEN {sort}='name' THEN name END COLLATE NOCASE,
-         CASE WHEN {sort}='plan' THEN plan_name END,
+         WHERE ({id}::bigint IS NULL OR u.id = {id})
+           AND (CAST(u.id AS TEXT)={text} OR strpos(lower(u.email), lower({text})) > 0 OR strpos(lower(u.name), lower({text})) > 0))
+         ORDER BY CASE WHEN {sort}='name' THEN lower(name) END,
+         CASE WHEN {sort}='plan' THEN plan_name END NULLS FIRST,
          CASE WHEN {sort}='calls' THEN requests END DESC,
          CASE WHEN {sort}='cost' THEN month_cost_nano END DESC,
          user_id DESC LIMIT 51 OFFSET {offset}"

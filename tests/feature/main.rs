@@ -17,6 +17,7 @@ mod photos;
 mod plans;
 mod queue;
 mod ratings;
+mod reads;
 mod repeats;
 mod researches;
 mod sharing;

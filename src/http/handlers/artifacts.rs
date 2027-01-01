@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 
 use crate::actions::artifacts::{self, Artifact, ArtifactKind, Author};
 use crate::actions::brands::Brand;
-use crate::actions::exports;
+use crate::actions::{exports, plans};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 // The page of a stranger or of a model runs apart from our site: it has no address of ours, no cookies and no network
 // but our own fonts.
@@ -286,13 +287,18 @@ pub async fn restore(user: Authenticated<User>, Params(uid): Params<String>) -> 
     let seat = Seat::of(&user).await?;
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
-    let restored = db::query!(
-        "UPDATE artifacts SET deleted_at = NULL
-         WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id}"
-    )
-    .update()
+    turn::write(async |_| {
+        let restored = db::query!(
+            "UPDATE artifacts SET deleted_at = NULL
+             WHERE uid = {uid} AND user_id = {user_id} AND workspace_id = {workspace_id}"
+        )
+        .update()
+        .await?;
+        laravel::abort_if(restored == 0, 404)?;
+
+        plans::check_space(user_id, 0).await
+    })
     .await?;
-    laravel::abort_if(restored == 0, 404)?;
 
     Ok(StatusCode::NO_CONTENT)
 }

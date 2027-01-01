@@ -1,6 +1,6 @@
 # Architecture
 
-One binary serves pages, streams answers and runs upkeep. A second process of the same binary sends email. Everything is stored in one SQLite file.
+One binary serves pages, streams answers and runs upkeep. A second process of the same binary sends email. Everything is stored in one Postgres database.
 
 ```mermaid
 flowchart LR
@@ -9,7 +9,7 @@ flowchart LR
     H --> A[Actions]
     A -- starts --> W[Answer writer]
     W -- request --> P[(Model provider)]
-    W -- text and events --> D[(SQLite)]
+    W -- text and events --> D[(Postgres)]
     A --> D
     D --> E
     W -. wakes .-> E
@@ -68,7 +68,7 @@ Reading a PDF or an office file, drawing its scanned pages, making a PDF and wri
 ## Money
 
 - Amounts are whole nano-dollars, prices whole pico-dollars per token.
-- A person has one plan for all their workspaces: a trial given once, a paid subscription, or a gift from an admin. Each holds a quota in dollars of our prices, a size for files and a number of loops, all set in the admin area. Plans do not differ in models.
+- A person has one plan for all their workspaces: a trial given once, a paid subscription, or a gift from an admin. Each holds a quota in dollars of our prices, a size for files and a number of loops, all set in the admin area. Plans do not differ in models. The size holds everything kept for the person: files, also deleted ones until they are erased, versions of documents and messages brought from another service. An address of a closed account, kept as a hash, gets no second trial.
 - Our price is the cost times the markup of that kind of work: chats and loops, pictures, video, hearing, reading aloud, music, search, computers. `markups` holds them in thousandths and the admin area changes them. Every `usage_calls` row keeps the markup of its moment, so a new one never touches what is already spent. `cost_nano` and `hold_nano` are always at cost, and so are the day limit and the limits of loops; `budgets::room` turns what the plan has left into cost.
 - `ai_models.featured` marks the models the admin opened, and people reach no others. The check of providers adds the rest of OpenRouter closed, so the admin opens one with a switch: only models paid by tokens alone, because an answer is billed by our list of prices, not by the bill of the reseller. From the open ones a person chooses their own in the settings: `model_picks` for the list in the chat, `model_choices` for tasks and the first model of new chats.
 - There is no gateway such as Bifrost or LiteLLM between us and the providers. Checked on 2026-12-28: Bifrost passes only chat and embeddings to OpenRouter, and our pictures, video and voice go through it. Prices, limits and the choice of models live here anyway. If one is ever needed for text, connect it as an "OpenAI-compatible" provider.
@@ -130,6 +130,8 @@ A person hears that an answer is ready when they waited for half a minute or lon
 
 `loops` are the tasks in the settings, `loop_runs` what they did. `loops.chat_id` is a hidden chat without messages: the pattern that gives every run its folder, its border and `strange`.
 
+- Two failed runs in a row turn a task off, but a failure of the service (the provider, its limit or key, the daily limit, a fault of ours) is not counted. A provider that sends nothing for `LOOP_PATIENCE` seconds ends the run.
+- The clock starts tasks only while fewer than `LOOPS_AT_ONCE` runs work. The others keep their time and start when a place is free. A run that waits for a decision of its person takes no place.
 - Every run writes in a chat of its own (`loop_runs.chat_id`), which is hidden (`kind = 'loop'`) until there is something to read. A result, or a question the run cannot go on without, turns it into an ordinary chat (`loops::reveal`), and the notice leads there. A run that brought nothing new or failed takes its chat to the trash.
 - Of the results of one task only the newest stays in the list of chats. The older ones go to the archive, unread ones too, unless the person wrote in them, pinned or shared them. The history of the task leads to all of them.
 - A run started by hand is shown at once and always brings the whole result: only a hidden one is told the previous result and may answer `NOTHING_NEW`. Starting a task that already works by schedule leads to that run.

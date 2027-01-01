@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::AtomicI64;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use laravel::ai::{FinishReason, Keep, Prune, Usage};
 use laravel::db;
@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use super::bill::{open_call, pay};
 use super::ending::close_steps;
 use super::history::{count_chars, history};
-use super::writing::{Ending, Outcome, drive};
+use super::writing::{Ending, Outcome, drive, passes, wait_out};
 use super::{FAIR_ANSWER_TOKENS, LEAST_ANSWER_TOKENS, NothingFound, Run, TOOL_CHARS, UsedUp, place_answer};
 use crate::actions::chats::{self, Depth};
 use crate::actions::researches::{self, Errand, Research};
@@ -20,6 +20,7 @@ use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
 use crate::support::price::estimate_tokens;
+use crate::support::turn;
 
 /// A search thinks and calls tools within this in one step.
 const SEARCH_STEP_TOKENS: u32 = 16_000;
@@ -213,30 +214,37 @@ async fn start_report(run: &Run, searched: &Outcome) -> laravel::Result<Option<R
     }
     let author = choices::available(research.write_model_id).await;
 
-    db::transaction(async |_| {
-        let label = if cut { "cut" } else { "ok" };
-        pay(run, searched, label).await?;
-        close_steps(run.answer_id).await?;
-        let research = researches::write_up(research, cut).await?;
-        let report = match &author {
-            Ok(author) => open_report(run, &research, author.clone()).await?,
-            Err(_) => None,
-        };
-        let report = match report {
-            Some(report) => report,
-            None => {
-                let spare = run.model.clone();
-                let report = open_report(run, &research, spare).await?.ok_or(UsedUp)?;
-                name_author(&report, &run.author_name().await?).await?;
+    let since = Instant::now();
+    loop {
+        let written = turn::write(async |_| {
+            let label = if cut { "cut" } else { "ok" };
+            pay(run, searched, label).await?;
+            close_steps(run.answer_id).await?;
+            let research = researches::write_up(research, cut).await?;
+            let report = match &author {
+                Ok(author) => open_report(run, &research, author.clone()).await?,
+                Err(_) => None,
+            };
+            let report = match report {
+                Some(report) => report,
+                None => {
+                    let spare = run.model.clone();
+                    let report = open_report(run, &research, spare).await?.ok_or(UsedUp)?;
+                    name_author(&report, &run.author_name().await?).await?;
 
-                report
-            }
-        };
-        chats::publish_message(run.chat_id, run.answer_id).await?;
+                    report
+                }
+            };
+            chats::publish_message(run.chat_id, run.answer_id).await?;
 
-        Ok(Some(report))
-    })
-    .await
+            Ok(Some(report))
+        })
+        .await;
+        match written {
+            Ok(report) => return Ok(report),
+            Err(error) => wait_out(error, since).await?,
+        }
+    }
 }
 
 /// The stage of the report with its own line in the bill. None when its author costs more than what is left.
@@ -320,25 +328,36 @@ async fn write_again(run: &Run, lost: &Outcome, author: AiModel) -> laravel::Res
     let research = run.research.as_deref().or_abort(500)?;
     let (answer_id, call_id, absent) = (run.answer_id, run.call_id, run.author_name().await?);
 
-    let report = db::transaction(async |_| {
-        db::query!("UPDATE usage_calls SET funding = 'failed' WHERE id = {call_id}")
-            .update()
-            .await?;
-        pay(run, lost, "error").await?;
-        let Some(report) = open_report(run, research, author.clone()).await? else {
-            return Err(UsedUp.into());
-        };
-        db::query!("UPDATE messages SET content = '' WHERE id = {answer_id}")
-            .update()
-            .await?;
-        if report.model.id != run.model.id {
-            name_author(&report, &absent).await?;
-        }
-        chats::publish_message(run.chat_id, answer_id).await?;
+    let since = Instant::now();
+    let report = loop {
+        let report = turn::write(async |_| {
+            db::query!("UPDATE usage_calls SET funding = 'failed' WHERE id = {call_id}")
+                .update()
+                .await?;
+            pay(run, lost, "error").await?;
+            let Some(report) = open_report(run, research, author.clone()).await? else {
+                return Err(UsedUp.into());
+            };
+            db::query!("UPDATE messages SET content = '' WHERE id = {answer_id}")
+                .update()
+                .await?;
+            if report.model.id != run.model.id {
+                name_author(&report, &absent).await?;
+            }
+            chats::publish_message(run.chat_id, answer_id).await?;
 
-        Ok(report)
-    })
-    .await;
+            Ok(report)
+        })
+        .await;
+        match report {
+            Err(error) if passes(&error) => {
+                if let Err(error) = wait_out(error, since).await {
+                    break Err(error);
+                }
+            }
+            report => break report,
+        }
+    };
 
     match report {
         Ok(report) => Ok(Some(report)),
