@@ -124,7 +124,7 @@ fn path_of(link: &str) -> String {
     format!("/admin{path}")
 }
 
-async fn hired(app: &Application, email: &str) -> String {
+pub async fn hired(app: &Application, email: &str) -> String {
     let link = path_of(&admins::invite(email, "Rita").await.unwrap());
     app.post(&link)
         .form([("password", PASSWORD)])
@@ -237,7 +237,7 @@ async fn an_admin_changes_the_trial(app: Application) {
         .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
         .json(json!({
             "plans": plans, "markups": [{ "kind": "video", "permille": 1800 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
-            "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200, "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000,
+            "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200, "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": 0, "card_fee_permille": 24,
         }))
         .await
         .assert_valid(&["plans", "trial_nano"]);
@@ -264,7 +264,7 @@ async fn a_plan_that_loses_money_is_only_for_gifts(app: Application) -> laravel:
             .json(json!({
                 "plans": [plan], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": false,
                 "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
-                "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000,
+                "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": 0, "card_fee_permille": 24,
             }))
             .await
     };
@@ -403,7 +403,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
         .with_session(session.clone())
         .json(json!({
             "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"free_answers":5,"own_keys_open":true,
-            "own_files_bytes":1,"own_loops":1,"model_fee_permille":55,"vat_permille":200,"disk_gb_nano":80_000_000,"computer_hour_nano":550_000_000
+            "own_files_bytes":1,"own_loops":1,"model_fee_permille":55,"vat_permille":200,"disk_gb_nano":80_000_000,"computer_hour_nano":550_000_000, "rate_permille": 0, "card_fee_permille": 24
         }))
         .await
         .assert_redirect();

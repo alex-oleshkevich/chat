@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::actions::budgets::month_start_ms;
 use crate::actions::plans::{self, Standing};
-use crate::actions::reports;
+use crate::actions::{payments, reports};
 use crate::http::handlers::admin::overview::Month;
 use crate::models::User;
 
@@ -120,6 +120,8 @@ pub async fn show(Params(id): Params<i64>, Query(query): Query<Month>) -> larave
     let standing = json!({
         "plan_id": plan.map(|plan| plan.id),
         "source": subscription.as_ref().map(|subscription| &subscription.source),
+        "paid_by": subscription.as_ref().and_then(|subscription| Some(subscription.gateway()?.name())),
+        "priced": payments::priced_here(subscription.as_ref()),
         "state": subscription.as_ref().map(|subscription| &subscription.state),
         "ends": subscription.as_ref().is_some_and(|subscription| subscription.ends),
         "until": until,

@@ -1,6 +1,7 @@
 use laravel::inertia::{self, Page, props};
 use laravel::prelude::*;
 
+use crate::actions::payments::Gateway;
 use crate::config::company::Company;
 
 pub async fn show(Params(page): Params<String>) -> laravel::Result<Page> {
@@ -12,7 +13,13 @@ pub async fn show(Params(page): Params<String>) -> laravel::Result<Page> {
         "refunds" => ("Refunds", include_str!("../../../resources/legal/refunds.md")),
         _ => laravel::abort!(404),
     };
+    let gateway = Gateway::current();
+    let words = gateway.words();
     let text = text
+        .replace(":seller", words.seller)
+        .replace(":payment_terms", words.terms)
+        .replace(":payment_work", words.work)
+        .replace(":gateway", gateway.name())
         .replace(":company", &company.name)
         .replace(":address", &company.address)
         .replace(":email", &company.email)

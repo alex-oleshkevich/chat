@@ -1,6 +1,7 @@
 use crate::support::{add_model, bill, connect_model, person, settled, start_chat};
 use app::actions::identity::Profile;
-use app::actions::{accounts, budgets, charges, media, own_keys, paddle, plans, profit, reports, stats};
+use app::actions::payments::{self, paddle};
+use app::actions::{accounts, budgets, charges, media, own_keys, plans, profit, reports, stats};
 use app::models::{AiModel, Seat, User};
 use app::support::clock::now_ms;
 use laravel::db;
@@ -101,6 +102,38 @@ async fn an_old_letter_does_not_undo_a_new_one(app: Application) {
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "canceled", 11)).await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_pro", "active", 8)).await;
     assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+
+    // The third one was ended before the letter about its start came.
+    paddle_says(&app, &subscription(&user, "sub_3", "pri_plus", "canceled", 13)).await;
+    paddle_says(&app, &subscription(&user, "sub_3", "pri_plus", "active", 12)).await;
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+}
+
+#[laravel::test]
+async fn the_letter_about_the_end_of_the_old_plan_does_not_touch_the_new_one(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    price_plans().await;
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_start", "active", 1)).await;
+    let mut ending = subscription(&user, "sub_1", "pri_start", "active", 9);
+    ending["data"]["scheduled_change"] = json!({ "action": "cancel" });
+    let api = client::fake().with(
+        "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
+        json!({ "data": ending["data"] }),
+    );
+
+    paddle_says(&app, &subscription(&user, "sub_2", "pri_max", "active", 5)).await;
+    api.assert_sent(|request| request.url().ends_with("/subscriptions/sub_1/cancel"));
+    // Paddle tells about this cancel itself, and that letter is newer than the last one about the new plan.
+    paddle_says(&app, &ending).await.assert_no_content();
+
+    let subscription = plans::standing(user.id).await?.subscription.unwrap();
+    assert_eq!(
+        (subscription.outer_id.as_deref(), subscription.ends),
+        (Some("sub_2"), false)
+    );
+    assert_eq!(plan_of(&user).await.as_deref(), Some("Max"));
+    api.assert_not_sent(|request| request.url().contains("sub_2"));
+    Ok(())
 }
 
 #[laravel::test]
@@ -127,7 +160,7 @@ async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application
     price_plans().await;
     paddle_says(&app, &subscription(&user, "sub_1", "pri_plus", "active", 1)).await;
     let ends = async || {
-        db::query!("SELECT ends FROM subscriptions WHERE paddle_id = 'sub_1'")
+        db::query!("SELECT ends FROM subscriptions WHERE outer_id = 'sub_1'")
             .scalar::<bool>()
             .await
     };
@@ -144,7 +177,7 @@ async fn a_plan_of_someone_who_left_is_cancelled_until_it_works(app: Application
         "https://sandbox-api.paddle.com/subscriptions/sub_1/cancel",
         json!({ "data": ended }),
     );
-    paddle::end_abandoned().await?;
+    payments::end_abandoned().await?;
     assert_eq!(ends().await?, Some(true));
     Ok(())
 }
@@ -322,13 +355,13 @@ async fn a_smaller_plan_returns_no_money(_app: Application) -> laravel::Result<(
         period_start: 0,
         period_end: 1,
         ends: false,
-        paddle_id: Some("sub_1".to_owned()),
-        paddle_customer: None,
+        outer_id: Some("sub_1".to_owned()),
+        outer_customer: None,
         shift_nano: 0,
     };
 
     for (id, mode) in [(1, "do_not_bill"), (3, "prorated_immediately")] {
-        paddle::change(&now, &plans::find(id).await?).await?;
+        payments::change(&now, &plans::find(id).await?).await?;
         api.assert_sent(|request| request.data()["proration_billing_mode"] == mode);
     }
     Ok(())
@@ -846,6 +879,29 @@ async fn only_closing_an_account_removes_its_computer(_app: Application) -> lara
 }
 
 #[laravel::test]
+async fn paddle_opens_its_window_only_for_a_plan_with_a_price(app: Application) {
+    let user = person("ann@example.com").await;
+    let pay = async || {
+        app.post("/plan/checkout")
+            .acting_as(&user)
+            .json(json!({ "plan_id": 2 }))
+            .await
+    };
+
+    pay().await.assert_not_found();
+    price_plans().await;
+    let answer: Value = serde_json::from_str(&pay().await.assert_ok().text()).unwrap();
+    assert_eq!(
+        (&answer["way"], &answer["price"]),
+        (&json!("window"), &json!("pri_plus"))
+    );
+
+    // Who pays already moves to another plan instead of buying a second one.
+    paddle_says(&app, &subscription(&user, "sub_1", "pri_start", "active", 1)).await;
+    pay().await.assert_status(409);
+}
+
+#[laravel::test]
 async fn a_plan_that_stopped_for_lack_of_payment_is_not_bought_twice(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     price_plans().await;
@@ -860,7 +916,7 @@ async fn a_plan_that_stopped_for_lack_of_payment_is_not_bought_twice(app: Applic
         .acting_as(&user)
         .await
         .assert_inertia()
-        .equals("paid", true)
+        .equals("paid_by", "Paddle")
         .equals("lapsed", true);
 
     let mut canceled = renewed(&user, "pri_plus", "canceled", 2, (-40, -10))["data"].clone();

@@ -126,7 +126,7 @@ export default function Profit({ profit }: ProfitProps) {
                         {works.map((work) => (
                             <Cost key={work.kind} name={workName(work.kind)} about={amount(work)} nano={work.nano} />
                         ))}
-                        {total.fee_nano !== 0 && <Cost name={t('Fee of Paddle')} nano={total.fee_nano} />}
+                        {total.fee_nano !== 0 && <Cost name={t('Fee of the payment service')} nano={total.fee_nano} />}
                     </ul>
                 </section>
                 <Bills key={month_start} bills={bills} monthStart={month_start} />

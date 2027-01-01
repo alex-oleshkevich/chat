@@ -7,6 +7,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 
 use crate::actions::notices::{self, Kind, Notice};
+use crate::actions::payments::{Gateway, Terms};
 use crate::actions::{accounts, charges, own_keys};
 use crate::models::{AiModel, Job, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
@@ -38,7 +39,7 @@ pub struct PlanCard {
     pub loops: i64,
     pub answers: i64,
     pub pictures: Option<i64>,
-    pub paddle_price: Option<String>,
+    pub on_sale: bool,
 }
 
 #[derive(Clone, Debug, db::FromRow)]
@@ -49,10 +50,18 @@ pub struct Subscription {
     pub period_start: i64,
     pub period_end: i64,
     pub ends: bool,
-    pub paddle_id: Option<String>,
-    pub paddle_customer: Option<String>,
+    /// How the payment service calls it and the customer. A gift has neither.
+    pub outer_id: Option<String>,
+    pub outer_customer: Option<String>,
     /// What a change of the plan in the middle of a paid period adds to the volume of the new plan or takes from it.
     pub shift_nano: i64,
+}
+
+impl Subscription {
+    /// Who takes the money for it, nobody for a gift.
+    pub fn gateway(&self) -> Option<Gateway> {
+        self.source.parse().ok()
+    }
 }
 
 #[derive(db::FromRow)]
@@ -70,8 +79,8 @@ pub struct Rules {
 pub struct Standing {
     pub plan: Option<Plan>,
     pub subscription: Option<Subscription>,
-    /// The subscription Paddle has not ended yet, whether or not it still gives its plan.
-    pub in_paddle: Option<Subscription>,
+    /// The subscription its service has not ended yet, whether or not it still gives its plan.
+    pub in_service: Option<Subscription>,
     pub own_keys: bool,
     pub inside_nano: i64,
     /// Together with the money set aside for work that is still running.
@@ -97,21 +106,21 @@ impl Standing {
         percent(self.settled_nano, self.inside_nano)
     }
 
-    /// Its renewal stayed unpaid past the grace time, yet Paddle may still take the money. A second one must not be
+    /// Its renewal stayed unpaid past the grace time, yet the service may still take the money. A second one must not be
     /// bought beside it.
     pub fn lapsed(&self) -> Option<&Subscription> {
         let now = now_ms();
 
-        self.in_paddle
+        self.in_service
             .as_ref()
             .filter(|subscription| self.plan.is_none() && !(subscription.ends && now >= subscription.period_end))
     }
 
-    /// The Paddle subscription a person can still pay for or end.
+    /// The subscription a person can still pay for or end.
     pub fn paid(&self) -> Option<&Subscription> {
         self.subscription
             .as_ref()
-            .filter(|subscription| subscription.source == "paddle")
+            .filter(|subscription| subscription.gateway().is_some())
             .or_else(|| self.lapsed())
     }
 }
@@ -136,7 +145,7 @@ pub async fn rules() -> laravel::Result<Rules> {
     .or_abort(500)
 }
 
-/// A gift renews by itself every month, a paid period only moves when Paddle says so.
+/// A gift renews by itself every month, a paid period only moves when the payment service says so.
 fn gift_period(start: i64, now: i64) -> (i64, i64) {
     let after = |months: i64| {
         Timestamp::from_millisecond(start)
@@ -163,9 +172,9 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         true => 0,
         false => rules.trial_nano,
     };
-    let in_paddle = subscription
+    let in_service = subscription
         .clone()
-        .filter(|subscription| subscription.source == "paddle");
+        .filter(|subscription| subscription.gateway().is_some());
 
     let mut current = None;
     if let Some(mut subscription) = subscription {
@@ -225,7 +234,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         until: subscription.as_ref().map(|subscription| subscription.period_end),
         plan,
         subscription,
-        in_paddle,
+        in_service,
         own_keys,
         inside_nano: inside + extra,
         spent_nano: spent + promised,
@@ -249,22 +258,26 @@ pub struct Rates {
 }
 
 impl Plan {
-    /// What is left of the price when everything the plan gives is used in the dearest way for us.
-    /// Paddle takes 5 % and 50 cents.
-    pub fn left_at_worst(&self, rates: &Rates) -> i64 {
-        let price = i128::from(self.price_cents * CENT);
+    /// What is left of the price in nano-dollars when everything the plan gives is used in the dearest way for us.
+    pub fn left_at_worst(&self, rates: &Rates, terms: &Terms) -> i64 {
+        let price = i128::from(self.price_cents * CENT) * 1000 / i128::from(terms.rate_permille.max(1));
         let received = price * 1000 / i128::from(1000 + rates.vat_permille);
-        let paddle = price / 20 + i128::from(50 * CENT);
+        let fee = price * i128::from(terms.fee_permille) / 1000 + i128::from(terms.fee_cents * CENT);
         let work = i128::from(self.inside_nano) * i128::from(1000 + rates.model_fee_permille)
             / i128::from(rates.markup_permille);
         let disk = i128::from(self.files_bytes) * i128::from(rates.disk_gb_nano) / i128::from(GIGABYTE);
 
-        i64::try_from(received - paddle - work - disk).unwrap_or(i64::MIN)
+        i64::try_from(received - fee - work - disk).unwrap_or(i64::MIN)
     }
 }
 
 /// Refuses to sell a plan that would cost more than it brings. A hidden plan is a gift and may.
 pub async fn check_prices() -> laravel::Result<()> {
+    let terms = Gateway::current().terms().await?;
+    // Without a rate nothing is sold yet.
+    if terms.rate_permille == 0 {
+        return Ok(());
+    }
     let rates: Rates = db::query!(
         "SELECT model_fee_permille, vat_permille, disk_gb_nano, (SELECT min(permille) FROM markups) AS markup_permille FROM platform"
     )
@@ -273,7 +286,7 @@ pub async fn check_prices() -> laravel::Result<()> {
     .or_abort(500)?;
 
     for plan in all().await?.into_iter().filter(|plan| !plan.hidden) {
-        let left = plan.left_at_worst(&rates);
+        let left = plan.left_at_worst(&rates, &terms);
         if left < 0 {
             invalid!(plans => lang::get!(
                 "The plan :plan would lose $:sum a month. Raise its price or make its quota smaller.",
@@ -312,6 +325,7 @@ pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
         .into_iter()
         .filter(|plan| !plan.hidden)
         .map(|plan| PlanCard {
+            on_sale: Gateway::current().sells(&plan),
             answers: about(plan.inside_nano, answer),
             pictures: picture.map(|picture| about(plan.inside_nano, picture)),
             files_gb: plan.files_bytes / GIGABYTE,
@@ -319,7 +333,6 @@ pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
             name: plan.name,
             price_cents: plan.price_cents,
             loops: plan.loops,
-            paddle_price: plan.paddle_price,
         })
         .collect())
 }
@@ -338,13 +351,22 @@ pub async fn note(user_id: i64, what: &str, plan_name: Option<&str>) -> laravel:
 pub async fn give(user_id: i64, plan: &Plan) -> laravel::Result<()> {
     let now = now_ms();
     let end = gift_period(now, now).1;
+    // The gift takes the place of an ended subscription, whose late letters must not take it back.
+    db::query!(
+        "INSERT INTO former_subscriptions (outer_id, source, replaced, renews, occurred_at)
+         SELECT outer_id, source, true, false, occurred_at FROM subscriptions
+         WHERE user_id = {user_id} AND state = 'ended' AND outer_id IS NOT NULL
+         ON CONFLICT DO NOTHING"
+    )
+    .insert()
+    .await?;
     let changed = db::query!(
         "INSERT INTO subscriptions (user_id, plan_id, source, state, period_start, period_end, occurred_at, created_at)
          VALUES ({user_id}, {plan.id}, 'gift', 'active', {now}, {end}, {now}, {now})
          ON CONFLICT (user_id) DO UPDATE SET plan_id = excluded.plan_id, source = 'gift', state = 'active',
            period_start = excluded.period_start, period_end = excluded.period_end, ends = false,
-           paddle_id = NULL, shift_nano = 0, occurred_at = excluded.occurred_at
-         WHERE subscriptions.source <> 'paddle' OR subscriptions.state = 'ended' RETURNING user_id"
+           outer_id = NULL, shift_nano = 0, occurred_at = excluded.occurred_at
+         WHERE subscriptions.source = 'gift' OR subscriptions.state = 'ended' RETURNING user_id"
     )
     .scalar::<i64>()
     .await?;
@@ -539,6 +561,7 @@ pub async fn warn() -> laravel::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::actions::payments::paddle;
 
     #[test]
     fn a_gift_renews_every_month() {
@@ -573,13 +596,27 @@ mod tests {
         };
 
         // $12 - $2 of VAT - $1.10 of Paddle - $5.25 of models - $0.50 of disk
-        assert_eq!(plan.left_at_worst(&rates), 3_150_000_000);
+        assert_eq!(plan.left_at_worst(&rates, &paddle::TERMS), 3_150_000_000);
         assert!(
-            plan.left_at_worst(&Rates {
-                markup_permille: 1000,
-                ..rates
-            }) < 0
+            plan.left_at_worst(
+                &Rates {
+                    markup_permille: 1000,
+                    ..rates
+                },
+                &paddle::TERMS
+            ) < 0
         );
+        // 36 rubles at 3 for a dollar: $12 - $2 of VAT - $0.24 of bePaid - $5.25 of models - $0.50 of disk
+        let in_rubles = Plan {
+            price_cents: 3600,
+            ..plan
+        };
+        let terms = Terms {
+            rate_permille: 3000,
+            fee_permille: 20,
+            fee_cents: 0,
+        };
+        assert_eq!(in_rubles.left_at_worst(&rates, &terms), 4_010_000_000);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 Last changed on 26 December 2026.
 
-This page is about plans bought at :site, a service of :company. The payment is taken by Paddle, our seller of record.
+This page is about plans bought at :site, a service of :company. The payment is taken by :seller.
 
 ## The first 14 days
 
@@ -16,7 +16,7 @@ If you were charged twice, or the service did not work for a long time through o
 
 ## How to ask
 
-Write to :email from the address of your account, or answer the letter with the receipt from Paddle. We answer within 3 working days. The money goes back to the card or account that paid, usually within 5 to 10 working days.
+Write to :email from the address of your account, or answer the letter with the receipt from :gateway. We answer within 3 working days. The money goes back to the card or account that paid, usually within 5 to 10 working days.
 
 ## Cancelling
 
