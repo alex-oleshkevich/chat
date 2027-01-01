@@ -9,21 +9,14 @@ permissions:
 
 jobs:
     build:
-        name: Build (${{ matrix.platform }})
-        runs-on: ${{ matrix.os }}
-        strategy:
-            matrix:
-                include:
-                    # The oldest runner: a binary needs the glibc it was built with, or newer.
-                    - os: ubuntu-22.04
-                      platform: linux-x86_64
-                    - os: macos-26
-                      platform: macos-arm64
+        name: Build (linux-x86_64)
+        # A binary needs the glibc it was built with, or newer.
+        runs-on: ubuntu-22.04
         env:
             CARGO_TERM_COLOR: always
             CARGO_INCREMENTAL: 0
             CARGO_BUILD_BUILD_DIR: '{workspace-root}/target'
-            NAME: chat-${{ github.ref_name }}-${{ matrix.platform }}
+            NAME: chat-${{ github.ref_name }}-linux-x86_64
         steps:
             - uses: actions/checkout@v7
               with:
@@ -52,16 +45,8 @@ jobs:
                   mkdir "$RUNNER_TEMP/try" && tar -xzf "$NAME.tar.gz" -C "$RUNNER_TEMP/try"
                   cd "$RUNNER_TEMP/try/$NAME"
                   cp .env.example .env
-                  if [ "$RUNNER_OS" = Linux ]; then
-                      docker run -d --name db -p 5432:5432 -e POSTGRES_USER=chat -e POSTGRES_PASSWORD=chat postgres:18-alpine
-                      until docker exec db pg_isready -q -h 127.0.0.1 -U chat; do sleep 1; done
-                  else
-                      brew install postgresql@18
-                      postgres=$(brew --prefix postgresql@18)/bin
-                      "$postgres/initdb" -D "$RUNNER_TEMP/postgres" -U chat --auth=trust
-                      "$postgres/pg_ctl" -D "$RUNNER_TEMP/postgres" -l "$RUNNER_TEMP/postgres.log" -w start
-                      "$postgres/createdb" -h 127.0.0.1 -U chat chat
-                  fi
+                  docker run -d --name db -p 5432:5432 -e POSTGRES_USER=chat -e POSTGRES_PASSWORD=chat postgres:18-alpine
+                  until docker exec db pg_isready -q -h 127.0.0.1 -U chat; do sleep 1; done
                   export DATABASE_URL=postgres://chat:chat@127.0.0.1:5432/chat
                   ./chat key:generate
                   ./chat migrate --force
