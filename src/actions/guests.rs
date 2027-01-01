@@ -351,12 +351,12 @@ impl Copies {
         shown: &[Shown],
         artifacts: &[(i64, Artifact)],
     ) -> laravel::Result<()> {
-        let room = shown
-            .iter()
-            .flat_map(|message| &message.files)
-            .map(|file| file.bytes)
-            .sum();
-        plans::check_space(user.id, room).await?;
+        // Only attachments keep their original size. files::store checks the actual bytes of each page picture.
+        let mut room: HashMap<&str, i64> = HashMap::new();
+        for card in shown.iter().flat_map(|message| &message.files) {
+            room.entry(card.uid.as_str()).or_insert(card.bytes);
+        }
+        plans::check_space(user.id, room.values().sum()).await?;
 
         for message in shown {
             for card in &message.files {
@@ -369,12 +369,13 @@ impl Copies {
         }
         for (_, artifact) in artifacts {
             for file in artifacts::pictured(artifact).await? {
-                if !self.0.contains_key(&file.uid) {
-                    // A guest sees this picture only as it stands in the page: without its name, and the whole one may be hidden.
-                    let (mime, bytes) = files::for_page(&file).await?;
-                    let name = mime.replace('/', ".");
-                    self.keep(user, seat, &file, &name, mime, bytes).await?;
+                if self.0.contains_key(&file.uid) {
+                    continue;
                 }
+                // A guest sees this picture only as it stands in the page: without its name, and the whole one may be hidden.
+                let (mime, bytes) = files::for_page(&file).await?;
+                let name = mime.replace('/', ".");
+                self.keep(user, seat, &file, &name, mime, bytes).await?;
             }
         }
 

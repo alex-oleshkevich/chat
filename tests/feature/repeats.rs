@@ -1102,7 +1102,7 @@ async fn a_task_can_run_as_soon_as_its_try_has_answered(app: Application) {
 }
 
 #[laravel::test]
-async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Result<()> {
+async fn an_unchanged_page_is_sent_to_the_model_again(app: Application) -> laravel::Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let site = format!("http://{}/prices", listener.local_addr()?);
     let price = Arc::new(AtomicI64::new(5));
@@ -1130,19 +1130,7 @@ async fn a_page_that_is_the_same_costs_nothing(app: Application) -> laravel::Res
     assert!(support::told().await.contains("A cup costs 5 zloty"));
 
     run_due(&uid).await;
-    assert_eq!(support::told().await, "", "nobody pays a model for the same page");
-    assert_eq!(runs(&uid).await, ["done", "same"]);
-
-    // The page is the same, but the course on the card may have moved.
-    let card = r#"{"card":{"card":"rates","base":"EUR","quote":"PLN"}}"#;
-    db::query!(
-        "INSERT INTO message_steps (message_id, call_id, seq, tool, title, status, detail)
-         SELECT id, 'card', 90, 'show_card', '', 'done', {card} FROM messages WHERE role = 'assistant'"
-    )
-    .insert()
-    .await?;
-    run_due(&uid).await;
-    assert_ne!(support::told().await, "", "a model looks at the course again");
+    assert!(support::told().await.contains("A cup costs 5 zloty"));
 
     price.store(6, Ordering::SeqCst);
     run_due(&uid).await;

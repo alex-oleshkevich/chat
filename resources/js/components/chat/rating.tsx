@@ -1,5 +1,5 @@
 import { ThumbsDownIcon, ThumbsUpIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { toast } from 'sonner';
 
 import { IconButton } from '@/components/icon-button';
@@ -21,8 +21,14 @@ interface RatingProps {
 
 export function Rating({ url, first = null }: RatingProps) {
     const [good, setGood] = useState(first);
+    const [saving, setSaving] = useState(false);
+    // The server may answer the requests in any order, so a change waits until the one before it is saved.
+    const inFlight = useRef(false);
 
     async function rate(next: boolean | null, reason?: Reason) {
+        if (inFlight.current) return;
+        inFlight.current = true;
+        setSaving(true);
         const before = good;
         setGood(next);
         try {
@@ -30,6 +36,9 @@ export function Rating({ url, first = null }: RatingProps) {
         } catch (error) {
             setGood(before);
             toast.error(words(error));
+        } finally {
+            inFlight.current = false;
+            setSaving(false);
         }
     }
 
@@ -37,6 +46,7 @@ export function Rating({ url, first = null }: RatingProps) {
         <IconButton
             label={t('Bad answer')}
             aria-pressed={good === false}
+            disabled={saving}
             onClick={good === false ? () => rate(null) : undefined}
         >
             <ThumbsDownIcon className={good === false ? 'fill-current text-foreground' : undefined} />
@@ -48,6 +58,7 @@ export function Rating({ url, first = null }: RatingProps) {
             <IconButton
                 label={t('Good answer')}
                 aria-pressed={good === true}
+                disabled={saving}
                 onClick={() => rate(good === true ? null : true)}
             >
                 <ThumbsUpIcon className={good === true ? 'fill-current text-foreground' : undefined} />
