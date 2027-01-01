@@ -195,6 +195,37 @@ async fn a_copy_of_a_shared_chat_holds_only_what_the_guest_saw(app: Application)
 }
 
 #[laravel::test]
+async fn a_guest_needs_room_only_for_the_picture_as_shown_in_the_page(app: Application) -> laravel::Result<()> {
+    let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
+    connect_model().await;
+    let uid = start_chat(&app, &owner, "make a page").await;
+    settled(&app, &owner, &uid).await;
+    let mut original = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4096, 128)
+        .write_to(&mut original, image::ImageFormat::Jpeg)
+        .unwrap();
+    let picture = upload(&app, &owner, "wide.jpg", original.get_ref()).await;
+    let content = format!(r#"<img src="file:{picture}">"#);
+    db::query!("UPDATE artifact_versions SET content = {content}")
+        .update()
+        .await?;
+    let page = share(&app, &owner, &uid, "copy", false).await;
+    let room = i64::try_from(original.get_ref().len() / 2)?;
+    db::query!("UPDATE platform SET trial_files_bytes = {room}")
+        .update()
+        .await?;
+
+    take(&app, &guest, &page, "client-taken").await;
+    let bytes = db::query!("SELECT bytes FROM files WHERE user_id = {guest.id}")
+        .scalar::<i64>()
+        .await?
+        .unwrap();
+    assert!(bytes > 0 && bytes <= room);
+
+    Ok(())
+}
+
+#[laravel::test]
 async fn files_come_with_the_copy_when_the_owner_opened_them(app: Application) -> laravel::Result<()> {
     let (owner, guest) = (person("ann@example.com").await, person("bob@example.com").await);
     connect_model().await;

@@ -351,17 +351,10 @@ impl Copies {
         shown: &[Shown],
         artifacts: &[(i64, Artifact)],
     ) -> laravel::Result<()> {
-        let mut pictures = Vec::new();
-        for (_, artifact) in artifacts {
-            pictures.extend(artifacts::pictured(artifact).await?);
-        }
-        // Copying keeps each file once by its uid, and the first copy wins, so the room counts the same files.
+        // Only attachments keep their original size. files::store checks the actual bytes of each page picture.
         let mut room: HashMap<&str, i64> = HashMap::new();
         for card in shown.iter().flat_map(|message| &message.files) {
             room.entry(card.uid.as_str()).or_insert(card.bytes);
-        }
-        for file in &pictures {
-            room.entry(file.uid.as_str()).or_insert(file.bytes);
         }
         plans::check_space(user.id, room.values().sum()).await?;
 
@@ -374,12 +367,15 @@ impl Copies {
                 }
             }
         }
-        for file in &pictures {
-            if !self.0.contains_key(&file.uid) {
+        for (_, artifact) in artifacts {
+            for file in artifacts::pictured(artifact).await? {
+                if self.0.contains_key(&file.uid) {
+                    continue;
+                }
                 // A guest sees this picture only as it stands in the page: without its name, and the whole one may be hidden.
-                let (mime, bytes) = files::for_page(file).await?;
+                let (mime, bytes) = files::for_page(&file).await?;
                 let name = mime.replace('/', ".");
-                self.keep(user, seat, file, &name, mime, bytes).await?;
+                self.keep(user, seat, &file, &name, mime, bytes).await?;
             }
         }
 
