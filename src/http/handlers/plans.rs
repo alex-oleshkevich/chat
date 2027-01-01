@@ -96,7 +96,10 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
             ends => subscription.is_some_and(|subscription| subscription.ends),
             until => standing.until,
-            closes_at => standing.until.map(|until| until.saturating_add(plans::GRACE_MS)),
+            closes_at => standing.until.map(|until| {
+                let ends = subscription.is_some_and(|subscription| subscription.ends);
+                until.saturating_add(if ends { 0 } else { plans::GRACE_MS })
+            }),
             percent => standing.percent(),
             lasts_until => lasts_until(&standing, now_ms()),
             own_keys => standing.own_keys,

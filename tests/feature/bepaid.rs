@@ -182,6 +182,21 @@ async fn an_unpaid_renewal_keeps_the_old_period_until_the_money_comes(app: Appli
 }
 
 #[laravel::test(app = belarus)]
+async fn a_declined_first_payment_gives_nothing(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    set_rate().await;
+    db::query!("UPDATE plans SET hidden = true WHERE id = 2")
+        .update()
+        .await?;
+    let mut failed = letter(&user, "sbs_1", 2, "failed", (-1, 29));
+    failed["last_transaction"]["status"] = json!("failed");
+
+    bepaid_says(&app, &failed).await.assert_ok();
+    assert_eq!(plan_of(&user).await, None);
+    Ok(())
+}
+
+#[laravel::test(app = belarus)]
 async fn a_plan_works_for_the_grace_time_when_bepaid_gives_up(app: Application) -> laravel::Result<()> {
     let user = person("ann@example.com").await;
     set_rate().await;
@@ -194,8 +209,21 @@ async fn a_plan_works_for_the_grace_time_when_bepaid_gives_up(app: Application) 
         bepaid_says(&app, &failed).await.assert_ok();
         let standing = plans::standing(user.id).await?;
         assert_eq!((standing.since, standing.until), (ms_of(-32), Some(ms_of(5))));
-        assert!(standing.subscription.unwrap().ends);
+        let subscription = standing.subscription.unwrap();
+        assert_eq!((subscription.state.as_str(), subscription.ends), ("past_due", true));
+        // The letter about the attempt itself may come after the letter about the end.
+        let mut attempt = failed.clone();
+        attempt["state"] = json!("failed_attempt");
+        bepaid_says(&app, &attempt).await.assert_ok();
     }
+    app.get("/settings/plan")
+        .acting_as(&user)
+        .await
+        .assert_inertia()
+        .equals("unpaid", true)
+        .equals("closes_at", ms_of(5));
+    let told = plans::history(user.id).await?;
+    assert_eq!(told.iter().filter(|event| event.what == "unpaid").count(), 1);
 
     db::query!("UPDATE subscriptions SET period_end = 1").update().await?;
     payments::close_finished().await?;

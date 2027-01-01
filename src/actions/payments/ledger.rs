@@ -193,6 +193,10 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     let same = row
         .as_ref()
         .filter(|before| before.outer_id.as_deref() == Some(outer_id));
+    let gave_up = news.state == State::GaveUp;
+    if gave_up && same.is_none_or(|known| known.state == "ended") {
+        return Ok(None);
+    }
     let Some(plan) = plan_of(news.plan_id.or(same.map(|known| known.plan_id))).await? else {
         tracing::warn!(%gateway, outer_id, "a subscription matches no plan");
         return Ok(None);
@@ -200,7 +204,12 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
     refuse_hidden(&plan, Some(outer_id)).await?;
 
     // No service promises the order of its letters, and an old one must not undo a new one.
-    if let Some(known) = same.filter(|known| known.occurred_at > occurred_at) {
+    // Two letters about one attempt have the same time, and then the end is the last word.
+    let is_old = |known: &&Before| {
+        known.occurred_at > occurred_at
+            || (known.ends && news.state == State::PastDue && known.occurred_at == occurred_at)
+    };
+    if let Some(known) = same.filter(is_old) {
         // It may still tell of a month that was paid for just before the end.
         if known.ends
             && news.settled
@@ -213,11 +222,6 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
             .update()
             .await?;
         }
-        return Ok(None);
-    }
-
-    let gave_up = news.state == State::GaveUp;
-    if gave_up && same.is_none_or(|known| known.state == "ended") {
         return Ok(None);
     }
 
@@ -266,8 +270,8 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         .await?
         .unwrap_or(false);
     let state = match news.state {
-        State::Active | State::GaveUp => "active",
-        State::PastDue => "past_due",
+        State::Active => "active",
+        State::PastDue | State::GaveUp => "past_due",
         State::Ended => "ended",
     };
     db::query!(
@@ -288,7 +292,8 @@ async fn settle(gateway: Gateway, user_id: i64, news: &Subscribed) -> laravel::R
         (Some(_), State::Ended) => Some("ended"),
         (None, State::Active) => Some("chosen"),
         (Some(before), _) if before.name != plan.name => Some("changed"),
-        (_, State::PastDue) => Some("unpaid"),
+        (Some(before), _) if before.state == state => None,
+        (_, State::PastDue | State::GaveUp) => Some("unpaid"),
         _ => None,
     };
     if let Some(what) = what {

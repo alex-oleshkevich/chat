@@ -69,10 +69,14 @@ export default function PlanPage(props: PlanProps) {
                                     <h2 className="font-semibold">{t('The payment did not go through')}</h2>
                                     {!lapsed && (
                                         <p className="text-muted-foreground">
-                                            {t(
-                                                'Everything works until :date. We will try the card again, or you can put in another one.',
-                                                { date: shortDate(closes_at ?? 0) },
-                                            )}
+                                            {ends
+                                                ? t('Everything works until :date.', {
+                                                      date: shortDate(closes_at ?? 0),
+                                                  })
+                                                : t(
+                                                      'Everything works until :date. We will try the card again, or you can put in another one.',
+                                                      { date: shortDate(closes_at ?? 0) },
+                                                  )}
                                         </p>
                                     )}
                                 </div>
