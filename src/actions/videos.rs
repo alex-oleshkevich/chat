@@ -310,6 +310,7 @@ async fn keep(video: &Ordered, bytes: Vec<u8>, cost: Option<i64>, model: String)
         chat_id: Some(video.chat_id),
         prompt: Some(video.prompt.clone()),
         model_name: Some(model),
+        paid: true,
         ..Default::default()
     };
     match files::store(&user, &seat, &name, Some("video/mp4"), bytes, origin).await {

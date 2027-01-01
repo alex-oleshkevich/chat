@@ -1,4 +1,6 @@
 use crate::support::{PICTURE, add_model, connect_model, person, settled, told};
+use app::actions::files::{self, Origin};
+use app::models::Seat;
 use app::models::User;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
@@ -243,5 +245,24 @@ async fn a_picture_with_no_room_to_keep_it_is_not_paid_for(app: Application) -> 
         db::query!("SELECT count(*) FROM usage_calls").scalar::<i64>().await?,
         Some(0)
     );
+    Ok(())
+}
+
+#[laravel::test]
+async fn what_is_paid_for_is_kept_even_without_room(_app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    let seat = Seat::of(&user).await?;
+    db::query!("UPDATE platform SET trial_files_bytes = 0").update().await?;
+    let keep = async |paid: bool| {
+        let from = Origin {
+            paid,
+            ..Origin::default()
+        };
+
+        files::store(&user, &seat, "song.mp3", None, b"ID3".to_vec(), from).await
+    };
+
+    assert!(keep(false).await.is_err());
+    keep(true).await?;
     Ok(())
 }

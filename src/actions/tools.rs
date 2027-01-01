@@ -733,6 +733,7 @@ async fn keep_sound(
     let from = files::Origin {
         chat_id: Some(desk.chat_id),
         prompt: Some(words),
+        paid: true,
         ..Default::default()
     };
     let file = files::store(&desk.user, &desk.seat, &name, Some(mime), sound, from).await?;

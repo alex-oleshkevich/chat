@@ -298,6 +298,7 @@ pub async fn draw(work: &Work<'_>, model: &AiModel, picture: Picture<'_>) -> lar
             parent_id: picture.from.first().map(|file| file.id),
             prompt: Some(label.to_owned()),
             model_name: Some(model.name.clone()),
+            paid: true,
             edited: !picture.from.is_empty(),
             ..Default::default()
         },
