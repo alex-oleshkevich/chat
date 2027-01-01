@@ -1,5 +1,5 @@
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates sqlite3 tzdata \
     && rm -rf /var/lib/apt/lists/* && useradd -u 10001 -M app
 WORKDIR /app
 COPY target/release/chat /app/chat
