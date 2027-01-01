@@ -70,7 +70,7 @@ services:
             - chat-db:/var/lib/postgresql
         x-machines: machine-ckni
         healthcheck:
-            test: ['CMD', 'pg_isready', '-h', '127.0.0.1']
+            test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres']
             interval: 10s
             timeout: 5s
             start_period: 30s
