@@ -90,7 +90,7 @@ pub(super) async fn fold(run: &Run) -> laravel::Result<()> {
     let model = AiModel::for_job(Job::Fast).await?;
     let Folded { summary } = small::ask_model(&work, model, FOLD_TOKENS, FOLD_RULES, &words).await?;
     // The request is paid, so an empty form must not make the next answer ask again.
-    let summary = match summary.trim() {
+    let summary = match summary.replace('\0', "").trim() {
         "" => words.chars().take(FOLD_TURN_CHARS).collect(),
         text => text.to_owned(),
     };

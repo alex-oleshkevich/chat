@@ -416,9 +416,20 @@ impl Copies {
             .fold(text.to_owned(), |text, (old, file)| text.replace(old, &file.uid))
     }
 
+    /// A commit whose reply was lost may have kept the chat, and its files are out of the trash then.
     async fn throw_away(&self) -> laravel::Result<()> {
-        for file in self.0.values() {
-            files::erase(&file.uid).await?;
+        let ids = serde_json::to_string(&self.ids())?;
+        // The lock waits for a commit that is still on its way.
+        let left: Vec<String> = turn::write(async |_| {
+            db::query!(
+                "SELECT uid FROM files WHERE deleted_at IS NOT NULL AND id IN (SELECT value::bigint FROM json_array_elements_text({ids}::json))"
+            )
+            .select_as()
+            .await
+        })
+        .await?;
+        for uid in left {
+            files::erase(&uid).await?;
         }
 
         Ok(())

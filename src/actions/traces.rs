@@ -2,7 +2,7 @@ use laravel::db;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::actions::chats;
+use crate::actions::{cards, chats};
 
 const MOST_PAGES: usize = 20;
 const PAGE_ADDRESS_BYTES: usize = 300;
@@ -21,7 +21,7 @@ pub async fn behind(answer_id: i64, question_id: i64, with_steps: bool) -> larav
     if with_steps {
         lines.extend(steps(answer_id).await?);
     }
-    lines.extend(cards(&json!([answer_id])).await?);
+    lines.extend(cards_of(&json!([answer_id])).await?);
     let done = if lines.is_empty() {
         String::new()
     } else {
@@ -49,7 +49,7 @@ pub async fn before(chat_id: i64, last_id: i64) -> laravel::Result<String> {
     .await?;
     let path = json!(path);
     let mut lines = things(&path).await?;
-    lines.extend(cards(&path).await?);
+    lines.extend(cards_of(&path).await?);
     if lines.is_empty() {
         return Ok(String::new());
     }
@@ -114,13 +114,14 @@ async fn things(messages: &Value) -> laravel::Result<Vec<String>> {
         .collect())
 }
 
-/// The last cards on the person's screen, so they can talk about them.
-async fn cards(messages: &Value) -> laravel::Result<Vec<String>> {
-    let messages = messages.to_string();
+/// The last cards on the person's screen, so they can talk about them. Postgres does not look into a detail here: it refuses
+/// the whole JSON when a tool has printed the character of code 0.
+async fn cards_of(messages: &Value) -> laravel::Result<Vec<String>> {
+    let (messages, tool) = (messages.to_string(), cards::TOOL);
     let details: Vec<String> = db::query!(
         "SELECT detail FROM (
            SELECT s.detail, s.message_id, s.seq FROM message_steps s
-           WHERE s.message_id IN (SELECT value::bigint FROM json_array_elements_text({messages}::json)) AND s.status = 'done' AND s.detail::json ->> 'card' IS NOT NULL
+           WHERE s.message_id IN (SELECT value::bigint FROM json_array_elements_text({messages}::json)) AND s.status = 'done' AND s.tool = {tool}
            ORDER BY s.message_id DESC, s.seq DESC LIMIT {MOST_CARDS})
          ORDER BY message_id, seq"
     )
@@ -148,7 +149,7 @@ async fn steps(answer_id: i64) -> laravel::Result<Vec<String>> {
     let rows: Vec<(String, String, String, Option<String>)> = db::query!(
         "SELECT tool, title, status, detail FROM message_steps
          WHERE message_id = {answer_id} AND status IN ('done', 'failed', 'refused')
-           AND tool NOT IN ('web_search', 'read_page', 'keep_finding') AND detail::json ->> 'card' IS NULL AND detail::json ->> 'form' IS NULL
+           AND tool NOT IN ('web_search', 'read_page', 'keep_finding')
          ORDER BY seq DESC"
     )
     .select_as()
@@ -159,6 +160,9 @@ async fn steps(answer_id: i64) -> laravel::Result<Vec<String>> {
         let detail: Value = detail
             .and_then(|detail| serde_json::from_str(&detail).ok())
             .unwrap_or_default();
+        if detail.get("card").is_some() || detail.get("form").is_some() {
+            continue;
+        }
         let mut line = json!({ "tool": tool, "about": title, "result": status });
         // The words of an artifact are a call of read_artifact away.
         if !matches!(tool.as_str(), "create_artifact" | "edit_artifact" | "read_artifact") {

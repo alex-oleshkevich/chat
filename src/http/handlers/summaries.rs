@@ -20,11 +20,12 @@ pub async fn update(
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
     let chat_id = chats::own(&user, &seat, &uid).await?.id;
+    let text = summary.text.replace('\0', "");
 
     turn::write(async |_| {
         chats::ensure_idle(chat_id).await?;
         let changed = db::query!(
-            "UPDATE summaries SET text = {summary.text}
+            "UPDATE summaries SET text = {text}
              WHERE message_id = {id} AND EXISTS (SELECT 1 FROM messages m WHERE m.id = {id} AND m.chat_id = {chat_id})"
         )
         .update()
