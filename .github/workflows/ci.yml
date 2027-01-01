@@ -74,6 +74,9 @@ jobs:
 
             - name: Test
               run: npx vp test run resources/js
+              env:
+                  # The plugin of Laravel takes the test runner for a server with reload, which CI must not start.
+                  LARAVEL_BYPASS_ENV_CHECK: 1
 
             - name: Build assets
               run: npm run build
