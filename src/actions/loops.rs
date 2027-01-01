@@ -1,22 +1,18 @@
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use laravel::prelude::*;
 use laravel::time::Timestamp;
 use laravel::{db, lang, str};
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::actions::answers::{self, Terms};
 use crate::actions::budgets::{self, month_start_ms};
 use crate::actions::cadence::Cadence;
-use crate::actions::cards;
 use crate::actions::chats;
 use crate::actions::files;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::actions::plans;
 use crate::actions::skills::{self, Field, FieldKind};
-use crate::actions::web;
 use crate::config::loops::Loops;
 use crate::models::{AiModel, Seat, User};
 use crate::support::clock::now_ms;
@@ -27,9 +23,6 @@ use crate::support::turn;
 pub const NOTHING_NEW: &str = "NOTHING_NEW";
 const MOST_FAILURES: i64 = 2;
 const STUCK_MS: i64 = 60 * 1000;
-const MOST_PAGES: usize = 5;
-/// Others wait for their runs while the pages of this one open.
-const LOOK_FOR: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug, Serialize, db::FromRow)]
 pub struct Loop {
@@ -469,10 +462,6 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         );
     }
 
-    if !shown && !rehearsal && pages_are_the_same(&item).await? {
-        return finish(run_id, "same", "", true).await;
-    }
-
     let (filled, attached) = fields_for_run(&user, &seat, &item).await?;
 
     answers::launch(async move {
@@ -498,66 +487,6 @@ async fn begin(run_id: i64, shown: bool) -> laravel::Result<()> {
         .await
     })
     .await
-}
-
-/// True when the last run of today learned everything from a few pages and none of them has changed since, so there is
-/// nothing to pay a model for. The model is told today's date, so its answer may depend on it: a new day always runs.
-/// Anything unclear is for the model.
-async fn pages_are_the_same(item: &Loop) -> laravel::Result<bool> {
-    if !item.only_changes || item.skill_id.is_some() {
-        return Ok(false);
-    }
-    let (id, since) = (item.id, start_of_today_ms(&item.timezone));
-    let last = db::query!(
-        "SELECT r.message_id FROM loop_runs r JOIN loops l ON l.id = r.loop_id
-         WHERE r.loop_id = {id} AND NOT r.rehearsal AND r.status IN ('done', 'same') AND r.message_id IS NOT NULL
-           AND r.created_at >= {since} AND r.created_at >= l.updated_at ORDER BY r.id DESC LIMIT 1"
-    )
-    .scalar::<i64>()
-    .await?;
-    let Some(answer_id) = last else {
-        return Ok(false);
-    };
-    let steps: Vec<(String, String, Option<String>)> =
-        db::query!("SELECT tool, status, detail FROM message_steps WHERE message_id = {answer_id}")
-            .select_as()
-            .await?;
-    let read_only_pages = steps.iter().all(|(tool, status, detail)| {
-        let detail: Value = detail
-            .as_deref()
-            .and_then(|detail| serde_json::from_str(detail).ok())
-            .unwrap_or_default();
-
-        status == "done" && (tool == "read_page" || (tool == cards::TOOL && !cards::has_news(&detail)))
-    });
-    let pages: Vec<(String, String)> =
-        db::query!("SELECT url, text FROM sources WHERE message_id = {answer_id} AND opened_at IS NOT NULL")
-            .select_as()
-            .await?;
-    if !read_only_pages || pages.is_empty() || pages.len() > MOST_PAGES {
-        return Ok(false);
-    }
-
-    let look = async {
-        for (url, text) in &pages {
-            match web::read_page(url).await {
-                Ok(page) if page.text == *text && !text.trim().is_empty() => {}
-                _ => return false,
-            }
-        }
-
-        true
-    };
-
-    Ok(tokio::time::timeout(LOOK_FOR, look).await.unwrap_or(false))
-}
-
-/// Midnight of the task's day. If the day cannot be known, nothing is trusted.
-fn start_of_today_ms(timezone: &str) -> i64 {
-    laravel::now()
-        .in_tz(timezone)
-        .and_then(|now| now.start_of_day())
-        .map_or(i64::MAX, |day| day.timestamp().as_millisecond())
 }
 
 #[derive(db::FromRow)]

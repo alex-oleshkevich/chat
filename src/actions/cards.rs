@@ -765,16 +765,8 @@ fn check(card: &Card) -> Result<(), String> {
     }
 }
 
-/// True for a card that brought data from elsewhere, which changes while the pages stay the same.
-pub fn has_news(detail: &Value) -> bool {
-    match serde_json::from_value(detail["card"].clone()) {
-        Ok(Card::Weather { .. } | Card::Rates { .. } | Card::Crypto { .. } | Card::Video { .. }) | Err(_) => true,
-        Ok(_) => false,
-    }
-}
-
 impl Card {
-    /// Brings what the model cannot know. A card added here belongs into `has_news` too. Returns the news it may talk about.
+    /// Brings what the model cannot know and returns the news it may talk about.
     async fn bring(&mut self) -> laravel::Result<Option<String>> {
         match self {
             Self::Weather {
