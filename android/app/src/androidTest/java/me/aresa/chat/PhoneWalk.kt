@@ -487,8 +487,10 @@ class PhoneWalk {
         until("$path has not opened") { js("return String(location.pathname.startsWith('$path') && document.body.innerText.trim().length > 20)") == "true" }
         SystemClock.sleep(1_500)
         shot(path.trim('/').replace('/', '-'))
-        val broken = "Nothing here|No access|Too many requests|Something went wrong"
-        check(js("return String(/$broken/.test(document.querySelector('h1')?.innerText ?? ''))") == "false") { "$path shows an error" }
+        // The headings of Error.tsx and broken.tsx of the site.
+        val broken = listOf("Nothing here", "No access", "Too many requests", "Something went wrong", "This page did not open").map { t(it) }
+        val heading = js("return document.querySelector('h1')?.innerText ?? ''")
+        check(heading !in broken) { "$path shows an error: $heading" }
         // An editor has panels of its own.
         if (!path.endsWith("/")) check(js("return String(document.querySelectorAll('aside, nav').length)") == "0") { "$path has the frame of the site" }
         check(personsOfPage().second == person) { "$path is not signed in" }
@@ -604,6 +606,7 @@ class PhoneWalk {
             SystemClock.sleep(2_000)
             shot("$name-back")
             assertTrue("Back does not lead to the list of chats", phone.hasObject(By.desc(t("New chat"))) && !phone.hasObject(By.desc(t("Read aloud"))))
+            assertFalse("A page of the site is still there", phone.hasObject(By.clazz("android.webkit.WebView")))
         }
         signOut()
     }
@@ -909,8 +912,8 @@ class PhoneWalk {
         shot("signed-out")
     }
 
-    /** A server on this computer answers with a stand-in of the models, a real one asks for money. */
-    private val standIn get() = Api.SITE.startsWith("http://")
+    /** Says that the server answers with a stand-in of the models. A real one, also a local one with keys, asks for money. */
+    private val standIn get() = InstrumentationRegistry.getArguments().getString("standin") == "yes"
 
     private fun needsStandIn() = assumeTrue("Needs a server with a stand-in of the models", standIn)
 
