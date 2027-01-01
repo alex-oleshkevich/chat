@@ -4,6 +4,7 @@ use laravel::{db, lang};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::actions::payments::Gateway;
 use crate::actions::{admins, free, own_keys, plans, voice};
 use crate::http::handlers::chats;
 use crate::models::{AiModel, Job, Role, Seat, User};
@@ -31,20 +32,21 @@ impl inertia::Middleware for HandleInertiaRequests {
             };
 
             return Ok(
-                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, own_keys_open, admin, user => None::<User> },
+                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), currency => Gateway::current().currency(), status, own_keys_open, admin, user => None::<User> },
             );
         }
         let user: Option<User> = request.user().await?;
 
         let Some(user) = user else {
             return Ok(
-                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), status, own_keys_open, user => None::<User> },
+                props! { name => laravel::config().app.name.clone(), locale => lang::locale(), currency => Gateway::current().currency(), status, own_keys_open, user => None::<User> },
             );
         };
 
         Ok(props! {
             name => laravel::config().app.name.clone(),
             locale => lang::locale(),
+            currency => Gateway::current().currency(),
             status,
             own_keys_open,
             user => json!({ "id": user.id, "name": user.name, "email": user.email, "timezone": user.timezone }),

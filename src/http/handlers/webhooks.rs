@@ -1,7 +1,9 @@
 use laravel::prelude::*;
 use serde_json::Value;
 
-use crate::actions::{accounts, identity, paddle};
+use crate::actions::payments::{self, Gateway, bepaid, paddle};
+use crate::actions::{accounts, identity};
+use crate::config::bepaid::Bepaid;
 use crate::config::clerk::Clerk;
 use crate::config::paddle::Paddle;
 use crate::models::User;
@@ -59,7 +61,18 @@ pub async fn paddle(request: Request) -> laravel::Result<StatusCode> {
     let signed = paddle::is_signed(&Paddle::current().webhook_secret, signature, body, now_ms() / 1000);
     laravel::abort_unless(signed, 401)?;
 
-    paddle::take(&serde_json::from_slice(body)?).await?;
+    payments::hear(Gateway::Paddle, &serde_json::from_slice(body)?).await?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// bePaid sends a letter again until the answer is exactly 200.
+pub async fn bepaid(request: Request) -> laravel::Result<StatusCode> {
+    let body = request.content().or_abort(400)?;
+    let signature = request.header("content-signature").unwrap_or_default();
+    laravel::abort_unless(bepaid::is_signed(&Bepaid::current().public_key, signature, body), 401)?;
+
+    payments::hear(Gateway::Bepaid, &serde_json::from_slice(body)?).await?;
+
+    Ok(StatusCode::OK)
 }

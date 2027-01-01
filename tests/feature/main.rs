@@ -1,5 +1,6 @@
 mod accounts;
 mod admins;
+mod bepaid;
 mod chats;
 mod choices;
 mod comparisons;

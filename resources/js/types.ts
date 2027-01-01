@@ -347,6 +347,8 @@ export interface SharedProps {
     [key: string]: unknown;
     name: string;
     locale: string;
+    /** The currency of the prices of plans. */
+    currency: 'USD' | 'BYN';
     status: string | null;
     /** People may work on their own keys of the providers. */
     own_keys_open: boolean;
@@ -425,5 +427,5 @@ export interface PlanCard {
     loops: number;
     answers: number;
     pictures: number | null;
-    paddle_price: string | null;
+    on_sale: boolean;
 }

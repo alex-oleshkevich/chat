@@ -2,7 +2,7 @@ use laravel::model::{create, update};
 use laravel::{db, lang};
 
 use crate::actions::identity::Profile;
-use crate::actions::paddle;
+use crate::actions::payments;
 use crate::models::User;
 use crate::support::clock::now_ms;
 use crate::support::turn;
@@ -136,7 +136,7 @@ pub async fn close(mut user: User) -> laravel::Result<()> {
     })
     .await?;
 
-    paddle::end_abandoned().await
+    payments::end_abandoned().await
 }
 
 pub async fn keep(user: &mut User, profile: &Profile) -> laravel::Result<()> {

@@ -1,4 +1,4 @@
-import { useForm, router } from '@inertiajs/react';
+import { useForm, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 
 import { FormField } from '@/components/form-field';
@@ -19,7 +19,11 @@ export interface PersonPlanProps {
     plans: { id: number; name: string; hidden?: boolean; price_cents: number }[];
     standing: {
         plan_id: number | null;
-        source: 'paddle' | 'gift' | null;
+        source: string | null;
+        /** The name of the payment service, nothing for a gift. */
+        paid_by: string | null;
+        /** The person pays the prices of the list, not those of another service. */
+        priced: boolean;
         state: 'active' | 'past_due' | null;
         ends: boolean;
         until: number | null;
@@ -31,6 +35,7 @@ export interface PersonPlanProps {
 }
 
 export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'history'>) {
+    const { currency } = usePage().props;
     const plan = plans.find((candidate) => candidate.id === standing.plan_id);
 
     function badge() {
@@ -53,7 +58,11 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
         <section className="flex flex-col gap-4">
             <header className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-lg font-semibold tracking-tight">
-                    {plan ? `${plan.name}, ${price(plan.price_cents)}` : t('Trial')}
+                    {plan
+                        ? standing.priced
+                            ? `${plan.name}, ${price(plan.price_cents, currency)}`
+                            : plan.name
+                        : t('Trial')}
                 </h2>
                 {note && <Pill tone={standing.state === 'past_due' ? 'fail' : 'plain'}>{note}</Pill>}
             </header>
@@ -72,9 +81,9 @@ export function PersonPlan({ base, plans, standing }: Omit<PersonPlanProps, 'his
                     label={t('Spent from the quota')}
                 />
             </div>
-            {standing.source === 'paddle' ? (
+            {standing.paid_by ? (
                 <p className="text-[13px] text-muted-foreground">
-                    {t('The person pays through Paddle. Refunds and receipts are there.')}
+                    {t('The person pays through :name. Refunds and receipts are there.', { name: standing.paid_by })}
                 </p>
             ) : (
                 <DropdownMenu>

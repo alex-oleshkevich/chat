@@ -2,8 +2,9 @@ import type { Paddle } from '@paddle/paddle-js';
 
 import { locale } from '@/lib/i18n';
 
-export interface CheckoutKeys {
+export interface PaddleWindow {
     token: string;
+    price: string;
     buyer: string;
     email: string;
 }
@@ -11,7 +12,7 @@ export interface CheckoutKeys {
 let loaded: Promise<Paddle | undefined> | undefined;
 let onPaid: () => void = () => undefined;
 
-export async function openCheckout(keys: CheckoutKeys, priceId: string, done: () => void) {
+export async function openWindow(keys: PaddleWindow, done: () => void) {
     onPaid = done;
     loaded ??= import('@paddle/paddle-js').then(({ initializePaddle }) =>
         initializePaddle({
@@ -27,7 +28,7 @@ export async function openCheckout(keys: CheckoutKeys, priceId: string, done: ()
     }
     const language = locale();
     paddle.Checkout.open({
-        items: [{ priceId, quantity: 1 }],
+        items: [{ priceId: keys.price, quantity: 1 }],
         customer: { email: keys.email },
         customData: { buyer: keys.buyer },
         settings: {

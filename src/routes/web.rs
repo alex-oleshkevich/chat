@@ -41,6 +41,11 @@ pub fn routes(route: &mut Router) {
         .middleware(Throttle::per_minute(600).bucket("webhooks"));
 
     route
+        .post("/webhooks/bepaid", webhooks::bepaid)
+        .without_middleware::<PreventRequestForgery>()
+        .middleware(Throttle::per_minute(600).bucket("webhooks"));
+
+    route
         .middleware(Throttle::per_minute(120).bucket("shared"))
         .group(|route| {
             route.get("/s/{token}", handlers::shared::show);
@@ -208,6 +213,7 @@ pub fn routes(route: &mut Router) {
                     route
                         .post("/computer", computers::store)
                         .middleware(Timeout::after(80.seconds()));
+                    route.post("/plan/checkout", plans::checkout);
                     route.put("/plan", plans::change);
                     route.post("/plan/end", plans::end);
                     route.delete("/plan/end", plans::go_on);

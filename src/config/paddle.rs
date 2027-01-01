@@ -16,9 +16,9 @@ impl Paddle {
         laravel::config().section::<Self>().clone()
     }
 
-    /// A payment nobody hears about would leave a person without the plan, so the letters are needed too.
+    /// A payment nobody hears about would leave a person without the plan, and a plan nobody can end is a trap.
     pub fn takes_payments(&self) -> bool {
-        !self.client_token.is_empty() && !self.webhook_secret.is_empty()
+        !self.client_token.is_empty() && !self.webhook_secret.is_empty() && !self.api_key.is_empty()
     }
 
     pub fn api(&self) -> &'static str {

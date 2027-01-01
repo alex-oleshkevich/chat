@@ -87,14 +87,23 @@ export function chosenDate(value: string) {
     });
 }
 
-/** The price of a plan, without empty cents. */
-export function price(cents: number) {
+/** The price of a plan in the currency it is sold for, without empty cents. */
+export function price(cents: number, currency: string) {
     return (cents / 100).toLocaleString(locale(), {
         style: 'currency',
-        currency: 'USD',
+        currency,
         currencyDisplay: 'narrowSymbol',
         minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
     });
+}
+
+/** The sign of a currency as it stands beside a price. */
+export function sign(currency: string) {
+    return (
+        new Intl.NumberFormat(current, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' })
+            .formatToParts(0)
+            .find((part) => part.type === 'currency')?.value ?? currency
+    );
 }
 
 export function shortDate(ms: number) {

@@ -1,7 +1,8 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { CircleAlertIcon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
+import { pay } from '@/lib/checkout';
 import { send, reason } from '@/lib/http';
 import { Textarea } from '@/components/ui/textarea';
 import { Confirm } from '@/components/confirm';
@@ -14,8 +15,9 @@ import { price, shortDate, t } from '@/lib/i18n';
 type Kind = 'chats' | 'pictures' | 'loops' | 'other';
 
 interface PlanProps {
-    plan: { computer_hours: number; name: string; price_cents: number } | null;
-    paid: boolean;
+    plan: { id: number; computer_hours: number; name: string; price_cents: number | null } | null;
+    paid_by: string | null;
+    can: { change: boolean; resume: boolean; portal: boolean } | null;
     /** The plan is over for lack of payment, but the subscription is not. */
     lapsed: boolean;
     unpaid: boolean;
@@ -29,7 +31,9 @@ interface PlanProps {
 }
 
 export default function PlanPage(props: PlanProps) {
-    const { plan, paid, lapsed, unpaid, ends, until, closes_at, percent, lasts_until, own_keys, shares } = props;
+    const { plan, paid_by, can, lapsed, unpaid, ends, until, closes_at, percent, lasts_until, own_keys, shares } =
+        props;
+    const { currency } = usePage().props;
     const [ending, setEnding] = useState(false);
     const kinds: Record<Kind, string> = {
         chats: t('Chats'),
@@ -65,16 +69,28 @@ export default function PlanPage(props: PlanProps) {
                                     <h2 className="font-semibold">{t('The payment did not go through')}</h2>
                                     {!lapsed && (
                                         <p className="text-muted-foreground">
-                                            {t(
-                                                'Everything works until :date. We will try the card again, or you can put in another one.',
-                                                { date: shortDate(closes_at ?? 0) },
-                                            )}
+                                            {ends
+                                                ? t('Everything works until :date.', {
+                                                      date: shortDate(closes_at ?? 0),
+                                                  })
+                                                : t(
+                                                      'Everything works until :date. We will try the card again, or you can put in another one.',
+                                                      { date: shortDate(closes_at ?? 0) },
+                                                  )}
                                         </p>
                                     )}
                                 </div>
-                                <Button size="sm" onClick={() => router.post('/plan/portal')}>
-                                    {t('Change the card')}
-                                </Button>
+                                {can?.portal ? (
+                                    <Button size="sm" onClick={() => router.post('/plan/portal')}>
+                                        {t('Change the card')}
+                                    </Button>
+                                ) : (
+                                    plan && (
+                                        <Button size="sm" onClick={() => void pay(plan.id)}>
+                                            {t('Pay with another card')}
+                                        </Button>
+                                    )
+                                )}
                             </div>
                         </section>
                     )}
@@ -82,16 +98,16 @@ export default function PlanPage(props: PlanProps) {
                         <header className="flex flex-wrap items-start justify-between gap-4">
                             <div>
                                 <h2 className="text-2xl font-semibold tracking-tight">
-                                    {plan
+                                    {plan?.price_cents
                                         ? t(':plan, :price a month', {
                                               plan: plan.name,
-                                              price: price(plan.price_cents),
+                                              price: price(plan.price_cents, currency),
                                           })
-                                        : t('Trial')}
+                                        : (plan?.name ?? t('Trial'))}
                                 </h2>
                                 <p className="mt-1 text-muted-foreground">{when()}</p>
                             </div>
-                            {!lapsed && (
+                            {!(lapsed && can?.change) && (
                                 <Button
                                     variant={plan ? 'outline' : 'default'}
                                     nativeButton={false}
@@ -135,27 +151,31 @@ export default function PlanPage(props: PlanProps) {
                             </ul>
                         </section>
                     )}
-                    {paid && (
+                    {paid_by && can && (
                         <section className="divide-y">
-                            <Line
-                                title={t('Card and receipts')}
-                                about={t('They are kept by Paddle, our payment service')}
-                            >
-                                <Button variant="outline" size="sm" onClick={() => router.post('/plan/portal')}>
-                                    {t('Open')}
-                                </Button>
-                            </Line>
+                            {can.portal && (
+                                <Line
+                                    title={t('Card and receipts')}
+                                    about={t('They are kept by :name, our payment service', { name: paid_by })}
+                                >
+                                    <Button variant="outline" size="sm" onClick={() => router.post('/plan/portal')}>
+                                        {t('Open')}
+                                    </Button>
+                                </Line>
+                            )}
                             {ends ? (
                                 <Line
                                     title={t('The plan will not renew')}
                                     about={t('Until then everything works as before')}
                                 >
-                                    <Button
-                                        size="sm"
-                                        onClick={() => router.delete('/plan/end', { preserveScroll: true })}
-                                    >
-                                        {t('Keep the plan')}
-                                    </Button>
+                                    {can.resume && (
+                                        <Button
+                                            size="sm"
+                                            onClick={() => router.delete('/plan/end', { preserveScroll: true })}
+                                        >
+                                            {t('Keep the plan')}
+                                        </Button>
+                                    )}
                                 </Line>
                             ) : (
                                 <Line
@@ -187,13 +207,14 @@ export default function PlanPage(props: PlanProps) {
                     : t(
                           'The plan works until :date, then new answers and tasks stop. Chats, files and everything you made stay here.',
                           { date: shortDate(until ?? 0) },
-                      )}
+                      )}{' '}
+                {can && !can.resume && t('This cannot be undone, the plan can only be bought again.')}
             </Confirm>
         </>
     );
 }
 
-function Line({ title, about, children }: { title: string; about?: string; children: ReactNode }) {
+function Line({ title, about, children }: { title: string; about?: string; children?: ReactNode }) {
     return (
         <div className="flex items-center justify-between gap-4 py-3.5">
             <div>
