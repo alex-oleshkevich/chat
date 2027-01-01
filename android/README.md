@@ -36,6 +36,8 @@ Yes and No under a notice open the app first, so a locked phone asks for its own
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
+By default a real server is asked only for one-word answers of its cheapest model. With a server that answers with the stand-in of the models (`tests/browser/provider.mjs`), add `-Pandroid.testInstrumentationRunnerArguments.standin=yes`; for the notice, sound and pictures, which a real one charges for, add `...paid=yes`.
+
 ## Publish it
 
 People take the app from the menu of the website, "Install the app", on a phone with Android. The file is `storage/app/public/chat.apk` on the server, so it is replaced without a release of the site.
