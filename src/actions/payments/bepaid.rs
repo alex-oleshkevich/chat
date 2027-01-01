@@ -214,7 +214,7 @@ async fn send(request: client::PendingRequest) -> laravel::Result<Value> {
         .json()?)
 }
 
-pub async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Checkout> {
+pub(super) async fn checkout(user: &User, plan: &Plan, ip: &str) -> laravel::Result<Checkout> {
     let site = laravel::config().app.url.trim_end_matches('/').to_owned();
     let language = lang::locale();
     let body = json!({

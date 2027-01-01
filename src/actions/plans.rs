@@ -133,7 +133,23 @@ pub fn percent(part: i64, whole: i64) -> i64 {
 }
 
 pub async fn all() -> laravel::Result<Vec<Plan>> {
-    db::query!("SELECT * FROM plans ORDER BY price_cents").select_as().await
+    priced(None).await
+}
+
+pub(super) async fn lookup(id: Option<i64>) -> laravel::Result<Option<Plan>> {
+    let Some(id) = id else { return Ok(None) };
+    Ok(priced(Some(id)).await?.pop())
+}
+
+async fn priced(id: Option<i64>) -> laravel::Result<Vec<Plan>> {
+    let bepaid = Gateway::current() == Gateway::Bepaid;
+    db::query!(
+        "SELECT id, name, inside_nano, files_bytes, loops, hidden, computer_hours, paddle_price,
+           CASE WHEN {bepaid} THEN bepaid_cents ELSE paddle_cents END AS price_cents
+         FROM plans WHERE id = coalesce({id}, id) ORDER BY price_cents, id"
+    )
+    .select_as()
+    .await
 }
 
 pub async fn rules() -> laravel::Result<Rules> {
@@ -183,10 +199,7 @@ pub async fn standing(user_id: i64) -> laravel::Result<Standing> {
         }
         let grace = if subscription.ends { 0 } else { GRACE_MS };
         if now < subscription.period_end.saturating_add(grace) {
-            let plan_id = subscription.plan_id;
-            let plan: Option<Plan> = db::query!("SELECT * FROM plans WHERE id = {plan_id}")
-                .select_one_as()
-                .await?;
+            let plan = lookup(Some(subscription.plan_id)).await?;
             current = plan.map(|plan| (plan, subscription));
         }
     }
@@ -323,7 +336,7 @@ pub async fn cards() -> laravel::Result<Vec<PlanCard>> {
     Ok(all()
         .await?
         .into_iter()
-        .filter(|plan| !plan.hidden)
+        .filter(|plan| !plan.hidden && plan.price_cents > 0)
         .map(|plan| PlanCard {
             on_sale: Gateway::current().sells(&plan),
             answers: about(plan.inside_nano, answer),
@@ -395,10 +408,7 @@ pub async fn take_back(user_id: i64) -> laravel::Result<()> {
 }
 
 pub async fn find(id: i64) -> laravel::Result<Plan> {
-    db::query!("SELECT * FROM plans WHERE id = {id}")
-        .select_one_as()
-        .await?
-        .or_abort(404)
+    lookup(Some(id)).await?.or_abort(404)
 }
 
 pub async fn people() -> laravel::Result<BTreeMap<i64, i64>> {

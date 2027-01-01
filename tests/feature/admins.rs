@@ -232,11 +232,17 @@ async fn a_model_sold_by_its_maker_needs_a_price(app: Application) {
 #[laravel::test]
 async fn an_admin_changes_the_trial(app: Application) {
     hired(&app, "rita@example.com").await;
-    let plans = serde_json::to_value(app::actions::plans::all().await.unwrap()).unwrap();
+    db::query!("UPDATE plans SET bepaid_cents = 6000 WHERE id = 2")
+        .update()
+        .await
+        .unwrap();
+    let mut plans = serde_json::to_value(app::actions::plans::all().await.unwrap()).unwrap();
+    assert_eq!(plans[1]["price_cents"], 2000);
+    plans[1]["price_cents"] = json!(2200);
     app.put("/admin/plans")
         .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
         .json(json!({
-            "plans": plans, "markups": [{ "kind": "video", "permille": 1800 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
+            "currency": "USD", "plans": plans, "markups": [{ "kind": "video", "permille": 1800 }], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": true,
             "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200, "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": 0, "card_fee_permille": 24,
         }))
         .await
@@ -246,6 +252,14 @@ async fn an_admin_changes_the_trial(app: Application) {
         .await
         .unwrap();
     assert_eq!(trial, Some(0));
+    assert_eq!(app::actions::plans::find(2).await.unwrap().price_cents, 2200);
+    assert_eq!(
+        db::query!("SELECT bepaid_cents FROM plans WHERE id = 2")
+            .scalar::<i64>()
+            .await
+            .unwrap(),
+        Some(6000)
+    );
     let video = db::query!("SELECT permille FROM markups WHERE kind = 'video'")
         .scalar::<i64>()
         .await
@@ -262,7 +276,7 @@ async fn a_plan_that_loses_money_is_only_for_gifts(app: Application) -> laravel:
         app.put("/admin/plans")
             .with_session(json!({ "admin": [admin_id().await, 2, i64::MAX] }))
             .json(json!({
-                "plans": [plan], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": false,
+                "currency": "USD", "plans": [plan], "markups": [], "trial_nano": 0, "trial_files_bytes": 1, "trial_loops": 1, "free_answers": 5, "own_keys_open": false,
                 "own_files_bytes": 1, "own_loops": 1, "model_fee_permille": 55, "vat_permille": 200,
                 "disk_gb_nano": 80_000_000, "computer_hour_nano": 550_000_000, "rate_permille": 0, "card_fee_permille": 24,
             }))
@@ -402,7 +416,7 @@ async fn an_admin_creates_and_assigns_a_private_plan(app: Application) -> larave
     app.put("/admin/plans")
         .with_session(session.clone())
         .json(json!({
-            "plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"free_answers":5,"own_keys_open":true,
+            "currency":"USD","plans":[plan],"markups":[],"trial_nano":0,"trial_files_bytes":1,"trial_loops":1,"free_answers":5,"own_keys_open":true,
             "own_files_bytes":1,"own_loops":1,"model_fee_permille":55,"vat_permille":200,"disk_gb_nano":80_000_000,"computer_hour_nano":550_000_000, "rate_permille": 0, "card_fee_permille": 24
         }))
         .await

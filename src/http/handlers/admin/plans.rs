@@ -71,6 +71,7 @@ pub struct MarkupForm {
 #[laravel::input]
 #[validate(anyone)]
 pub struct PlansForm {
+    currency: String,
     #[validate(max_items(20), nested)]
     markups: Vec<MarkupForm>,
     #[validate(max_items(500), nested)]
@@ -158,26 +159,33 @@ pub async fn index() -> laravel::Result<Page> {
 }
 
 pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> {
-    if Gateway::current().fixed_terms().is_none() && form.rate_permille == 0 {
+    let gateway = Gateway::current();
+    laravel::abort_unless(form.currency == gateway.currency(), 409)?;
+    let bepaid = gateway == Gateway::Bepaid;
+    if gateway.fixed_terms().is_none() && form.rate_permille == 0 {
         invalid!(rate_permille => lang::get!("Write how much a dollar costs."));
     }
     turn::write(async |_| {
         for plan in &form.plans {
-            let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !price.is_empty());
-            if plan.hidden && ((price.is_some() && Gateway::current().lists_prices()) || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source<>'gift' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
+            let price = plan.paddle_price.as_deref().map(str::trim).filter(|price| !bepaid && !price.is_empty());
+            if plan.hidden && (price.is_some() || db::query!("SELECT 1 FROM subscriptions WHERE plan_id={plan.id} AND source<>'gift' AND state<>'ended' LIMIT 1").scalar::<i64>().await?.is_some()) {
                 laravel::abort!(422, "A hidden plan cannot have a Paddle price or paid subscriptions");
             }
             if plan.name.trim().is_empty() || db::query!("SELECT 1 FROM plans WHERE paddle_price = {price} AND id <> {plan.id}").scalar::<i64>().await?.is_some() {
                 laravel::abort!(422, "Invalid name or duplicate Paddle price");
             }
             if plan.id == 0 {
-                db::query!("INSERT INTO plans(name, price_cents, inside_nano, files_bytes, loops, paddle_price, hidden, computer_hours)
-                 VALUES ({plan.name},{plan.price_cents},{plan.inside_nano},{plan.files_bytes},{plan.loops},{price},{plan.hidden},{plan.computer_hours})").insert().await?;
+                let (usd, byn) = if bepaid { (0, plan.price_cents) } else { (plan.price_cents, 0) };
+                db::query!("INSERT INTO plans(name, paddle_cents, bepaid_cents, inside_nano, files_bytes, loops, paddle_price, hidden, computer_hours)
+                 VALUES ({plan.name},{usd},{byn},{plan.inside_nano},{plan.files_bytes},{plan.loops},{price},{plan.hidden},{plan.computer_hours})").insert().await?;
                 continue;
             }
             db::query!(
-                "UPDATE plans SET hidden = {plan.hidden}, computer_hours = {plan.computer_hours}, name = {plan.name}, price_cents = {plan.price_cents}, inside_nano = {plan.inside_nano},
-                   files_bytes = {plan.files_bytes}, loops = {plan.loops}, paddle_price = {price} WHERE id = {plan.id}"
+                "UPDATE plans SET hidden = {plan.hidden}, computer_hours = {plan.computer_hours}, name = {plan.name},
+                   paddle_cents = CASE WHEN {bepaid} THEN paddle_cents ELSE {plan.price_cents} END,
+                   bepaid_cents = CASE WHEN {bepaid} THEN {plan.price_cents} ELSE bepaid_cents END,
+                   paddle_price = CASE WHEN {bepaid} THEN paddle_price ELSE {price} END,
+                   inside_nano = {plan.inside_nano}, files_bytes = {plan.files_bytes}, loops = {plan.loops} WHERE id = {plan.id}"
             )
             .update()
             .await?;
@@ -192,7 +200,8 @@ pub async fn update(Valid(form): Valid<PlansForm>) -> laravel::Result<Redirect> 
                trial_loops = {form.trial_loops}, free_answers = {form.free_answers}, own_keys_open = {form.own_keys_open}, own_files_bytes = {form.own_files_bytes},
                own_loops = {form.own_loops}, model_fee_permille = {form.model_fee_permille},
                vat_permille = {form.vat_permille}, disk_gb_nano = {form.disk_gb_nano}, computer_hour_nano = {form.computer_hour_nano},
-               rate_permille = {form.rate_permille}, card_fee_permille = {form.card_fee_permille}"
+               rate_permille = CASE WHEN {bepaid} THEN {form.rate_permille} ELSE rate_permille END,
+               card_fee_permille = CASE WHEN {bepaid} THEN {form.card_fee_permille} ELSE card_fee_permille END"
         )
         .update()
         .await?;

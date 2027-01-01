@@ -101,7 +101,7 @@ function left(plan: Plan, share: number, rules: Rules, markup: number, terms: Te
 
 export default function Plans({ plans, people, rules, seller, markups, enabled, configured }: PlansProps) {
     const fly = useForm({ enabled, token: '', usage_token: '' });
-    const form = useForm({ plans, markups, ...rules });
+    const form = useForm({ currency: seller.currency, plans, markups, ...rules });
     const { data, setData } = form;
     const { name, mode, lists_prices } = seller;
     const currency = sign(seller.currency);
