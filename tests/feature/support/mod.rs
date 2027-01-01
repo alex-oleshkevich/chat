@@ -380,7 +380,7 @@ async fn serve(mut socket: TcpStream, base: String) {
         };
         let plan = json!({
             "html": "<h1>Bigger</h1>", "title": "Price watch", "prompt": "Tell the price", "only_changes": false,
-            "summary": "They compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
+            "summary": "They \0compare cups", "parts": ["What do kilns cost?"], "assumptions": ["In Poland"],
             "cadence": { "every": "week", "time": "09:00", "weekdays": [1], "month_day": day },
             "rows": [
                 { "about": "Greeting", "said": [{ "words": "To the world", "quote": "hello  **world**" }, { "words": "To nobody", "quote": "Goodbye" }], "odd": 2 },

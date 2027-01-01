@@ -1,3 +1,4 @@
+pub mod clean;
 pub mod clock;
 pub mod hidden;
 pub mod jobs;

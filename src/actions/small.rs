@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::actions::charges::{self, Work};
 use crate::actions::own_keys;
 use crate::models::{AiModel, Job};
+use crate::support::clean::without_nul;
 use crate::support::price::estimate_tokens;
 
 pub const TITLE: &str =
@@ -66,7 +67,9 @@ where
             hold.paid("tokens", tokens, Some(price.cost_nano(&answer.usage)))
                 .await?;
 
-            Ok(answer.output)
+            Ok(serde_json::from_value(without_nul(serde_json::to_value(
+                &answer.output,
+            )?))?)
         }
         Err(error) => {
             hold.free("error").await?;

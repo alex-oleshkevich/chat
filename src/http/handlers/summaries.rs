@@ -21,6 +21,7 @@ pub async fn update(
     let seat = Seat::of(&user).await?;
     let chat_id = chats::own(&user, &seat, &uid).await?.id;
     let text = summary.text.replace('\0', "");
+    laravel::abort_if(text.trim().is_empty(), 422)?;
 
     turn::write(async |_| {
         chats::ensure_idle(chat_id).await?;

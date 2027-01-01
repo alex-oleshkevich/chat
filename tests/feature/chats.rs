@@ -762,6 +762,11 @@ async fn the_beginning_of_a_long_chat_becomes_a_summary(app: Application) {
     assert_eq!(summaries, Some(2));
     app.put(summary(5))
         .acting_as(&user)
+        .json(json!({ "text": "\0" }))
+        .await
+        .assert_status(422);
+    app.put(summary(5))
+        .acting_as(&user)
         .json(json!({ "text": "Too late" }))
         .await
         .assert_status(409);
