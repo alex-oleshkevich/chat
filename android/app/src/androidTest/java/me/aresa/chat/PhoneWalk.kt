@@ -135,6 +135,8 @@ class PhoneWalk {
     /** What is dictated is thrown away. A conversation sends what it hears, so a noisy room costs a little. */
     @Test
     fun microphone() {
+        // A conversation sends what it hears, so on a real server a noisy room costs money.
+        if (!standIn) paid()
         open()
         signIn()
         // A noisy room gets an answer in the conversation, so that answer comes from the cheapest model.
@@ -175,7 +177,7 @@ class PhoneWalk {
         newChat()
         ask("Say only the word ready")
         wait(By.desc(t("Read aloud")), ANSWER).click()
-        SystemClock.sleep(6_000)
+        until("It does not play") { now() > 0 }
         shot("aloud")
         signOut()
     }
@@ -284,9 +286,16 @@ class PhoneWalk {
         )
     }
 
-    /** Never presses "Run now" or "Try it once": on the real site they cost money. */
+    /** "Run now" costs money on a real server, so it is pressed only with a stand-in. */
     @Test
-    fun tasks() {
+    fun tasks() =
+        try {
+            walkTasks()
+        } finally {
+            stopTasks()
+        }
+
+    private fun walkTasks() {
         // A new task goes off at nine by the clock of the phone.
         check(LocalTime.now().hour !in 8..9) { "It is too close to nine, the task would really run" }
         val name = "Walk $person"
@@ -316,13 +325,15 @@ class PhoneWalk {
         SystemClock.sleep(2_000)
         shot("task-started")
 
-        touch(name, "a")
-        touch(t("Run now"))
-        wait(By.desc(t("Read aloud")), ANSWER)
-        assertFalse("The result has opened inside the page of the site", phone.hasObject(By.clazz("android.webkit.WebView")))
-        shot("task-result")
+        if (standIn) {
+            touch(name, "a")
+            touch(t("Run now"))
+            wait(By.desc(t("Read aloud")), ANSWER)
+            assertFalse("The result has opened inside the page of the site", phone.hasObject(By.clazz("android.webkit.WebView")))
+            shot("task-result")
+            openTasksAgain()
+        }
 
-        openTasksAgain()
         touch(name, "a")
         touch(t("History"), "[role=tab]")
         SystemClock.sleep(1_000)
@@ -338,6 +349,7 @@ class PhoneWalk {
     /** The voice here is a minute of silence of a stand-in, so it costs nothing: what is checked is the player. */
     @Test
     fun listen() {
+        needsStandIn()
         open()
         signIn()
         newChat()
@@ -386,6 +398,7 @@ class PhoneWalk {
     /** A page may talk the model into a link of its own, so a report links only to its sources. */
     @Test
     fun report() {
+        needsStandIn()
         open()
         signIn()
         newChat("Fake Large")
@@ -458,10 +471,13 @@ class PhoneWalk {
         shown("/video/")
         press(By.desc(t("Back")).pkg(app.packageName))
         press(lower(By.text("note.txt")))
-        SystemClock.sleep(4_000)
+        // Another app shows a document: Android asks which one, or opens the only one. The card in the library
+        // has the words of the file too, so they prove nothing.
+        check(phone.wait(Until.hasObject(By.text("Open with")), SOON) || !phone.hasObject(By.pkg(app.packageName))) {
+            "The text file has not gone to another app"
+        }
         shot("text-file")
-        check(phone.hasObject(By.textContains("A cup of tea"))) { "The text file is not open" }
-        app.startActivity(launch())
+        phone.pressBack()
         SystemClock.sleep(1_000)
         press(By.text(t("Chats")))
         signOut()
@@ -471,9 +487,20 @@ class PhoneWalk {
         until("$path has not opened") { js("return String(location.pathname.startsWith('$path') && document.body.innerText.trim().length > 20)") == "true" }
         SystemClock.sleep(1_500)
         shot(path.trim('/').replace('/', '-'))
+        val broken = "Nothing here|No access|Too many requests|Something went wrong"
+        check(js("return String(/$broken/.test(document.querySelector('h1')?.innerText ?? ''))") == "false") { "$path shows an error" }
         // An editor has panels of its own.
         if (!path.endsWith("/")) check(js("return String(document.querySelectorAll('aside, nav').length)") == "0") { "$path has the frame of the site" }
-        check(js("return String(document.documentElement.innerHTML.includes('$person'))") == "true") { "$path is not signed in" }
+        check(personsOfPage().second == person) { "$path is not signed in" }
+    }
+
+    private fun stopTasks() {
+        runCatching {
+            runBlocking {
+                val tasks = JSONObject(Api.send("GET", "/loops")).getJSONArray("items")
+                for (i in 0 until tasks.length()) Api.send("PUT", "/loops/${tasks.getJSONObject(i).getString("uid")}/state", "on" to false)
+            }
+        }
     }
 
     private fun openTasks() {
@@ -576,7 +603,7 @@ class PhoneWalk {
             phone.pressBack()
             SystemClock.sleep(2_000)
             shot("$name-back")
-            assertTrue("Back does not lead to the list of chats", phone.hasObject(By.desc(t("New chat"))))
+            assertTrue("Back does not lead to the list of chats", phone.hasObject(By.desc(t("New chat"))) && !phone.hasObject(By.desc(t("Read aloud"))))
         }
         signOut()
     }
@@ -596,8 +623,6 @@ class PhoneWalk {
             val windows = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).map { it.window.decorView }
             work(windows.firstNotNullOf { root -> root.pages().firstOrNull() })
         }
-
-    private fun onPage(what: BySelector): BySelector = what.hasAncestor(By.clazz("android.webkit.WebView"))
 
     /** Scrolls down until it is on the screen. */
     private fun lower(what: BySelector): BySelector {
@@ -690,7 +715,9 @@ class PhoneWalk {
         signIn()
         press(gear)
         press(lower(By.text(t("Sign-in and security"))))
-        find(By.textContains(person))
+        // The screen is Clerk's own, in English. The settings under it show the email, so that proves nothing.
+        find(By.text("Manage account"))
+        find(By.text("Security"))
         SystemClock.sleep(3_000)
         shot("access")
         assertFalse("It is a page", phone.hasObject(By.clazz("android.webkit.WebView")))
@@ -871,10 +898,7 @@ class PhoneWalk {
     }
 
     private fun signOut() {
-        repeat(4) {
-            // The Back of Android goes from page to page first, the one of the app leaves the pages.
-            if (!phone.wait(Until.hasObject(gear), 3_000)) phone.findObject(By.desc(t("Back")).pkg(app.packageName))?.click() ?: phone.pressBack()
-        }
+        toList()
         press(gear)
         repeat(6) {
             if (!phone.hasObject(By.text(t("Sign out")))) phone.swipe(phone.displayWidth / 2, phone.displayHeight * 3 / 4, phone.displayWidth / 2, phone.displayHeight / 4, 20)
@@ -885,6 +909,11 @@ class PhoneWalk {
         shot("signed-out")
     }
 
+    /** A server on this computer answers with a stand-in of the models, a real one asks for money. */
+    private val standIn get() = Api.SITE.startsWith("http://")
+
+    private fun needsStandIn() = assumeTrue("Needs a server with a stand-in of the models", standIn)
+
     /** Sound and pictures go to paid models, so these tests run only when the owner of the site has said yes. */
     private fun paid() = assumeTrue(InstrumentationRegistry.getArguments().getString("paid") == "yes")
 
@@ -893,7 +922,7 @@ class PhoneWalk {
         press(By.desc(t("New chat")))
         press(By.desc(t("Add")))
         val models = checkNotNull(Store.me.data).models
-        val model = models.find { it.name == name } ?: models.minBy { it.weight }
+        val model = if (name == null) models.minBy { it.weight } else checkNotNull(models.find { it.name == name }) { "No model $name here" }
         press(lower(By.text(t("Model"))))
         press(lower(By.text(model.name)))
         phone.wait(Until.gone(By.text(t("All models"))), SOON)
