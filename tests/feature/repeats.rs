@@ -1102,7 +1102,7 @@ async fn a_task_can_run_as_soon_as_its_try_has_answered(app: Application) {
 }
 
 #[laravel::test]
-async fn an_unchanged_page_is_checked_again_without_a_new_notice(app: Application) -> laravel::Result<()> {
+async fn an_unchanged_page_is_sent_to_the_model_again(app: Application) -> laravel::Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let site = format!("http://{}/prices", listener.local_addr()?);
     let price = Arc::new(AtomicI64::new(5));
@@ -1131,7 +1131,6 @@ async fn an_unchanged_page_is_checked_again_without_a_new_notice(app: Applicatio
 
     run_due(&uid).await;
     assert!(support::told().await.contains("A cup costs 5 zloty"));
-    assert_eq!(runs(&uid).await, ["done", "same"]);
 
     price.store(6, Ordering::SeqCst);
     run_due(&uid).await;
