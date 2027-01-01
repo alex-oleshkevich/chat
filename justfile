@@ -8,7 +8,15 @@ setup:
     npm ci
     test -f .env || cp .env.example .env
     grep -q '^APP_KEY=.' .env || cargo run -- key:generate
+    just db
     cargo run -- migrate
+
+# A Postgres for development and tests on 127.0.0.1:54329, shared by the worktrees of this machine
+db:
+    docker start chat-postgres 2>/dev/null || docker run -d --name chat-postgres --cpus 2 --cpu-shares 256 \
+        -p 127.0.0.1:54329:5432 -e POSTGRES_USER=chat -e POSTGRES_PASSWORD=chat -e POSTGRES_DB=chat \
+        -v chat-postgres:/var/lib/postgresql postgres:18-alpine
+    docker exec chat-postgres sh -c 'until pg_isready -q -h 127.0.0.1 -U chat; do sleep 1; done'
 
 # Install the agent skills pinned in apm.yml into .agents/skills
 install-skills *args:
@@ -35,13 +43,24 @@ test *args:
 uc := env("UC", "uc")
 
 # Build here, pack the image on the server and replace the running version
-deploy $TAG=datetime("%Y%m%d-%H%M%S"):
+deploy $TAG=datetime("%Y%m%d-%H%M%S"): ready-to-deploy
     just with-secrets true
     npm run build
     cargo build --release
     docker -H ssh://root@ssh.aresa.me build -t chat:$TAG .
     just with-secrets {{ uc }} -c default deploy --no-build --yes
     git push origin HEAD:master
+
+# Refuse to release code without the newest `master`, or settings of the time before Postgres
+[private]
+ready-to-deploy:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git fetch origin master
+    git merge-base --is-ancestor FETCH_HEAD HEAD || { echo 'HEAD does not contain origin/master: merge it first.' >&2; exit 1; }
+    # The last line wins, as it does for the container.
+    address=$(sed -nE 's/^DATABASE_URL=["'\'']?//p' .env.production | tail -1)
+    [[ $address == postgres://* ]] || { echo 'DATABASE_URL in .env.production is not a postgres:// address.' >&2; exit 1; }
 
 # Run a command with the secrets of the live service from .secrets/ in its environment
 with-secrets *command:

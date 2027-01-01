@@ -9,6 +9,7 @@ use crate::actions::charges::Work;
 use crate::actions::small;
 use crate::models::{Role, Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
@@ -119,7 +120,7 @@ pub async fn all(user: &User, seat: &Seat) -> laravel::Result<Vec<Skill>> {
            u.name AS author, s.updated_at, s.taken_from IS NOT NULL AS taken
          FROM skills s JOIN users u ON u.id = s.user_id JOIN skill_versions v ON v.skill_id = s.id
            AND v.number = (SELECT max(number) FROM skill_versions WHERE skill_id = s.id)
-         WHERE s.workspace_id = {workspace_id} AND s.deleted_at IS NULL AND (s.user_id = {user_id} OR s.shared = 1)
+         WHERE s.workspace_id = {workspace_id} AND s.deleted_at IS NULL AND (s.user_id = {user_id} OR s.shared)
          ORDER BY s.user_id = {user_id} DESC, s.updated_at DESC"
     )
     .select_as()
@@ -145,7 +146,7 @@ pub async fn create(user: &User, seat: &Seat, draft: &Draft, strange_chat: Optio
     let (uid, now) = (str::ulid().to_string().to_lowercase(), now_ms());
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         let id = db::query!(
             "INSERT INTO skills (uid, workspace_id, user_id, taken_from, created_at, updated_at)
              VALUES ({uid}, {workspace_id}, {user_id}, {strange_chat}, {now}, {now}) RETURNING id"
@@ -167,7 +168,7 @@ pub async fn save(user: &User, skill: &Skill, draft: &Draft) -> laravel::Result<
         return Ok(());
     }
 
-    db::transaction(async |_| write(skill.id, draft, &user.name).await).await
+    turn::write(async |_| write(skill.id, draft, &user.name).await).await
 }
 
 pub async fn write(id: i64, draft: &Draft, author: &str) -> laravel::Result<()> {
@@ -203,7 +204,7 @@ pub async fn attach(message_id: i64, skill: &Skill) -> laravel::Result<()> {
         .insert()
         .await?;
     if skill.taken {
-        db::query!("UPDATE chats SET strange = 1 WHERE id = (SELECT chat_id FROM messages WHERE id = {message_id})")
+        db::query!("UPDATE chats SET strange = true WHERE id = (SELECT chat_id FROM messages WHERE id = {message_id})")
             .update()
             .await?;
     }

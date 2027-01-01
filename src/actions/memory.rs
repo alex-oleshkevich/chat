@@ -31,13 +31,14 @@ impl Memory {
     /// Takes the place of the memory this one was read from. A line that was added in between is not lost.
     pub async fn save(&self, user: &User, seat: &Seat) -> laravel::Result<i64> {
         let (user_id, workspace_id, known) = (user.id, seat.workspace_id, self.updated_at);
-        let (text, instructions, now) = (&self.text, &self.instructions, now_ms().max(known + 1));
+        let (text, instructions) = (self.text.replace('\0', ""), self.instructions.replace('\0', ""));
+        let now = now_ms().max(known + 1);
 
         let saved = db::query!(
             "INSERT INTO memories (user_id, workspace_id, text, instructions, updated_at)
              VALUES ({user_id}, {workspace_id}, {text}, {instructions}, {now})
              ON CONFLICT (user_id, workspace_id) DO UPDATE SET text = excluded.text, instructions = excluded.instructions,
-               updated_at = excluded.updated_at WHERE updated_at = {known}"
+               updated_at = excluded.updated_at WHERE memories.updated_at = {known}"
         )
         .update()
         .await?;
@@ -56,7 +57,7 @@ impl Memory {
 }
 
 pub async fn add(user: &User, seat: &Seat, line: &str) -> laravel::Result<()> {
-    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = line.replace('\0', "").split_whitespace().collect::<Vec<_>>().join(" ");
     laravel::abort_if(line.is_empty(), 422)?;
     if holds(&Memory::of(user, seat).await?.text, &line) {
         return Ok(());
@@ -67,9 +68,9 @@ pub async fn add(user: &User, seat: &Seat, line: &str) -> laravel::Result<()> {
     let added = db::query!(
         "INSERT INTO memories (user_id, workspace_id, text, updated_at) VALUES ({user_id}, {workspace_id}, {line}, {now})
          ON CONFLICT (user_id, workspace_id) DO UPDATE
-           SET text = ltrim(rtrim(text, char(10, 13, 32)) || char(10) || excluded.text, char(10)),
-             updated_at = max(excluded.updated_at, updated_at + 1)
-           WHERE length(text) + length(excluded.text) < {most}"
+           SET text = ltrim(rtrim(memories.text, chr(10) || chr(13) || ' ') || chr(10) || excluded.text, chr(10)),
+             updated_at = greatest(excluded.updated_at, memories.updated_at + 1)
+           WHERE length(memories.text) + length(excluded.text) < {most}"
     )
     .update()
     .await?;
@@ -131,7 +132,7 @@ pub fn without(text: &str, words: &str) -> laravel::Result<String> {
 /// it is empty there. A temporary chat gets only the wishes about the answers, and so does a folder that is closed to the memory.
 pub async fn for_prompt(chat_id: i64) -> laravel::Result<String> {
     let found = db::query!(
-        "SELECT m.instructions, CASE WHEN u.memory_on AND NOT c.temporary AND coalesce(f.sees_common, 1) THEN m.text ELSE '' END AS text
+        "SELECT m.instructions, CASE WHEN u.memory_on AND NOT c.temporary AND coalesce(f.sees_common, true) THEN m.text ELSE '' END AS text
          FROM chats c JOIN users u ON u.id = c.user_id LEFT JOIN folders f ON f.id = c.folder_id
          JOIN memories m ON m.user_id = c.user_id AND m.workspace_id = c.workspace_id
          WHERE c.id = {chat_id} AND NOT EXISTS (SELECT 1 FROM chat_members s WHERE s.chat_id = c.id)"

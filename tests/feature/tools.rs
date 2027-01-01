@@ -234,7 +234,7 @@ async fn thoughts_leave_room_for_words_at_the_usual_depth(app: Application) -> l
         (4_000, "short", "Hello with few thoughts world after 1 turns"),
         (32_000, "long", "Hello world after 1 turns"),
     ] {
-        db::query!("UPDATE ai_models SET thinks = 1, max_output_tokens = {most}")
+        db::query!("UPDATE ai_models SET thinks = true, max_output_tokens = {most}")
             .update()
             .await?;
         let text = format!("Nine thousand words, {client}");
@@ -265,7 +265,7 @@ async fn a_program_prints_and_gives_files_to_the_person(app: Application) -> lar
     let user = person("ann@example.com").await;
     connect_model().await;
     let token = laravel::crypt::encrypt_string("test-token")?;
-    db::query!("UPDATE platform SET computers_enabled = 1, sprites_token = {token}")
+    db::query!("UPDATE platform SET computers_enabled = true, sprites_token = {token}")
         .update()
         .await?;
     db::query!("UPDATE plans SET computer_hours = 1 WHERE id = 1")

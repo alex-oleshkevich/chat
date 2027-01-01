@@ -5,6 +5,7 @@ use crate::actions::artifacts;
 use crate::actions::notices::{self, Kind, Notice};
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
+use crate::support::turn;
 
 const MOST: i64 = 200;
 
@@ -25,16 +26,20 @@ pub async fn store(
 ) -> laravel::Result<StatusCode> {
     let seat = Seat::of(&user).await?;
     let artifact = artifacts::find(&user, &seat, &uid, None).await?;
-    let (id, user_id, now, text) = (artifact.id, user.id, now_ms(), form.text.trim());
+    let text = form.text.trim().replace('\0', "");
+    let (id, user_id, now) = (artifact.id, user.id, now_ms());
 
-    let added = db::query!(
-        "INSERT INTO artifact_comments (artifact_id, user_id, place, text, created_at)
-         SELECT {id}, {user_id}, {form.place}, {text}, {now}
-         WHERE (SELECT count(*) FROM artifact_comments WHERE artifact_id = {id}) < {MOST}"
-    )
-    .insert()
-    .await?
-    .rows_affected();
+    let added = turn::write(async |_| {
+        Ok(db::query!(
+            "INSERT INTO artifact_comments (artifact_id, user_id, place, text, created_at)
+             SELECT {id}, {user_id}, {form.place}, {text}, {now}
+             WHERE (SELECT count(*) FROM artifact_comments WHERE artifact_id = {id}) < {MOST}"
+        )
+        .insert()
+        .await?
+        .rows_affected())
+    })
+    .await?;
     if added == 0 {
         laravel::abort!(
             422,
@@ -57,7 +62,7 @@ pub async fn store(
                 name = user.name,
                 title = artifact.title
             ),
-            body: text,
+            body: &text,
             link: &format!("/a/{uid}"),
             reference: None,
             needs: false,

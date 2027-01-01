@@ -190,7 +190,7 @@ pub async fn forget(page: &str) -> laravel::Result<()> {
 pub async fn news(user_id: i64) -> laravel::Result<Vec<String>> {
     db::query!(
         "SELECT link FROM notices
-         WHERE user_id = {user_id} AND ((needs = 1 AND done_at IS NULL) OR (needs = 0 AND read_at IS NULL))"
+         WHERE user_id = {user_id} AND ((needs AND done_at IS NULL) OR (NOT needs AND read_at IS NULL))"
     )
     .select()
     .await?

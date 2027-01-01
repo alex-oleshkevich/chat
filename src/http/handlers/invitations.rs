@@ -8,6 +8,7 @@ use crate::http::handlers::{chats, members};
 use crate::mail::Invited;
 use crate::models::{Role, Seat, User};
 use crate::support::clock::{DAY_MS, now_ms};
+use crate::support::turn;
 
 #[laravel::input]
 #[validate(authenticated)]
@@ -54,7 +55,7 @@ pub async fn store(user: Authenticated<User>, Valid(form): Valid<Invite>) -> lar
     }
 
     let expires_at = now + 7 * DAY_MS;
-    let id = db::transaction(async |_| {
+    let id = turn::write(async |_| {
         db::query!(
             "UPDATE invitations SET closed_at = {now} WHERE workspace_id = {workspace_id} AND email = {email} AND closed_at IS NULL"
         )
@@ -140,7 +141,7 @@ pub async fn accept(
     laravel::abort_unless(email == user.email, 403)?;
     let (user_id, now) = (user.id, now_ms());
 
-    db::transaction(async |_| {
+    turn::write(async |_| {
         db::query!("UPDATE invitations SET closed_at = {now} WHERE id = {id}").update().await?;
         db::query!(
             "INSERT INTO members (workspace_id, user_id, role, created_at) VALUES ({workspace_id}, {user_id}, {role}, {now})

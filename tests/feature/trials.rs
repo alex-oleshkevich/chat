@@ -8,7 +8,7 @@ use laravel::http::client::Attachment;
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
-use crate::support::{PICTURE, add_model, connect_model, free_model, person};
+use crate::support::{PICTURE, add_model, admin_id, connect_model, free_model, person};
 
 async fn hired() -> Value {
     admins::invite("rita@example.com", "Rita").await.unwrap();
@@ -17,7 +17,7 @@ async fn hired() -> Value {
         .await
         .unwrap();
 
-    json!({ "admin": [1, 2, i64::MAX] })
+    json!({ "admin": [admin_id().await, 2, i64::MAX] })
 }
 
 #[laravel::test]
@@ -222,7 +222,7 @@ async fn new_chats_start_with_the_model_of_the_usual_chat(app: Application) -> l
     let first = connect_model().await;
     let closed = add_model("closed-model", "chat").await;
     let free = free_model("gift").await;
-    db::query!("UPDATE ai_models SET featured = 0 WHERE id = {closed}")
+    db::query!("UPDATE ai_models SET featured = false WHERE id = {closed}")
         .update()
         .await?;
     db::query!("INSERT INTO model_roles (role, model_id) VALUES ('free', {free})")

@@ -96,7 +96,7 @@ pub async fn overview() -> laravel::Result<Overview> {
     .await?
     .ok_or_else(|| laravel::abort_with(500, "no totals"))?;
     let days = db::query!(
-        "SELECT date(created_at / 1000, 'unixepoch') AS day, coalesce(sum(cost_nano), 0) AS cost_nano,
+        "SELECT to_char(to_timestamp(created_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, coalesce(sum(cost_nano), 0) AS cost_nano,
            count(*) FILTER (WHERE origin = 'chat') AS answers, count(DISTINCT user_id) AS people
          FROM all_calls WHERE created_at >= {thirty} GROUP BY 1 ORDER BY 1"
     )

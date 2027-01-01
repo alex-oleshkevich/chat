@@ -48,8 +48,8 @@ pub struct MachineCost {
 
 pub async fn cost(user_id: Option<i64>, start: i64, end: i64) -> laravel::Result<Option<MachineCost>> {
     let names = db::query!(
-        "SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND ({user_id} IS NULL OR id={user_id})
-         UNION SELECT sprite FROM computer_runs WHERE sprite IS NOT NULL AND ({user_id} IS NULL OR user_id={user_id})
+        "SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND ({user_id}::bigint IS NULL OR id={user_id})
+         UNION SELECT sprite FROM computer_runs WHERE sprite IS NOT NULL AND ({user_id}::bigint IS NULL OR user_id={user_id})
          AND started_at < {end}"
     )
     .select_as::<String>()
@@ -327,16 +327,16 @@ async fn on_computer<T>(
 ) -> laravel::Result<T> {
     let generated = format!("chat-{}", str::ulid().to_string().to_lowercase());
     let name = db::query!(
-        "UPDATE users SET computer_name=coalesce(computer_name,{generated}) WHERE id={user_id} AND blocked_at IS NULL AND computer_closed=0 RETURNING computer_name"
+        "UPDATE users SET computer_name=coalesce(computer_name,{generated}) WHERE id={user_id} AND blocked_at IS NULL AND NOT computer_closed RETURNING computer_name"
     )
         .scalar::<String>().await?.ok_or_else(||laravel::abort_with(403,"Access denied"))?;
     let now = now_ms();
     let id = db::query!(
         "INSERT INTO computer_runs(user_id,started_at,seconds,sprite,pending)
-        SELECT {user_id},{now},0,{name},1 WHERE
+        SELECT {user_id},{now},0,{name},true WHERE
         (SELECT coalesce(sum(seconds),0) FROM computer_runs WHERE user_id={user_id} AND started_at>={since})+{reserve}<={budget}
-        AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending=1)
-        RETURNING id"
+        AND NOT EXISTS (SELECT 1 FROM computer_runs WHERE user_id={user_id} AND pending)
+        ON CONFLICT DO NOTHING RETURNING id"
     ).insert_returning_id().await?.ok_or_else(||laravel::abort_with(409,"Computer busy or monthly limit reached"))?;
     let hour = db::query!("SELECT computer_hour_nano FROM platform")
         .scalar::<i64>()
@@ -352,7 +352,7 @@ async fn on_computer<T>(
     };
     if let Err(error) = provider.prepare(&name).await {
         hold.free("error").await?;
-        db::query!("UPDATE computer_runs SET pending=0 WHERE id={id}")
+        db::query!("UPDATE computer_runs SET pending=false WHERE id={id}")
             .update()
             .await?;
         return Err(error);
@@ -382,7 +382,7 @@ async fn on_computer<T>(
 pub async fn stop_abandoned() -> laravel::Result<()> {
     let cutoff = now_ms() - 30_000;
     let names = db::query!(
-        "SELECT sprite FROM computer_runs WHERE pending=1 AND started_at+max(seconds,{RESERVE})*1000<{cutoff}"
+        "SELECT sprite FROM computer_runs WHERE pending AND started_at+greatest(seconds,{RESERVE})*1000<{cutoff}"
     )
     .select_as::<String>()
     .await?;
@@ -401,7 +401,7 @@ pub async fn stop_abandoned() -> laravel::Result<()> {
             tracing::warn!("Failed to stop an abandoned Sprite");
             continue;
         }
-        db::query!("UPDATE computer_runs SET pending=0 WHERE sprite={name} AND pending=1 AND started_at+max(seconds,{RESERVE})*1000<{cutoff}")
+        db::query!("UPDATE computer_runs SET pending=false WHERE sprite={name} AND pending AND started_at+greatest(seconds,{RESERVE})*1000<{cutoff}")
             .update()
             .await?;
     }
@@ -410,7 +410,7 @@ pub async fn stop_abandoned() -> laravel::Result<()> {
 
 /// Closing an account removes its disk. Cancelling a subscription only suspends access.
 pub async fn remove_closed() -> laravel::Result<()> {
-    let names = db::query!("SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND computer_closed=1")
+    let names = db::query!("SELECT computer_name FROM users WHERE computer_name IS NOT NULL AND computer_closed")
         .select_as::<String>()
         .await?;
     if names.is_empty() {
@@ -428,7 +428,7 @@ pub async fn remove_closed() -> laravel::Result<()> {
             tracing::warn!("Failed to delete a closed account's computer");
             continue;
         }
-        db::query!("UPDATE users SET computer_name=NULL WHERE computer_name={name} AND computer_closed=1")
+        db::query!("UPDATE users SET computer_name=NULL WHERE computer_name={name} AND computer_closed")
             .update()
             .await?;
     }

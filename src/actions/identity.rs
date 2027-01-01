@@ -134,7 +134,7 @@ pub async fn end_session(sid: &str) {
 /// Ends the sessions of a person here: the one that began with this Clerk session, or all of them.
 pub async fn sign_out(user_id: i64, sid: Option<&str>) -> laravel::Result<()> {
     let sid = sid.unwrap_or_default();
-    db::query!("DELETE FROM sessions WHERE user_id = {user_id} AND instr(payload, {sid}) > 0")
+    db::query!("DELETE FROM sessions WHERE user_id = {user_id} AND strpos(payload, {sid}) > 0")
         .delete()
         .await?;
     db::query!("DELETE FROM phones WHERE user_id = {user_id} AND ({sid} = '' OR session_id = {sid})")

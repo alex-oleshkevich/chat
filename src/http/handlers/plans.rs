@@ -77,13 +77,15 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             .await?
             .unwrap_or(false);
     let shares = shares(user.id, &standing).await?;
-    let subscription = standing.subscription.as_ref();
+    let subscription = standing.paid();
+    let lapsed = standing.lapsed().is_some();
 
     Ok(inertia::render(
         "Settings/Plan",
         props! {
             plan => standing.plan.as_ref().map(|plan| json!({ "name": plan.name, "price_cents": plan.price_cents, "computer_hours":if enabled {hours} else {0} })),
-            paid => subscription.is_some_and(|subscription| subscription.source == "paddle"),
+            paid => subscription.is_some(),
+            lapsed,
             unpaid => subscription.is_some_and(|subscription| subscription.state == "past_due"),
             ends => subscription.is_some_and(|subscription| subscription.ends),
             until => standing.until,
@@ -96,8 +98,11 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
     ))
 }
 
-pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
+pub async fn index(user: Authenticated<User>) -> laravel::Result<Response> {
     let standing = plans::standing(user.id).await?;
+    if standing.lapsed().is_some() {
+        return Ok(Redirect::to("/settings/plan").into_response());
+    }
     let paddle = Paddle::current();
     let checkout = if paddle.takes_payments() {
         Some(json!({ "token": paddle.client_token, "buyer": paddle::buyer(user.id)?, "email": user.email }))
@@ -114,7 +119,8 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
             model => AiModel::pick(None).await.ok().map(|model| model.name),
             checkout,
         },
-    ))
+    )
+    .into_response())
 }
 
 /// Paddle tells us about the payment a few seconds after it tells the person.
@@ -125,11 +131,7 @@ pub async fn done(user: Authenticated<User>) -> laravel::Result<Page> {
 }
 
 async fn paid(user: &User) -> laravel::Result<plans::Subscription> {
-    plans::standing(user.id)
-        .await?
-        .subscription
-        .filter(|subscription| subscription.source == "paddle")
-        .or_abort(404)
+    plans::standing(user.id).await?.paid().cloned().or_abort(404)
 }
 
 pub async fn change(user: Authenticated<User>, Valid(form): Valid<PlanChoice>) -> laravel::Result<Redirect> {

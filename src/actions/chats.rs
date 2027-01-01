@@ -9,6 +9,7 @@ use crate::actions::researches::Size;
 use crate::models::{Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
+use crate::support::turn;
 
 const PAGE: usize = 40;
 const MAX_PATH: i64 = 10_000;
@@ -334,7 +335,7 @@ pub async fn move_to(user: &User, seat: &Seat, chat: &Chat, folder_id: Option<i6
     for id in group {
         // The answer being written knows the memory of the old folder and could carry it to the new place.
         ensure_idle(id).await?;
-        db::query!("UPDATE chats SET folder_id = {folder_id}, apart = 0 WHERE id = {id}")
+        db::query!("UPDATE chats SET folder_id = {folder_id}, apart = false WHERE id = {id}")
             .update()
             .await?;
     }
@@ -375,7 +376,8 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
 
     // The last one is never such an old chat, because the next portion begins after it.
     db::query!(
-        "WITH mains AS MATERIALIZED (SELECT value ->> 0 AS chat_id, value ->> 1 AS main_id FROM json_each({mains})),
+        "WITH mains AS MATERIALIZED (SELECT (value ->> 0)::bigint AS chat_id, (value ->> 1)::bigint AS main_id
+             FROM json_array_elements({mains}::json)),
            shown AS (
              SELECT c.id, c.uid, c.title, c.folder_id, c.pinned_at IS NOT NULL AS pinned, c.updated_at,
                EXISTS (SELECT 1 FROM messages m WHERE m.chat_id = c.id AND m.status = 'streaming') AS answering,
@@ -385,8 +387,8 @@ pub async fn list(user: &User, seat: &Seat, shelf: Shelf) -> laravel::Result<Vec
                row_number() OVER (PARTITION BY c.folder_id ORDER BY c.pinned_at IS NULL, c.updated_at DESC) AS place
              FROM chats c LEFT JOIN mains u ON u.chat_id = c.id
              WHERE c.kind = 'chat' AND NOT c.temporary AND (c.deleted_at IS NOT NULL) = {trashed} AND ({trashed} OR (c.archived_at IS NOT NULL) = {archived})
-               AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-                 OR (NOT {trashed} AND EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))))
+               AND c.id IN (SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+                 UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id} AND NOT {trashed}))
          SELECT uid, title, folder_id, pinned, updated_at, answering, mine, guests, forked, by_task,
            (SELECT o.uid FROM chats o WHERE o.id = main_id) AS under
          FROM shown
@@ -402,14 +404,15 @@ pub async fn older(user: &User, seat: &Seat, folder_id: Option<i64>, before: i64
     let mains = serde_json::to_string(&forks::mains(user, seat).await?)?;
 
     db::query!(
-        "WITH mains AS MATERIALIZED (SELECT value ->> 0 AS chat_id, value ->> 1 AS main_id FROM json_each({mains}))
-         SELECT c.uid, c.title, c.folder_id, 0 AS pinned, c.updated_at, 0 AS answering, 1 AS mine,
+        "WITH mains AS MATERIALIZED (SELECT (value ->> 0)::bigint AS chat_id, (value ->> 1)::bigint AS main_id
+           FROM json_array_elements({mains}::json))
+         SELECT c.uid, c.title, c.folder_id, false AS pinned, c.updated_at, false AS answering, true AS mine,
            (SELECT count(*) FROM chat_members g WHERE g.chat_id = c.id) AS guests, c.forked_from IS NOT NULL AS forked,
             EXISTS (SELECT 1 FROM loop_runs r WHERE r.chat_id = c.id) AS by_task,
            (SELECT o.uid FROM mains u JOIN chats o ON o.id = u.main_id WHERE u.chat_id = c.id) AS under
          FROM chats c
          WHERE c.kind = 'chat' AND NOT c.temporary AND c.deleted_at IS NULL AND c.archived_at IS NULL AND c.pinned_at IS NULL
-           AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS {folder_id} AND c.updated_at < {before}
+           AND c.user_id = {user_id} AND c.workspace_id = {workspace_id} AND c.folder_id IS NOT DISTINCT FROM {folder_id} AND c.updated_at < {before}
          ORDER BY c.updated_at DESC LIMIT {PORTION}"
     )
     .select_as()
@@ -442,16 +445,21 @@ pub async fn path(chat_id: i64, from: i64, limit: i64) -> laravel::Result<Vec<Me
 
 pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> laravel::Result<Page> {
     let chat_id = chat.id;
+    // Text written between these reads would come twice, so the row of the chat is held while they go on.
+    let (head_id, seq) = db::query!("SELECT head_id, seq FROM chats WHERE id = {chat_id} FOR SHARE")
+        .select_one_as::<(Option<i64>, i64)>()
+        .await?
+        .or_abort(404)?;
     let start = match before {
         Some(id) => message(chat_id, id).await?.parent_id,
-        None => chat.head_id,
+        None => head_id,
     };
     let Some(start) = start else {
         return Ok(Page {
             messages: Vec::new(),
             beside: Vec::new(),
             has_more: false,
-            cursor: chat.seq,
+            cursor: seq,
         });
     };
 
@@ -475,7 +483,7 @@ pub async fn page(chat: &Chat, before: Option<i64>, until: Option<i64>) -> larav
         beside: shown(beside),
         messages: shown(messages),
         has_more,
-        cursor: chat.seq,
+        cursor: seq,
     })
 }
 
@@ -493,9 +501,10 @@ async fn beside(messages: &[MessageCard]) -> laravel::Result<Vec<MessageCard>> {
     // An answer asked for again stands in the place of the old one.
     db::query!(
         "SELECT c.*, NULL AS summary FROM message_cards c
-         WHERE c.id IN (SELECT max(id) FROM messages WHERE comparison_id IN (SELECT value FROM json_each({comparisons}))
+         WHERE c.id IN (SELECT max(id) FROM messages
+             WHERE comparison_id IN (SELECT value::bigint FROM json_array_elements_text({comparisons}::json))
              GROUP BY comparison_id, place)
-           AND c.id NOT IN (SELECT value FROM json_each({shown})) ORDER BY c.id"
+           AND c.id NOT IN (SELECT value::bigint FROM json_array_elements_text({shown}::json)) ORDER BY c.id"
     )
     .select_as()
     .await
@@ -541,11 +550,16 @@ pub async fn find_in(chat: &Chat, text: &str) -> laravel::Result<Vec<Mark>> {
            SELECT id, parent_id, 1 FROM messages WHERE id = {head_id} AND chat_id = {chat_id}
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < {MAX_PATH}
-         ), found AS MATERIALIZED (
-           SELECT rowid AS id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS text FROM message_fts
-           WHERE message_fts MATCH {words} AND rowid IN (SELECT id FROM path)
          )
-         SELECT f.id, f.text, m.created_at FROM found f JOIN path p ON p.id = f.id JOIN messages m ON m.id = f.id
+         SELECT m.id,
+           concat(CASE WHEN strpos(m.content, cut.plain) > 1 THEN '…' END, marked.text,
+             CASE WHEN right(rtrim(m.content, E' .!?\\n'), length(cut.plain)) <> rtrim(cut.plain, E' .!?\\n') THEN '…' END) AS text,
+           m.created_at
+         FROM path p JOIN message_search s ON s.message_id = p.id JOIN messages m ON m.id = p.id
+           CROSS JOIN LATERAL (SELECT ts_headline('words', m.content, to_tsquery('words', {words}),
+             'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=14, MinWords=7') AS text) AS marked
+           CROSS JOIN LATERAL (SELECT translate(marked.text, chr(2) || chr(3), '') AS plain) AS cut
+         WHERE s.tsv @@ to_tsquery('words', {words})
          ORDER BY p.depth DESC LIMIT {MOST_MARKS}"
     )
     .select_as()
@@ -577,12 +591,10 @@ pub async fn is_open(chat: &Chat, message_id: i64) -> laravel::Result<bool> {
 pub async fn publish(chat_id: i64, event: &ChatEvent) -> laravel::Result<()> {
     let (payload, now) = (serde_json::to_string(event)?, now_ms());
 
-    let seq = db::query!("UPDATE chats SET seq = seq + 1 WHERE id = {chat_id} RETURNING seq")
-        .update_returning_as::<i64>()
-        .await?;
-
+    // One statement, or a reader could meet a number whose event is not there yet.
     db::query!(
-        "INSERT INTO chat_events (chat_id, seq, payload, created_at) VALUES ({chat_id}, {seq}, {payload}, {now})"
+        "WITH bumped AS (UPDATE chats SET seq = seq + 1 WHERE id = {chat_id} RETURNING id, seq)
+         INSERT INTO chat_events (chat_id, seq, payload, created_at) SELECT id, seq, {payload}, {now} FROM bumped"
     )
     .insert()
     .await?;
@@ -608,7 +620,7 @@ pub async fn ask(
     client_id: &str,
     content: &str,
 ) -> laravel::Result<i64> {
-    let now = now_ms();
+    let (now, content) = (now_ms(), content.replace('\0', ""));
 
     let id = db::query!(
         "INSERT INTO messages (chat_id, user_id, parent_id, client_id, role, content, status, created_at)
@@ -618,11 +630,24 @@ pub async fn ask(
     .await?
     .or_abort(500)?;
 
-    db::query!("INSERT INTO message_fts(rowid, content) VALUES ({id}, {content})")
-        .insert()
-        .await?;
+    index(id).await?;
 
     Ok(id)
+}
+
+/// Makes the words of a message findable. Postgres refuses more than about a megabyte of them, so only the beginning of
+/// a huge text is searched. An address is one word to it, and `translate` makes its parts words of their own.
+pub async fn index(message_id: i64) -> laravel::Result<()> {
+    db::query!(
+        "INSERT INTO message_search (message_id, tsv)
+         SELECT id, to_tsvector('words', translate(left(content, 200000), '@./-_', '     '))
+         FROM messages WHERE id = {message_id}
+         ON CONFLICT (message_id) DO UPDATE SET tsv = excluded.tsv"
+    )
+    .insert()
+    .await?;
+
+    Ok(())
 }
 
 /// Shows a message that nobody but people will answer.
@@ -666,15 +691,6 @@ pub async fn attach(user: &User, chat_id: i64, message_id: i64, uids: &[String])
     }
 
     Ok(())
-}
-
-pub async fn may_enter(chat_id: i64, user_id: i64) -> laravel::Result<bool> {
-    let found =
-        db::query!("SELECT EXISTS (SELECT 1 FROM chat_access WHERE chat_id = {chat_id} AND user_id = {user_id})")
-            .scalar::<bool>()
-            .await?;
-
-    Ok(found.unwrap_or(false))
 }
 
 /// More than one person is in the chat.
@@ -737,7 +753,7 @@ pub async fn letters(chat: &Chat) -> laravel::Result<usize> {
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id
          ), known(depth) AS (SELECT min(p.depth) FROM path p JOIN summaries s ON s.message_id = p.id)
-         SELECT coalesce(sum(length(coalesce(m.prompt, m.content)) + (SELECT coalesce(sum(min(length(coalesce(f.text, '')), {shown})), 0)
+         SELECT coalesce(sum(length(coalesce(m.prompt, m.content)) + (SELECT coalesce(sum(least(length(coalesce(f.text, '')), {shown})), 0)
            FROM message_files mf JOIN files f ON f.id = mf.file_id WHERE mf.message_id = m.id AND m.role = 'user')), 0)
          FROM path p JOIN messages m ON m.id = p.id WHERE p.depth < coalesce((SELECT depth FROM known), {MAX_PATH})"
     )
@@ -756,7 +772,7 @@ pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
            UNION ALL
            SELECT m.id, m.parent_id, p.depth + 1 FROM path p JOIN messages m ON m.id = p.parent_id WHERE p.depth < 5
          )
-         SELECT m.role, substr(iif(m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id), m.content, m.prompt), 1, 2000) FROM path p JOIN messages m ON m.id = p.id ORDER BY p.depth DESC"
+         SELECT m.role, substr(CASE WHEN m.prompt IS NULL OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = m.chat_id) THEN m.content ELSE m.prompt END, 1, 2000) FROM path p JOIN messages m ON m.id = p.id ORDER BY p.depth DESC"
     )
     .select_as()
     .await?;
@@ -768,7 +784,7 @@ pub async fn last_words(chat: &Chat, most: usize) -> laravel::Result<String> {
 }
 
 pub async fn open_version(chat_id: i64, message_id: i64) -> laravel::Result<()> {
-    db::transaction(async |_| {
+    turn::write(async |_| {
         ensure_idle(chat_id).await?;
         message(chat_id, message_id).await?;
 
@@ -807,23 +823,30 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
     let (user_id, workspace_id) = (user.id, seat.workspace_id);
 
     let mut hits: Vec<Hit> = db::query!(
-        "SELECT c.uid, highlight(title_fts, 0, char(2), char(3)) AS title, NULL AS message_id, '' AS snippet, c.updated_at, 0 AS more
-         FROM title_fts JOIN chats c ON c.id = title_fts.rowid
-         WHERE title_fts MATCH {words} AND c.deleted_at IS NULL AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-             OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
+        "SELECT c.uid, ts_headline('words', c.title, to_tsquery('words', {words}),
+             'HighlightAll=true, StartSel=' || chr(2) || ', StopSel=' || chr(3)) AS title,
+           NULL::bigint AS message_id, '' AS snippet, c.updated_at, 0 AS more
+         FROM chats c
+         WHERE to_tsvector('words', translate(c.title, '@./-_', '     ')) @@ to_tsquery('words', {words}) AND c.deleted_at IS NULL
+           AND c.id IN (SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+               UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id})
            AND c.kind = 'chat' AND NOT c.temporary
          ORDER BY c.updated_at DESC LIMIT 8"
     )
     .select_as()
     .await?;
 
+    // `OFFSET 0` keeps the match behind the person's own chats: a common word stands in the messages of everybody.
     let messages: Vec<Hit> = db::query!(
-        "WITH found AS MATERIALIZED (
-           SELECT m.id, m.chat_id, coalesce(m.copied_from, m.id) AS original, message_fts.rank AS place
-           FROM message_fts JOIN messages m ON m.id = message_fts.rowid JOIN chats c ON c.id = m.chat_id
-           WHERE message_fts MATCH {words} AND ((c.user_id = {user_id} AND c.workspace_id = {workspace_id})
-               OR EXISTS (SELECT 1 FROM chat_members g WHERE g.chat_id = c.id AND g.user_id = {user_id}))
-             AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
+        "WITH mine AS MATERIALIZED (
+           SELECT id FROM chats WHERE user_id = {user_id} AND workspace_id = {workspace_id}
+           UNION SELECT chat_id FROM chat_members WHERE user_id = {user_id}
+         ), found AS MATERIALIZED (
+           SELECT m.id, m.chat_id, coalesce(m.copied_from, m.id) AS original,
+             -ts_rank(s.tsv, to_tsquery('words', {words}), 1) AS place
+           FROM mine JOIN chats c ON c.id = mine.id JOIN messages m ON m.chat_id = c.id
+             CROSS JOIN LATERAL (SELECT tsv FROM message_search WHERE message_id = m.id OFFSET 0) AS s
+           WHERE s.tsv @@ to_tsquery('words', {words}) AND c.deleted_at IS NULL AND c.kind = 'chat' AND NOT c.temporary
          ), once AS (
            SELECT *, row_number() OVER (PARTITION BY original ORDER BY id) AS twin FROM found
          ), best AS (
@@ -831,12 +854,16 @@ pub async fn search(user: &User, seat: &Seat, text: &str) -> laravel::Result<Vec
              count(*) OVER (PARTITION BY chat_id) - 1 AS more
            FROM once WHERE twin = 1
          )
-         SELECT c.uid, c.title, m.id AS message_id, snippet(message_fts, 0, char(2), char(3), '…', 14) AS snippet,
+         SELECT c.uid, c.title, m.id AS message_id,
+           concat(CASE WHEN strpos(m.content, cut.plain) > 1 THEN '…' END, marked.text,
+             CASE WHEN right(rtrim(m.content, E' .!?\\n'), length(cut.plain)) <> rtrim(cut.plain, E' .!?\\n') THEN '…' END) AS snippet,
            m.created_at AS updated_at, b.more
-         FROM best b JOIN message_fts ON message_fts.rowid = b.id JOIN messages m ON m.id = b.id
-           JOIN chats c ON c.id = b.chat_id
-         WHERE message_fts MATCH {words} AND b.turn = 1
-         ORDER BY b.place LIMIT {MOST_CHATS}"
+         FROM best b JOIN messages m ON m.id = b.id JOIN chats c ON c.id = b.chat_id
+           CROSS JOIN LATERAL (SELECT ts_headline('words', m.content, to_tsquery('words', {words}),
+             'StartSel=' || chr(2) || ', StopSel=' || chr(3) || ', MaxWords=14, MinWords=7') AS text) AS marked
+           CROSS JOIN LATERAL (SELECT translate(marked.text, chr(2) || chr(3), '') AS plain) AS cut
+         WHERE b.turn = 1
+         ORDER BY b.place, m.id LIMIT {MOST_CHATS}"
     )
     .select_as()
     .await?;
@@ -861,10 +888,10 @@ fn match_query(raw: &str) -> Option<String> {
         .split(|letter: char| !letter.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .take(8)
-        .map(|word| format!("\"{word}\"*"))
+        .map(|word| format!("{word}:*"))
         .collect();
 
-    (!words.is_empty()).then(|| words.join(" "))
+    (!words.is_empty()).then(|| words.join(" & "))
 }
 
 pub fn title_from(content: &str) -> String {
@@ -909,7 +936,7 @@ mod tests {
     fn search_text_cannot_inject_match_syntax() {
         assert_eq!(
             match_query("глаз\" OR (x) NEAR*").unwrap(),
-            "\"глаз\"* \"OR\"* \"x\"* \"NEAR\"*"
+            "глаз:* & OR:* & x:* & NEAR:*"
         );
         assert!(match_query("\"*()").is_none());
     }

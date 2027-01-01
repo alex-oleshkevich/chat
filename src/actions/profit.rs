@@ -80,10 +80,10 @@ pub async fn month(month: &str) -> laravel::Result<Profit> {
     .await?;
     let days = db::query!(
         "SELECT day, sum(received) AS received_nano, sum(spent) AS work_nano FROM (
-           SELECT date(created_at / 1000, 'unixepoch') AS day, (total_cents - tax_cents) * {CENT} AS received, 0 AS spent FROM payments
+           SELECT to_char(to_timestamp(created_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, (total_cents - tax_cents) * {CENT} AS received, 0 AS spent FROM payments
            WHERE created_at >= {start} AND created_at < {end}
            UNION ALL
-           SELECT date(created_at / 1000, 'unixepoch'), 0, paid_nano FROM all_spending
+           SELECT to_char(to_timestamp(created_at / 1000) AT TIME ZONE 'UTC', 'YYYY-MM-DD'), 0, paid_nano FROM all_spending
            WHERE funding <> 'own_key' AND created_at >= {start} AND created_at < {end}
          ) GROUP BY day ORDER BY day"
     )

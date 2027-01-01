@@ -85,3 +85,24 @@ async fn an_answer_is_saved_as_a_file(app: Application) {
         assert!(saved.text().starts_with(start), "{format}");
     }
 }
+
+#[laravel::test]
+async fn a_deleted_file_keeps_its_room(app: Application) -> laravel::Result<()> {
+    let user = person("ann@example.com").await;
+    db::query!("UPDATE platform SET trial_files_bytes = 5").update().await?;
+    let file = upload(&app, &user, "cups.txt", b"cups".to_vec()).await;
+    let address = format!("/files/{}", file["uid"].as_str().unwrap());
+    app.delete(&address).acting_as(&user).await.assert_no_content();
+
+    app.post("/files")
+        .acting_as(&user)
+        .attach("file", Attachment::from_data(b"mugs".to_vec(), "mugs.txt"))
+        .await
+        .assert_status(402);
+    db::query!("UPDATE platform SET trial_files_bytes = 3").update().await?;
+    let restore = async || app.post(format!("{address}/restore")).acting_as(&user).await;
+    restore().await.assert_status(402);
+    db::query!("UPDATE platform SET trial_files_bytes = 4").update().await?;
+    restore().await.assert_no_content();
+    Ok(())
+}

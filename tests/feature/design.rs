@@ -180,7 +180,7 @@ async fn a_page_is_seen_while_it_is_written(app: Application) {
     let uid = start_chat(&app, &user, "make a long page").await;
     settled(&app, &user, &uid).await;
 
-    let drafts = db::query!("SELECT count(*) FROM chat_events WHERE json_extract(payload, '$.type') = 'draft'")
+    let drafts = db::query!("SELECT count(*) FROM chat_events WHERE payload::json ->> 'type' = 'draft'")
         .scalar::<i64>()
         .await
         .unwrap();

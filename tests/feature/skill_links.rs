@@ -103,6 +103,28 @@ async fn ask(app: &Application, user: &User, skill: &str) -> (String, Vec<Value>
 }
 
 #[laravel::test]
+async fn an_edited_question_keeps_its_skill(app: Application) {
+    let ann = person("ann@example.com").await;
+    connect_model().await;
+    let uid = skill(&app, &ann, "Answer the review").await;
+    let (chat, messages) = ask(&app, &ann, &uid).await;
+
+    app.post(format!("/c/{chat}/messages"))
+        .acting_as(&ann)
+        .json(json!({ "client_id": "client-edited", "content": "begin again", "replaces": messages[0]["id"] }))
+        .await
+        .assert_no_content();
+
+    let edited = settled(&app, &ann, &chat).await[0]["id"].as_i64().unwrap();
+    assert_ne!(json!(edited), messages[0]["id"]);
+    let kept = db::query!("SELECT count(*) FROM message_skills WHERE message_id = {edited}")
+        .scalar::<i64>()
+        .await
+        .unwrap();
+    assert_eq!(kept, Some(1));
+}
+
+#[laravel::test]
 async fn a_skill_open_to_everyone_is_read_by_a_guest_and_taken_with_an_account(app: Application) {
     let (ann, bob) = (person("ann@example.com").await, person("bob@example.com").await);
     let uid = skill(&app, &ann, "Answer the review").await;
@@ -223,7 +245,7 @@ async fn only_the_author_opens_a_skill_and_the_link_dies_with_the_access(app: Ap
     let page = open(&app, &ann, &uid, true).await;
     app.get(&page).await.assert_ok();
     let ann_id = ann.id;
-    db::query!("UPDATE users SET blocked_at = 1 WHERE id = {ann_id}")
+    db::query!("UPDATE users SET blocked_at = now() WHERE id = {ann_id}")
         .update()
         .await
         .unwrap();
@@ -281,7 +303,7 @@ async fn a_taken_skill_cannot_carry_secrets_away(app: Application) {
     .unwrap();
     db::query!(
         "INSERT INTO connection_tools (connection_id, name, title, about, input_schema, reads_only, destroys, permission)
-         VALUES (7, 'send', 'Send', '', '{{}}', 0, 0, 'auto'), (7, 'list', 'List', '', '{{}}', 1, 0, 'auto')"
+         VALUES (7, 'send', 'Send', '', '{{}}', false, false, 'auto'), (7, 'list', 'List', '', '{{}}', true, false, 'auto')"
     )
     .insert()
     .await
@@ -506,7 +528,7 @@ async fn a_colleague_takes_a_copy_and_does_not_manage_the_link(app: Application)
     invite("bob@example.com").await.assert_ok();
     assert_ne!(take(&app, &bob, &page, 1).await, uid);
 
-    db::query!("UPDATE users SET blocked_at = 1 WHERE id = {bob_id}")
+    db::query!("UPDATE users SET blocked_at = now() WHERE id = {bob_id}")
         .update()
         .await
         .unwrap();
