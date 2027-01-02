@@ -25,4 +25,5 @@ apm_modules/
 /storage/framework/sessions/
 /dogfood-output
 /target
+/.pi
 Thumbs.db

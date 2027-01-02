@@ -6,7 +6,8 @@ use laravel::ai::{Tool, ToolContext, ToolOutput};
 use laravel::prelude::*;
 use laravel::{db, lang, str, task};
 use rmcp::model::{
-    CallToolRequestParams, CallToolResult, ContentBlock, ReadResourceRequestParams, ResourceContents, Tool as Listed,
+    CallToolRequestParams, CallToolResult, ContentBlock, ErrorData, ReadResourceRequestParams, ResourceContents,
+    Tool as Listed,
 };
 use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
@@ -645,20 +646,7 @@ pub async fn call(
 
             Ok(serde_json::from_value(result)?)
         }
-        Ok(Err(rmcp::ServiceError::McpError(error))) => {
-            let mut words = json!(error.message);
-            secret.hide(&mut words);
-            laravel::abort!(
-                422,
-                "{}",
-                words
-                    .as_str()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(1_000)
-                    .collect::<String>()
-            )
-        }
+        Ok(Err(rmcp::ServiceError::McpError(error))) => laravel::abort!(422, "{}", fault(&error, &secret)),
         Ok(Err(error)) => Err(out_of_reach(connection, &Trouble::of(&error)).await?),
         Err(_) => {
             laravel::abort!(
@@ -668,6 +656,19 @@ pub async fn call(
             )
         }
     }
+}
+
+/// What a service said about an action that failed. Its words may repeat the key, and the numbers and
+/// the names of its fields live in `data`, so both are kept and only the key is covered.
+fn fault(error: &ErrorData, secret: &Secret) -> String {
+    let said = match &error.data {
+        Some(data) if !data.is_null() => format!("{} {data}", error.message),
+        _ => error.message.to_string(),
+    };
+    let mut said = json!(said);
+    secret.hide(&mut said);
+
+    said.as_str().unwrap_or_default().chars().take(1_000).collect()
 }
 
 async fn note(
