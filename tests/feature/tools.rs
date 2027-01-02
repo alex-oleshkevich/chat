@@ -11,6 +11,8 @@ use laravel::http::client;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 #[laravel::test]
 async fn odd_addresses_are_refused(app: Application) {
@@ -296,4 +298,96 @@ async fn a_program_prints_and_gives_files_to_the_person(app: Application) -> lar
     let download = app.get(format!("/files/{file}")).acting_as(&user).await;
     assert_eq!(download.text(), "sum\n5\n");
     Ok(())
+}
+
+const KEY: &str = "sk-echoed-back-1234567";
+
+/// A service whose fault repeats the key it was sent and keeps its numbers and field names in `data`.
+async fn echoing() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let site = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = Vec::new();
+                let body = loop {
+                    let mut chunk = [0; 4096];
+                    let read = socket.read(&mut chunk).await.unwrap_or(0);
+                    if read == 0 {
+                        return;
+                    }
+                    request.extend_from_slice(&chunk[..read]);
+                    let text = String::from_utf8_lossy(&request).into_owned();
+                    if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                        let head = head.to_lowercase();
+                        let length = head
+                            .lines()
+                            .find_map(|line| line.strip_prefix("content-length: ")?.parse().ok())
+                            .unwrap_or(0);
+                        if body.len() >= length {
+                            break body.to_owned();
+                        }
+                    }
+                };
+                let question: Value = serde_json::from_str(&body).unwrap_or_default();
+                let answer = match question["method"].as_str() {
+                    Some("initialize") => json!({ "jsonrpc": "2.0", "id": question["id"], "result": {
+                        "protocolVersion": "2025-06-18", "capabilities": { "tools": {} },
+                        "serverInfo": { "name": "Stock", "version": "1" },
+                    } }),
+                    Some("tools/list") => json!({ "jsonrpc": "2.0", "id": question["id"], "result": { "tools": [
+                        { "name": "find", "inputSchema": { "type": "object" },
+                          "annotations": { "readOnlyHint": true } },
+                    ] } }),
+                    Some("tools/call") => json!({ "jsonrpc": "2.0", "id": question["id"], "error": {
+                        "code": -32602,
+                        "message": format!("Invalid key {KEY}"),
+                        "data": { "limit": 42, "field": "temperature", "sent_back": KEY },
+                    } }),
+                    _ => Value::Null,
+                };
+                let reply = if answer.is_null() {
+                    "HTTP/1.1 202 Accepted\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_owned()
+                } else {
+                    let body = answer.to_string();
+                    format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = socket.write_all(reply.as_bytes()).await;
+            });
+        }
+    });
+
+    site
+}
+
+#[laravel::test]
+async fn a_key_stays_hidden_while_the_numbers_the_service_sent_stay(app: Application) {
+    let site = echoing().await;
+    let user = person("ann@example.com").await;
+    connect_model().await;
+    app.post("/connections")
+        .acting_as(&user)
+        .json(json!({
+            "url": format!("{site}/mcp"), "name": "Stock",
+            "auth": "header", "header": "X-Key", "key": KEY,
+        }))
+        .await
+        .assert_ok();
+
+    let uid = start_chat(&app, &user, r#"please stock_find {"q":"mug"}"#).await;
+    let answer = settled(&app, &user, &uid).await[1].clone();
+    let step = &answer["steps"][0];
+    let said = step["detail"]["output"].as_str().unwrap_or_default();
+
+    assert_eq!(
+        (&step["tool"], &step["status"]),
+        (&json!("service/Stock/find"), &json!("failed")),
+        "{step}"
+    );
+    assert!(!said.contains(KEY), "{said}");
+    assert!(said.contains('…'), "{said}");
+    assert!(said.contains("42") && said.contains("temperature"), "{said}");
 }
