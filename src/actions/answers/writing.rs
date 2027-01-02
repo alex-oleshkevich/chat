@@ -228,7 +228,7 @@ impl Run {
             return pause.filter(|_| can_retry(error) || error.is::<Silent>());
         }
 
-        (can_retry(error) && !outcome.responded && attempt < ATTEMPTS)
+        (can_retry(error) && !outcome.responded && attempt < ATTEMPTS && !self.out_of_time())
             .then(|| Duration::from_millis(600 * u64::from(attempt)))
     }
 

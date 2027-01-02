@@ -120,7 +120,8 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
     const tooMany =
         fields.reduce((sum, field) => sum + (field.kind === 'file' ? (files[field.label]?.length ?? 0) : 0), 0) >
         MOST_FILES;
-    const unready = busy !== undefined || Object.values(uploading).some(Boolean) || lacks !== undefined || tooMany;
+    const isUploading = Object.values(uploading).some(Boolean);
+    const unready = busy !== undefined || isUploading || lacks !== undefined || tooMany;
     const title = item ? item.title : t('New task');
     const isChanged =
         draft !== undefined &&
@@ -264,7 +265,7 @@ export default function EditLoop({ item, runs, models, text, skill, attached }: 
                         <Button
                             variant="outline"
                             size="sm"
-                            disabled={busy !== undefined || (isChanged && unready)}
+                            disabled={busy !== undefined || isUploading || (isChanged && unready)}
                             // What was changed on the page is saved first, or leaving it would lose the changes.
                             onClick={() =>
                                 attempt('run', async () =>

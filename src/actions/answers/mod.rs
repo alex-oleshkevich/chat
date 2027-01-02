@@ -20,6 +20,7 @@ use crate::actions::chats::{self, ChatEvent, Depth};
 use crate::actions::researches::{self, Research};
 use crate::actions::tools::Desk;
 use crate::actions::{budgets, cards, charges, connections, free, loops, own_keys, queue};
+use crate::config::loops::Loops;
 use crate::models::{AiModel, Job, ProviderKind, Seat, User};
 use crate::support::clock::now_ms;
 use crate::support::live::Live;
@@ -159,6 +160,14 @@ pub struct Run {
 impl Run {
     pub fn answer_id(&self) -> i64 {
         self.answer_id
+    }
+
+    /// Whether another try would begin too late for the run of a task: a second silence would keep it, and all that
+    /// wait behind it, past ten minutes.
+    fn out_of_time(&self) -> bool {
+        let waited = u128::try_from(now_ms() - self.started_at).unwrap_or(0);
+
+        self.desk.unattended && waited > Loops::current().patience.as_millis() / 4
     }
 
     fn flush_every(&self) -> Duration {
@@ -500,6 +509,9 @@ async fn stand_in(run: &Run, outcome: &Outcome) -> laravel::Result<Option<Run>> 
     };
     // In a comparison another model under this name would only repeat its neighbour.
     if run.desk.reads_only || outcome.responded || failure_code(error) == "request_rejected" {
+        return Ok(None);
+    }
+    if run.out_of_time() {
         return Ok(None);
     }
     let job = if run.free { Job::Free } else { Job::Chat };

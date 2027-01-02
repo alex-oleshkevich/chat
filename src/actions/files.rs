@@ -106,6 +106,9 @@ pub struct Origin {
     /// It comes from a chat of another person. Until that chat is copied whole the file lies in the trash, so a copy that
     /// was cut off leaves nothing behind.
     pub taken: bool,
+    /// The money for it is spent, so a room that filled up meanwhile does not lose it. The one who makes it asks for
+    /// room before the money goes.
+    pub paid: bool,
 }
 
 fn path(uid: &str) -> String {
@@ -160,7 +163,9 @@ pub async fn store(
         (kind, mime) = (FileKind::Other, "application/octet-stream".to_owned());
     }
     let size = i64::try_from(bytes.len())?;
-    plans::check_space(user.id, size).await?;
+    if !from.paid {
+        plans::check_space(user.id, size).await?;
+    }
     let uid = str::ulid().to_string().to_lowercase();
     let name: String = name.chars().filter(|letter| *letter != '\0').take(200).collect();
     let read = if matches!(kind, FileKind::Pdf | FileKind::Sheet | FileKind::Document) {
@@ -201,7 +206,9 @@ pub async fn store(
             if let Some(id) = row_of(&uid).await? {
                 return Ok(id);
             }
-            plans::check_space(user_id, size).await?;
+            if !from.paid {
+                plans::check_space(user_id, size).await?;
+            }
 
             db::query!(
                 "INSERT INTO files (uid, workspace_id, user_id, chat_id, parent_id, name, mime, kind, origin, bytes, width, height,
