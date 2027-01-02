@@ -33,13 +33,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +72,9 @@ const val TYPING = 250L
 
 private class Older(val chats: List<ChatItem>, val isOver: Boolean)
 
+/** Where a fork stands on the line that comes down from its chat. */
+private enum class Branch { ON, LAST }
+
 private sealed interface Entry {
     val key: String
 
@@ -80,8 +89,8 @@ private sealed interface Entry {
     /** With forks it opens and closes them. Closed, it shows what happens in them. */
     class Chat(
         val chat: ChatItem,
-        val level: Int,
-        val isFork: Boolean = false,
+        val inFolder: Boolean,
+        val branch: Branch? = null,
         val forks: List<ChatItem> = emptyList(),
         val isOpen: Boolean = true,
     ) : Entry {
@@ -95,11 +104,15 @@ private sealed interface Entry {
     }
 }
 
-private fun rowsOf(group: Group, level: Int, closed: Set<String>): List<Entry> {
+private fun rowsOf(group: Group, inFolder: Boolean, closed: Set<String>): List<Entry> {
     val isOpen = group.main.uid !in closed
-    val main = Entry.Chat(group.main, level, forks = group.forks, isOpen = isOpen)
+    val main = Entry.Chat(group.main, inFolder, forks = group.forks, isOpen = isOpen)
+    if (!isOpen) return listOf(main)
 
-    return if (isOpen) listOf(main) + group.forks.map { Entry.Chat(it, level + 1, isFork = true) } else listOf(main)
+    return listOf(main) +
+        group.forks.mapIndexed { at, fork ->
+            Entry.Chat(fork, inFolder, if (at < group.forks.lastIndex) Branch.ON else Branch.LAST)
+        }
 }
 
 /** Pinned chats first, then by the days a person remembers. */
@@ -121,7 +134,7 @@ private fun byAge(groups: List<Group>, closed: Set<String>): List<Entry> {
     val names = listOf(t("Pinned"), t("Today"), t("Yesterday"), t("Last 7 days"), t("Earlier"))
 
     return names.flatMapIndexed { age, name ->
-        ages[age]?.let { some -> listOf(Entry.Title(name)) + some.flatMap { rowsOf(it, 0, closed) } }.orEmpty()
+        ages[age]?.let { some -> listOf(Entry.Title(name)) + some.flatMap { rowsOf(it, inFolder = false, closed) } }.orEmpty()
     }
 }
 
@@ -292,7 +305,7 @@ private fun entriesOf(
             val isOpen = folder.id in opened || chats.any { it.uid == current }
             add(Entry.Shelf(folder, isOpen, !isOpen && chats.any { Store.isNews("/c/${it.uid}") }))
             if (isOpen) {
-                addAll(groupsOf(chats).flatMap { rowsOf(it, 1, closed) })
+                addAll(groupsOf(chats).flatMap { rowsOf(it, inFolder = true, closed) })
                 addAll(moreOf(folder.id))
             }
         }
@@ -336,15 +349,49 @@ private fun FolderRow(entry: Entry.Shelf, onToggle: () -> Unit, onEdit: () -> Un
     }
 }
 
+/** The line from a chat down to its fork, with a bend before the title. */
+@Composable
+private fun Modifier.branch(branch: Branch): Modifier {
+    // The lines of two rows overlap, so the color is solid.
+    val color = lerp(colors.canvas, colors.muted, 0.4f)
+
+    return drawWithContent {
+        drawContent()
+        val x = 47.dp.toPx()
+        val bend = 8.dp.toPx()
+        val middle = size.height / 2
+        val line =
+            Path().apply {
+                moveTo(x, -bend)
+                lineTo(x, middle - bend)
+                quadraticTo(x, middle, x + bend, middle)
+                if (branch == Branch.ON) {
+                    moveTo(x, middle - bend)
+                    lineTo(x, size.height)
+                }
+            }
+        scale(if (layoutDirection == LayoutDirection.Rtl) -1f else 1f, 1f) {
+            drawPath(line, color, style = Stroke(1.dp.toPx()))
+        }
+    }
+}
+
 @Composable
 private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit, onMenu: () -> Unit, onClick: () -> Unit) {
     val chat = entry.chat
     val isNew = entry.holds { Store.isNews("/c/${it.uid}") }
     val hasForks = entry.forks.isNotEmpty()
-    val indent = (12 + 30 * entry.level).dp
+    val indent =
+        when {
+            hasForks -> 0.dp
+            entry.branch != null -> 62.dp
+            entry.inFolder -> 42.dp
+            else -> 12.dp
+        }
     Row(
         Modifier
             .fillMaxWidth()
+            .then(entry.branch?.let { Modifier.branch(it) } ?: Modifier)
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) colors.fill else Color.Transparent)
             .height(IntrinsicSize.Min),
@@ -353,7 +400,6 @@ private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit
             val label = t("Chats started from here")
             Box(
                 Modifier
-                    .padding(start = indent - 12.dp)
                     .width(42.dp)
                     .fillMaxHeight()
                     .clip(RoundedCornerShape(12.dp))
@@ -369,14 +415,13 @@ private fun ChatRow(entry: Entry.Chat, isSelected: Boolean, onToggle: () -> Unit
                 .pressed(onMenu, t("More"), onClick)
                 .semantics { selected = isSelected }
                 .heightIn(min = 46.dp)
-                .padding(start = if (hasForks) 0.dp else indent, end = 12.dp),
+                .padding(start = indent, end = 12.dp),
             Arrangement.spacedBy(12.dp),
             Alignment.CenterVertically,
         ) {
-            if (!hasForks && (entry.level == 0 || entry.isFork)) {
+            if (!hasForks && !entry.inFolder && entry.branch == null) {
                 val icon =
                     when {
-                        entry.isFork -> R.drawable.split
                         chat.pinned -> R.drawable.pin
                         chat.byTask -> R.drawable.repeat
                         chat.forked -> R.drawable.split
